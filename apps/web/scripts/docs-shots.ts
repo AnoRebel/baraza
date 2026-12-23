@@ -954,7 +954,7 @@ export const shots: Shot[] = [
     name: "federation",
     async take(studio) {
       const page = await open(studio, "neema", "/admin");
-      return region(page, section(page, "Other servers"));
+      return region(page, section(page, "Other barazas"));
     },
   },
   {
@@ -1043,14 +1043,14 @@ export const shots: Shot[] = [
     async take(studio) {
       await shared(studio);
       const page = await open(studio, "imani", "/projects", { elsewhere: true });
-      await page.getByRole("button", { name: "Add from another server" }).click();
-      await page.getByLabel("Server", { exact: true }).fill(`http://${studio.host}`);
+      await page.getByRole("button", { name: "Add from another baraza" }).click();
+      await page.getByLabel("Baraza", { exact: true }).fill(`http://${studio.host}`);
       await page.getByRole("button", { name: "Look" }).click();
       await page
-        .getByRole("button", { name: "Add Community website to this server" })
+        .getByRole("button", { name: "Add Community website to this baraza" })
         .waitFor({ timeout: 30_000 });
       await settle(page);
-      return region(page, page.getByRole("region", { name: "Add from another server" }));
+      return region(page, page.getByRole("region", { name: "Add from another baraza" }));
     },
   },
   {
