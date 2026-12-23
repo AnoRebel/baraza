@@ -1,4 +1,4 @@
-<!-- animation -->
+<p align="center"><img src="docs/images/readme/baraza.gif" alt="Barazas appearing, people talking in one, its chat, projects, directory and calls lighting up, and two more barazas connecting to it" width="800"></p>
 
 # Baraza
 
