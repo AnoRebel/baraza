@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/99designs/keyring"
+	"github.com/zalando/go-keyring"
 )
 
 /*
@@ -18,35 +18,6 @@ rather than a sign-in form appearing every few weeks. That makes where they
 live the whole question: a session can be revoked and expires on its own, but a
 password is the account until it is changed.
 */
-
-/*
-The property this package exists for.
-
-keyring's own default backend list ends with a file backend, chosen
-automatically when no keychain is present — which would write a password to
-disk on exactly the machines least able to protect it, and do it silently. The
-allowed list here must contain no such backend.
-*/
-func TestTheKeychainNeverFallsBackToAFile(t *testing.T) {
-	// Read from the source rather than by opening a store, because on a
-	// machine that has a keychain the fallback would never be reached and a
-	// test that ran the code would pass while the list was wrong.
-	source, err := os.ReadFile("credentials.go")
-	if err != nil {
-		t.Fatalf("reading the source: %v", err)
-	}
-
-	allowed := between(string(source), "AllowedBackends: []keyring.BackendType{", "},")
-	if allowed == "" {
-		t.Fatal("no allowed-backend list was found; keyring would use its own defaults")
-	}
-
-	for _, forbidden := range []string{"FileBackend", "PassBackend"} {
-		if strings.Contains(allowed, forbidden) {
-			t.Errorf("Open allows %s, which writes to disk when no keychain is present", forbidden)
-		}
-	}
-}
 
 /*
 And the absence of a keychain is reported rather than worked around.
@@ -241,7 +212,7 @@ func TestAnUnreadableCredentialIsReported(t *testing.T) {
 
 	// Written through the same backend, so it is encrypted correctly and
 	// merely holds something this package cannot read.
-	if err := store.ring.Set(keyring.Item{Key: "https://tdc.or.tz", Data: []byte("not json")}); err != nil {
+	if err := store.backend.set("https://tdc.or.tz", "not json"); err != nil {
 		t.Fatalf("writing a broken entry: %v", err)
 	}
 
@@ -259,9 +230,14 @@ func fileStore(t *testing.T) *Store {
 
 func fileStoreIn(t *testing.T, directory string) *Store {
 	t.Helper()
+	return fileStoreWith(t, directory, "a passphrase for the test")
+}
+
+func fileStoreWith(t *testing.T, directory, passphrase string) *Store {
+	t.Helper()
 
 	store, err := OpenEncryptedFile(directory, func() (string, error) {
-		return "a passphrase for the test", nil
+		return passphrase, nil
 	})
 	if err != nil {
 		t.Fatalf("opening an encrypted file store: %v", err)
@@ -272,17 +248,121 @@ func fileStoreIn(t *testing.T, directory string) *Store {
 	return store
 }
 
-/** The text between two markers, or empty when either is missing. */
-func between(source, start, end string) string {
-	from := strings.Index(source, start)
-	if from < 0 {
-		return ""
-	}
-	rest := source[from+len(start):]
+func TestEncryptedFileRoundTrip(t *testing.T) {
+	directory := t.TempDir()
+	store := fileStoreWith(t, directory, "p")
 
-	to := strings.Index(rest, end)
-	if to < 0 {
-		return ""
+	secret := Credential{Session: "sess-3f9a1c", Password: "pw-b7e2d4-unmistakable", Username: "amina"}
+	if err := store.Save("https://one.example", secret); err != nil {
+		t.Fatalf("saving: %v", err)
 	}
-	return rest[:to]
+
+	// Opened again, as a later launch would.
+	again := fileStoreWith(t, directory, "p")
+	got, found, err := again.Load("https://one.example")
+	if err != nil || !found || got != secret {
+		t.Fatalf("round trip: found=%v err=%v got=%+v", found, err, got)
+	}
+
+	entries, err := os.ReadDir(directory)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("expected the one file and no leftover temporary: %v %v", entries, err)
+	}
+	info, _ := entries[0].Info()
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("the file has mode %v", info.Mode().Perm())
+	}
+	raw, _ := os.ReadFile(filepath.Join(directory, entries[0].Name()))
+	for _, plain := range []string{"sess-3f9a1c", "pw-b7e2d4-unmistakable", "amina", "one.example"} {
+		if strings.Contains(string(raw), plain) {
+			t.Errorf("the file holds %q in the clear", plain)
+		}
+	}
+
+	if err := again.Forget("https://one.example"); err != nil {
+		t.Fatalf("forgetting: %v", err)
+	}
+	if _, found, _ := again.Load("https://one.example"); found {
+		t.Error("a forgotten credential is still there")
+	}
+}
+
+// A wrong passphrase is a failure to open, never "nothing is stored".
+func TestEncryptedFileWrongPassphrase(t *testing.T) {
+	directory := t.TempDir()
+	if err := fileStoreWith(t, directory, "p").Save("https://one.example", Credential{Password: "x"}); err != nil {
+		t.Fatalf("saving: %v", err)
+	}
+
+	store, err := OpenEncryptedFile(directory, func() (string, error) { return "q", nil })
+	if err == nil {
+		_, found, loadErr := store.Load("https://one.example")
+		t.Fatalf("the wrong passphrase opened the file (found=%v, err=%v)", found, loadErr)
+	}
+	if errors.Is(err, ErrNoStore) {
+		t.Errorf("a wrong passphrase was reported as having no store: %v", err)
+	}
+}
+
+func TestKeyringRoundTrip(t *testing.T) {
+	keyring.MockInit()
+	t.Cleanup(keyring.MockRestore)
+
+	store, err := Open()
+	if err != nil {
+		t.Fatalf("opening: %v", err)
+	}
+	if store.Kind() != KindKeychain {
+		t.Fatalf("the store reports %q", store.Kind())
+	}
+
+	want := Credential{Session: "s", Password: "p", Username: "amina"}
+	if err := store.Save("https://one.example", want); err != nil {
+		t.Fatalf("saving: %v", err)
+	}
+	got, found, err := store.Load("https://one.example")
+	if err != nil || !found || got != want {
+		t.Fatalf("round trip: found=%v err=%v got=%+v", found, err, got)
+	}
+	if _, found, err := store.Load("https://other.example"); found || err != nil {
+		t.Errorf("an absent entry gave found=%v err=%v", found, err)
+	}
+	if err := store.Forget("https://one.example"); err != nil {
+		t.Fatalf("forgetting: %v", err)
+	}
+	if err := store.Forget("https://one.example"); err != nil {
+		t.Errorf("forgetting twice: %v", err)
+	}
+	if _, found, _ := store.Load("https://one.example"); found {
+		t.Error("a forgotten credential is still there")
+	}
+}
+
+/*
+A keychain that was chosen and now fails is reported, not read as empty.
+
+Otherwise a locked keychain looks like "not signed in" and somebody is asked
+for a password they already gave.
+*/
+func TestKeyringUnavailableIsReported(t *testing.T) {
+	locked := errors.New("the keyring is locked")
+	keyring.MockInitWithError(locked)
+	t.Cleanup(keyring.MockRestore)
+
+	store := &Store{backend: keyringBackend{}, kind: KindKeychain}
+
+	if _, found, err := store.Load("https://one.example"); !errors.Is(err, locked) || found {
+		t.Errorf("Load gave found=%v err=%v", found, err)
+	}
+	if err := store.Save("https://one.example", Credential{Password: "p"}); !errors.Is(err, locked) {
+		t.Errorf("Save gave %v", err)
+	}
+	if err := store.Forget("https://one.example"); !errors.Is(err, locked) {
+		t.Errorf("Forget gave %v", err)
+	}
+
+	// And opening one reports there is none, rather than choosing a file.
+	if _, err := Open(); !errors.Is(err, ErrNoStore) {
+		t.Errorf("Open gave %v", err)
+	}
 }

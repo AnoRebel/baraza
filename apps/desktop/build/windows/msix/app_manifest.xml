@@ -8,15 +8,15 @@
   IgnorableNamespaces="uap3">
   
   <Identity 
-    Name="net.anorebel.tdc"
-    Publisher="CN=Tanzania Developers Community"
+    Name="net.anorebel.baraza"
+    Publisher="CN=Baraza"
     Version="0.1.0.0" 
     ProcessorArchitecture="x64" />
   
   <Properties>
-    <DisplayName>TDC</DisplayName>
-    <PublisherDisplayName>Tanzania Developers Community</PublisherDisplayName>
-    <Description>Chat, project tracking, and a directory connecting developers with the people who need them.</Description>
+    <DisplayName>Baraza</DisplayName>
+    <PublisherDisplayName>Baraza</PublisherDisplayName>
+    <Description>Chat, projects, a directory and calls for any community, on a server it runs itself. Each server is a baraza, and barazas connect.</Description>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
   
@@ -29,10 +29,10 @@
   </Resources>
   
   <Applications>
-    <Application Id="net.anorebel.tdc" Executable="tdc" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="net.anorebel.baraza" Executable="baraza" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
-        DisplayName="TDC"
-        Description="Chat, project tracking, and a directory connecting developers with the people who need them."
+        DisplayName="Baraza"
+        Description="Chat, projects, a directory and calls for any community, on a server it runs itself. Each server is a baraza, and barazas connect."
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">
@@ -41,7 +41,7 @@
       </uap:VisualElements>
       
       <Extensions>
-        <desktop:Extension Category="windows.fullTrustProcess" Executable="tdc" />
+        <desktop:Extension Category="windows.fullTrustProcess" Executable="baraza" />
         
         
       </Extensions>

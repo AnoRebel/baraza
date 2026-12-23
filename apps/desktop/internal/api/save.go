@@ -77,7 +77,7 @@ func (s *Service) SaveMedia(ctx context.Context, path, filename string) (string,
 		return "", fmt.Errorf("the server answered %d", incoming.StatusCode)
 	}
 
-	partial, err := os.CreateTemp(filepath.Dir(destination), ".tdc-download-*")
+	partial, err := os.CreateTemp(filepath.Dir(destination), ".baraza-download-*")
 	if err != nil {
 		return "", fmt.Errorf("creating the file: %w", err)
 	}

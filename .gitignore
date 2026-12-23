@@ -62,11 +62,11 @@ playwright-report/
 apps/web/locales/
 apps/desktop/frontend/locales/
 
-# The update signing key. Its public half is apps/desktop/build/tdc.key.pub;
-# this half lives in the TDC_UPDATER_KEY secret and an offline backup.
-tdc.key
+# The update signing key. Its public half is apps/desktop/build/baraza.key.pub;
+# this half lives in the BARAZA_UPDATER_KEY secret and an offline backup.
+baraza.key
 
 # What the AppImage task copies in and builds, each run.
-apps/desktop/build/linux/appimage/tdc
-apps/desktop/build/linux/appimage/tdc.png
+apps/desktop/build/linux/appimage/baraza
+apps/desktop/build/linux/appimage/baraza.png
 apps/desktop/build/linux/appimage/build/

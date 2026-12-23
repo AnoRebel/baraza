@@ -78,3 +78,17 @@ func TestThePageAndTheAssetsAgree(t *testing.T) {
 		t.Error("the _nuxt directory was embedded empty")
 	}
 }
+
+/*
+The update feed is a file of its own name.
+
+The first release asked for update-manifest.json. The release publishes
+baraza-update-manifest.json instead, so that application finds nothing and never
+installs a build that runs as a different one.
+*/
+func TestUpdateManifestName(t *testing.T) {
+	const want = "/AnoRebel/baraza/releases/latest/download/baraza-update-manifest.json"
+	if !strings.HasSuffix(updateManifest, want) {
+		t.Errorf("updateManifest is %q, which does not end with %q", updateManifest, want)
+	}
+}

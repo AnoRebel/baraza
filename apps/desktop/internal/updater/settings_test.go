@@ -10,7 +10,7 @@ import (
 /*
 When this looks for a newer version.
 
-Checking says something about a machine to a third party — that TDC is
+Checking says something about a machine to a third party — that Baraza is
 installed, and which version — so how often is somebody's choice rather than
 this application's assumption.
 */

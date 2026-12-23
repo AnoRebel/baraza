@@ -4,13 +4,13 @@ package remotecontrol
 
 /*
 #cgo LDFLAGS: -framework ApplicationServices -framework Carbon
-int tdcTrusted(void);
-void tdcMouse(int type, int button, double x, double y);
-void tdcWhere(double *x, double *y);
-void tdcWheel(int dy, int dx);
-void tdcKey(int code, int down, unsigned long long flags);
-void tdcWatch(void);
-void tdcUnwatch(void);
+int barazaTrusted(void);
+void barazaMouse(int type, int button, double x, double y);
+void barazaWhere(double *x, double *y);
+void barazaWheel(int dy, int dx);
+void barazaKey(int code, int down, unsigned long long flags);
+void barazaWatch(void);
+void barazaUnwatch(void);
 */
 import "C"
 
@@ -30,7 +30,7 @@ var revokeChord = chord{code: "Escape", modifiers: []string{"Control", "Alt", "M
 // Platform says what this machine can do, and how to start doing it.
 func Platform() (func() Capability, func() (Injector, error)) {
 	probe := func() Capability {
-		capability := Capability{Available: C.tdcTrusted() == 1, RevokeKey: revokeKeyName()}
+		capability := Capability{Available: C.barazaTrusted() == 1, RevokeKey: revokeKeyName()}
 		if !capability.Available {
 			capability.Reason = ReasonAccessibility
 		}
@@ -67,7 +67,7 @@ func (q *quartz) Move(x, y int) error {
 	case q.buttons[1]:
 		kind, button = otherDragged, 2
 	}
-	C.tdcMouse(C.int(kind), C.int(button), C.double(x), C.double(y))
+	C.barazaMouse(C.int(kind), C.int(button), C.double(x), C.double(y))
 	return nil
 }
 
@@ -81,14 +81,14 @@ func (q *quartz) Button(button int, down bool) error {
 	}
 	q.buttons[button] = down
 	var x, y C.double
-	C.tdcWhere(&x, &y)
-	C.tdcMouse(C.int(kinds[button][pressed]), C.int(quartzButton[button]), x, y)
+	C.barazaWhere(&x, &y)
+	C.barazaMouse(C.int(kinds[button][pressed]), C.int(quartzButton[button]), x, y)
 	return nil
 }
 
 func (q *quartz) Wheel(dx, dy int) error {
 	// Quartz scrolls content up for a positive line count.
-	C.tdcWheel(C.int(-dy), C.int(-dx))
+	C.barazaWheel(C.int(-dy), C.int(-dx))
 	return nil
 }
 
@@ -115,7 +115,7 @@ func (q *quartz) Key(code string, down bool) error {
 	if down {
 		pressed = 1
 	}
-	C.tdcKey(C.int(mac), C.int(pressed), C.ulonglong(q.flags))
+	C.barazaKey(C.int(mac), C.int(pressed), C.ulonglong(q.flags))
 	return nil
 }
 
@@ -124,8 +124,8 @@ var (
 	onKey   func()
 )
 
-//export tdcRevokeKeyPressed
-func tdcRevokeKeyPressed() {
+//export barazaRevokeKeyPressed
+func barazaRevokeKeyPressed() {
 	watchMu.Lock()
 	revoke := onKey
 	watchMu.Unlock()
@@ -138,9 +138,9 @@ func (q *quartz) WatchRevokeKey(revoke func()) func() {
 	watchMu.Lock()
 	onKey = revoke
 	watchMu.Unlock()
-	C.tdcWatch()
+	C.barazaWatch()
 	return func() {
-		C.tdcUnwatch()
+		C.barazaUnwatch()
 		watchMu.Lock()
 		onKey = nil
 		watchMu.Unlock()

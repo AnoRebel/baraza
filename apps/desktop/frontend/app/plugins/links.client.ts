@@ -5,7 +5,7 @@ import { Browser } from "@wailsio/runtime";
  *
  * The webview has nowhere to put them: a link with target="_blank" asks for a
  * new window, which the webview silently refuses, and a plain one navigates
- * the window itself away from TDC. So every press on a link to somewhere else
+ * the window itself away from Baraza. So every press on a link to somewhere else
  * — a message's link, a preview, a meeting address, "Add to Google Calendar",
  * a guide's link out — and every window.open is handed to the browser
  * somebody already uses, where it would have opened on the web anyway.

@@ -13,7 +13,7 @@ import { createWailsTransport } from "~/lib/transport";
  * merely compiling against the same interface.
  */
 export default defineNuxtPlugin({
-  name: "tdc:api",
+  name: "baraza:api",
   // Before anything that might call the server on mount.
   enforce: "pre",
   setup(nuxtApp) {

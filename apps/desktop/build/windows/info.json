@@ -5,10 +5,10 @@
 	"info": {
 		"0000": {
 			"ProductVersion": "0.1.0",
-			"CompanyName": "Tanzania Developers Community",
-			"FileDescription": "Chat, project tracking, and a directory connecting developers with the people who need them.",
+			"CompanyName": "Baraza",
+			"FileDescription": "Chat, projects, a directory and calls for any community, on a server it runs itself. Each server is a baraza, and barazas connect.",
 			"LegalCopyright": "(c) 2026 Ano Rebel and contributors",
-			"ProductName": "TDC",
+			"ProductName": "Baraza",
 			"Comments": "Self-hosted, by the community, for the community."
 		}
 	}

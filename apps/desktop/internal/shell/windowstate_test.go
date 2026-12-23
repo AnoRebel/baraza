@@ -184,9 +184,9 @@ func TestNeitherStartupChoiceIsOnByDefault(t *testing.T) {
 		who never asked it to.
 	*/
 	if StartsHidden(path) {
-		t.Error("TDC would open hidden for somebody who never asked it to")
+		t.Error("Baraza would open hidden for somebody who never asked it to")
 	}
 	if StartsHidden("") {
-		t.Error("TDC would open hidden with nowhere to have recorded that")
+		t.Error("Baraza would open hidden with nowhere to have recorded that")
 	}
 }

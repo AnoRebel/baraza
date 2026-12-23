@@ -23,7 +23,7 @@ import { createWailsTransport } from "~/lib/transport";
  * built, so it is right after signing in changes which server is current.
  */
 export default defineNuxtPlugin({
-  name: "tdc:media",
+  name: "baraza:media",
   enforce: "pre",
   setup(nuxtApp) {
     // The chosen server, kept current. A getter rather than a value: it is

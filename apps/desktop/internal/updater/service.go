@@ -348,7 +348,7 @@ user's own configuration directory, where another account cannot change them.
 */
 func DefaultPath() string {
 	if config, err := os.UserConfigDir(); err == nil && config != "" {
-		return filepath.Join(config, "tdc", "updates.json")
+		return filepath.Join(config, "baraza", "updates.json")
 	}
 	return ""
 }

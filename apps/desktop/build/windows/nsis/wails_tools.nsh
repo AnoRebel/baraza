@@ -5,13 +5,13 @@
 !include "FileFunc.nsh"
 
 !ifndef INFO_PROJECTNAME
-    !define INFO_PROJECTNAME "tdc"
+    !define INFO_PROJECTNAME "baraza"
 !endif
 !ifndef INFO_COMPANYNAME
-    !define INFO_COMPANYNAME "Tanzania Developers Community"
+    !define INFO_COMPANYNAME "Baraza"
 !endif
 !ifndef INFO_PRODUCTNAME
-    !define INFO_PRODUCTNAME "TDC"
+    !define INFO_PRODUCTNAME "Baraza"
 !endif
 !ifndef INFO_PRODUCTVERSION
     !define INFO_PRODUCTVERSION "0.1.0"

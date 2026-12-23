@@ -151,7 +151,7 @@ Reachable reports whether anything is listening, without signing in.
 
 Somebody who has mistyped an address should be told that rather than being sent
 to a sign-in form that will fail for a reason it cannot explain. This asks the
-server what it is, which is the one route every TDC server answers without a
+server what it is, which is the one route a baraza answers without a
 session.
 */
 func (s *Service) Reachable(address string) error {
@@ -176,7 +176,7 @@ func (s *Service) Reachable(address string) error {
 	defer response.Body.Close()
 
 	if response.StatusCode >= 400 {
-		return fmt.Errorf("%s answered, but not like a TDC server", checked.URL)
+		return fmt.Errorf("%s answered, but not like a baraza", checked.URL)
 	}
 
 	return nil

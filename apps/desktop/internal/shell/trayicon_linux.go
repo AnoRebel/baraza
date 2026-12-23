@@ -19,7 +19,7 @@ Putting the tray's icon where panels that look it up by name will find it.
 Wails publishes the tray icon as a picture, which most panels draw. Some —
 waybar among them — instead resolve it by name from the icon theme, using the
 StatusNotifierItem's Id, and show a placeholder when nothing by that name is
-installed. The Id is TrayName, so the icon has to exist as TDC in the theme.
+installed. The Id is TrayName, so the icon has to exist as Baraza in the theme.
 
 The deb and rpm install it under /usr/share/icons. An AppImage, a tarball or a
 development build installs nothing, so the application puts it in the
@@ -31,7 +31,7 @@ icon is left alone.
 /*
 InstallTrayIcon makes the tray icon resolvable by name in the icon theme.
 
-icons is a hicolor tree — "<size>/apps/TDC.png", "scalable/apps/TDC.svg" —
+icons is a hicolor tree — "<size>/apps/Baraza.png", "scalable/apps/Baraza.svg" —
 whose files are written beneath $XDG_DATA_HOME/icons/hicolor wherever the
 search path does not already hold an identical copy. Failure is reported and
 not fatal: the tray still works on every panel that draws the picture.
@@ -142,7 +142,7 @@ func writeAtomically(path string, data []byte) error {
 		return fmt.Errorf("create %s: %w", filepath.Dir(path), err)
 	}
 
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".tdc-icon-*")
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".baraza-icon-*")
 	if err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}

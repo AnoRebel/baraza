@@ -132,7 +132,7 @@ func NewMenu(app *application.App) *application.Menu {
 			trade than an unconfirmed quit on one platform.
 		*/
 		file.AddSeparator()
-		file.Add("Quit TDC").
+		file.Add("Quit Baraza").
 			SetAccelerator("CmdOrCtrl+Q").
 			OnClick(func(*application.Context) { app.Event.Emit(EventQuitRequested) })
 	}
@@ -162,7 +162,7 @@ func NewMenu(app *application.App) *application.Menu {
 		getting a window out of the way.
 	*/
 	window := menu.AddSubmenu("Window")
-	window.Add("Hide TDC").
+	window.Add("Hide Baraza").
 		SetAccelerator("CmdOrCtrl+H").
 		OnClick(func(*application.Context) { app.Event.Emit(EventHideWindow) })
 	window.AddSeparator()
@@ -172,7 +172,7 @@ func NewMenu(app *application.App) *application.Menu {
 	help := menu.AddSubmenu("Help")
 	// What this is and which version, which is the first thing somebody
 	// reporting a problem is asked for.
-	help.Add("About TDC").
+	help.Add("About Baraza").
 		OnClick(func(*application.Context) { app.Event.Emit(EventShowAbout) })
 	// Where somebody looks when they wonder whether they are up to date.
 	help.Add("Check for updates…").

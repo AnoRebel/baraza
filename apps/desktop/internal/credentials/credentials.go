@@ -19,20 +19,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"strings"
 
-	"github.com/99designs/keyring"
+	"github.com/zalando/go-keyring"
 )
 
 /*
 service is the name these entries appear under.
 
-The reverse-domain identifier the application is packaged with, so somebody
-looking through their keychain sees which application asked for it rather than
-a bare word that could be anything.
+The product's name, so somebody looking through their keychain sees which
+application asked for it. The reverse-domain identifier the application is
+packaged with is not used: go-keyring takes a plain service string.
 */
-const service = "net.anorebel.tdc"
+const service = "baraza"
 
 // ErrNoStore is returned when nothing on this machine can hold a credential.
 var ErrNoStore = errors.New("no credential store")
@@ -66,8 +65,46 @@ Kind says which backend is in use, so the interface can tell somebody what is
 happening rather than leaving them to discover that nothing was remembered.
 */
 type Store struct {
-	ring keyring.Keyring
-	kind Kind
+	backend secrets
+	kind    Kind
+}
+
+/*
+secrets is what a Store keeps its entries in: the operating system's keychain,
+or the encrypted file.
+
+The backend is fixed when the Store is opened, and it is never swapped for
+another afterwards. A keychain that stops answering is an error from the next
+call, not a reason to look somewhere else or to read the entry as absent.
+*/
+type secrets interface {
+	get(key string) (string, error)
+	set(key, value string) error
+	remove(key string) error
+}
+
+// errNotFound is what a backend says for an entry that is not there.
+var errNotFound = errors.New("not found")
+
+// keyringBackend is the operating system's keychain, through go-keyring.
+type keyringBackend struct{}
+
+func (keyringBackend) get(key string) (string, error) {
+	value, err := keyring.Get(service, key)
+	if errors.Is(err, keyring.ErrNotFound) {
+		return "", errNotFound
+	}
+	return value, err
+}
+
+func (keyringBackend) set(key, value string) error { return keyring.Set(service, key, value) }
+
+func (keyringBackend) remove(key string) error {
+	err := keyring.Delete(service, key)
+	if errors.Is(err, keyring.ErrNotFound) {
+		return errNotFound
+	}
+	return err
 }
 
 // Kind is where credentials are being kept.
@@ -100,39 +137,18 @@ says so and offers the alternatives, because somebody who thinks they are being
 remembered and is not will assume the application is broken.
 */
 func Open() (*Store, error) {
-	ring, err := keyring.Open(keyring.Config{
-		ServiceName: service,
-
-		/*
-			The operating system's own stores, and nothing else.
-
-			keyring's default list ends with a file backend that would be
-			chosen automatically when no keychain is present — which is exactly
-			the silent fall back to something weaker this package exists to
-			prevent. The file backend is available through OpenEncryptedFile,
-			where somebody has asked for it.
-		*/
-		AllowedBackends: []keyring.BackendType{
-			keyring.WinCredBackend,
-			keyring.KeychainBackend,
-			keyring.SecretServiceBackend,
-			keyring.KWalletBackend,
-		},
-
-		// macOS: this application's own keychain item, not the login
-		// keychain's shared pool, so a prompt names TDC.
-		KeychainName:                   "login",
-		KeychainTrustApplication:       true,
-		KeychainAccessibleWhenUnlocked: true,
-
-		// Linux: the collection a desktop session unlocks at login.
-		LibSecretCollectionName: "login",
-	})
-	if err != nil {
+	/*
+		go-keyring has no open step, so ask it something. An absent entry is
+		the healthy answer; anything else means there is no usable keychain,
+		and there is no quiet fall back to a file here — that is
+		OpenEncryptedFile, which somebody has to ask for.
+	*/
+	backend := keyringBackend{}
+	if _, err := backend.get("keychain-probe"); err != nil && !errors.Is(err, errNotFound) {
 		return nil, fmt.Errorf("%w: %v", ErrNoStore, err)
 	}
 
-	return &Store{ring: ring, kind: KindKeychain}, nil
+	return &Store{backend: backend, kind: KindKeychain}, nil
 }
 
 /*
@@ -147,17 +163,16 @@ func OpenEncryptedFile(directory string, passphrase func() (string, error)) (*St
 		return nil, errors.New("no directory was given for the encrypted file")
 	}
 
-	ring, err := keyring.Open(keyring.Config{
-		ServiceName:      service,
-		AllowedBackends:  []keyring.BackendType{keyring.FileBackend},
-		FileDir:          directory,
-		FilePasswordFunc: func(string) (string, error) { return passphrase() },
-	})
+	secret, err := passphrase()
+	if err != nil {
+		return nil, fmt.Errorf("the encrypted file could not be opened: %w", err)
+	}
+	backend, err := openFileBackend(directory, secret)
 	if err != nil {
 		return nil, fmt.Errorf("the encrypted file could not be opened: %w", err)
 	}
 
-	return &Store{ring: ring, kind: KindEncryptedFile}, nil
+	return &Store{backend: backend, kind: KindEncryptedFile}, nil
 }
 
 // Kind reports where this store keeps things.
@@ -184,17 +199,7 @@ func (s *Store) Save(server string, credential Credential) error {
 		return fmt.Errorf("encoding the credential: %w", err)
 	}
 
-	return s.ring.Set(keyring.Item{
-		Key:  server,
-		Data: encoded,
-		/*
-			What somebody sees in their keychain application. Named rather
-			than left blank so a person auditing their own keychain can tell
-			what this is and remove it deliberately.
-		*/
-		Label:       "TDC — " + server,
-		Description: "Session and password for a TDC server",
-	})
+	return s.backend.set(server, string(encoded))
 }
 
 /*
@@ -208,8 +213,8 @@ func (s *Store) Load(server string) (Credential, bool, error) {
 		return Credential{}, false, ErrNoStore
 	}
 
-	item, err := s.ring.Get(server)
-	if errors.Is(err, keyring.ErrKeyNotFound) {
+	value, err := s.backend.get(server)
+	if errors.Is(err, errNotFound) {
 		return Credential{}, false, nil
 	}
 	if err != nil {
@@ -217,7 +222,7 @@ func (s *Store) Load(server string) (Credential, bool, error) {
 	}
 
 	var credential Credential
-	if err := json.Unmarshal(item.Data, &credential); err != nil {
+	if err := json.Unmarshal([]byte(value), &credential); err != nil {
 		/*
 			Unreadable rather than absent. An entry written by an older version,
 			or corrupted — reported rather than silently treated as "not signed
@@ -241,15 +246,10 @@ func (s *Store) Forget(server string) error {
 		return ErrNoStore
 	}
 
-	err := s.ring.Remove(server)
+	err := s.backend.remove(server)
 
-	/*
-		Absent is success either way it is reported. The keychain backends say
-		ErrKeyNotFound; the file backend surfaces the underlying os.ErrNotExist,
-		and treating that as a failure would make signing out twice look like
-		something went wrong.
-	*/
-	if err == nil || errors.Is(err, keyring.ErrKeyNotFound) || errors.Is(err, fs.ErrNotExist) {
+	// Absent is success: signing out twice must not look like a failure.
+	if err == nil || errors.Is(err, errNotFound) {
 		return nil
 	}
 	return fmt.Errorf("removing the credential: %w", err)
@@ -264,7 +264,7 @@ and the condition that produced them cannot drift apart.
 func Advice() string {
 	var advice strings.Builder
 
-	advice.WriteString("TDC could not reach a keychain on this machine, so it cannot ")
+	advice.WriteString("Baraza could not reach a keychain on this machine, so it cannot ")
 	advice.WriteString("remember you between launches.\n\n")
 	/*
 		Not running is the common case rather than not installed — a desktop

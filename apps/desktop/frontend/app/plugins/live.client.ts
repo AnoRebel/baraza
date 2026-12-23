@@ -17,12 +17,12 @@ import * as Api from "#bindings/api";
  */
 
 // Kept in step with internal/api/live.go.
-const frameEvent = "tdc:live:frame";
-const openEvent = "tdc:live:open";
-const closeEvent = "tdc:live:close";
+const frameEvent = "baraza:live:frame";
+const openEvent = "baraza:live:open";
+const closeEvent = "baraza:live:close";
 
 export default defineNuxtPlugin({
-  name: "tdc:live",
+  name: "baraza:live",
   enforce: "pre",
   setup(nuxtApp) {
     nuxtApp.vueApp.provide(liveSocketKey, (handlers) => {

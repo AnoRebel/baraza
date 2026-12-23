@@ -103,7 +103,7 @@ func TestAnUnencryptedLoopbackAddressIsAccepted(t *testing.T) {
 		"http://localhost:8080",
 		"http://127.0.0.1:8080",
 		"http://[::1]:8080",
-		"http://tdc.localhost:8080",
+		"http://baraza.localhost:8080",
 	} {
 		address, err := ParseAddress(typed)
 		if err != nil {

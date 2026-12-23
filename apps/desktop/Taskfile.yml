@@ -1,7 +1,7 @@
 version: '3'
 
 vars:
-  APP_NAME: "tdc"
+  APP_NAME: "baraza"
   BIN_DIR: "bin"
   # Bun, which is what the rest of the repository uses. The default is npm,
   # and a second package manager here would mean a second lockfile resolving

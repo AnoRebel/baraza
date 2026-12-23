@@ -32,7 +32,7 @@ where the window was is something observed, and whether to show it at all is
 something chosen.
 */
 type StartupChoice struct {
-	// AtLogin opens TDC when somebody logs in.
+	// AtLogin opens Baraza when somebody logs in.
 	AtLogin bool `json:"atLogin"`
 	/*
 		Hidden opens it to the tray rather than to a window.
@@ -262,7 +262,7 @@ func NewStartupService(app *application.App, path string) *StartupService {
 }
 
 /*
-StartsHidden reports whether TDC should open to the tray.
+StartsHidden reports whether Baraza should open to the tray.
 
 Read from a file rather than asked of the platform: opening hidden is this
 application's own behaviour, where opening at login is a registration the
@@ -359,7 +359,7 @@ func (s *StartupService) SetOpensAtLogin(wanted bool) error {
 		if err := s.app.Autostart.EnableWithOptions(application.AutostartOptions{
 			// The application id, so the registration is recognisably this
 			// application in somebody's login settings rather than a slug.
-			Identifier: "net.anorebel.tdc",
+			Identifier: "net.anorebel.baraza",
 		}); err != nil {
 			return err
 		}

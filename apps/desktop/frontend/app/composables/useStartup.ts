@@ -1,7 +1,7 @@
 import * as Shell from "#bindings/shell";
 
 /**
- * Whether TDC opens when somebody logs in, and whether it opens to the tray.
+ * Whether Baraza opens when somebody logs in, and whether it opens to the tray.
  *
  * Two choices rather than one. Somebody may want it running quietly from
  * login — which is the point of a chat application being there at all — or

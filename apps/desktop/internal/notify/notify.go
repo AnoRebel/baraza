@@ -295,7 +295,7 @@ func (n *Notifier) handle(result notifications.NotificationResult) {
 // identify names a notification by what it is about, so a later one for the
 // same conversation replaces it.
 func identify(target Target) string {
-	return "tdc:" + target.Server + ":" + target.Room
+	return "baraza:" + target.Server + ":" + target.Room
 }
 
 // text reads a value the platform round-tripped through JSON, where a string

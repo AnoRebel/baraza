@@ -8,10 +8,10 @@ version: '3'
 
 # This information is used to generate the build assets.
 info:
-  companyName: "Tanzania Developers Community"
-  productName: "TDC"
-  productIdentifier: "net.anorebel.tdc"
-  description: "Chat, project tracking, and a directory connecting developers with the people who need them."
+  companyName: "Baraza"
+  productName: "Baraza"
+  productIdentifier: "net.anorebel.baraza"
+  description: "Chat, projects, a directory and calls for any community, on a server it runs itself. Each server is a baraza, and barazas connect."
   copyright: "(c) 2026 Ano Rebel and contributors"
   comments: "Self-hosted, by the community, for the community."
   # Written by scripts/sync-version.ts from the VERSION file at the root.

@@ -8,27 +8,27 @@
         AllowPromptForPassword="false">
     </Settings>
     <Installer
-        Path="tdc"
+        Path="baraza"
         Arguments=""
-        InstallLocation="C:\Program Files\Tanzania Developers Community\TDC">
+        InstallLocation="C:\Program Files\Baraza">
     </Installer>
     <PackageInformation
-        PackageName="TDC"
-        PackageDisplayName="TDC"
-        PublisherName="CN=Tanzania Developers Community"
-        PublisherDisplayName="Tanzania Developers Community"
+        PackageName="Baraza"
+        PackageDisplayName="Baraza"
+        PublisherName="CN=Baraza"
+        PublisherDisplayName="Baraza"
         Version="0.1.0.0"
-        PackageDescription="Chat, project tracking, and a directory connecting developers with the people who need them.">
+        PackageDescription="Chat, projects, a directory and calls for any community, on a server it runs itself. Each server is a baraza, and barazas connect.">
         <Capabilities>
             <Capability Name="runFullTrust" />
             
         </Capabilities>
         <Applications>
             <Application
-                Id="net.anorebel.tdc"
-                Description="Chat, project tracking, and a directory connecting developers with the people who need them."
-                DisplayName="TDC"
-                ExecutableName="tdc"
+                Id="net.anorebel.baraza"
+                Description="Chat, projects, a directory and calls for any community, on a server it runs itself. Each server is a baraza, and barazas connect."
+                DisplayName="Baraza"
+                ExecutableName="baraza"
                 EntryPoint="Windows.FullTrustApplication">
                 
             </Application>
@@ -41,13 +41,13 @@
         </Dependencies>
         <Properties>
             <Framework>false</Framework>
-            <DisplayName>TDC</DisplayName>
-            <PublisherDisplayName>Tanzania Developers Community</PublisherDisplayName>
-            <Description>Chat, project tracking, and a directory connecting developers with the people who need them.</Description>
+            <DisplayName>Baraza</DisplayName>
+            <PublisherDisplayName>Baraza</PublisherDisplayName>
+            <Description>Chat, projects, a directory and calls for any community, on a server it runs itself. Each server is a baraza, and barazas connect.</Description>
             <Logo>Assets\AppIcon.png</Logo>
         </Properties>
     </PackageInformation>
-    <SaveLocation PackagePath="tdc.msix" />
+    <SaveLocation PackagePath="baraza.msix" />
     <PackageIntegrity>
         <CertificatePath></CertificatePath>
     </PackageIntegrity>

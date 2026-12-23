@@ -157,7 +157,7 @@ func TestTheLinuxTrayAlwaysCarriesItsName(t *testing.T) {
 }
 
 // On macOS the label sits beside the icon, so it is the bare count or nothing:
-// "TDC" beside the TDC icon says the same thing twice.
+// "Baraza" beside the Baraza icon says the same thing twice.
 func TestTheMacTrayLabelIsTheCountAlone(t *testing.T) {
 	if label, _ := trayText("darwin", 0); label != "" {
 		t.Errorf("with nothing waiting the menu bar reads %q, want nothing", label)

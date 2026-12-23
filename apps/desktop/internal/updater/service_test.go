@@ -43,14 +43,14 @@ func TestOnlyCopiesThatCanBeReplacedUpdateThemselves(t *testing.T) {
 		want                      bool
 		why                       string
 	}{
-		{"an AppImage", "linux", "/tmp/.mount_x/usr/bin/tdc", filepath.Join(writable, "TDC.AppImage"), true, ""},
-		{"a package or plain binary", "linux", filepath.Join(writable, "tdc"), "", false, "AppImage"},
-		{"an AppImage nobody may replace", "linux", "/tmp/.mount_x/usr/bin/tdc", filepath.Join(readOnly, "TDC.AppImage"), false, "not writable"},
-		{"a .app bundle", "darwin", filepath.Join(writable, "TDC.app/Contents/MacOS/tdc"), "", true, ""},
-		{"a .app nobody may replace", "darwin", filepath.Join(readOnly, "TDC.app/Contents/MacOS/tdc"), "", false, "not writable"},
-		{"a binary outside a bundle", "darwin", filepath.Join(writable, "tdc"), "", false, ".app bundle"},
-		{"a Windows executable", "windows", filepath.Join(writable, "tdc.exe"), "", true, ""},
-		{"one under Program Files", "windows", filepath.Join(readOnly, "tdc.exe"), "", false, "not writable"},
+		{"an AppImage", "linux", "/tmp/.mount_x/usr/bin/baraza", filepath.Join(writable, "Baraza.AppImage"), true, ""},
+		{"a package or plain binary", "linux", filepath.Join(writable, "baraza"), "", false, "AppImage"},
+		{"an AppImage nobody may replace", "linux", "/tmp/.mount_x/usr/bin/baraza", filepath.Join(readOnly, "Baraza.AppImage"), false, "not writable"},
+		{"a .app bundle", "darwin", filepath.Join(writable, "Baraza.app/Contents/MacOS/baraza"), "", true, ""},
+		{"a .app nobody may replace", "darwin", filepath.Join(readOnly, "Baraza.app/Contents/MacOS/baraza"), "", false, "not writable"},
+		{"a binary outside a bundle", "darwin", filepath.Join(writable, "baraza"), "", false, ".app bundle"},
+		{"a Windows executable", "windows", filepath.Join(writable, "baraza.exe"), "", true, ""},
+		{"one under Program Files", "windows", filepath.Join(readOnly, "baraza.exe"), "", false, "not writable"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ok, why := Eligibility(c.goos, c.exe, c.appImage)
@@ -106,14 +106,14 @@ func release(t *testing.T, key ed25519.PrivateKey, version string, signed, serve
 	})
 	downloads := &atomic.Int32{}
 	mux := http.NewServeMux()
-	mux.HandleFunc("/update-manifest.json", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(manifest) })
+	mux.HandleFunc("/baraza-update-manifest.json", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(manifest) })
 	mux.HandleFunc("/artifact", func(w http.ResponseWriter, _ *http.Request) {
 		downloads.Add(1)
 		_, _ = w.Write(served)
 	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	return server.URL + "/update-manifest.json", downloads
+	return server.URL + "/baraza-update-manifest.json", downloads
 }
 
 func service(t *testing.T, manifest string, publicKey []byte, self bool) *Service {
@@ -143,7 +143,7 @@ func TestAMissingManifestIsAProblem(t *testing.T) {
 	_, public := newKey(t)
 	server := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(server.Close)
-	if state := service(t, server.URL+"/update-manifest.json", public, true).CheckForUpdate(context.Background()); state.Problem == "" {
+	if state := service(t, server.URL+"/baraza-update-manifest.json", public, true).CheckForUpdate(context.Background()); state.Problem == "" {
 		t.Errorf("a missing manifest gave %+v", state)
 	}
 }

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Baraza
+Exec=baraza
+Icon=net.anorebel.baraza
+Categories=Network;InstantMessaging;Chat;
+Comment=Chat, projects, a directory and calls for any community, on a server it runs itself. Each server is a baraza, and barazas connect.
+Terminal=false
+Keywords=chat;messaging;team;community;baraza;
+Version=1.0
+GenericName=Team chat
+StartupNotify=false
+StartupWMClass=net.anorebel.baraza

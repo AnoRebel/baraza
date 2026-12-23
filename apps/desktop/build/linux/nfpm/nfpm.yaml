@@ -3,22 +3,22 @@
 #
 # The lines below are called `modelines`. See `:help modeline`
 
-name: "tdc"
+name: "baraza"
 arch: ${GOARCH}
 platform: "linux"
 version: "0.1.0"
 section: "default"
 priority: "extra"
 maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
-description: "Chat, project tracking, and a directory connecting developers with the people who need them."
-vendor: "Tanzania Developers Community"
+description: "Chat, projects, a directory and calls for any community, on a server it runs itself. Each server is a baraza, and barazas connect."
+vendor: "Baraza"
 homepage: "https://wails.io"
 license: "MIT"
 release: "1"
 
 contents:
-  - src: "./bin/tdc"
-    dst: "/usr/local/bin/tdc"
+  - src: "./bin/baraza"
+    dst: "/usr/local/bin/baraza"
   # Every size a desktop environment looks for, under the application id the
   # .desktop entry names. Installing one large image as though it were 128px —
   # which this did — leaves the launcher scaling a 1024px picture down badly
@@ -26,8 +26,8 @@ contents:
   - src: "./build/linux/icons/hicolor"
     dst: "/usr/share/icons/hicolor"
     type: tree
-  - src: "./build/linux/tdc.desktop"
-    dst: "/usr/share/applications/net.anorebel.tdc.desktop"
+  - src: "./build/linux/baraza.desktop"
+    dst: "/usr/share/applications/net.anorebel.baraza.desktop"
 
 # Default dependencies for the GTK4 + WebKitGTK 6.0 stack (Ubuntu 24.04+ / Debian 13+),
 # with the GStreamer plugins WebKitGTK plays sound and video with.

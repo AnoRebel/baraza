@@ -4,7 +4,7 @@
 
     Icon Composer supplies the ground itself — the fill in icon.json, and the
     glass, shadow and tinting that macOS 26 renders around it — so this layer
-    is only the two bubbles from tdc.svg, in the same positions, with the
+    is only the two bubbles from baraza.svg, in the same positions, with the
     further one at half opacity as it is there. Drawing a ground here would put
     a square of purple under the system's own rounded one.
   -->

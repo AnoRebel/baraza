@@ -5,7 +5,7 @@ sharing from this application, while that person allows it.
 The browser cannot move a pointer or press a key on the machine it runs on;
 this application can, through the operating system. That is the whole reason
 it lives here, and also the reason for caution: input reaches whatever has
-focus, not only TDC. So the rules are kept here, beside the one thing that
+focus, not only Baraza. So the rules are kept here, beside the one thing that
 injects, rather than trusted to the window:
 
   - nothing is applied unless a share of a whole screen is in progress and
