@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "tdc",
+      "name": "baraza",
       "devDependencies": {
         "@eslint/js": "catalog:tooling",
         "@types/node": "^26.6.5",
@@ -20,7 +20,7 @@
     },
     "apps/desktop/frontend": {
       "name": "@baraza/desktop-frontend",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "dependencies": {
         "@baraza/types": "workspace:*",
         "@baraza/ui": "workspace:*",
@@ -45,7 +45,7 @@
     },
     "apps/docs": {
       "name": "@baraza/docs",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "dependencies": {
         "@nuxt/content": "^3.16.2",
         "docus": "^5.15.0",
@@ -59,7 +59,7 @@
     },
     "apps/web": {
       "name": "@baraza/web",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "dependencies": {
         "@baraza/types": "workspace:*",
         "@date-fns/tz": "^1.5.0",
@@ -97,7 +97,7 @@
     },
     "packages/types": {
       "name": "@baraza/types",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "devDependencies": {
         "@eslint/js": "catalog:tooling",
         "eslint": "catalog:tooling",
@@ -109,7 +109,7 @@
     },
     "packages/ui": {
       "name": "@baraza/ui",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "dependencies": {
         "@baraza/types": "workspace:*",
         "@date-fns/tz": "^1.5.0",

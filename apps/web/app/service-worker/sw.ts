@@ -36,6 +36,11 @@ declare const self: ServiceWorkerGlobalScope & {
 precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
 
+// Attachments cached before the rename to Baraza, which nothing reads now.
+self.addEventListener("activate", (event) => {
+  event.waitUntil(caches.delete("tdc-attachments"));
+});
+
 /*
  * What must never be answered from the cache.
  *
