@@ -1,6 +1,6 @@
 ## Purpose
 
-Defines the TDC desktop application for Linux, macOS, and Windows — what it must do beyond the web application to justify existing as a native client, and how it stays behaviourally consistent with the web while doing so.
+Defines the Baraza desktop application for Linux, macOS, and Windows — what it must do beyond the web application to justify existing as a native client, and how it stays behaviourally consistent with the web while doing so.
 
 ## Requirements
 
@@ -129,7 +129,7 @@ An update MUST be verified as authentic before installation, and verification fa
 
 ### Requirement: Connecting to a chosen server
 
-The desktop application SHALL allow the user to enter the address of the TDC server they wish to use, since servers are independently hosted.
+The desktop application SHALL allow the user to enter the address of the Baraza server they wish to use, since servers are independently hosted.
 
 The application MUST NOT be built with a single hard-coded server, and MUST refuse to connect over an unencrypted connection except to a loopback address.
 

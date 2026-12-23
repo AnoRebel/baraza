@@ -56,7 +56,7 @@ function helpStrings(): HelpStrings {
  * "Using it" reads well under a server's own Help menu and oddly here.
  */
 const GROUP_TITLES: Record<GuideGroup, { title: string; icon: string }> = {
-  using: { title: "Using TDC", icon: "i-lucide-messages-square" },
+  using: { title: "Using Baraza", icon: "i-lucide-messages-square" },
   operators: { title: "Operators", icon: "i-lucide-server" },
   developers: { title: "Developers", icon: "i-lucide-code" },
   templates: { title: "Policy templates", icon: "i-lucide-scale" },

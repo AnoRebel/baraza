@@ -1,6 +1,6 @@
 ## Why
 
-A community that meets in TDC still leaves it to talk. A pairing session, a mentorship hour, a chapter's weekly stand-up, a client walking a developer through what they need — each is a link to somebody else's meeting product, with somebody else's account, data and pricing. `calls/voice-video` has been specified since the foundation and is the one capability on the original roadmap with nothing built.
+A community that meets in Baraza still leaves it to talk. A pairing session, a mentorship hour, a chapter's weekly stand-up, a client walking a developer through what they need — each is a link to somebody else's meeting product, with somebody else's account, data and pricing. `calls/voice-video` has been specified since the foundation and is the one capability on the original roadmap with nothing built.
 
 ## What Changes
 

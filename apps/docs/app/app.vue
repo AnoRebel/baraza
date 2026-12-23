@@ -11,7 +11,7 @@ import { readingOrder, sidebar, type SidebarCatalogue } from "~~/lib/sidebar";
 const appConfig = useAppConfig();
 const { seo } = appConfig;
 const site = useSiteConfig();
-const { tdc } = appConfig as unknown as { tdc: SidebarCatalogue };
+const { baraza } = appConfig as unknown as { baraza: SidebarCatalogue };
 
 useDocusShortcuts();
 
@@ -21,7 +21,7 @@ useHead({
 });
 
 useSeoMeta({
-  titleTemplate: "%s · TDC docs",
+  titleTemplate: "%s · Baraza docs",
   title: seo.title,
   description: seo.description,
   ogSiteName: site.name,
@@ -32,7 +32,7 @@ const { data: navigation } = await useAsyncData(
   "navigation_docs",
   () => queryCollectionNavigation("docs"),
   {
-    transform: (pages) => sidebar(pages, tdc),
+    transform: (pages) => sidebar(pages, baraza),
   },
 );
 

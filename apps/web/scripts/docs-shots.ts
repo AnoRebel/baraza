@@ -220,9 +220,9 @@ async function expanded(page: Page) {
 }
 
 export const shots: Shot[] = [
-  /* ----------------------------------------------------------- using-tdc */
+  /* ----------------------------------------------------------- using-baraza */
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "sign-in",
     async take(studio) {
       const page = await open(studio, null, "/signin");
@@ -230,7 +230,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "sessions",
     async take(studio) {
       const page = await open(studio, "neema", "/settings?tab=security");
@@ -238,14 +238,14 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "channel",
     async take(studio) {
       return window(await open(studio, "neema", room(studio, "golang")));
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "channel-settings",
     async take(studio) {
       const page = await open(studio, "neema", room(studio, "general"));
@@ -255,14 +255,14 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "direct-message",
     async take(studio) {
       return window(await open(studio, "neema", `/rooms/${studio.seeded.direct}`));
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "thread",
     async take(studio) {
       const page = await open(studio, "neema", room(studio, "golang"));
@@ -272,7 +272,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "message-menu",
     async take(studio) {
       const page = await open(studio, "neema", room(studio, "general"));
@@ -283,7 +283,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "program-messages",
     async take(studio) {
       const page = await open(studio, "zawadi", room(studio, "nuxt"));
@@ -291,7 +291,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "files",
     async take(studio) {
       const page = await open(studio, "juma", room(studio, "general"));
@@ -306,7 +306,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "status",
     async take(studio) {
       const page = await open(studio, "neema", "/settings?tab=profile");
@@ -314,7 +314,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "privacy",
     async take(studio) {
       const page = await open(studio, "neema", "/settings?tab=privacy");
@@ -322,7 +322,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "location",
     async take(studio) {
       const page = await open(studio, "neema", "/settings?tab=profile");
@@ -330,7 +330,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "notifications",
     async take(studio) {
       const page = await open(studio, "neema", room(studio, "announcements"));
@@ -340,7 +340,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "search",
     async take(studio) {
       const page = await open(studio, "neema", room(studio, "general"));
@@ -354,7 +354,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "call",
     async take(studio) {
       const permissions = ["microphone", "camera"];
@@ -369,7 +369,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "call-presenting",
     async take(studio) {
       const host = await callInGeneral(studio);
@@ -388,7 +388,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "call-recording",
     async take(studio) {
       const host = await callInGeneral(studio);
@@ -399,7 +399,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "call-links",
     async take(studio) {
       const host = await callInGeneral(studio);
@@ -419,7 +419,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "call-guest",
     async take(studio) {
       await callInGeneral(studio);
@@ -436,21 +436,21 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "events",
     async take(studio) {
       return window(await open(studio, "juma", "/events"));
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "events-month",
     async take(studio) {
       return window(await open(studio, "juma", "/events?view=month"));
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "events-week",
     async take(studio) {
       const page = await open(studio, "juma", "/events?view=week");
@@ -464,14 +464,14 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "event",
     async take(studio) {
       return window(await open(studio, "juma", `/events/${studio.seeded.event}`));
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "automatic-replies",
     async take(studio) {
       const page = await open(studio, "rehema", "/settings?tab=profile");
@@ -479,7 +479,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "automatic-reply-mark",
     async take(studio) {
       const page = await open(studio, "rehema", room(studio, "general"));
@@ -490,7 +490,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "translation-settings",
     async take(studio) {
       const page = await open(studio, "juma", "/settings?tab=more");
@@ -498,7 +498,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "translation",
     async take(studio) {
       const page = await open(studio, "juma", room(studio, "general"));
@@ -513,7 +513,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "api-tokens",
     async take(studio) {
       const page = await open(studio, "neema", "/settings?tab=security");
@@ -521,7 +521,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "scheduled",
     async take(studio) {
       const page = await open(studio, "neema", room(studio, "general"));
@@ -534,7 +534,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "upload",
     async take(studio) {
       const page = await open(studio, "zawadi", room(studio, "nuxt"));
@@ -556,7 +556,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "transfer-offer",
     async take(studio) {
       const direct = `/rooms/${studio.seeded.direct}`;
@@ -578,7 +578,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "appearance",
     async take(studio) {
       const page = await open(studio, "neema", "/settings?tab=appearance");
@@ -586,14 +586,14 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "dark",
     async take(studio) {
       return window(await open(studio, "neema", room(studio, "golang"), { dark: true }));
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "picture",
     async take(studio) {
       const page = await open(studio, "neema", "/settings?tab=profile");
@@ -634,7 +634,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "appearance-dialog",
     async take(studio) {
       const page = await open(studio, "neema", room(studio, "golang"));
@@ -651,7 +651,7 @@ export const shots: Shot[] = [
       ["signal", true],
     ] as const
   ).map(([material, dark]): Shot => ({
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: `material-${material}`,
     async take(studio) {
       // Chosen on the account, as a person choosing it would: the server's
@@ -673,7 +673,7 @@ export const shots: Shot[] = [
     },
   })),
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "shortcuts",
     async take(studio) {
       const page = await open(studio, "neema", room(studio, "general"));
@@ -683,7 +683,7 @@ export const shots: Shot[] = [
     },
   },
   {
-    guide: "using-tdc",
+    guide: "using-baraza",
     name: "phone",
     async take(studio) {
       return window(await open(studio, "zawadi", room(studio, "nuxt"), { phone: true }));

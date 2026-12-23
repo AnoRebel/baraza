@@ -1,6 +1,6 @@
 ## Purpose
 
-Defines events — meetups, talks, workshops, office hours and other gatherings — on a TDC server: how they are created and managed, who may see and answer them, how people are reminded of them, how they are hosted in TDC's own calls, and how they move between TDC and the calendars people already use.
+Defines events — meetups, talks, workshops, office hours and other gatherings — on a Baraza server: how they are created and managed, who may see and answer them, how people are reminded of them, how they are hosted in Baraza's own calls, and how they move between Baraza and the calendars people already use.
 
 ## Requirements
 
@@ -149,7 +149,7 @@ Before each occurrence of an event, at the lead times the operator sets, the peo
 
 ### Requirement: Hosting an event in a call
 
-An event MAY be hosted online in TDC. Such an event SHALL have a conversation of its own whose members are its hosts, speakers and the people going or maybe going, and whose call is the event's call: started by a host from the event's page, and joined from there by attendees. It MUST be an ordinary call, with every rule calls have, and a host allowed to make call links MUST be able to make one for guests from outside the server. Nobody may join an event's conversation except by answering the event.
+An event MAY be hosted online in Baraza. Such an event SHALL have a conversation of its own whose members are its hosts, speakers and the people going or maybe going, and whose call is the event's call: started by a host from the event's page, and joined from there by attendees. It MUST be an ordinary call, with every rule calls have, and a host allowed to make call links MUST be able to make one for guests from outside the server. Nobody may join an event's conversation except by answering the event.
 
 #### Scenario: Starting and joining
 

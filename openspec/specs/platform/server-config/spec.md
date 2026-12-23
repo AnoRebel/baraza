@@ -1,6 +1,6 @@
 ## Purpose
 
-Defines what an operator can configure about their own TDC server — limits, language, branding, registration policy, and which capabilities exist at all — so that independently hosted servers can serve different communities on their own terms.
+Defines what an operator can configure about their own Baraza server — limits, language, branding, registration policy, and which capabilities exist at all — so that independently hosted servers can serve different communities on their own terms.
 
 ## Requirements
 

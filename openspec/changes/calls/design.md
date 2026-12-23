@@ -25,7 +25,7 @@ The forwarding unit is Pion inside the server process: each participant has one 
 - **One node holds a call.** The node whose join moved the call records itself in `calls.forwarding_node`. Signals from participants on other nodes are authorised where they arrive and whispered over the broker's private path addressed to the call id; the holding node's `Holds` claims them. Media goes directly to the holding node's public address and port, so each node that may forward needs its own port open and `calls.sfu_public_ips`. A whisper nobody acknowledges means the node is gone: the arriving node claims the call (compare-and-set on the node) and participants reconnect (their connection fails, they reset and offer again).
 - **Departures stop at once.** Every call state change tells the unit who is present; anybody absent is disconnected, so a withdrawn permission or a removal stops media immediately, not at an ICE timeout.
 
-*Why built in rather than LiveKit or another service?* One binary is the deployment the rest of TDC assumes, and a community's calls are small. A separate SFU stays possible later behind the same signalling.
+*Why built in rather than LiveKit or another service?* One binary is the deployment the rest of Baraza assumes, and a community's calls are small. A separate SFU stays possible later behind the same signalling.
 
 ### Calls across servers
 

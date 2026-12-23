@@ -1,7 +1,8 @@
-# Contributing to TDC
+# Contributing to Baraza
 
-Thank you for wanting to work on this. TDC is built for the Tanzania Developers
-Community, and it is better for every person who improves it.
+Thank you for wanting to work on this. Baraza is a platform any community can
+run for itself, started for the Tanzania Developers Community (TDC), and it is
+better for every person who improves it.
 
 ## How decisions get made
 
@@ -23,8 +24,8 @@ In practice this means:
 
 ## If your need is not this project's need
 
-Not every good idea belongs in TDC. This is a platform for one community, with
-a deliberately small dependency tree and a bias towards what a self-hoster can
+Not every good idea belongs in Baraza. It is a platform communities run for
+themselves, with a deliberately small dependency tree and a bias towards what a self-hoster can
 run for nothing — and a change that serves your situation may make it worse for
 that goal.
 
@@ -37,7 +38,7 @@ need not contribute anything back.
 
 Two things the licence asks that are easy to miss. It grants you a patent
 licence from every contributor, and that grant terminates if you bring patent
-litigation over this software. And it gives you no right to the TDC name or
+litigation over this software. And it gives you no right to the Baraza name or
 marks: call your fork something else, so that nobody mistakes it for this
 project or expects support here for it.
 
@@ -142,7 +143,7 @@ unless you would rather it were not.
 
 ## Licence
 
-TDC is licensed under Apache-2.0; the full text is in [`LICENSE`](LICENSE).
+Baraza is licensed under Apache-2.0; the full text is in [`LICENSE`](LICENSE).
 
 By opening a pull request you are, in the licence's own terms, deliberately
 submitting your work for inclusion — which licenses it under the same terms and

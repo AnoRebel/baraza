@@ -1,6 +1,6 @@
 ## Purpose
 
-Defines how an administrator keeps a TDC server safe and running from the interface: taking and restoring backups of all or part of it, the maintenance mode a restore runs under, and reloading or restarting the server process — each permission-gated, audited, and safe on a server whose nodes share one database.
+Defines how an administrator keeps a Baraza server safe and running from the interface: taking and restoring backups of all or part of it, the maintenance mode a restore runs under, and reloading or restarting the server process — each permission-gated, audited, and safe on a server whose nodes share one database.
 
 ## Requirements
 
@@ -50,7 +50,7 @@ Every archive SHALL be encrypted with a passphrase the administrator supplies, o
 - **WHEN** an archive is opened with a wrong passphrase
 - **THEN** nothing in it can be read and the error says the passphrase is wrong
 
-#### Scenario: Readable without TDC
+#### Scenario: Readable without Baraza
 
 - **WHEN** an operator runs the standard `age -d` on an archive with its passphrase
 - **THEN** the result is the documented tar stream

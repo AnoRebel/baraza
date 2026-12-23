@@ -1,6 +1,6 @@
 ## Purpose
 
-Defines how a person proves who they are to a TDC server, covering email and password, OAuth2 providers, and passkeys, together with the session, recovery, and account-security guarantees that protect those identities.
+Defines how a person proves who they are to a Baraza server, covering email and password, OAuth2 providers, and passkeys, together with the session, recovery, and account-security guarantees that protect those identities.
 
 ## Requirements
 

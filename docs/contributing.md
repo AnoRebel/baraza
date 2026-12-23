@@ -1,11 +1,12 @@
-# Contributing to TDC
+# Contributing to Baraza
 
 This is the long version. [`CONTRIBUTING.md`](../CONTRIBUTING.md) at the root
 covers the same ground more briefly; where the two differ, this document is the
 one that has been checked against the repository.
 
-TDC is built for the Tanzania Developers Community, and it is better for every
-person who improves it. What follows is what a contribution has to satisfy and,
+Baraza is a platform any community can run for itself. It was started for the
+Tanzania Developers Community (TDC), and it is better for every person who
+improves it. What follows is what a contribution has to satisfy and,
 more usefully, why each rule exists — a rule whose reason is known can be
 applied sensibly to a case nobody anticipated.
 
@@ -74,7 +75,7 @@ Name a branch for what it does — `fix/attachment-download-headers`,
 
 ## Licensing, and the code you may not bring with you
 
-TDC is licensed under Apache-2.0. The full text is in [`LICENSE`](../LICENSE).
+Baraza is licensed under Apache-2.0. The full text is in [`LICENSE`](../LICENSE).
 
 By opening a pull request you are, in the licence's own words, deliberately
 submitting your work for inclusion — which licenses it under those same terms
@@ -88,7 +89,7 @@ code you write, to code you adapt, and to any dependency you add.
 
 Do not import, copy, adapt or vendor code licensed under the GPL or the AGPL
 into this repository. This holds for any source, and it holds specifically for
-other TDC repositories: some of the community's earlier work is GPL-licensed,
+other Tanzania Developers Community (TDC) repositories: some of the community's earlier work is GPL-licensed,
 and the fact that it is the same community's code changes nothing about what its
 licence requires.
 
@@ -209,7 +210,13 @@ note that the port is 55433. Tests that need an object store or a link-preview
 target skip themselves when those are absent, so a missing optional service does
 not block you.
 
-Tool versions are pinned in [`mise.toml`](../mise.toml) — Go 1.27.4, Bun 1.4.4,
+The compose project is named `baraza`, and its volumes with it. A checkout from
+before the rename left `tdc_database` and `tdc_attachments` behind; the new
+stack does not use them, so the first start shows an empty database. Remove
+them when nothing in them is wanted any more:
+`docker volume rm tdc_database tdc_attachments`.
+
+Tool versions are pinned in [`mise.toml`](../mise.toml) — Go 1.27.5, Bun 1.5.0,
 and the `sqlc`, `air`, `golangci-lint` and `task` versions that go with them.
 `mise install` after cloning gets the same toolchain everybody else has.
 Continuous integration deliberately differs on one point: it takes the latest
@@ -256,16 +263,16 @@ They need three things set up, in this order:
 ```sh
 # 1. A database of their own, so seeding is repeatable.
 docker compose up -d database
-docker exec tdc-database-1 psql -U tdc -d postgres -c "CREATE DATABASE tdc_e2e;"
+docker exec baraza-database-1 psql -U baraza -d postgres -c "CREATE DATABASE baraza_e2e;"
 
 # 2. The application, built to call the server it is served from.
 NUXT_PUBLIC_API_BASE="" bun run --cwd apps/web generate
 
 # 3. The server, serving that build.
-cd server && go build -o /tmp/tdc-server ./cmd/tdc-server
-TDC_DATABASE_URL="postgres://tdc:tdc@127.0.0.1:55433/tdc_e2e?sslmode=disable" \
-TDC_SERVER_WEB_ROOT="$PWD/../apps/web/.output/public" \
-TDC_SERVER_ADDRESS="127.0.0.1:8099" /tmp/tdc-server
+cd server && go build -o /tmp/baraza-server ./cmd/baraza-server
+BARAZA_DATABASE_URL="postgres://baraza:baraza@127.0.0.1:55433/baraza_e2e?sslmode=disable" \
+BARAZA_SERVER_WEB_ROOT="$PWD/../apps/web/.output/public" \
+BARAZA_SERVER_ADDRESS="127.0.0.1:8099" /tmp/baraza-server
 ```
 
 `NUXT_PUBLIC_API_BASE=""` is the one that catches people. Without it the build
@@ -337,7 +344,7 @@ the difference between a demonstration and a performance.
 
 ## Words people read
 
-Every sentence the interface shows goes through the translation layer. TDC is
+Every sentence the interface shows goes through the translation layer. Baraza is
 built for a community that speaks Kiswahili, and a string written straight into
 a component is one no translation can reach.
 
@@ -376,8 +383,8 @@ reports rather than fails — the number going down is the point.
 ## The documentation site
 
 The guides in `docs/` are published as a site as well as shown in the
-application's help centre: [tdc.anorebel.net](https://tdc.anorebel.net) for
-`main`, `tdc-beta.anorebel.net` for `beta` and `tdc-dev.anorebel.net` for
+application's help centre: [baraza.anorebel.net](https://baraza.anorebel.net) for
+`main`, `baraza-beta.anorebel.net` for `beta` and `baraza-dev.anorebel.net` for
 `dev`, with a switcher in the header to move between them. The site is
 `apps/docs`, built with Docus, and it reads `docs/` directly — there is no
 copy, so a guide is edited in one place whichever way it is edited.
@@ -417,13 +424,13 @@ branch with `apps/docs/Dockerfile` and the repository root as build context,
 and each told which branch it is with the build argument `DOCS_VERSION`. The
 container listens on port 3000 and is configured at runtime:
 
-| Variable                                                 | What it is                                                                                                                                         |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NUXT_PUBLIC_DOCS_VERSIONS`                              | Where each version lives, as JSON: `[{"version":"main","label":"Stable","url":"https://tdc.anorebel.net"}, …]`. Defaults to the three hosts above. |
-| `STUDIO_GITHUB_CLIENT_ID`, `STUDIO_GITHUB_CLIENT_SECRET` | A GitHub OAuth app for this deployment. Leave both unset and Studio is off.                                                                        |
-| `NUXT_STUDIO_AUTH_SESSION_SECRET`                        | At least 32 random characters (`openssl rand -hex 32`). Required when Studio is on; the server refuses to start without it.                        |
-| `STUDIO_GITHUB_MODERATORS`                               | Optional: the GitHub email addresses allowed to sign in, comma-separated.                                                                          |
-| `NUXT_UMAMI_SITE_ID`, `NUXT_RYBBIT_SITE_ID`              | Optional: this deployment's site ids on umami.anorebel.net and rybbit.anorebel.net. Each analytics script is added only when its id is set.        |
+| Variable                                                 | What it is                                                                                                                                            |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NUXT_PUBLIC_DOCS_VERSIONS`                              | Where each version lives, as JSON: `[{"version":"main","label":"Stable","url":"https://baraza.anorebel.net"}, …]`. Defaults to the three hosts above. |
+| `STUDIO_GITHUB_CLIENT_ID`, `STUDIO_GITHUB_CLIENT_SECRET` | A GitHub OAuth app for this deployment. Leave both unset and Studio is off.                                                                           |
+| `NUXT_STUDIO_AUTH_SESSION_SECRET`                        | At least 32 random characters (`openssl rand -hex 32`). Required when Studio is on; the server refuses to start without it.                           |
+| `STUDIO_GITHUB_MODERATORS`                               | Optional: the GitHub email addresses allowed to sign in, comma-separated.                                                                             |
+| `NUXT_UMAMI_SITE_ID`, `NUXT_RYBBIT_SITE_ID`              | Optional: this deployment's site ids on umami.anorebel.net and rybbit.anorebel.net. Each analytics script is added only when its id is set.           |
 
 Each GitHub OAuth app's callback URL is the deployment's address followed by
 `/__nuxt_studio/auth/github`. Studio asks for the `public_repo` scope: the
@@ -438,7 +445,7 @@ Every site has a sitemap at `/sitemap.xml`. A page's description is the guide's
 first paragraph, and a shared link shows one static picture, `apps/docs/public/og.png`:
 the layer's per-page pictures are drawn only when prerendering, which this site
 does not do. The icons in `apps/docs/public` are the application's mark,
-`apps/desktop/build/icons/tdc.svg`; make them again from it if it changes.
+`apps/desktop/build/icons/baraza.svg`; make them again from it if it changes.
 
 ## Screenshots in the guides
 
@@ -451,7 +458,7 @@ bun run --cwd apps/web docs:screenshots
 ```
 
 It builds the server and the application, starts the server on an empty
-database of its own (`tdc_docs_screenshots`), fills it with a made-up developer
+database of its own (`baraza_docs_screenshots`), fills it with a made-up developer
 community — people, channels and conversations, a project with issues, directory
 profiles, a webhook and a bot — and photographs each screen a guide describes,
 in a light theme at 1280 × 800 (390 × 844 for the phone). A second server, on a
@@ -471,7 +478,7 @@ committing.
 - `--serve` seeds and then leaves the server running to look around in, until
   Ctrl-C; `--attach`, from a second terminal, photographs that server without
   seeding again — the quick loop while working on one picture.
-- `TDC_DOCS_POSTGRES` names another Postgres server, `TDC_DOCS_PORT` another
+- `BARAZA_DOCS_POSTGRES` names another Postgres server, `BARAZA_DOCS_PORT` another
   port (8131, the one after it for webhooks and translation, and the one after
   that for the second server).
 
@@ -516,8 +523,8 @@ it, what was tried and rejected.
 
 ## If your need is not this project's need
 
-Not every good idea belongs here. TDC serves one community, keeps a deliberately
-small dependency tree, and is biased throughout towards what somebody can
+Not every good idea belongs here. Baraza is for communities that run it
+themselves, keeps a deliberately small dependency tree, and is biased throughout towards what somebody can
 self-host for nothing. A change that serves your situation may make it worse
 against those goals, and it can be turned down on that basis without being a bad
 idea.
@@ -529,7 +536,7 @@ run, modify and distribute it, commercially or not, and you owe nothing back.
 
 Two things in the licence are easy to miss. It grants you a patent licence from
 every contributor, and that grant terminates if you bring patent litigation over
-this software. And it gives you no right to the TDC name or marks — call your
+this software. And it gives you no right to the Baraza name or marks — call your
 fork something else, so that nobody mistakes it for this project or comes here
 expecting support for it.
 

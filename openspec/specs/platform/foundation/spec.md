@@ -1,18 +1,18 @@
 ## Purpose
 
-Defines the repository, build, release, packaging, configuration and documentation guarantees that every other TDC capability depends on, so that any person can obtain, verify, run, and contribute to a TDC server without paid tooling or undocumented steps.
+Defines the repository, build, release, packaging, configuration and documentation guarantees that every other Baraza capability depends on, so that any person can obtain, verify, run, and contribute to a Baraza server without paid tooling or undocumented steps.
 
 ## Requirements
 
 ### Requirement: Zero-cost self-hosting
 
-Running a complete TDC server SHALL NOT require any paid licence, paid subscription, or third-party API key. Every dependency required to start a server and use its core features MUST be free, open-source, and self-hostable.
+Running a complete Baraza server SHALL NOT require any paid licence, paid subscription, or third-party API key. Every dependency required to start a server and use its core features MUST be free, open-source, and self-hostable.
 
 Features that cannot function without an external paid or key-bearing service MUST be optional, disabled by default, and individually toggleable. Such a feature MUST be documented with the key it requires, the cost model of the provider, and either a free or self-hostable alternative or an explicit statement that the feature is unavailable without it.
 
 #### Scenario: Default deployment requires no keys
 
-- **WHEN** an operator starts a TDC server using only the documented defaults and a Postgres connection string
+- **WHEN** an operator starts a Baraza server using only the documented defaults and a Postgres connection string
 - **THEN** the server starts successfully and all core capabilities (authentication, channels, messaging, attachments, notifications, moderation, audit) are usable
 - **AND** no configuration value naming an external paid service is required
 
@@ -31,7 +31,7 @@ Features that cannot function without an external paid or key-bearing service MU
 
 The project SHALL be licensed under Apache-2.0, with the licence text at the repository root and per-file attribution as required by the project's contribution rules.
 
-Because TDC's other repositories use GPL-3.0, the project MUST NOT incorporate code from those repositories or any other copyleft source without explicit relicensing by the copyright holder.
+Because other Tanzania Developers Community (TDC) repositories use GPL-3.0, the project MUST NOT incorporate code from those repositories or any other copyleft source without explicit relicensing by the copyright holder.
 
 #### Scenario: Licence is discoverable
 
@@ -120,7 +120,7 @@ The Compose definition MUST run without editing for local evaluation, and MUST d
 #### Scenario: Compose brings up a usable server
 
 - **WHEN** an operator runs the provided Compose definition on a machine with a container runtime
-- **THEN** a TDC server and its database start
+- **THEN** a Baraza server and its database start
 - **AND** the operator can complete first-run setup and sign in through the web application
 
 #### Scenario: Production-unsafe defaults are flagged
@@ -175,8 +175,8 @@ Documentation MUST be updated in the same change that alters the behaviour it de
 
 #### Scenario: Hosting guide is sufficient to deploy
 
-- **WHEN** an operator with general Linux administration experience and no prior TDC knowledge follows the hosting guide
-- **THEN** they can deploy, secure with TLS, back up, and upgrade a TDC server without consulting the source code
+- **WHEN** an operator with general Linux administration experience and no prior Baraza knowledge follows the hosting guide
+- **THEN** they can deploy, secure with TLS, back up, and upgrade a Baraza server without consulting the source code
 
 ### Requirement: Upgrades and data safety
 
@@ -201,7 +201,7 @@ Upgrading across one or more intermediate releases MUST be supported without man
 
 ### Requirement: Resource efficiency
 
-A TDC server serving a small community SHALL run within resources an operator can obtain cheaply. An idle single-server deployment supporting up to 50 active users SHOULD operate within 1 GB of RAM for the server process, excluding the database.
+A Baraza server serving a small community SHALL run within resources an operator can obtain cheaply. An idle single-server deployment supporting up to 50 active users SHOULD operate within 1 GB of RAM for the server process, excluding the database.
 
 This figure is a design target rather than an absolute limit: where meeting it would require sacrificing correctness, security, or maintainability, the better-engineered choice SHALL be taken and its cost recorded. Resource use MUST be measured in continuous integration and reported on every change, and exceeding the target MUST be surfaced and justified rather than passing unnoticed.
 

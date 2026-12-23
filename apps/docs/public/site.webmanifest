@@ -1,7 +1,7 @@
 {
-  "name": "TDC documentation",
-  "short_name": "TDC docs",
-  "description": "Using, hosting and building on TDC, the self-hostable platform of the Tanzania Developers Community.",
+  "name": "Baraza documentation",
+  "short_name": "Baraza docs",
+  "description": "Using, hosting and building on Baraza: chat, projects, a directory and calls for any community, on a server it runs itself.",
   "lang": "en",
   "start_url": "/",
   "scope": "/",

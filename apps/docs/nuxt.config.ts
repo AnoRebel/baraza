@@ -22,9 +22,9 @@ const [owner = "AnoRebel", repo = "baraza"] = (
 
 /** Where each version is published. NUXT_PUBLIC_DOCS_VERSIONS replaces it at runtime, as JSON. */
 const versions = [
-  { version: "main", label: "Stable", url: "https://tdc.anorebel.net" },
-  { version: "beta", label: "Beta", url: "https://tdc-beta.anorebel.net" },
-  { version: "dev", label: "Development", url: "https://tdc-dev.anorebel.net" },
+  { version: "main", label: "Stable", url: "https://baraza.anorebel.net" },
+  { version: "beta", label: "Beta", url: "https://baraza-beta.anorebel.net" },
+  { version: "dev", label: "Development", url: "https://baraza-dev.anorebel.net" },
 ];
 
 const catalogue = siteCatalogue();
@@ -39,7 +39,7 @@ export default defineNuxtConfig({
   experimental: { viewTransition: true },
 
   site: {
-    name: "TDC",
+    name: "Baraza",
     url: versions.find((entry) => entry.version === version)?.url,
     /*
      * Only the stable site is for search engines. The beta and development
@@ -53,7 +53,7 @@ export default defineNuxtConfig({
   app: {
     head: {
       /*
-       * The application's mark (apps/desktop/build/icons/tdc.svg), as files in
+       * The application's mark (apps/desktop/build/icons/baraza.svg), as files in
        * public/: an SVG for browsers that take one, an .ico for those that do
        * not, and a touch icon on a full-bleed ground because iOS rounds it.
        */
@@ -83,7 +83,7 @@ export default defineNuxtConfig({
   },
 
   appConfig: {
-    tdc: catalogue,
+    baraza: catalogue,
   },
 
   runtimeConfig: {
@@ -107,7 +107,7 @@ export default defineNuxtConfig({
     build: {
       markdown: {
         remarkPlugins: {
-          "tdc-guide-links": { instance: remarkGuideLinks, options: { branch: version } },
+          "baraza-guide-links": { instance: remarkGuideLinks, options: { branch: version } },
         },
       },
     },

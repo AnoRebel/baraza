@@ -1,18 +1,24 @@
-# TDC documentation
+# Baraza documentation
+
+Baraza is chat, projects, a directory and calls for any community, on a server
+it runs itself. Each server is a _baraza_, the place a community meets, and
+barazas connect.
 
 These files are also the application's help centre. Both clients show them under
 **Help** — the question mark beside settings, or "Help" in the command palette —
 read from this directory when the application is built, with links between
 guides kept inside the application. There is no second copy: editing a guide
 here is editing what the help centre shows. A translation goes beside the
-original as `docs/<locale>/<name>.md` (for example `docs/sw/using-tdc.md`), and
+original as `docs/<locale>/<name>.md` (for example `docs/sw/using-baraza.md`), and
 until one exists a reader in that language is told the guide is in English.
 Which files appear, and under which heading, is listed in
 `packages/ui/app/lib/guides.ts`.
 
 They are also published, for every branch, at
-[tdc.anorebel.net](https://tdc.anorebel.net) (`main`), with `beta.` and `dev.`
-in front of it for the other two and a switcher between them. That site reads
+[baraza.anorebel.net](https://baraza.anorebel.net) (`main`),
+[baraza-beta.anorebel.net](https://baraza-beta.anorebel.net) (`beta`) and
+[baraza-dev.anorebel.net](https://baraza-dev.anorebel.net) (`dev`), with a
+switcher between them. That site reads
 this directory too, and editing a page there — on GitHub, or in place with
 Studio — commits to the branch of the version being read.
 [Contributing](contributing.md#the-documentation-site) says how it is built,
@@ -23,7 +29,7 @@ routes (`GET /api/description`, and as OpenAPI at `GET /api/openapi.json`), and 
 and terms where [Hosting](hosting.md#your-privacy-policy-and-terms) says how to
 set them.
 
-- **[Using TDC](using-tdc.md)** — what the application does, for the people who
+- **[Using Baraza](using-baraza.md)** — what the application does, for the people who
   use it.
 - **[Projects and issues](projects.md)** — tracking the work a conversation
   agrees: projects, states, issues and their history, who may do what, and the

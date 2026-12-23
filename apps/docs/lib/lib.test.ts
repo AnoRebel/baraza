@@ -131,13 +131,13 @@ describe("the links at the foot of a guide", () => {
       { id: "operators", title: "Operators", icon: "" },
     ],
     guides: [
-      { slug: "using-tdc", group: "using", title: "Using TDC", description: "Start here" },
+      { slug: "using-baraza", group: "using", title: "Using Baraza", description: "Start here" },
       { slug: "directory", group: "using", title: "The directory", description: "" },
       { slug: "hosting", group: "operators", title: "Hosting", description: "" },
     ],
   };
   // Nuxt Content's own order: by file name.
-  const pages = ["/directory", "/extra", "/hosting", "/using-tdc"].map((path) => ({
+  const pages = ["/directory", "/extra", "/hosting", "/using-baraza"].map((path) => ({
     path,
     title: path,
   }));
@@ -146,23 +146,23 @@ describe("the links at the foot of a guide", () => {
 
   it("follow the sidebar, not the file names", () => {
     expect(readingOrder(groups).map((page) => page.path)).toEqual([
-      "/using-tdc",
+      "/using-baraza",
       "/directory",
       "/hosting",
       "/extra",
     ]);
-    expect(paths("/directory")).toEqual(["/using-tdc", "/hosting"]);
+    expect(paths("/directory")).toEqual(["/using-baraza", "/hosting"]);
   });
 
   it("cross into the next group, and stop at either end", () => {
     expect(paths("/hosting")).toEqual(["/directory", "/extra"]);
-    expect(paths("/using-tdc")).toEqual([null, "/directory"]);
+    expect(paths("/using-baraza")).toEqual([null, "/directory"]);
     expect(paths("/extra")).toEqual(["/hosting", null]);
   });
 
   it("use the help centre's names", () => {
     expect(surround(groups, "/directory")[0]).toMatchObject({
-      title: "Using TDC",
+      title: "Using Baraza",
       description: "Start here",
     });
   });

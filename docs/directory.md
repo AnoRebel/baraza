@@ -1,8 +1,9 @@
 # The directory
 
-The directory is where somebody on a TDC server can choose to be found by people
-who do not already know them — a client looking for a developer, a developer
-looking for a company — and where the two can agree on work.
+The directory is where somebody on a _baraza_, the server their community runs,
+can choose to be found by people who do not already know them — a client looking
+for a developer, a developer looking for a company — and where the two can agree
+on work.
 
 It is **off unless the operator turns it on**, and **nobody is in it unless they
 put themselves there**. An account with no directory profile is a complete
@@ -10,13 +11,13 @@ account: chat, channels, direct messages and everything else work exactly as
 they do without it, and nobody can find you through the directory.
 
 This document describes what the directory does and why it behaves as it does.
-[Using TDC](using-tdc.md#the-directory) has the short version for people using
+[Using Baraza](using-baraza.md#the-directory) has the short version for people using
 it, [Hosting](hosting.md#the-directory) covers switching it on, and the
 [privacy policy](privacy-policy.md#your-directory-profile) lists what it stores.
 
 ## Why it is a separate decision
 
-Everything else on a TDC server discloses things to people you already share a
+Everything else on a baraza discloses things to people you already share a
 conversation with, and the server leans towards restraint there: a member list
 shows your name and address, and whether you are online, your status and when
 you were last seen are yours to withhold. Member search returns only a name and
@@ -42,7 +43,7 @@ A profile can say:
 - your **experience**;
 - your **location** — which is your account's, set under Settings → Profile → Location
   and shown here rather than kept separately (see
-  [Where you are](using-tdc.md#where-you-are));
+  [Where you are](using-baraza.md#where-you-are));
 - an **about** section;
 - **portfolio links** — up to twenty, each a title, a web link and an optional
   description. Links rather than uploads: your work already lives somewhere, and
@@ -148,13 +149,13 @@ touched — this is leaving the directory, not the server.
 ### Taking it with you
 
 **Export** gives you your whole profile as a JSON file, in the documented format
-`tdc.directory.profile/1`:
+`baraza.directory.profile/1`:
 
 ```json
 {
-  "format": "tdc.directory.profile/1",
+  "format": "baraza.directory.profile/1",
   "exportedAt": "2026-09-23T09:00:00Z",
-  "server": "https://tdc.example",
+  "server": "https://baraza.example",
   "username": "amina",
   "displayName": "Amina",
   "profile": {
@@ -447,7 +448,7 @@ same document, apart from when it was exported:
 
 | Field                | What it holds                                                                                             |
 | -------------------- | --------------------------------------------------------------------------------------------------------- |
-| `format`             | `tdc.directory.agreement/1`                                                                               |
+| `format`             | `baraza.directory.agreement/1`                                                                            |
 | `exportedAt`         | when this copy was made                                                                                   |
 | `server`             | the server's address                                                                                      |
 | `disclosure`         | the statement above                                                                                       |
@@ -617,7 +618,7 @@ same as being able to review who acted. Whoever holds it reads the log under
 **Audit** in the web client, or narrows it to one kind of decision over the API:
 
 ```sh
-curl "https://tdc.example/api/admin/audit?action=directory.verification.revoked" \
+curl "https://baraza.example/api/admin/audit?action=directory.verification.revoked" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -664,11 +665,11 @@ deliberate decision, not something the protocol backs into.
 | `POST /api/directory/engagements/:id/start`                          | start the agreed work                                                                                                                              |
 | `POST /api/directory/engagements/:id/complete`                       | say the work is complete, with an optional `note`                                                                                                  |
 | `POST /api/directory/engagements/:id/confirm-completion`             | confirm the other party's completion                                                                                                               |
-| `GET /api/directory/engagements/:id/agreement/export`                | the agreement as `tdc.directory.agreement/1`                                                                                                       |
+| `GET /api/directory/engagements/:id/agreement/export`                | the agreement as `baraza.directory.agreement/1`                                                                                                    |
 | `POST /api/directory/engagements/:id/revisions`                      | propose a revision of the agreement in force: `reason`, and the terms as for a proposal                                                            |
 | `POST /api/directory/engagements/:id/revisions/:number/withdraw`     | withdraw a revision you opened, with an optional `reason`                                                                                          |
 | `DELETE /api/directory/me`                                           | delete your profile, keeping your account                                                                                                          |
-| `GET /api/directory/me/export`                                       | your profile as `tdc.directory.profile/1`                                                                                                          |
+| `GET /api/directory/me/export`                                       | your profile as `baraza.directory.profile/1`                                                                                                       |
 | `GET /api/directory/profiles/:username`                              | a profile as you may see it; signing in is optional                                                                                                |
 | `GET /api/directory/me/companies`                                    | your companies, and invitations you have not answered                                                                                              |
 | `POST /api/directory/me/companies/:slug/accept`                      | accept a company's invitation                                                                                                                      |

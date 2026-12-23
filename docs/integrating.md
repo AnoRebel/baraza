@@ -1,9 +1,12 @@
-# Integrating with a TDC server
+# Integrating with a Baraza server
 
-This describes the HTTP API a program can use to read and write a TDC server:
+This describes the HTTP API a program can use to read and write a Baraza server:
 how to authenticate, what the shapes look like, and where the edges are. It is
 written for somebody building a bot, a bridge, a script or another client, not
 for somebody reading the source.
+
+People call a Baraza server a _baraza_: the place one community runs for itself.
+This guide says "server", because a program talks to one server at a time.
 
 Every example below runs against a server started with `docker compose up -d`,
 reachable on `http://localhost:8080`. Substitute your own address and, if the
@@ -35,7 +38,7 @@ with no credential cannot read it.
 `/api/version` answers the identity of the build:
 
 ```json
-{ "version": "0.1.0", "protocolVersion": "tdc/1", "apiVersion": "1" }
+{ "version": "0.1.0", "protocolVersion": "baraza/1", "apiVersion": "1" }
 ```
 
 `commit` and `buildTime` appear too when the binary was built by the release
@@ -49,15 +52,15 @@ what the server is called, what it can do, and what it wants clients to do:
 
 ```json
 {
-  "name": "TDC",
-  "description": "A Tanzania Developers Community server",
+  "name": "Tanzania Developers Community",
+  "description": "Where Tanzania's developers meet",
   "canonicalAddress": "localhost:8080",
   "version": "0.1.0",
-  "protocolVersions": ["tdc/1"],
+  "protocolVersions": ["baraza/1"],
   "capabilities": ["attachments", "invitations", "public-directory", "scheduled-messages"],
   "defaultLanguage": "en",
   "obscureSensitiveMedia": true,
-  "branding": { "name": "TDC", "initials": "TDC" }
+  "branding": { "name": "Tanzania Developers Community", "initials": "TDC" }
 }
 ```
 
@@ -103,7 +106,7 @@ curl -X POST http://localhost:8080/api/auth/signin \
 }
 ```
 
-The response also sets the `tdc_session` cookie, which is what the web client
+The response also sets the `baraza_session` cookie, which is what the web client
 uses. For an integration, take `token` from the body and send it on every
 subsequent request:
 
@@ -126,7 +129,7 @@ incorrect"}` — the same message whether or not the account exists.
 A program should not be holding somebody's password. Issue it a token instead.
 The simplest way is the screen for it — Settings → _API tokens_ in either
 client, which names the token, sets its lifetime, lists what it may do and
-shows the secret once (see [Using TDC](using-tdc.md#api-tokens)). The same,
+shows the secret once (see [Using Baraza](using-baraza.md#api-tokens)). The same,
 from a program signed in as you:
 
 ```sh
@@ -142,19 +145,19 @@ curl -X POST http://localhost:8080/api/me/tokens \
   "label": "deploy bot",
   "scope": ["channel.post", "attachment.upload"],
   "created": "2026-09-21T10:00:00Z",
-  "token": "tdc_…"
+  "token": "baraza_…"
 }
 ```
 
 **`token` is shown once.** It is stored hashed and nobody can recover it, not
 even the person who made it — a lost one is replaced rather than found. It
-starts `tdc_` so a secret scanner can recognise it as a credential rather than
+starts `baraza_` so a secret scanner can recognise it as a credential rather than
 as an anonymous string.
 
 Use it exactly like a session token, in the same header, on every route:
 
 ```sh
-curl http://localhost:8080/api/rooms -H "Authorization: Bearer tdc_…"
+curl http://localhost:8080/api/rooms -H "Authorization: Bearer baraza_…"
 ```
 
 **A token does what its scope names and what its account still holds**, and
@@ -302,7 +305,7 @@ signing in — until somebody else takes them.
 ## Versions
 
 The API is served under `/api/v1/…`, and under `/api/…` as well. Every
-response from either carries a `TDC-API-Version` header naming the version that
+response from either carries a `Baraza-API-Version` header naming the version that
 answered.
 
 - **Pin `/api/v1`** in anything you build. When a release changes something a
@@ -324,14 +327,14 @@ somebody wrote down. Neither needs a credential.
 
 **`GET /api/openapi.json`** is an OpenAPI 3.1 document: every path under
 `/api/v1`, its parameters, what a caller must carry and which permission it
-needs (as `x-tdc-permission`), and the request and response bodies. The bodies
+needs (as `x-baraza-permission`), and the request and response bodies. The bodies
 are the Go types the handlers actually bind and write, found by reading the
 handlers, so a schema cannot claim a shape the server does not use. Generate a
 client from it:
 
 ```sh
-curl -o tdc-openapi.json https://your-server/api/openapi.json
-npx openapi-typescript tdc-openapi.json -o tdc-api.d.ts
+curl -o baraza-openapi.json https://your-server/api/openapi.json
+npx openapi-typescript baraza-openapi.json -o baraza-api.d.ts
 ```
 
 Two things it is honest about:
@@ -891,7 +894,7 @@ knowing where a file is stored grants nothing on its own.
 
 A single request needs a reverse proxy that accepts a body as large as the file
 and a connection that stays up for as long as it takes. For anything large, send
-it in pieces instead — this is what both TDC clients do for every file:
+it in pieces instead — this is what both Baraza clients do for every file:
 
 ```sh
 # 1. Declare it. Every limit is checked here, before a byte is sent:
@@ -1059,7 +1062,7 @@ might.
 One WebSocket at `/api/live` carries messages, presence, typing and read state
 while a client is connected.
 
-It authenticates exactly like every other route: the `tdc_session` cookie, or an
+It authenticates exactly like every other route: the `baraza_session` cookie, or an
 `Authorization: Bearer` header. There is no token query parameter. A browser
 cannot set headers on a WebSocket handshake and so relies on the cookie; a
 non-browser client can send the header, which is what the desktop client does.
@@ -1174,14 +1177,14 @@ delivery played back.
 
 Every delivery is a `POST` with a JSON body and these headers:
 
-| Header               | What it is                                                          |
-| -------------------- | ------------------------------------------------------------------- |
-| `TDC-Delivery`       | The delivery's identifier — the same across retries of one delivery |
-| `TDC-Event`          | What kind of delivery it is, e.g. `message.sent` or `delivery.test` |
-| `Content-Digest`     | `sha-256=:<base64>:`, the SHA-256 of the body (RFC 9530)            |
-| `Signature-Input`    | `tdc=("content-digest" "tdc-delivery");created=…;keyid="…";alg=…`   |
-| `Signature`          | `tdc=:<base64>:`, an Ed25519 signature (RFC 9421 shape)             |
-| `TDC-Signature-HMAC` | `t=<unix seconds>,v1=<hex>`, present when you were given a secret   |
+| Header                  | What it is                                                              |
+| ----------------------- | ----------------------------------------------------------------------- |
+| `Baraza-Delivery`       | The delivery's identifier — the same across retries of one delivery     |
+| `Baraza-Event`          | What kind of delivery it is, e.g. `message.sent` or `delivery.test`     |
+| `Content-Digest`        | `sha-256=:<base64>:`, the SHA-256 of the body (RFC 9530)                |
+| `Signature-Input`       | `baraza=("content-digest" "baraza-delivery");created=…;keyid="…";alg=…` |
+| `Signature`             | `baraza=:<base64>:`, an Ed25519 signature (RFC 9421 shape)              |
+| `Baraza-Signature-HMAC` | `t=<unix seconds>,v1=<hex>`, present when you were given a secret       |
 
 There are **two** signatures, for two kinds of receiver. Check whichever suits
 you; both are always valid together.
@@ -1191,7 +1194,7 @@ shared in advance. It is made with the key the server signs its event log with,
 and the keys are published, without any credential, at:
 
 ```sh
-curl http://localhost:8080/.well-known/tdc-delivery-keys
+curl http://localhost:8080/.well-known/baraza-delivery-keys
 ```
 
 ```json
@@ -1211,11 +1214,11 @@ the last:
 
 ```text
 "content-digest": sha-256=:…:
-"tdc-delivery": 0199f1f2-…
-"@signature-params": ("content-digest" "tdc-delivery");created=1758099731;keyid="…";alg="ed25519"
+"baraza-delivery": 0199f1f2-…
+"@signature-params": ("content-digest" "baraza-delivery");created=1758099731;keyid="…";alg="ed25519"
 ```
 
-The last line repeats `Signature-Input` after its `tdc=`. Not the method, path
+The last line repeats `Signature-Input` after its `baraza=`. Not the method, path
 or host: a receiver behind a proxy often sees all three rewritten, and a
 signature that failed there would be one nobody could use. The delivery's
 identifier is covered instead, so a signature cannot be moved onto a different
@@ -1230,7 +1233,7 @@ delivery whose signed time — `created`, or the HMAC's `t` — is more than **f
 minutes** from your own clock, in either direction. Both are Unix seconds, so
 there is no timezone to get wrong. A retry is signed afresh when it is sent, so
 a delivery retried an hour later still arrives inside its own window. To refuse
-a replay _inside_ the window as well, remember the `TDC-Delivery` identifiers
+a replay _inside_ the window as well, remember the `Baraza-Delivery` identifiers
 you have handled for five minutes; you want that anyway, because retries mean
 you may receive one delivery more than once.
 
@@ -1265,10 +1268,10 @@ export function verifyDelivery(
   const input = headers.get("signature-input") ?? "";
   const signature = headers.get("signature") ?? "";
   const digest = headers.get("content-digest") ?? "";
-  const delivery = headers.get("tdc-delivery") ?? "";
+  const delivery = headers.get("baraza-delivery") ?? "";
 
-  const params = input.replace(/^tdc=/, "");
-  if (params === input || !/\("content-digest" "tdc-delivery"\)/.test(params)) {
+  const params = input.replace(/^baraza=/, "");
+  if (params === input || !/\("content-digest" "baraza-delivery"\)/.test(params)) {
     throw new Error("the signature does not cover what it must");
   }
   const created = Number(/;created=(\d+)/.exec(params)?.[1]);
@@ -1283,13 +1286,13 @@ export function verifyDelivery(
 
   const base =
     `"content-digest": ${digest}\n` +
-    `"tdc-delivery": ${delivery}\n` +
+    `"baraza-delivery": ${delivery}\n` +
     `"@signature-params": ${params}`;
   const publicKey = createPublicKey({
     key: { kty: "OKP", crv: "Ed25519", x: key.publicKey },
     format: "jwk",
   });
-  const bytes = Buffer.from(signature.replace(/^tdc=:/, "").replace(/:$/, ""), "base64");
+  const bytes = Buffer.from(signature.replace(/^baraza=:/, "").replace(/:$/, ""), "base64");
   if (!verify(null, Buffer.from(base), publicKey, bytes)) {
     throw new Error("the signature does not verify");
   }
@@ -1297,7 +1300,7 @@ export function verifyDelivery(
 
 /** Throws unless the delivery carries a valid HMAC for `secret`. */
 export function verifyHMAC(headers: Headers, body: string, secret: string, now = Date.now()): void {
-  const header = headers.get("tdc-signature-hmac") ?? "";
+  const header = headers.get("baraza-signature-hmac") ?? "";
   const created = Number(/(?:^|,)t=(\d+)/.exec(header)?.[1]);
   const claimed = /(?:^|,)v1=([0-9a-f]+)/.exec(header)?.[1] ?? "";
   withinWindow(created, now);
@@ -1321,8 +1324,8 @@ delivery you could not prove:
 ```ts
 import { verifyDelivery } from "./verify-delivery";
 
-const SERVER = process.env.TDC_SERVER ?? "http://localhost:8080";
-let keys = (await (await fetch(`${SERVER}/.well-known/tdc-delivery-keys`)).json()).keys;
+const SERVER = process.env.BARAZA_SERVER ?? "http://localhost:8080";
+let keys = (await (await fetch(`${SERVER}/.well-known/baraza-delivery-keys`)).json()).keys;
 
 Bun.serve({
   port: 9000,
@@ -1332,7 +1335,7 @@ Bun.serve({
       verifyDelivery(request.headers, body, keys);
     } catch (error) {
       // A key rotated since the list was fetched: refetch once, then retry.
-      keys = (await (await fetch(`${SERVER}/.well-known/tdc-delivery-keys`)).json()).keys;
+      keys = (await (await fetch(`${SERVER}/.well-known/baraza-delivery-keys`)).json()).keys;
       try {
         verifyDelivery(request.headers, body, keys);
       } catch {
@@ -1340,7 +1343,7 @@ Bun.serve({
       }
     }
     const delivery = JSON.parse(body);
-    console.log(request.headers.get("tdc-event"), delivery.id);
+    console.log(request.headers.get("baraza-event"), delivery.id);
     return new Response(null, { status: 204 });
   },
 });
@@ -1385,14 +1388,14 @@ Before anything depends on your receiver, ask the server to send it one:
 curl -X POST http://localhost:8080/api/integrations/test-delivery \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"url": "https://hooks.example.test/tdc", "secret": "the secret you will use"}'
+  -d '{"url": "https://hooks.example.test/baraza", "secret": "the secret you will use"}'
 ```
 
 ```json
 { "id": "0199f1f2-…", "delivered": true, "status": 204 }
 ```
 
-It is signed exactly as every other delivery, with `TDC-Event: delivery.test`,
+It is signed exactly as every other delivery, with `Baraza-Event: delivery.test`,
 and it goes through everything a real one does: the same destination check, the
 same guard at connection time, the same timeout. `delivered` is true only for a
 2xx answer; otherwise `status` or `error` says what happened, and `response`
@@ -1672,7 +1675,7 @@ What changes is what some rooms are. A room whose `homeServer` is set in the
 room response lives on another server:
 
 ```sh
-curl -H "Authorization: Bearer $TDC_TOKEN" \
+curl -H "Authorization: Bearer $BARAZA_TOKEN" \
   http://localhost:8080/api/rooms/$ROOM
 ```
 
@@ -1704,13 +1707,13 @@ matching on the local part alone will eventually confuse them.
 
 ```sh
 # An ordinary room
-curl -X POST -H "Authorization: Bearer $TDC_TOKEN" \
+curl -X POST -H "Authorization: Bearer $BARAZA_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"body":"hello"}' \
   http://localhost:8080/api/rooms/$ROOM/messages
 
 # A room another server owns
-curl -X POST -H "Authorization: Bearer $TDC_TOKEN" \
+curl -X POST -H "Authorization: Bearer $BARAZA_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"body":"hello"}' \
   http://localhost:8080/api/rooms/$ROOM/remote/messages
@@ -1757,10 +1760,10 @@ may take as long as copying it does, and a file over that server's
 ### Finding federated rooms
 
 ```sh
-curl -H "Authorization: Bearer $TDC_TOKEN" \
+curl -H "Authorization: Bearer $BARAZA_TOKEN" \
   http://localhost:8080/api/federation/servers
 
-curl -H "Authorization: Bearer $TDC_TOKEN" \
+curl -H "Authorization: Bearer $BARAZA_TOKEN" \
   http://localhost:8080/api/federation/servers/a.example.org/rooms
 ```
 
@@ -2002,9 +2005,9 @@ Keep the `token` from the first response — it is shown once. Then:
 
 ```ts
 #!/usr/bin/env bun
-const SERVER = process.env.TDC_SERVER ?? "http://localhost:8080";
-const TOKEN = process.env.TDC_TOKEN!;
-const CHANNEL = process.env.TDC_CHANNEL!;
+const SERVER = process.env.BARAZA_SERVER ?? "http://localhost:8080";
+const TOKEN = process.env.BARAZA_TOKEN!;
+const CHANNEL = process.env.BARAZA_CHANNEL!;
 
 const authorised = { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" };
 
@@ -2068,7 +2071,7 @@ socket.addEventListener("message", async (frame) => {
 ```
 
 ```sh
-TDC_TOKEN=tdc_… TDC_CHANNEL=22089cc6-… bun run deploybot.ts
+BARAZA_TOKEN=baraza_… BARAZA_CHANNEL=22089cc6-… bun run deploybot.ts
 ```
 
 The message appears with two buttons. Somebody presses one, and the bot posts
@@ -2124,10 +2127,10 @@ proving it came from the server, with the
 #!/usr/bin/env bun
 import { verifyDelivery, verifyHMAC } from "./verify-delivery";
 
-const SERVER = process.env.TDC_SERVER ?? "http://localhost:8080";
-const TOKEN = process.env.TDC_TOKEN!;
-const CHANNEL = process.env.TDC_CHANNEL!;
-const SECRET = process.env.TDC_INVOCATION_SECRET!;
+const SERVER = process.env.BARAZA_SERVER ?? "http://localhost:8080";
+const TOKEN = process.env.BARAZA_TOKEN!;
+const CHANNEL = process.env.BARAZA_CHANNEL!;
+const SECRET = process.env.BARAZA_INVOCATION_SECRET!;
 
 const authorised = { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" };
 
@@ -2142,7 +2145,7 @@ async function api(path: string, init?: RequestInit) {
 }
 
 const publishedKeys = async () =>
-  (await (await fetch(`${SERVER}/.well-known/tdc-delivery-keys`)).json()).keys;
+  (await (await fetch(`${SERVER}/.well-known/baraza-delivery-keys`)).json()).keys;
 let keys = await publishedKeys();
 
 // Ask the question, as the application.
@@ -2197,7 +2200,7 @@ const server = Bun.serve({
 ```
 
 ```sh
-TDC_TOKEN=tdc_… TDC_CHANNEL=22089cc6-… TDC_INVOCATION_SECRET=whsec_… bun run deploybot.ts
+BARAZA_TOKEN=baraza_… BARAZA_CHANNEL=22089cc6-… BARAZA_INVOCATION_SECRET=whsec_… bun run deploybot.ts
 ```
 
 Its question is marked as a bot's in every client, and its answer names who
@@ -2214,7 +2217,7 @@ Answer quickly. Each attempt is given a few seconds
 response, not before it.
 
 Expect a press twice, now and then. A delivery the server could not confirm is
-sent again with the same `TDC-Delivery` identifier, so a program that acts on
+sent again with the same `Baraza-Delivery` identifier, so a program that acts on
 a press keeps the identifiers it has seen.
 
 ## Writing an integration that behaves

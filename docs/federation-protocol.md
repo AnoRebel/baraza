@@ -1,34 +1,37 @@
-# The TDC federation protocol
+# The Baraza federation protocol
 
-This describes how two TDC servers find each other, prove who they are, and
+This describes how two Baraza servers find each other, prove who they are, and
 agree on a language to speak. It is written so that somebody with no access to
 this source tree could implement the other side of it.
 
-Federation is optional. A server with it switched off is a complete TDC server;
+Each Baraza server is a _baraza_, the place one community runs, and federation
+is how barazas connect.
+
+Federation is optional. A server with it switched off is a complete Baraza server;
 nothing on this page is needed to run one.
 
 > **Status.** This document covers discovery, identity, request signing, room
 > replication, remote membership and posting, files, calls, and sharing projects:
 > the events a project's stream holds, replicas, changes, following and joining. Cross-server browsing and
-> moderation are still being built. Version `tdc/1` is not frozen until they
+> moderation are still being built. Version `baraza/1` is not frozen until they
 > land.
 
 ## What a server publishes
 
-Every TDC server serves one document, without authentication, at a fixed path:
+Every Baraza server serves one document, without authentication, at a fixed path:
 
 ```sh
-curl https://tdc.example.org/.well-known/tdc-federation
+curl https://baraza.example.org/.well-known/baraza-federation
 ```
 
 ```json
 {
-  "canonicalAddress": "https://tdc.example.org",
+  "canonicalAddress": "https://baraza.example.org",
   "keys": [
     { "id": "2026-01-key", "publicKey": "Yx3K…", "retired": true },
     { "id": "2026-07-key", "publicKey": "9fQ2…" }
   ],
-  "versions": ["tdc/1"],
+  "versions": ["baraza/1"],
   "enabled": true
 }
 ```
@@ -74,15 +77,15 @@ in a log and act on.
 
 **A server's identity is only worth what the domain serving it is worth.**
 
-Anyone can serve a document claiming to be `tdc.example.org`. What makes the
-claim mean something is that it was fetched _from_ `tdc.example.org` — the same
+Anyone can serve a document claiming to be `baraza.example.org`. What makes the
+claim mean something is that it was fetched _from_ `baraza.example.org` — the same
 trust anchor that DNS and TLS already provide, and the reason discovery is a
 fetch rather than an assertion a peer makes about itself over a connection it
 already controls.
 
 Concretely, before trusting a document:
 
-1. Fetch `https://<domain>/.well-known/tdc-federation` over TLS.
+1. Fetch `https://<domain>/.well-known/baraza-federation` over TLS.
 2. Compare `canonicalAddress` in the response to `<domain>` you fetched from.
 3. If they name different hosts, **refuse the peer entirely.** Exchange no
    content. This is impersonation, not a misconfiguration to work around.
@@ -98,7 +101,7 @@ Comparison is by host only:
 ## Caching, and what happens when a key rotates
 
 Fetching a peer's keys before every signature check would make verification a
-network operation. So cache the document — TDC's own implementation keeps it
+network operation. So cache the document — Baraza's own implementation keeps it
 for an hour.
 
 That creates one problem worth stating: a peer rotates a key, and for up to an
@@ -122,7 +125,7 @@ is correct.
 
 ## Agreeing on a version
 
-**This document describes `tdc/1`.**
+**This document describes `baraza/1`.**
 
 Both servers advertise a list. The newest version present in both is the one
 they use.
@@ -147,14 +150,14 @@ before it can sign anything the other side knows how to read.
 A signed request carries three headers:
 
 ```
-TDC-Origin-Server: https://a.example.org
+Baraza-Origin-Server: https://a.example.org
 Content-Digest: sha-256=:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=:
-Signature-Input: tdc=("@method" "@path" "@authority" "content-digest")
+Signature-Input: baraza=("@method" "@path" "@authority" "content-digest")
   ;created=1758553650;expires=1758553680;keyid="2026-07-key";alg="ed25519"
-Signature: tdc=:base64signature:
+Signature: baraza=:base64signature:
 ```
 
-- **`TDC-Origin-Server`** says whose keys to fetch. It is only a claim; the
+- **`Baraza-Origin-Server`** says whose keys to fetch. It is only a claim; the
   signature is what makes it worth anything.
 - **`Content-Digest`** is SHA-256 of the body, in the RFC 9530 form, present
   even for an empty body — a covered component that is sometimes absent is one
@@ -178,7 +181,7 @@ a different server, and `content-digest` stops the body being altered.
 This distinction costs people an afternoon, so it is worth stating plainly.
 
 For **identity** — deciding which server this is — the port is irrelevant.
-`tdc.example.org` on `:8443` is the same server as on `:443`.
+`baraza.example.org` on `:8443` is the same server as on `:443`.
 
 For **`@authority`** — the string both sides must reproduce to build the same
 signature base — the port is part of the value, normalised per RFC 9110
@@ -913,7 +916,7 @@ also how a replica learns its home has stopped answering: it records when, from
 the first failure, and says so to its readers until the home answers again. A
 replica stopped at an event it could not apply is replayed again on the same
 schedule, so one stopped before its server was updated resumes once it is. An
-operator can do both by hand: `tdc-server -rebuild-replica WEB@a.example`
+operator can do both by hand: `baraza-server -rebuild-replica WEB@a.example`
 fetches what the home has, replays the replica from its whole stream, and then
 catches up every issue's discussion.
 
@@ -977,7 +980,7 @@ something to be refused, which is what limited visibility exists to avoid — so
 
 ### The header that used to matter
 
-`TDC-Peer-Server` exists on unsigned client-facing routes and is a claim
+`Baraza-Peer-Server` exists on unsigned client-facing routes and is a claim
 anybody can make. On signed federated routes it is ignored entirely: the peer
 identity comes from the signature, verified before any handler runs. What the
 header still protects on an unsigned route is correspondingly weak — it keeps a
@@ -985,7 +988,7 @@ limited server out of casual listings, not away from a determined caller.
 
 ## What a version bump requires
 
-`tdc/1` is not frozen while federation is still being built. Once it is, these
+`baraza/1` is not frozen while federation is still being built. Once it is, these
 are the rules.
 
 **A new version is required when** a receiving server built against the old one
@@ -1009,7 +1012,7 @@ one that has not.
 
 ## Reaching private networks
 
-TDC refuses to open outbound connections to private address ranges by default,
+Baraza refuses to open outbound connections to private address ranges by default,
 checked at connect time, after DNS resolution — which closes the rebinding
 window that a resolve-then-connect check leaves open.
 

@@ -1,6 +1,6 @@
 ## Purpose
 
-Defines the ways a team sees and plans its work — projects, boards, saved views, and time-boxed cycles — so that TDC members and their clients can agree on what is being done now and what comes next.
+Defines the ways a team sees and plans its work — projects, boards, saved views, and time-boxed cycles — so that the members of a baraza and their clients can agree on what is being done now and what comes next.
 
 ## Requirements
 

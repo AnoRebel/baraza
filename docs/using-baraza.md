@@ -1,8 +1,14 @@
-# Using TDC
+# Using Baraza
 
 What the application does, from the point of view of somebody using it rather
 than running it. Everything here is in the software today; where a capability
-depends on a choice your server's operator made, that is said.
+depends on a choice your baraza's operator made, that is said.
+
+A _baraza_ is a server a community runs for itself: the place its members,
+channels, projects and calls live. The one you signed up on is your baraza.
+Each one is its own place, and barazas can connect, so somebody on another
+baraza can be in a conversation with you. ("Uko baraza gani?" — which baraza are
+you on? — is the question when you meet somebody.)
 
 There are two applications and they are the same application. The web client
 runs in a browser and installs to a phone or a desktop like any other app; the
@@ -12,11 +18,11 @@ so they cannot drift apart.
 
 ## Getting an account
 
-How you get one depends on your server's registration policy. It may be open to
+How you get one depends on your baraza's registration policy. It may be open to
 anybody, restricted to people holding an invitation, restricted to particular
 email domains, or closed entirely, in which case the operator makes accounts.
 
-![The sign-in page: a username or email and a password, a Sign in button, and a Create one link for somebody without an account](images/using-tdc/sign-in.webp)
+![The sign-in page: a username or email and a password, a Sign in button, and a Create one link for somebody without an account](images/using-baraza/sign-in.webp)
 
 If you were sent an invitation, it is either a link or a short code, and either
 one is entered during registration. An invitation may expire, may be usable a
@@ -70,7 +76,7 @@ Every device you sign in on is a session, and you can see all of them: when each
 was created, when it was last used, and which one you are looking at. Any of
 them can be revoked, which signs that device out immediately.
 
-![Signed-in devices in settings, listing one session marked This device with when it was created](images/using-tdc/sessions.webp)
+![Signed-in devices in settings, listing one session marked This device with when it was created](images/using-baraza/sessions.webp)
 
 Ending a session asks first and says what will happen, because signing a device
 out is not something to do by accident.
@@ -91,7 +97,7 @@ two people with the same display name can still be told apart. A mention you
 are sent is drawn as your display name, with the `@username` it was typed as
 shown on hover. Change it whenever you like; it saves at once, and others see it
 the next time a list or a profile is loaded. Leave it empty and your username
-is shown instead. Somebody on another server is shown by the first half of
+is shown instead. Somebody on another baraza is shown by the first half of
 their address, which is all this server knows them by. Any
 script is fine, emoji included. What is refused is only what can deceive: an
 invisible or right-to-left character hidden inside a name, a control character,
@@ -101,7 +107,7 @@ or a name that is one of the server's reserved words — "Admin", "System",
 Your **username** is the first half of your address, `you@server`. It is not
 what people read as your name; it is what identifies you: in links, in
 `@mentions` (type either your username or your display name after `@` and the
-list offers you), and to other servers. So changing it is allowed, but with
+list offers you), and to other barazas. So changing it is allowed, but with
 care:
 
 - As you type a new one, the field says whether it is free. A name that is
@@ -124,7 +130,7 @@ care:
   otherwise), so a name cannot be rotated to dodge a block or confuse people
   about who is who.
 - **It cannot be changed while you are in a conversation shared with another
-  server.** Other servers know you by your address, and the federation protocol
+  baraza.** Other barazas know you by your address, and the federation protocol
   has no way to tell them it changed — they would keep you as a member under a
   name that no longer exists here. Leave those conversations first; the
   settings page says so when this is what is in the way.
@@ -148,7 +154,7 @@ starts with nothing ticked, and the form counts what the token will be denied
 as you choose. It can never do more than your account, and when your account
 loses a permission, its tokens lose it in the same moment.
 
-![Settings, API tokens: Backup script, which may only read channels, and Meetup calendar sync, which may read and post, each with when it was made and a Revoke button, and Create token below](images/using-tdc/api-tokens.webp)
+![Settings, API tokens: Backup script, which may only read channels, and Meetup calendar sync, which may read and post, each with when it was made and a Revoke button, and Create token below](images/using-baraza/api-tokens.webp)
 
 **The token is shown once**, when it is made, with a button to copy it. It is
 stored only in a form nobody can turn back into the token, so a lost one is
@@ -168,7 +174,7 @@ writes the program are in [Integrating](integrating.md#api-tokens).
 A channel is a named conversation. It may be **public**, which anybody on the
 server can find and join, or **private**, which only its members can see.
 
-![The golang channel open beside the sidebar, which lists channels and direct messages with unread counts; messages show reactions and a 4 replies link](images/using-tdc/channel.webp)
+![The golang channel open beside the sidebar, which lists channels and direct messages with unread counts; messages show reactions and a 4 replies link](images/using-baraza/channel.webp)
 
 A private channel is genuinely invisible rather than merely locked. Somebody who
 is not a member cannot tell the difference between a channel they are not
@@ -188,7 +194,7 @@ they may change. Every change appears in the channel as it happens, for
 everybody who has it open. A direct conversation has no such settings: it
 belongs to the people in it.
 
-![Settings for the General channel: its name and topic, Make private, Archive, and the list of members each with a Remove button](images/using-tdc/channel-settings.webp)
+![Settings for the General channel: its name and topic, Make private, Archive, and the list of members each with a Remove button](images/using-baraza/channel-settings.webp)
 
 Creating a channel takes a permission. On most servers ordinary members have it;
 on some the operator keeps it.
@@ -203,7 +209,7 @@ conversation_ — to open it. Choosing one person in the search box opens your
 conversation with them directly, and `Shift Enter` on a person there starts the
 new-message box with them already in it.
 
-![A direct conversation between Neema and Amani, with their messages on either side](images/using-tdc/direct-message.webp)
+![A direct conversation between Neema and Amani, with their messages on either side](images/using-baraza/direct-message.webp)
 
 A conversation with several people shows in the sidebar as two overlapping
 faces with a count, and is named after everybody in it but you.
@@ -265,7 +271,7 @@ not under the channel.
 A search result, a pinned reply or a notification about a reply opens its
 thread, with the reply brought into view.
 
-![A thread open in a panel beside the golang channel, showing the original question and four replies](images/using-tdc/thread.webp)
+![A thread open in a panel beside the golang channel, showing the original question and four replies](images/using-baraza/thread.webp)
 
 ### Disposable chats
 
@@ -304,7 +310,7 @@ Right-clicking a message opens these, and so does a long press on a touch
 screen. Everything in that menu is reachable another way too: a context menu is
 a shortcut, never the only route to something.
 
-![The menu opened by right-clicking a message: Copy text, Reply in thread, Forward, Pin to channel, Select, Create an issue from this, Expire this message, Report, Block and Ban](images/using-tdc/message-menu.webp)
+![The menu opened by right-clicking a message: Copy text, Reply in thread, Forward, Pin to channel, Select, Create an issue from this, Expire this message, Report, Block and Ban](images/using-baraza/message-menu.webp)
 
 ### Writing now and sending later
 
@@ -321,7 +327,7 @@ with it. Sending now goes through the same checks it would have met later: if
 you may no longer post there, you are told at once rather than finding out
 tomorrow.
 
-![Scheduled messages: two messages waiting, one for Announcements in 20 hours and one for General tomorrow, each with Send now, Change time, Edit and Cancel message](images/using-tdc/scheduled.webp)
+![Scheduled messages: two messages waiting, one for Announcements in 20 hours and one for General tomorrow, each with Send now, Change time, Edit and Cancel message](images/using-baraza/scheduled.webp)
 
 A message the server has begun sending can no longer be changed or cancelled;
 for the moment it takes, it is already on its way.
@@ -374,7 +380,7 @@ counting twice. Some have a deadline, and stay visible but stop working when it
 passes — a button that vanished would leave you wondering whether you had
 imagined it.
 
-A button that opens a link says so with an icon, and opens it in a new tab. TDC
+A button that opens a link says so with an icon, and opens it in a new tab. Baraza
 only lets a message offer `http` and `https` links; anything else is refused
 when the message is posted, so a button in a message cannot be a way to run
 something on your machine.
@@ -412,7 +418,7 @@ conversation. The marking is the server's, not the program's, so a program
 cannot leave it off and pretend to be somebody. You can reply to, react to,
 report and (if you moderate) remove these messages exactly as anybody else's.
 
-![Two messages from programs in the nuxt channel: one from Build server marked Webhook with a See the build link, and one from Deploy bot marked Bot with Deploy, Not yet and See the changes buttons](images/using-tdc/program-messages.webp)
+![Two messages from programs in the nuxt channel: one from Build server marked Webhook with a See the build link, and one from Deploy bot marked Bot with Deploy, Not yet and See the changes buttons](images/using-baraza/program-messages.webp)
 
 ### Formatting
 
@@ -505,7 +511,7 @@ replaced by the translation, marked "Translated from Swahili · Show original",
 and **Show original** puts the words back as written. Threads work the same
 way.
 
-![A message from Halima in the General channel shown in English, marked Translated from Swahili with Show original beside it](images/using-tdc/translation.webp)
+![A message from Halima in the General channel shown in English, marked Translated from Swahili with Show original beside it](images/using-baraza/translation.webp)
 
 You can also have translation happen without asking:
 
@@ -522,7 +528,7 @@ which occasionally costs a little fluency around inline code.
 **Which language.** The one you read the interface in, unless you choose another
 in **Settings → More → Translation**.
 
-![Settings, Translation: the language to translate into, the provider, the switch for translating everything automatically, and the providers with which are available and connected](images/using-tdc/translation-settings.webp)
+![Settings, Translation: the language to translate into, the provider, the switch for translating everything automatically, and the providers with which are available and connected](images/using-baraza/translation-settings.webp)
 
 **Where it happens, and who sees your messages.** You choose the provider. By
 default it is the first of these that works for you:
@@ -558,17 +564,17 @@ Files are uploaded to the conversation and then sent with a message, which is
 why a refused upload costs you nothing but the upload and a message that fails
 to send does not lose the file.
 
-![An image sent in the General channel with a short caption, shown inline in the conversation with a reaction under it](images/using-tdc/files.webp)
+![An image sent in the General channel with a short caption, shown inline in the conversation with a reaction under it](images/using-baraza/files.webp)
 
 While a file is uploading you see real progress — the actual transfer, not an
 animation — and you can cancel it, or retry without choosing the file again. The
 conversation stays usable throughout.
 
-![A 24 MB video uploading above the composer in the nuxt channel: its name, 1.4 MB of 24 MB sent, a progress bar and a button to cancel](images/using-tdc/upload.webp)
+![A 24 MB video uploading above the composer in the nuxt channel: its name, 1.4 MB of 24 MB sent, a progress bar and a button to cancel](images/using-baraza/upload.webp)
 
 **A message can be just its files.** Pick a photo and press send without
 writing anything; it goes as a message on its own, in a channel, a thread, a
-direct conversation, a message scheduled for later, or a room on another server.
+direct conversation, a message scheduled for later, or a room on another baraza.
 Notifications for it name the files.
 
 **Large files survive a bad connection.** Every file is sent in pieces (4 MB
@@ -608,9 +614,9 @@ conversation, with the keyboard to dismiss it and to move between the files on
 one message. A type that cannot be displayed still shows its name, size and type
 with a download.
 
-### Files from other servers
+### Files from other barazas
 
-In a room shared with another server, files work as they do anywhere else: what
+In a room shared with another baraza, files work as they do anywhere else: what
 you send reaches the people there, and what they send reaches you. A file from
 elsewhere is copied to your server the first time anybody here opens it, so the
 **first view may take a moment** — as long as copying it takes — and every view
@@ -624,7 +630,7 @@ otherwise), you see the file's name and size with an explanation instead.
 In a direct conversation with one person, the attach menu has **Send directly…**.
 The file then goes straight from your device to theirs, without being stored
 on the server — useful for something very large, or something you would rather
-did not rest on a server at all. Both of you need to be online and in TDC at the
+did not rest on a server at all. Both of you need to be online and in Baraza at the
 same time.
 
 **What they see.** A card in the corner of their screen: your name, the file's
@@ -635,7 +641,7 @@ one. The name and size are what your device says; nothing has been checked by
 the server, because the server never sees the file. Nothing is sent until they
 accept.
 
-![A card in the corner of the screen: Neema Mushi wants to send venue-walkthrough.mov, 3.0 MB, directly, with the note about network addresses, Accept and Decline](images/using-tdc/transfer-offer.webp)
+![A card in the corner of the screen: Neema Mushi wants to send venue-walkthrough.mov, 3.0 MB, directly, with the note about network addresses, Accept and Decline](images/using-baraza/transfer-offer.webp)
 
 **While it goes,** both of you see progress and speed, and either of you can
 stop it. On a browser that can (Chrome, Edge and other Chromium browsers),
@@ -675,7 +681,7 @@ Separately from that, you can set a status: **Available**, **Busy**, **Away** or
 are seeded when a server is created and there is no interface for changing the
 list, so in practice they are what every server has.
 
-![The Status setting with four choices: Available, Busy, Away and Appear offline](images/using-tdc/status.webp)
+![The Status setting with four choices: Available, Busy, Away and Appear offline](images/using-baraza/status.webp)
 
 Your status is changed where it is shown: press your name at the foot of the
 sidebar. The menu changes it in one press; _Set a note or a time_ opens a
@@ -705,7 +711,7 @@ change back or the status clears itself. The foot of the sidebar says
 **Automatic reply on**, with a small speech-bubble mark, for as long as one is
 answering.
 
-![The foot of the sidebar for Rehema, with the speech-bubble mark under her name that says an automatic reply is on](images/using-tdc/automatic-reply-mark.webp)
+![The foot of the sidebar for Rehema, with the speech-bubble mark under her name that says an automatic reply is on](images/using-baraza/automatic-reply-mark.webp)
 
 Settings → **Automatic replies** is where they are made in full. Each one has:
 
@@ -720,7 +726,7 @@ Settings → **Automatic replies** is where they are made in full. Each one has:
   channels — any of them.
 - **A preview** of the reply exactly as the person receiving it will see it.
 
-![Settings, Automatic replies: one reply, on now for any status, saying Rehema is at DevFest Arusha until Monday and to ask Daudi, with a switch, edit and delete](images/using-tdc/automatic-replies.webp)
+![Settings, Automatic replies: one reply, on now for any status, saying Rehema is at DevFest Arusha until Monday and to ask Daudi, with a switch, edit and delete](images/using-baraza/automatic-replies.webp)
 
 You can keep several, and switch each on and off without losing it. Where more
 than one applies, the one made first answers.
@@ -744,7 +750,7 @@ than none, so:
   or to no status, still answers — it says only what you wrote, and nothing
   about it depends on whether you are connected.
 - At most twenty conversations an hour are answered for any one person.
-- Only conversations on this server: somebody in a channel another server holds
+- Only conversations on this baraza: somebody in a channel another baraza holds
   is not answered.
 
 ### What a member list says about you
@@ -768,7 +774,7 @@ The three details past that are yours, under Settings → Privacy:
 All three are shown by default, and each is a separate choice: hiding when you
 were last here does not hide whether you are online now.
 
-![Privacy settings: who may start a conversation with you, who may call you, and three switches for whether you are online, your status, and when you were last here](images/using-tdc/privacy.webp)
+![Privacy settings: who may start a conversation with you, who may call you, and three switches for whether you are online, your status, and when you were last here](images/using-baraza/privacy.webp)
 
 **A detail you turn off is left out of what the server sends**, rather than sent
 and hidden by the application. This is the difference that matters: a detail
@@ -794,18 +800,18 @@ the account, shown with your name on your directory profile and in the member
 lists you appear in. **Nobody sees it until you choose who may**: it starts as
 _Only you_.
 
-![The location setting: Set it myself or Detect it automatically, the place you typed, and who can see it — Anyone, Members or Only you](images/using-tdc/location.webp)
+![The location setting: Set it myself or Detect it automatically, the place you typed, and who can see it — Anyone, Members or Only you](images/using-baraza/location.webp)
 
 There are two ways to keep it:
 
 - **Set it myself** — type a town or region, up to 80 characters. It stays as
   you wrote it.
-- **Detect it automatically** — your browser asks once whether TDC may know
+- **Detect it automatically** — your browser asks once whether Baraza may know
   where you are. If you allow it, your device's position goes to **this server
   only**, which names the nearest town from a list it carries (for example
   _Arusha, Tanzania_) and keeps that name. **The position itself is never
   stored or recorded**, and nothing is sent to any other company or service.
-  While you use TDC it is checked again every few hours, and only if you have
+  While you use Baraza it is checked again every few hours, and only if you have
   already allowed it — you are never asked twice. If your browser refuses, or
   the app cannot tell where it is (the Linux desktop app usually cannot), it
   says so and you can type it instead. Switching back to typing keeps the last
@@ -854,7 +860,7 @@ somebody joining. A reply notifies the people following its thread — whoever
 started it and whoever has replied, unless they stopped following — and anybody
 it mentions. Never your own actions.
 
-![The notification list opened from the bell at the bottom of the sidebar, with one entry per conversation](images/using-tdc/notifications.webp)
+![The notification list opened from the bell at the bottom of the sidebar, with one entry per conversation](images/using-baraza/notifications.webp)
 
 Some things happen without being asked for, because they are what make
 notifications bearable:
@@ -932,7 +938,7 @@ its header, including one you were not part of.
 One box searches messages, channels and people together, rather than making you
 choose first and search three times.
 
-![The search box with meetup typed in, listing matching channels and then matching messages with the word highlighted](images/using-tdc/search.webp)
+![The search box with meetup typed in, listing matching channels and then matching messages with the word highlighted](images/using-baraza/search.webp)
 
 Results are ordered by recency with the matching part highlighted. Typing
 partial words works — searching for the beginning of a word finds it.
@@ -1162,9 +1168,9 @@ announces holds.
 If a change would take away your own authority, you are asked first. One that
 would leave the server with nobody to administer it is refused.
 
-### Messages from other servers
+### Messages from other barazas
 
-If your server federates, some messages in a room come from people on other
+If your baraza federates, some messages in a room come from people on other
 servers. Your moderators can act on them exactly as on local ones: remove them,
 filter them, and take reports about them. Nothing about a message being foreign
 puts it out of reach.
@@ -1175,7 +1181,7 @@ so does every other server in the room, because no server can compel another to
 forget something. A protocol that claimed otherwise would be telling your
 moderators their decision travelled when it had not.
 
-This works both ways: a moderator on another server can remove one of your
+This works both ways: a moderator on another baraza can remove one of your
 messages from their copy, and your server keeps it.
 
 ## Calls
@@ -1193,13 +1199,13 @@ Everybody in the conversation sees a bar saying a call is going on and who is
 in it, with **Join** and **Join with video**. Your browser asks for your
 microphone (and camera) the first time; nothing is sent until you allow it, and
 nobody is told you have joined until then either. Where your device says the
-connection is metered, TDC warns you before you join.
+connection is metered, Baraza warns you before you join.
 
-![A voice call in the General channel: a bar across the top says you are in the call with neema and juma, and a small call window in the corner shows both people with mute, camera, ring, hold and Leave](images/using-tdc/call.webp)
+![A voice call in the General channel: a bar across the top says you are in the call with neema and juma, and a small call window in the corner shows both people with mute, camera, ring, hold and Leave](images/using-baraza/call.webp)
 
 You can switch between voice and video at any time: answer or join by voice or
 with video, and turn your camera on or off during the call. Closing the tab or
-reloading the page ends your part in the call; moving between pages inside TDC
+reloading the page ends your part in the call; moving between pages inside Baraza
 does not.
 
 ### Ringing people, and being rung
@@ -1212,14 +1218,14 @@ answers within 45 seconds, they get a missed-call notification. Somebody whose
 settings do not let you ring them is listed like anybody else and simply not
 rung — you are not told why.
 
-**Somebody on another server.** Where your server calls connected servers,
+**Somebody on another baraza.** Where your baraza calls connected barazas,
 **Ring people** also has a field for an address — `name@server`. Type it and
-press **Ring**. Their server decides for them, and answers every ring the same
-way whether it rang them or not, so TDC tells you only that they were rung _if
-they accept calls from other servers_. If they join, they appear in the call
-like anybody else. If your own server cannot ring that address — it is not
-connected to theirs, or the address is one of this server's own, whom you ring
-from the list — the field says so. Rung from another server, you see the same
+press **Ring**. Their baraza decides for them, and answers every ring the same
+way whether it rang them or not, so Baraza tells you only that they were rung _if
+they accept calls from other barazas_. If they join, they appear in the call
+like anybody else. If your own baraza cannot ring that address — it is not
+connected to theirs, or the address is one of this baraza's own, whom you ring
+from the list — the field says so. Rung from another baraza, you see the same
 incoming window as for anybody else, inviting you to join their call, with
 **Join** and **Video**.
 
@@ -1251,7 +1257,7 @@ stay.
 only people you share a conversation with, or nobody — you can still join calls
 yourself. Sharing a conversation means a channel: a direct conversation
 somebody opened with you does not count, or writing to you first would be a way
-round the setting. A separate switch decides whether people on connected servers may
+round the setting. A separate switch decides whether people on connected barazas may
 ring you, where your server allows that at all. Whoever is refused is not told
 why.
 
@@ -1309,14 +1315,14 @@ your name and is gone after a few seconds; nothing is kept. Whoever presents
 sees a running count of the reactions their presentation has drawn. With
 reduced motion, reactions fade in place instead of floating.
 
-![The call window made large: Neema presenting a shared screen (here a test pattern), two hands up in order, Juma and then Zawadi, and a clap from Juma rising over the call](images/using-tdc/call-presenting.webp)
+![The call window made large: Neema presenting a shared screen (here a test pattern), two hands up in order, Juma and then Zawadi, and a clap from Juma rising over the call](images/using-baraza/call-presenting.webp)
 
 **Letting somebody control your screen.** When you present your whole screen
-from the TDC desktop application, the others in the call see **Ask to control**
+from the Baraza desktop application, the others in the call see **Ask to control**
 on your screen. If somebody asks, the call window shows their name with
 **Allow** and **Decline**; nothing happens until you choose. Once you allow it,
 their pointer movements, clicks, scrolling and typing reach your computer — any
-program on the screen you share, not only TDC — and a red strip stays at the top
+program on the screen you share, not only Baraza — and a red strip stays at the top
 left of your screen, above every other window, saying who is in control. One
 person controls at a time: allowing somebody else takes it from the first. You
 take control back at once with **Take back control** in the call window, or by
@@ -1336,7 +1342,7 @@ channel between you), or your computer cannot be driven. On Linux that last one
 means a Wayland desktop — Wayland does not let one program move the pointer or
 type into others, so remote control works only in an X11 session; under
 Windows, programs running as administrator cannot be controlled from a program
-that is not; and a Mac needs TDC allowed under **System Settings → Privacy &
+that is not; and a Mac needs Baraza allowed under **System Settings → Privacy &
 Security → Accessibility** first.
 
 ### Recording a call
@@ -1352,7 +1358,7 @@ minimized bar. Somebody joining a call that is being recorded is told who is
 recording before any of their sound or picture is sent, and can choose **Don't
 join** instead.
 
-![The call window with a red bar saying Recording, You are recording this call, above the controls, and the record button showing as stop](images/using-tdc/call-recording.webp)
+![The call window with a red bar saying Recording, You are recording this call, above the controls, and the record button showing as stop](images/using-baraza/call-recording.webp)
 
 The recording is made on your own device — the stage (the screen being
 presented, or everybody's tiles with their names) and everybody's sound mixed
@@ -1381,7 +1387,7 @@ Links already made are listed below the form, with a button to withdraw each. A
 link to a call that has not started waits for it. People waiting in a lobby are
 listed in the call window, with **Let in** and a button to turn each away.
 
-![Making a link to a call in the call window: a label, switches for a lobby, for guests and for a passcode, an expiry and a limit on uses, Make link, and a link already made, Speakers' green room, below](images/using-tdc/call-links.webp)
+![Making a link to a call in the call window: a label, switches for a lobby, for guests and for a passcode, an expiry and a limit on uses, Make link, and a link already made, Speakers' green room, below](images/using-baraza/call-links.webp)
 
 **Guests.** Where the server's operator allows it, a link can also let in
 people with no account here — a speaker from elsewhere, a client. Switch on
@@ -1392,7 +1398,7 @@ conversation or anything else on the server, everybody in the call sees them
 marked _Guest_, and when the last person who belongs to the conversation
 leaves, the call ends for the guests too. Guests join from a web browser.
 
-![The page a call link opens, signed out: a call in General with three people in it, Sign in to join, and below it a name to be shown by and Join as a guest](images/using-tdc/call-guest.webp)
+![The page a call link opens, signed out: a call in General with three people in it, Sign in to join, and below it a name to be shown by and Join as a guest](images/using-baraza/call-guest.webp)
 
 ### Several calls at once
 
@@ -1460,7 +1466,7 @@ good for about ten seconds things come back a step at a time, which is said too.
 **Networks that block calls.** Some networks — offices, mobile carriers, some
 home routers — stop two people reaching each other directly. Your server's
 operator can run a relay so those calls still connect; without one, a call
-between two such people fails, and TDC says so.
+between two such people fails, and Baraza says so.
 
 ## Events
 
@@ -1470,11 +1476,11 @@ under **Past**, what has been), as a **month**, or as a **week**, and can be
 narrowed to one channel. A channel also shows its next event in a line under
 its header. Each occurrence of a repeating event is its own entry.
 
-![Events as an agenda: office hours each Monday, the monthly meetup marked Going, a Go night and a workshop, each with its time, channel and place](images/using-tdc/events.webp)
+![Events as an agenda: office hours each Monday, the monthly meetup marked Going, a Go night and a workshop, each with its time, channel and place](images/using-baraza/events.webp)
 
-![The same events as a month, each a line on its day](images/using-tdc/events-month.webp)
+![The same events as a month, each a line on its day](images/using-baraza/events-month.webp)
 
-![The week the meetup falls in, each event under its day with its time](images/using-tdc/events-week.webp)
+![The week the meetup falls in, each event under its day with its time](images/using-baraza/events-week.webp)
 
 The Events page is there only where your operator offers events, which a new
 server does.
@@ -1526,7 +1532,7 @@ On an event's page, answer **Going**, **Maybe** or **Not going**, and change
 your answer whenever you like until it is over. An answer to a repeating event
 covers every occurrence.
 
-![An event's page: the Dar Devs monthly meetup with its date, place and description, an agenda of two talks with their speakers, who is coming, and on the right Going, Maybe and Not going, the places left, a reminder switch, the hosts and ways to add it to a calendar](images/using-tdc/event.webp)
+![An event's page: the Dar Devs monthly meetup with its date, place and description, an agenda of two talks with their speakers, who is coming, and on the right Going, Maybe and Not going, the places left, a reminder switch, the hosts and ways to add it to a calendar](images/using-baraza/event.webp)
 
 If an event has a number of places and they are taken, **Going** puts you on the
 **waiting list**, and the page says your place in it. When somebody going
@@ -1552,7 +1558,7 @@ speaking at, you are reminded — by default a day before and a quarter of an
 hour before, though your operator chooses. A reminder is a notification like
 any other: in your list, by push where you have turned that on, as a banner from
 the desktop application, in your email summary if you chose one, and at the
-corner of the page if you have TDC open. You are also told when an event you
+corner of the page if you have Baraza open. You are also told when an event you
 are going to changes its time or place, or is cancelled.
 
 Everything about one event — the invitation, a place freeing up, its
@@ -1567,7 +1573,7 @@ reminders belong to.)
 
 An event **hosted in a call here** has a call on its page. When it is time, a
 host presses **Start the call**; everybody going or maybe going then joins from
-the same place, by voice or with video. It is an ordinary TDC call, so
+the same place, by voice or with video. It is an ordinary Baraza call, so
 everything in [Calls](#calls) applies. Somebody who is not going cannot start
 or join it, and only hosts can start it.
 
@@ -1584,7 +1590,7 @@ On an event's page, **Add to your calendar** offers:
 
 - **Download .ics file** — opens in any calendar application.
 - **Add to Google Calendar** and **Add to Outlook** — open their own forms with
-  the event filled in. TDC sends them nothing; your browser goes there because
+  the event filled in. Baraza sends them nothing; your browser goes there because
   you asked.
 
 To have **all** your events appear in your calendar, and keep up to date, use
@@ -1678,9 +1684,9 @@ square of 512 pixels. Only that square leaves your device — never the original
 file, and not what a phone photograph carries besides the picture, such as
 where it was taken. The server checks it again and refuses anything over 2 MB.
 
-![Frame your picture: a photograph inside a rounded frame, with a zoom slider, buttons to turn, flip and centre it, and Use this picture](images/using-tdc/picture.webp)
+![Frame your picture: a photograph inside a rounded frame, with a zoom slider, buttons to turn, flip and centre it, and Use this picture](images/using-baraza/picture.webp)
 
-**Remove** goes back to your initials. People on other servers see your
+**Remove** goes back to your initials. People on other barazas see your
 initials for now.
 
 Pictures also show beside a conversation with one other person in the sidebar;
@@ -1695,7 +1701,7 @@ independently of the palette — pick a colour and the application derives a
 readable shade for light and for dark rather than accepting or refusing what you
 picked. A colour that cannot be made readable is refused.
 
-![Appearance settings: light or dark, high contrast, the Cool and Warm palettes, the six Crystal Neuo materials each drawn in itself, and the accent colour](images/using-tdc/appearance.webp)
+![Appearance settings: light or dark, high contrast, the Cool and Warm palettes, the six Crystal Neuo materials each drawn in itself, and the accent colour](images/using-baraza/appearance.webp)
 
 Besides the two palettes there are six **Crystal Neuo materials**, whole looks
 from the [Crystal Neuo design system](https://crystal-neuo.anorebel.net), each
@@ -1717,11 +1723,11 @@ glass: **Frosted glass** turns that off and draws them solid, and glass steps
 aside by itself if your system asks for reduced transparency. A material's
 styles and fonts are downloaded only once you choose one.
 
-![The golang channel in Refraction: a frosted sidebar over a faint wash of colour](images/using-tdc/material-refraction.webp)
+![The golang channel in Refraction: a frosted sidebar over a faint wash of colour](images/using-baraza/material-refraction.webp)
 
-![The golang channel in Tactile: messages and buttons drawn with ink borders and hard offset shadows](images/using-tdc/material-tactile.webp)
+![The golang channel in Tactile: messages and buttons drawn with ink borders and hard offset shadows](images/using-baraza/material-tactile.webp)
 
-![The golang channel in Signal, dark: soft raised surfaces with an orange accent and a monospaced heading](images/using-tdc/material-signal.webp)
+![The golang channel in Signal, dark: soft raised surfaces with an orange accent and a monospaced heading](images/using-baraza/material-signal.webp)
 
 **High contrast** draws white on black with a yellow accent, with no shadows
 and nothing see-through, over whichever colours you chose. It is off unless
@@ -1733,14 +1739,14 @@ foot of the sidebar offers light or dark and the two palettes, and **More
 colours and materials…** opens them all in a dialog. So does "Appearance" in
 the command palette (`Ctrl K`).
 
-![The appearance dialog over the application, with the six materials shown as small previews](images/using-tdc/appearance-dialog.webp)
+![The appearance dialog over the application, with the six materials shown as small previews](images/using-baraza/appearance-dialog.webp)
 
 **Your choice is stored on your account**, so it follows you to another browser
 or to the desktop client rather than living in one browser's storage. Your
 operator sets the server's default, and clearing your own choice returns you to
 it.
 
-![The golang channel in the dark theme](images/using-tdc/dark.webp)
+![The golang channel in the dark theme](images/using-baraza/dark.webp)
 
 ### Language
 
@@ -1765,7 +1771,7 @@ You decide how much of that you want, under **Motion**:
 
 - **Follow my device** — the default. If your operating system is set to reduce
   motion, you get _Reduced_; otherwise _Full_. It keeps following your system
-  while TDC is open.
+  while Baraza is open.
 - **Full** — things fade, rise and slide into place.
 - **Reduced** — things still fade, so you can see that something changed, but
   nothing slides, grows or bounces, and decorative loops (a shimmering
@@ -1794,7 +1800,7 @@ list, and in settings.
 
 Press `?` for the full list, grouped by where each shortcut works.
 
-![The keyboard shortcut list, grouped under Everywhere and Getting around, each with its keys](images/using-tdc/shortcuts.webp)
+![The keyboard shortcut list, grouped under Everywhere and Getting around, each with its keys](images/using-baraza/shortcuts.webp)
 
 | Keys                           | What it does                                        |
 | ------------------------------ | --------------------------------------------------- |
@@ -1858,7 +1864,7 @@ one. One tour exists today.
 The web application installs to a home screen and behaves as an app: its own
 icon, no browser furniture, notifications with the browser closed.
 
-![The nuxt channel on a phone: the conversation fills the screen, with the sidebar behind the menu button and the message box at the bottom](images/using-tdc/phone.webp)
+![The nuxt channel on a phone: the conversation fills the screen, with the sidebar behind the menu button and the message box at the bottom](images/using-baraza/phone.webp)
 
 It tolerates being offline. A message you compose with no connection is queued
 and sent when one returns — or reported as failed, rather than silently
@@ -1884,11 +1890,11 @@ scrolling.
 The desktop client is optional. On a phone or tablet the installed web app is
 the one to use; the desktop client exists for what a browser will not do.
 
-**It is installed once and pointed at a server**, because TDC is self-hosted and
-the application cannot know which server is yours. You can add more than one —
-your community's and your employer's — and each keeps its own session, so
+**It is installed once and pointed at a baraza**, because Baraza is self-hosted
+and the application cannot know which baraza is yours. You can add more than one
+— your community's and your employer's — and each keeps its own session, so
 switching is picking a different one rather than signing in again. Removing a
-server takes its session with it.
+baraza takes its session with it.
 
 A server reached over plain HTTP must be on your own machine. Everything you
 send travels over that connection, and on a network somebody else can see, plain
@@ -1909,7 +1915,7 @@ What the desktop client adds:
 - **Notifications from the operating system**, which respect system quiet modes
   and open the conversation they are about when you activate them. Where your
   system wants permission first, **Settings → Notifications → This computer** is where to give
-  it: TDC asks only when you press the button there, because some systems ask
+  it: Baraza asks only when you press the button there, because some systems ask
   only once.
 - **Window and update settings** alongside the rest, under the same heading:
   how see-through the window is, starting at login, and when to look for a new
@@ -1925,7 +1931,7 @@ What the desktop client adds:
 - **Launching at login**, off unless you turn it on, and your window's position
   restored — adjusted if the display it was on has gone.
 - **Updates that verify what they downloaded**, refusing anything not signed
-  with TDC's update key, and install and restart in one step — going back to
+  with Baraza's update key, and install and restart in one step — going back to
   the version you had if the new one will not start. The AppImage, the macOS
   app and the Windows program update themselves; a `.deb` or `.rpm`, the plain
   binary and the GTK3 build are told of a new version and given its download
@@ -1957,7 +1963,7 @@ What works differently, because the window is not a browser:
 ### Which Linux download to take
 
 Two Linux builds are published for each architecture, and almost everybody wants
-the ordinary one — `tdc-<version>-linux-amd64`, with no suffix.
+the ordinary one — `baraza-<version>-linux-amd64`, with no suffix.
 
 The one ending `-gtk3` is for older distributions. The ordinary build uses GTK4
 and WebKitGTK 6.0, which reached the base repositories in **Ubuntu 24.04** and
@@ -1986,7 +1992,7 @@ which draws its window, can place calls only when it is built with WebRTC, and
 no common distribution builds it that way: Arch, Fedora and Debian's packages
 and the GNOME runtime all leave it out, and no plugin adds it. The conversation
 header shows a crossed-out phone instead of the call buttons, and pressing it
-says why; calls work in TDC in a browser on the same machine. On macOS the
+says why; calls work in Baraza in a browser on the same machine. On macOS the
 first call asks for the camera and microphone in the system's own dialog; on
 Windows, calls need nothing extra.
 
@@ -2009,7 +2015,7 @@ So that nothing above is read as implying more than it says:
   them on (see [Calls](#calls)), with ringing, holding, merging into a
   conference, links, guests, presenting a screen, raised hands and reactions.
   Larger calls go through the server's forwarding unit where the server has
-  it on, and calls reach people on connected servers where both servers allow
+  it on, and calls reach people on connected barazas where both servers allow
   it, recording on your own device where the server allows it, and remote
   control from the desktop application. Not yet: raising a hand, presenting,
-  reacting or recording for people who joined from another server.
+  reacting or recording for people who joined from another baraza.

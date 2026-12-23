@@ -1,6 +1,6 @@
 ## Purpose
 
-Defines the TDC web application — an installable, offline-tolerant progressive web app built for mid-range phones on metered mobile data, since that is how most TDC members will reach the platform.
+Defines the Baraza web application — an installable, offline-tolerant progressive web app built for mid-range phones on metered mobile data, since that is how most people on a baraza will reach it.
 
 ## Requirements
 
