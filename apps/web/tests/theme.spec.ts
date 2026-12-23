@@ -214,8 +214,8 @@ test.describe("the appearance toggle", () => {
      */
     await page.addInitScript(() => {
       try {
-        localStorage.removeItem("tdc-palette");
-        localStorage.removeItem("tdc-accent");
+        localStorage.removeItem("baraza-palette");
+        localStorage.removeItem("baraza-accent");
       } catch {
         // Nothing stored is the state we wanted anyway.
       }

@@ -6,7 +6,7 @@
  * device or given up, and the notification goes with it.
  */
 export default defineNuxtPlugin(() => {
-  window.addEventListener("tdc:ring-ended", (event) => {
+  window.addEventListener("baraza:ring-ended", (event) => {
     const call = (event as CustomEvent<string>).detail;
     void navigator.serviceWorker
       ?.getRegistration()

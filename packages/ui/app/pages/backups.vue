@@ -75,7 +75,7 @@ async function cancel() {
 }
 
 async function save(backup: Backup) {
-  const name = `tdc-${backup.createdAt.replace(/[:]/g, "-")}.tdcbackup`;
+  const name = `baraza-${backup.createdAt.replace(/[:]/g, "-")}.barazabackup`;
   await download(`/api/admin/backups/${backup.id}/download`, name);
 }
 
@@ -229,7 +229,12 @@ function size(bytes: number) {
                   ? $t("operations.list.upload")
                   : $t("operations.list.uploading", { percent: uploaded })
               }}
-              <input type="file" accept=".tdcbackup,.age" class="sr-only" @change="chooseUpload" />
+              <input
+                type="file"
+                accept=".barazabackup,.age"
+                class="sr-only"
+                @change="chooseUpload"
+              />
             </label>
           </div>
 

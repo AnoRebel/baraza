@@ -16,7 +16,7 @@
  */
 export type MediaFetch = (path: string) => Promise<ArrayBuffer>;
 
-export const mediaFetchKey = Symbol("tdc.mediaFetch") as InjectionKey<MediaFetch>;
+export const mediaFetchKey = Symbol("baraza.mediaFetch") as InjectionKey<MediaFetch>;
 
 /**
  * How to fetch media bytes, from whichever application is running.

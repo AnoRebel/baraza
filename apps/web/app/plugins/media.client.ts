@@ -23,7 +23,7 @@ import { uploadTransferKey } from "#layers/ui/app/composables/useUploadTransfer"
  * travels is here, as raw bytes, which costs nothing over the file itself.
  */
 export default defineNuxtPlugin({
-  name: "tdc:media",
+  name: "baraza:media",
   enforce: "pre",
   setup(nuxtApp) {
     const base = useRuntimeConfig().public.apiBase ?? "";

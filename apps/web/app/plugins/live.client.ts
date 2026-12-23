@@ -10,7 +10,7 @@ import { liveSocketKey } from "#layers/ui/app/composables/useLiveSocket";
  * socket, because there the session is not in the webview to carry.
  */
 export default defineNuxtPlugin({
-  name: "tdc:live",
+  name: "baraza:live",
   enforce: "pre",
   setup(nuxtApp) {
     const apiBase = useRuntimeConfig().public.apiBase;

@@ -63,8 +63,8 @@ export function useServerInfo() {
   const branding = computed(
     () =>
       info.value?.branding ?? {
-        name: "TDC",
-        initials: "TDC",
+        name: "Baraza",
+        initials: "B",
       },
   );
 

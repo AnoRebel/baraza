@@ -14,7 +14,7 @@
  */
 export type Download = (path: string, filename: string) => Promise<void>;
 
-export const downloadKey = Symbol("tdc.download") as InjectionKey<Download>;
+export const downloadKey = Symbol("baraza.download") as InjectionKey<Download>;
 
 /**
  * How to save a server file, from whichever application is running.

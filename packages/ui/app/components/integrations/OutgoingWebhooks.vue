@@ -533,7 +533,7 @@ function toggleType(field: AnyFieldApi, kind: string, on: boolean) {
                 type="url"
                 autocomplete="off"
                 :model-value="field.state.value"
-                placeholder="https://ci.example.org/hooks/tdc"
+                placeholder="https://ci.example.org/hooks/baraza"
                 :invalid="invalid"
                 :described-by="describedBy"
                 @update:model-value="field.handleChange($event)"

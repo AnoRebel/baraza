@@ -6,7 +6,7 @@
  */
 export type CallSupportCheck = () => Promise<string>;
 
-export const callSupportKey = Symbol("tdc.callSupport") as InjectionKey<CallSupportCheck>;
+export const callSupportKey = Symbol("baraza.callSupport") as InjectionKey<CallSupportCheck>;
 
 /** Why this device cannot take part in a call, as a reason the interface words. */
 export type CallUnsupported =

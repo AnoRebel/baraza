@@ -15,7 +15,7 @@ function event(type: string, content: Message["content"], extra: Partial<Message
   return {
     id: extra.id ?? `e${sequence}`,
     type,
-    sender: "amina@tdc.test",
+    sender: "amina@baraza.test",
     sequence,
     content,
     sentAt: new Date(Date.UTC(2026, 9, 1, 9, 0, sequence)).toISOString(),
@@ -71,10 +71,10 @@ describe("grouping messages into turns", () => {
       event("message.sent", { body: "1" }, { sentAt: at(0) }),
       event("message.sent", { body: "2" }, { sentAt: at(2) }),
       event("message.sent", { body: "3" }, { sentAt: at(20) }),
-      event("message.sent", { body: "4" }, { sentAt: at(21), sender: "juma@tdc.test" }),
+      event("message.sent", { body: "4" }, { sentAt: at(21), sender: "juma@baraza.test" }),
     ]);
 
-    const runs = groupMessages(shown, (sender) => sender === "juma@tdc.test");
+    const runs = groupMessages(shown, (sender) => sender === "juma@baraza.test");
     expect(runs.map((run) => run.items.length)).toEqual([2, 1, 1]);
     expect(runs.map((run) => run.mine)).toEqual([false, false, true]);
   });
@@ -87,7 +87,7 @@ describe("noticing a mention being typed", () => {
   });
 
   it("ignores an email address and anything inside code", () => {
-    expect(mentionAt("mail amina@tdc", 14)).toBeNull();
+    expect(mentionAt("mail amina@baraza", 14)).toBeNull();
     expect(mentionAt("`@Comp", 6)).toBeNull();
     expect(mentionAt("`x` @ju", 7)).toEqual({ query: "ju", start: 4 });
   });

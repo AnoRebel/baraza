@@ -29,7 +29,7 @@ const eventsOffered = computed(() => offersCapability("events"));
  * request, so a stale list here shows a conversation that will refuse to open
  * rather than granting access to one.
  */
-const lastSeenRoomsKey = "tdc.lastseen.rooms";
+const lastSeenRoomsKey = "baraza.lastseen.rooms";
 
 /**
  * The application shell: sidebar beside content, on every signed-in page.
@@ -303,7 +303,7 @@ watch(focused, (now) => {
  * it next time too. On a narrow screen the sidebar is a drawer already, and
  * the same key opens and closes that instead.
  */
-const sidebarHidden = useLocalStorage("tdc-sidebar-hidden", false, { writeDefaults: false });
+const sidebarHidden = useLocalStorage("baraza-sidebar-hidden", false, { writeDefaults: false });
 const wide = useMediaQuery("(min-width: 768px)");
 
 function toggleSidebar() {

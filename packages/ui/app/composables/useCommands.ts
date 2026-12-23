@@ -199,7 +199,7 @@ export function useCommands(options: { openShortcuts: () => void; createChannel:
         id: "admin",
         label: $ts("admin.serverSettings"),
         icon: SlidersHorizontal,
-        keywords: "administration limits policy filter branding",
+        keywords: "server baraza administration limits policy filter branding",
         run: () => void router.push(localeRoute({ name: "admin" })),
       });
     }

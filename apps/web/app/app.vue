@@ -15,11 +15,11 @@
  * title with no product name. Here it is ordinary code that runs.
  *
  * A function rather than a "%s" string because the string form has no null
- * branch: a page setting no title would render " — TDC" with a dangling
- * separator, and setting a default title instead produces "TDC — TDC".
+ * branch: a page setting no title would render " — Baraza" with a dangling
+ * separator, and setting a default title instead produces "Baraza — Baraza".
  */
 useHead({
-  titleTemplate: (page?: string) => (page ? `${page} — TDC` : "TDC"),
+  titleTemplate: (page?: string) => (page ? `${page} — Baraza` : "Baraza"),
 });
 
 /*

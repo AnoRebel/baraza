@@ -84,7 +84,7 @@ export const useRingtones = createGlobalState(() => {
   const { info } = useServerInfo();
   const { $ts } = useI18n();
   const serverKey = computed(() => info.value?.canonicalAddress || info.value?.name || "server");
-  const stored = useLocalStorage<Record<string, Settings>>("tdc.ringtones", {});
+  const stored = useLocalStorage<Record<string, Settings>>("baraza.ringtones", {});
 
   const settings = computed<Settings>(() => ({ ...defaults(), ...stored.value[serverKey.value] }));
   function update(change: Partial<Settings>) {

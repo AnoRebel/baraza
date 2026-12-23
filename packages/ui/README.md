@@ -1,6 +1,6 @@
 # @baraza/ui
 
-The interface both TDC clients share.
+The interface both Baraza clients share.
 
 A [Nuxt layer](https://nuxt.com/docs/getting-started/layers) rather than a
 component library: an application extending it gets these composables and
@@ -41,7 +41,7 @@ import { apiClientKey } from "#layers/ui/app/composables/useApi";
 import { createApiClient } from "@baraza/types";
 
 export default defineNuxtPlugin({
-  name: "tdc:api",
+  name: "baraza:api",
   enforce: "pre",
   setup(nuxtApp) {
     const client = createApiClient(async (request) => {

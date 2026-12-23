@@ -6,7 +6,7 @@ import type { ApiClient } from "@baraza/types";
  * A symbol rather than a string, so nothing can collide with it by accident
  * and so a missing provider is a clear failure rather than a silent undefined.
  */
-export const apiClientKey = Symbol("tdc.api") as InjectionKey<ApiClient>;
+export const apiClientKey = Symbol("baraza.api") as InjectionKey<ApiClient>;
 
 /**
  * The server, as everything above this layer sees it.

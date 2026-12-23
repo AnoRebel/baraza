@@ -116,7 +116,7 @@ describe("the motion preference", () => {
     first.motionPreference.value = "off";
     await nextTick();
 
-    expect(localStorage.getItem("tdc-motion")).toBe("off");
+    expect(localStorage.getItem("baraza-motion")).toBe("off");
 
     // A reload: a new copy of everything, reading what was stored.
     root().removeAttribute("data-motion");
@@ -136,12 +136,12 @@ describe("the motion preference", () => {
     await fresh();
     await nextTick();
 
-    expect(localStorage.getItem("tdc-motion")).toBeNull();
+    expect(localStorage.getItem("baraza-motion")).toBeNull();
   });
 
   it("reads an unrecognised stored value as following the system", async () => {
     stubSystemMotion(true);
-    localStorage.setItem("tdc-motion", "dazzling");
+    localStorage.setItem("baraza-motion", "dazzling");
     const preferences = await fresh();
     await nextTick();
 

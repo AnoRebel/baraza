@@ -44,8 +44,8 @@ describe("deciding motion before the first paint", () => {
 
   it("applies a stored choice", () => {
     systemReduces(true);
-    localStorage.setItem("tdc-motion", "full");
-    localStorage.setItem("tdc-density", "compact");
+    localStorage.setItem("baraza-motion", "full");
+    localStorage.setItem("baraza-density", "compact");
     eval(PREPAINT_INTERFACE_SCRIPT);
 
     expect(document.documentElement.getAttribute("data-motion")).toBe("full");

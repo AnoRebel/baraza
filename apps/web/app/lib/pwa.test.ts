@@ -189,7 +189,7 @@ describe.skipIf(!existsSync(WORKER))("the built worker's runtime caching", () =>
   it("keeps attachments", () => {
     const worker = builtWorker();
 
-    expect(worker).toContain("tdc-attachments");
+    expect(worker).toContain("baraza-attachments");
     // Cache first, not network first: an attachment is addressed by an
     // identifier that never names different bytes, so a cached copy is the
     // same file rather than a stale one.
@@ -260,7 +260,7 @@ describe.skipIf(!existsSync(WORKER))("the built worker's runtime caching", () =>
 function attachmentRoute(): string {
   const worker = builtWorker();
 
-  const start = worker.indexOf('cacheName: "tdc-attachments"');
+  const start = worker.indexOf('cacheName: "baraza-attachments"');
   if (start < 0) throw new Error("the built worker has no attachment cache");
 
   return worker.slice(start, start + 600);
@@ -270,7 +270,7 @@ function attachmentRoute(): string {
 function attachmentRouteCondition(): string {
   const worker = builtWorker();
 
-  const cache = worker.indexOf('cacheName: "tdc-attachments"');
+  const cache = worker.indexOf('cacheName: "baraza-attachments"');
   if (cache < 0) throw new Error("the built worker has no attachment cache");
 
   // The registerRoute call immediately preceding it, which carries the match.

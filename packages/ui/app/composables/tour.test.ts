@@ -91,7 +91,7 @@ describe("remembering which introductions were given", () => {
    */
   it("falls back to this browser when the account cannot be reached", async () => {
     serverReachable = false;
-    localStorage.setItem("tdc.tours.person-1", JSON.stringify({ seen: ["chat"], reached: {} }));
+    localStorage.setItem("baraza.tours.person-1", JSON.stringify({ seen: ["chat"], reached: {} }));
 
     expect(await useTour().offered("chat")).toBe(false);
   });

@@ -26,7 +26,7 @@ export type UploadTransfer = (
   signal: AbortSignal,
 ) => Promise<void>;
 
-export const uploadTransferKey = Symbol("tdc.uploadTransfer") as InjectionKey<UploadTransfer>;
+export const uploadTransferKey = Symbol("baraza.uploadTransfer") as InjectionKey<UploadTransfer>;
 
 /**
  * How to send a piece, from whichever application is running.

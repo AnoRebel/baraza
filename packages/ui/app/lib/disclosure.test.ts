@@ -9,7 +9,7 @@ function member(extra: Partial<RoomMember> = {}): RoomMember {
     id: "1",
     username: "juma",
     displayName: "Juma",
-    address: "juma@tdc.tz",
+    address: "juma@baraza.tz",
     joinedAt: "2026-01-01T00:00:00Z",
     ...extra,
   };

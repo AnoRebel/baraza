@@ -51,7 +51,7 @@ export interface MessageContext {
   toggleSelected(messageId: string): void;
 }
 
-const messageContextKey = Symbol("tdc.messages") as InjectionKey<MessageContext>;
+const messageContextKey = Symbol("baraza.messages") as InjectionKey<MessageContext>;
 
 export function provideMessageContext(context: MessageContext) {
   provide(messageContextKey, context);

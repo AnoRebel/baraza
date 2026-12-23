@@ -10,7 +10,7 @@
  */
 export type SaveFile = (file: Blob, filename: string) => Promise<boolean>;
 
-export const saveFileKey = Symbol("tdc.saveFile") as InjectionKey<SaveFile>;
+export const saveFileKey = Symbol("baraza.saveFile") as InjectionKey<SaveFile>;
 
 /** How to save a file made here, from whichever application is running. */
 export function useSaveFile(): SaveFile {

@@ -6,7 +6,7 @@ import { remember as rememberIn, type Remembered } from "#layers/ui/app/lib/last
  * The point of keeping them at all is the visit that starts with no
  * connection, and that visit is usually a fresh page load.
  */
-const storageKey = "tdc.lastseen";
+const storageKey = "baraza.lastseen";
 
 /**
  * What each conversation looked like when the server was last reached.
@@ -64,10 +64,10 @@ export function useLastSeen<T, R = unknown>() {
       localStorage.removeItem(storageKey);
       // The sidebar's list too: it is the same person's conversations, kept
       // under its own key because the layout writes it.
-      localStorage.removeItem("tdc.lastseen.rooms");
+      localStorage.removeItem("baraza.lastseen.rooms");
       // Drafts too: what somebody was writing is theirs, and the next person
       // at this browser is not them.
-      localStorage.removeItem("tdc.drafts");
+      localStorage.removeItem("baraza.drafts");
     } catch {
       // Nothing to do. The next sign-in overwrites it anyway.
     }

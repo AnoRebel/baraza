@@ -6,7 +6,7 @@ import type { Component } from "vue";
  *
  * Right-click with a pointer, long press with a finger. A touch screen has no
  * right button and no hover, so an interface whose actions only appear on hover
- * is unusable on a phone — which is how most TDC members will reach this.
+ * is unusable on a phone — which is how most members will reach this.
  *
  * The menu is always a shortcut. Every action it lists is reachable another way,
  * so nobody is stranded because they did not know to press and hold.

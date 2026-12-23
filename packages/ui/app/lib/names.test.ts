@@ -30,13 +30,13 @@ describe("nameOf", () => {
 
 describe("nameAt", () => {
   it("calls somebody by the name it was told", () => {
-    learnName("amina@tdc.test", "Amina Juma");
-    expect(nameAt("amina@tdc.test")).toBe("Amina Juma");
+    learnName("amina@baraza.test", "Amina Juma");
+    expect(nameAt("amina@baraza.test")).toBe("Amina Juma");
   });
 
   it("learns from a list of people, falling back to the username", () => {
-    learnNames([{ address: "baraka@tdc.test", username: "baraka", displayName: "  " }]);
-    expect(nameAt("baraka@tdc.test")).toBe("baraka");
+    learnNames([{ address: "baraka@baraza.test", username: "baraka", displayName: "  " }]);
+    expect(nameAt("baraka@baraza.test")).toBe("baraka");
   });
 
   it("calls somebody it knows nothing of by their address's first half", () => {
@@ -56,7 +56,7 @@ describe("usernameProblem", () => {
     expect(usernameProblem("a".repeat(33))).toBe("length");
     expect(usernameProblem("amina juma")).toBe("characters");
     expect(usernameProblem("amína")).toBe("characters");
-    expect(usernameProblem("amina@tdc")).toBe("characters");
+    expect(usernameProblem("amina@baraza")).toBe("characters");
     expect(usernameProblem(".amina")).toBe("edges");
     expect(usernameProblem("amina-")).toBe("edges");
   });
@@ -86,17 +86,17 @@ describe("displayNameProblem", () => {
 });
 
 describe("isOwnAddress", () => {
-  const user = { address: "amina.j@tdc.test", formerAddresses: ["amina@tdc.test"] };
+  const user = { address: "amina.j@baraza.test", formerAddresses: ["amina@baraza.test"] };
 
   it("recognises the current and the former addresses", () => {
-    expect(isOwnAddress(user, "amina.j@tdc.test")).toBe(true);
-    expect(isOwnAddress(user, "amina@tdc.test")).toBe(true);
+    expect(isOwnAddress(user, "amina.j@baraza.test")).toBe(true);
+    expect(isOwnAddress(user, "amina@baraza.test")).toBe(true);
   });
 
   it("recognises nobody else", () => {
-    expect(isOwnAddress(user, "baraka@tdc.test")).toBe(false);
+    expect(isOwnAddress(user, "baraka@baraza.test")).toBe(false);
     expect(isOwnAddress(user, "")).toBe(false);
-    expect(isOwnAddress(null, "amina@tdc.test")).toBe(false);
-    expect(isOwnAddress({ address: "amina@tdc.test" }, "amina@tdc.test")).toBe(true);
+    expect(isOwnAddress(null, "amina@baraza.test")).toBe(false);
+    expect(isOwnAddress({ address: "amina@baraza.test" }, "amina@baraza.test")).toBe(true);
   });
 });

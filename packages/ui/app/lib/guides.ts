@@ -51,7 +51,7 @@ export interface Guide {
  * repository's index of these and is deliberately absent.
  */
 export const GUIDES: readonly Guide[] = [
-  { slug: "using-tdc", group: "using", icon: MessagesSquare },
+  { slug: "using-baraza", group: "using", icon: MessagesSquare },
   { slug: "moving-from-telegram-and-whatsapp", group: "using", icon: ArrowRightLeft },
   { slug: "projects", group: "using", icon: Kanban },
   { slug: "directory", group: "using", icon: Contact },

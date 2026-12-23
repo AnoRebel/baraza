@@ -6,7 +6,7 @@
  * are still writing. Losing the first is a broken promise; losing the second
  * is merely rude, and they deserve different treatment on failure.
  */
-const storageKey = "tdc.drafts";
+const storageKey = "baraza.drafts";
 
 /**
  * Text somebody has typed and not yet sent.

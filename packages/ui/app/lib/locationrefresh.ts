@@ -13,7 +13,7 @@ import type { ApiClient, OwnLocation } from "@baraza/types";
  * town. Nothing here stores it.
  */
 
-const CHECKED_KEY = "tdc.location.checkedAt";
+const CHECKED_KEY = "baraza.location.checkedAt";
 
 /** How often a detected location is refreshed while the application is used. */
 export const LOCATION_REFRESH_MS = 3 * 60 * 60 * 1000;

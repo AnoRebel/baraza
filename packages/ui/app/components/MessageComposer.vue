@@ -187,7 +187,7 @@ function pickFiles(event: Event) {
     pickingDirect.value = false;
     for (const file of files) {
       window.dispatchEvent(
-        new CustomEvent("tdc:offer-transfer", { detail: { roomId: props.roomId, file } }),
+        new CustomEvent("baraza:offer-transfer", { detail: { roomId: props.roomId, file } }),
       );
     }
     return;

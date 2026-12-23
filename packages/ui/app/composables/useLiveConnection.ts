@@ -14,7 +14,7 @@ import type {
 } from "@baraza/types";
 
 /**
- * The live connection to a TDC server.
+ * The live connection to a Baraza server.
  *
  * Reconnects on its own, resubscribes to what it was watching, and asks for
  * exactly the events it missed. The caller sees a stream of events and a
@@ -269,7 +269,7 @@ export function useLiveConnection(handlers: LiveHandlers) {
          * keeps one of each.
          */
         if (frame.payload && import.meta.client) {
-          window.dispatchEvent(new CustomEvent("tdc:event-reminder", { detail: frame.payload }));
+          window.dispatchEvent(new CustomEvent("baraza:event-reminder", { detail: frame.payload }));
         }
         break;
       }

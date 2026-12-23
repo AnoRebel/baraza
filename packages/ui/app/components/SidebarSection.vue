@@ -19,7 +19,7 @@ const props = defineProps<{
   title: string;
 }>();
 
-const folded = useLocalStorage<string[]>("tdc-sidebar-folded", [], { writeDefaults: false });
+const folded = useLocalStorage<string[]>("baraza-sidebar-folded", [], { writeDefaults: false });
 const open = computed(() => !folded.value.includes(props.id));
 
 function toggle() {
