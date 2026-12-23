@@ -49,14 +49,14 @@ async function ringBakari(asha: Page, room: string) {
   const calls = callWindow(asha);
   await expect(calls.getByRole("button", { name: "Leave", exact: true })).toBeVisible();
   await calls.getByRole("button", { name: "Ring people" }).click();
-  const field = calls.getByRole("textbox", { name: "Ring somebody on another server by address" });
+  const field = calls.getByRole("textbox", { name: "Ring somebody on another baraza by address" });
   await field.fill(ADDRESS);
   await calls
     .locator("[data-testid=call-ring-address]")
     .getByRole("button", { name: "Ring" })
     .click();
   // All A can say: the ring left. B answers the same whether it rang or not.
-  await expect(calls).toContainText(`Rung ${ADDRESS}, if they accept calls from other servers.`);
+  await expect(calls).toContainText(`Rung ${ADDRESS}, if they accept calls from other barazas.`);
   return calls;
 }
 
@@ -68,7 +68,7 @@ async function hangUp(page: Page) {
 /** Bakari's own setting: whether people on connected servers may ring him. */
 async function bakariTakesCallsFromElsewhere(bakari: Page, yes: boolean) {
   await bakari.goto("/settings?tab=privacy");
-  const box = bakari.locator("[data-call-privacy]").getByLabel("People on connected servers");
+  const box = bakari.locator("[data-call-privacy]").getByLabel("People on connected barazas");
   const saved = bakari.waitForResponse((response) => response.url().endsWith("/api/me/privacy"));
   if (yes) await box.check();
   else await box.uncheck();

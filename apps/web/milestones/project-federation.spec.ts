@@ -97,7 +97,7 @@ test("an administrator on A opens a project to other servers and adds somebody f
 
   await page.goto(`/projects/${KEY}/settings`);
   // The switch draws over its own checkbox: clicked where a person would.
-  const open = page.getByRole("switch", { name: "Open to other servers" });
+  const open = page.getByRole("switch", { name: "Open to other barazas" });
   await open.locator("xpath=..").click();
   await expect(open).toBeChecked();
 
@@ -209,12 +209,12 @@ test("on B, a public project on A is added there, read, and joined once A lets h
   });
 
   await page.goto("/projects");
-  await page.getByRole("button", { name: "Add from another server" }).click();
+  await page.getByRole("button", { name: "Add from another baraza" }).click();
   await page
-    .getByLabel("Server", { exact: true })
+    .getByLabel("Baraza", { exact: true })
     .fill(new URL(A).origin.replace("localhost", HOME));
   await page.getByRole("button", { name: "Look" }).click();
-  await page.getByRole("button", { name: "Add Open roadmap to this server" }).click();
+  await page.getByRole("button", { name: "Add Open roadmap to this baraza" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Added." })).toBeVisible();
 
   const followed = `${open}@${HOME}`;
