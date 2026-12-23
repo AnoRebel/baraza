@@ -17,7 +17,7 @@ info:
   # Written by scripts/sync-version.ts from the VERSION file at the root.
   # Nothing here should be edited by hand: two places claiming a version is
   # one place being wrong, and this is the one people read on an About screen.
-  version: "0.1.0"
+  version: "0.2.0"
   # cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)
   #                               # Should match the name of your .icon file without the extension
   #                               # If not set and Assets.car exists, defaults to "appicon"

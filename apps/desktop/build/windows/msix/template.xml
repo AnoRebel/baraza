@@ -17,7 +17,7 @@
         PackageDisplayName="Baraza"
         PublisherName="CN=Baraza"
         PublisherDisplayName="Baraza"
-        Version="0.1.0.0"
+        Version="0.2.0.0"
         PackageDescription="Chat, projects, a directory and calls for any community, on a server it runs itself. Each server is a baraza, and barazas connect.">
         <Capabilities>
             <Capability Name="runFullTrust" />
