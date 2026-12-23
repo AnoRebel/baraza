@@ -27,7 +27,23 @@ const glow = ref({ ...restingPosition });
  */
 const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
 
-const { $t } = useI18n();
+const { $t, $ts } = useI18n();
+
+const { info, branding } = useServerInfo();
+
+/*
+ * The server introduces itself by name: the one its branding gives, which the
+ * sidebar shows too, or else its configured name. One with no name has not
+ * introduced itself, so its description belongs to nothing yet, and the
+ * product speaks instead: Baraza, and what Baraza is.
+ */
+// Read from the description itself rather than the composable's branding,
+// whose stand-in while loading would hide a server's configured name.
+const ownName = computed(() => info.value?.branding?.name || info.value?.name || "");
+const serverName = computed(() => ownName.value || $ts("app.name"));
+const serverDescription = computed(
+  () => (ownName.value && info.value?.description) || $ts("app.description"),
+);
 
 /**
  * Follows the pointer across the panel.
@@ -94,9 +110,9 @@ function rest() {
         <span
           class="grid size-8 place-items-center rounded-lg bg-primary text-xs font-bold text-primary-foreground"
         >
-          TDC
+          {{ branding.initials }}
         </span>
-        <span class="font-semibold">{{ $t("auth.communityName") }}</span>
+        <span class="font-semibold">{{ serverName }}</span>
       </div>
 
       <div class="relative max-w-md">
@@ -104,7 +120,10 @@ function rest() {
           {{ $t("app.tagline") }}
         </p>
         <p class="mt-3 text-sm text-muted-foreground text-pretty">
-          {{ $t("auth.communityDescription") }}
+          {{ serverDescription }}
+        </p>
+        <p class="mt-3 text-sm text-muted-foreground text-pretty">
+          {{ $t("auth.barazaGloss") }}
         </p>
       </div>
 
@@ -120,10 +139,15 @@ function rest() {
         <span
           class="grid size-8 place-items-center rounded-lg bg-primary text-xs font-bold text-primary-foreground"
         >
-          TDC
+          {{ branding.initials }}
         </span>
-        <span class="font-semibold">{{ $t("auth.communityNameShort") }}</span>
+        <span class="font-semibold">{{ serverName }}</span>
       </div>
+      <!-- The panel is hidden here, so the gloss comes with the mark: this
+           screen is where somebody first meets the word. -->
+      <p class="-mt-5 mb-8 text-sm text-muted-foreground text-pretty lg:hidden">
+        {{ $t("auth.barazaGloss") }}
+      </p>
 
       <div class="w-full max-w-sm">
         <slot />
