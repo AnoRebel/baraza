@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AnoRebel/tdc/server/internal/httpapi"
+	"github.com/AnoRebel/baraza/server/internal/httpapi"
 )
 
 /*

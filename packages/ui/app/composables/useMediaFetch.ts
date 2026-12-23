@@ -16,7 +16,7 @@
  */
 export type MediaFetch = (path: string) => Promise<ArrayBuffer>;
 
-export const mediaFetchKey = Symbol("tdc.mediaFetch") as InjectionKey<MediaFetch>;
+export const mediaFetchKey = Symbol("baraza.mediaFetch") as InjectionKey<MediaFetch>;
 
 /**
  * How to fetch media bytes, from whichever application is running.
@@ -29,7 +29,7 @@ export function useMediaFetch(): MediaFetch {
   const provided = inject(mediaFetchKey, null);
   if (!provided) {
     throw new Error(
-      "No media fetcher has been provided. An application extending @tdc/ui " +
+      "No media fetcher has been provided. An application extending @baraza/ui " +
         "must provide one under mediaFetchKey — see the web client's media plugin.",
     );
   }

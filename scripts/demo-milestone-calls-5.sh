@@ -7,7 +7,7 @@
 # The operator's part comes from docs/hosting.md: calls on, recording on
 # (calls.recording), and call.record — which no role holds until somebody is
 # given it — granted through a role of its own to the one person who records.
-# The rest is docs/using-tdc.md, done in Chromium (the full browser, headless,
+# The rest is docs/using-baraza.md, done in Chromium (the full browser, headless,
 # with fake camera and microphone): neema presents a tab titled "Agenda", juma
 # records, and the founder reads the audit log.
 #
@@ -15,9 +15,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT="${TDC_DEMO_PORT:-8525}"
-DATABASE_SERVER="${TDC_DEMO_DATABASE_SERVER:-postgres://tdc:tdc@127.0.0.1:55433}"
-DATABASE="tdc_cb_calls5"
+PORT="${BARAZA_DEMO_PORT:-8525}"
+DATABASE_SERVER="${BARAZA_DEMO_DATABASE_SERVER:-postgres://baraza:baraza@127.0.0.1:55433}"
+DATABASE="baraza_cb_calls5"
 PASSWORD="correct horse battery staple"
 URL="http://localhost:${PORT}"
 WORK="$(mktemp -d)"
@@ -35,28 +35,28 @@ cleanup() {
 trap cleanup EXIT
 
 say "Building the server and the web client from this checkout"
-(cd "$ROOT/server" && go build -o "$WORK/tdc-server" ./cmd/tdc-server)
+(cd "$ROOT/server" && go build -o "$WORK/baraza-server" ./cmd/baraza-server)
 if [[ -z "${SKIP_WEB_BUILD:-}" || ! -f "$ROOT/apps/web/.output/public/index.html" ]]; then
-  (cd "$ROOT/apps/web" && flock /tmp/tdc-web-build.lock env NUXT_PUBLIC_API_BASE="" bunx nuxt generate >"$WORK/generate.log" 2>&1) \
+  (cd "$ROOT/apps/web" && flock /tmp/baraza-web-build.lock env NUXT_PUBLIC_API_BASE="" bunx nuxt generate >"$WORK/generate.log" 2>&1) \
     || { tail -30 "$WORK/generate.log"; exit 1; }
 fi
 # A copy, taken while nobody is building: the checkout's build may be
 # regenerated while this runs, and a page holding the old one's chunk names
 # would break.
-flock /tmp/tdc-web-build.lock cp -r "$ROOT/apps/web/.output/public" "$WORK/web"
+flock /tmp/baraza-web-build.lock cp -r "$ROOT/apps/web/.output/public" "$WORK/web"
 
 say "A server on a database of its own"
 psql "${DATABASE_SERVER}/postgres" -q -c "DROP DATABASE IF EXISTS ${DATABASE} WITH (FORCE);" >/dev/null
 psql "${DATABASE_SERVER}/postgres" -q -c "CREATE DATABASE ${DATABASE};" >/dev/null
 (
   cd "$WORK"
-  TDC_DATABASE_URL="${DATABASE_SERVER}/${DATABASE}?sslmode=disable" \
-  TDC_SERVER_ADDRESS="localhost:${PORT}" \
-  TDC_SERVER_CANONICAL_ADDRESS="$URL" \
-  TDC_SERVER_SECURE_COOKIES=false \
-  TDC_SERVER_WEB_ROOT="$WORK/web" \
-  TDC_STORAGE_DIRECTORY="$WORK/attachments" \
-    exec "$WORK/tdc-server" >"$WORK/server.log" 2>&1
+  BARAZA_DATABASE_URL="${DATABASE_SERVER}/${DATABASE}?sslmode=disable" \
+  BARAZA_SERVER_ADDRESS="localhost:${PORT}" \
+  BARAZA_SERVER_CANONICAL_ADDRESS="$URL" \
+  BARAZA_SERVER_SECURE_COOKIES=false \
+  BARAZA_SERVER_WEB_ROOT="$WORK/web" \
+  BARAZA_STORAGE_DIRECTORY="$WORK/attachments" \
+    exec "$WORK/baraza-server" >"$WORK/server.log" 2>&1
 ) &
 SERVER=$!
 for _ in $(seq 1 120); do
@@ -88,7 +88,7 @@ api POST "/api/admin/roles/${ROLE}/members" "{\"user\": \"${JUMA}\"}" >/dev/null
 note "calls and calls.recording on; a role Recorders holding call.record, given to juma"
 
 say "In Chromium: neema presents a tab, juma records it"
-if ! (cd "$ROOT/apps/web" && TDC_TEST_URL="$URL" \
+if ! (cd "$ROOT/apps/web" && BARAZA_TEST_URL="$URL" \
   bunx playwright test -c playwright.calls-b.config.ts --project=calls-5 --reporter=list); then
   tail -n 20 "$WORK/server.log"
   printf '\n\033[31mCalls Milestone 5 was not demonstrated\033[0m\n' >&2

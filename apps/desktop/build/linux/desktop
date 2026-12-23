@@ -1,13 +1,13 @@
 [Desktop Entry]
 Version=1.0
-Name=TDC
-Comment=Chat, project tracking, and a directory connecting developers with the people who need them.
+Name=Baraza
+Comment=Chat, projects, a directory and calls for any community, on a server it runs itself. Each server is a baraza, and barazas connect.
 # The Exec line includes %u to pass the URL to the application
-Exec=/usr/local/bin/tdc %u
+Exec=/usr/local/bin/baraza %u
 Terminal=false
 Type=Application
-Icon=tdc
+Icon=baraza
 Categories=Utility;
-StartupWMClass=tdc
+StartupWMClass=baraza
 
  

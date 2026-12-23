@@ -16,9 +16,9 @@ import { registered, ringsArriving, seesTheOther, signIn, tokenFor, tourSeen } f
  * and went would still be counted.
  */
 
-const A = process.env.TDC_TEST_URL_A ?? "http://localhost:8513";
-const B = process.env.TDC_TEST_URL_B ?? "http://localhost:8514";
-const SERVER_B = new URL(process.env.TDC_CANONICAL_B ?? "http://b.localhost:8514").hostname;
+const A = process.env.BARAZA_TEST_URL_A ?? "http://localhost:8513";
+const B = process.env.BARAZA_TEST_URL_B ?? "http://localhost:8514";
+const SERVER_B = new URL(process.env.BARAZA_CANONICAL_B ?? "http://b.localhost:8514").hostname;
 
 const run = Date.now().toString(36);
 const ASHA = `asha${run}`;
@@ -49,14 +49,14 @@ async function ringBakari(asha: Page, room: string) {
   const calls = callWindow(asha);
   await expect(calls.getByRole("button", { name: "Leave", exact: true })).toBeVisible();
   await calls.getByRole("button", { name: "Ring people" }).click();
-  const field = calls.getByRole("textbox", { name: "Ring somebody on another server by address" });
+  const field = calls.getByRole("textbox", { name: "Ring somebody on another baraza by address" });
   await field.fill(ADDRESS);
   await calls
     .locator("[data-testid=call-ring-address]")
     .getByRole("button", { name: "Ring" })
     .click();
   // All A can say: the ring left. B answers the same whether it rang or not.
-  await expect(calls).toContainText(`Rung ${ADDRESS}, if they accept calls from other servers.`);
+  await expect(calls).toContainText(`Rung ${ADDRESS}, if they accept calls from other barazas.`);
   return calls;
 }
 
@@ -68,7 +68,7 @@ async function hangUp(page: Page) {
 /** Bakari's own setting: whether people on connected servers may ring him. */
 async function bakariTakesCallsFromElsewhere(bakari: Page, yes: boolean) {
   await bakari.goto("/settings?tab=privacy");
-  const box = bakari.locator("[data-call-privacy]").getByLabel("People on connected servers");
+  const box = bakari.locator("[data-call-privacy]").getByLabel("People on connected barazas");
   const saved = bakari.waitForResponse((response) => response.url().endsWith("/api/me/privacy"));
   if (yes) await box.check();
   else await box.uncheck();

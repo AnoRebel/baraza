@@ -24,7 +24,7 @@ fi
 # and show a placeholder: hicolor's cache, where one exists, is what lookups
 # consult before the directories themselves. This matters most for the tray,
 # whose icon some panels (waybar among them) find only by name — the name the
-# tray announces, TDC — rather than from the picture it sends.
+# tray announces, Baraza — rather than from the picture it sends.
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then
   gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
 fi

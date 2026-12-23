@@ -20,7 +20,7 @@ const live = useLiveConnection({
   onCallRingEnded: (call) => {
     c.onRingEnded(call);
     // For whatever else showed the ring, such as a browser's notification.
-    window.dispatchEvent(new CustomEvent("tdc:ring-ended", { detail: call }));
+    window.dispatchEvent(new CustomEvent("baraza:ring-ended", { detail: call }));
   },
   onCallDeclined: (declined) => c.onDeclined(declined),
   onCallLobby: (lobby) => c.onLobby(lobby),

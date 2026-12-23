@@ -11,7 +11,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/AnoRebel/tdc/server/internal/unfurl"
+	"github.com/AnoRebel/baraza/server/internal/unfurl"
 )
 
 // TestPrivateAddressesAreRefused is the test this package exists for.
@@ -133,7 +133,7 @@ func TestPreviewIsExtracted(t *testing.T) {
 <html><head>
   <title>Fallback title</title>
   <meta name="description" content="Fallback description">
-  <meta property="og:title" content="Mkutano wa TDC">
+  <meta property="og:title" content="Mkutano wa Baraza">
   <meta property="og:description" content="Ratiba ya mkutano wa mwezi huu.">
   <meta property="og:site_name" content="Tanzania Developers">
   <meta property="og:image" content="/picha/mkutano.png">
@@ -142,7 +142,7 @@ func TestPreviewIsExtracted(t *testing.T) {
 		t.Fatalf("parsing: %v", err)
 	}
 
-	if preview.Title != "Mkutano wa TDC" {
+	if preview.Title != "Mkutano wa Baraza" {
 		t.Errorf("title is %q; OpenGraph should win over the <title>", preview.Title)
 	}
 	if preview.Description != "Ratiba ya mkutano wa mwezi huu." {

@@ -1,4 +1,4 @@
-import type { Appearance as StoredAppearance } from "@tdc/types";
+import type { Appearance as StoredAppearance } from "@baraza/types";
 import {
   ACCENT_PAIR_STORAGE_KEY,
   ACCENT_STORAGE_KEY,

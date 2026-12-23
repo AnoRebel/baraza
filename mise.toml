@@ -13,9 +13,9 @@
 # there, for the reason above.
 
 [tools]
-go = "1.27.4"
+go = "1.27.5"
 sqlc = "1.31.1"
-air = "1.67.4"
-golangci-lint = "2.15.0"
-task = "3.54.0"
-bun = "1.4.4"
+air = "1.67.6"
+golangci-lint = "2.16.0"
+task = "3.55.0"
+bun = "1.5.0"

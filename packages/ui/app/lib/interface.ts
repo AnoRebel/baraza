@@ -110,18 +110,18 @@ export function isHideable(value: unknown): value is Hideable {
 }
 
 /** Where each choice is stored, so the script and the composable agree. */
-export const MOTION_STORAGE_KEY = "tdc-motion";
-export const SHORTCUTS_STORAGE_KEY = "tdc-shortcuts";
-export const DENSITY_STORAGE_KEY = "tdc-density";
+export const MOTION_STORAGE_KEY = "baraza-motion";
+export const SHORTCUTS_STORAGE_KEY = "baraza-shortcuts";
+export const DENSITY_STORAGE_KEY = "baraza-density";
 /** Whether messages show their formatting, or the text exactly as typed. */
-export const FORMATTING_STORAGE_KEY = "tdc-formatting";
+export const FORMATTING_STORAGE_KEY = "baraza-formatting";
 /** Whether the composer shows its row of formatting buttons. */
-export const FORMATTING_TOOLBAR_STORAGE_KEY = "tdc-formatting-toolbar";
-export const CONTRAST_STORAGE_KEY = "tdc-contrast";
+export const FORMATTING_TOOLBAR_STORAGE_KEY = "baraza-formatting-toolbar";
+export const CONTRAST_STORAGE_KEY = "baraza-contrast";
 /** Whether a material's glass is frosted, or drawn solid. */
-export const GLASS_STORAGE_KEY = "tdc-glass";
+export const GLASS_STORAGE_KEY = "baraza-glass";
 /** The parts of the interface put away, as a list of names. */
-export const HIDDEN_STORAGE_KEY = "tdc-hidden";
+export const HIDDEN_STORAGE_KEY = "baraza-hidden";
 
 /**
  * The motion, density, contrast and glass decisions, made before the first paint.
@@ -138,16 +138,16 @@ export const HIDDEN_STORAGE_KEY = "tdc-hidden";
 export const PREPAINT_INTERFACE_SCRIPT =
   "(function(){try{" +
   "var r=document.documentElement;" +
-  "var m=localStorage.getItem('tdc-motion');" +
+  "var m=localStorage.getItem('baraza-motion');" +
   "if(m!=='full'&&m!=='reduced'&&m!=='off'){" +
   "m=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches" +
   "?'reduced':'full';}" +
   "r.setAttribute('data-motion',m);" +
-  "if(localStorage.getItem('tdc-density')==='compact')r.setAttribute('data-density','compact');" +
+  "if(localStorage.getItem('baraza-density')==='compact')r.setAttribute('data-density','compact');" +
   // After the theme's script, so high contrast can insist on dark.
-  "var c=localStorage.getItem('tdc-contrast');" +
+  "var c=localStorage.getItem('baraza-contrast');" +
   "if(c==='more'||(c==='system'&&window.matchMedia&&" +
   "window.matchMedia('(prefers-contrast: more)').matches)){" +
   "r.setAttribute('data-contrast','more');r.classList.add('dark');r.classList.remove('light');}" +
-  "if(localStorage.getItem('tdc-glass')==='false')r.setAttribute('data-glass','off');" +
+  "if(localStorage.getItem('baraza-glass')==='false')r.setAttribute('data-glass','off');" +
   "}catch(e){}})();";

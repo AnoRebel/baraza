@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/AnoRebel/tdc/server/internal/config"
+	"github.com/AnoRebel/baraza/server/internal/config"
 )
 
 // responseLimit caps what is read from a provider.

@@ -36,7 +36,7 @@ const CANDIDATE = new RegExp(
 /** Strings shaped like colour utilities that are something else. */
 const NOT_UTILITIES = new Set([
   "ring-pulse", // a class with its own rules, in CallIncoming.vue
-  "ring-ended", // the tdc:ring-ended event
+  "ring-ended", // the baraza:ring-ended event
   "accent-refusal", // an element id on the settings page
   "stroke-width", // SVG attributes the charts set
   "stroke-linejoin",

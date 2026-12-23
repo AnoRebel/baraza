@@ -6,7 +6,7 @@ import {
   type BoardColumn,
   type BoardFilter,
   type Issue,
-} from "@tdc/types";
+} from "@baraza/types";
 import { useWindowFocus } from "@vueuse/core";
 import { Avatar } from "#layers/ui/app/components/ui/avatar";
 import { Button } from "#layers/ui/app/components/ui/button";

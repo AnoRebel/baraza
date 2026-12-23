@@ -1,4 +1,4 @@
-import type { LinkPreview } from "@tdc/types";
+import type { LinkPreview } from "@baraza/types";
 import { withoutCode } from "#layers/ui/app/lib/formatting";
 
 /**

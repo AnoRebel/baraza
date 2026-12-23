@@ -3,11 +3,15 @@
 A community that already talks somewhere is being asked to talk somewhere else,
 and that is a harder thing than it sounds. This describes what the move
 involves: what an organiser decides before anybody is invited, how the shape of
-a Telegram or WhatsApp community maps onto what TDC actually has, and — at
+a Telegram or WhatsApp community maps onto what Baraza actually has, and — at
 length, because it is the part that decides whether the move sticks — what is
 genuinely better and what is genuinely worse.
 
-Nothing here is aspirational. Where TDC does not have something, it says so.
+Nothing here is aspirational. Where Baraza does not have something, it says so.
+
+On Baraza a community gets a _baraza_ of its own: a server it runs, holding its
+members, channels, projects and calls. Barazas can connect to one another, but
+nobody else's baraza is needed to run yours.
 
 ## Before anybody is invited
 
@@ -43,7 +47,7 @@ once they have seen what turns up.
 
 ### Understand how little a new account can do
 
-TDC has no fixed account types. Authority is a set of named permissions
+Baraza has no fixed account types. Authority is a set of named permissions
 collected into roles, and roles are assigned to people. The permissions that
 matter when planning a move:
 
@@ -102,7 +106,7 @@ address — see below.
 
 This is the single most important thing to know before inviting anybody.
 
-TDC resets a forgotten password by email, and only for somebody who has
+Baraza resets a forgotten password by email, and only for somebody who has
 confirmed an email address — on a server that can send mail. Somebody who
 never gave an address, or never confirmed it, or whose server sends no mail,
 has no way back in on their own: an administrator has to intervene. Somebody
@@ -165,11 +169,11 @@ If your operator has configured them, signing in through another service —
 GitHub, a self-hosted Forgejo, Keycloak — and passkeys are both available. Both
 are the operator's setup rather than the member's, and neither is on by default.
 
-## Mapping what you have onto what TDC has
+## Mapping what you have onto what Baraza has
 
 ### The short version
 
-| On Telegram or WhatsApp    | On TDC                                          |
+| On Telegram or WhatsApp    | On Baraza                                       |
 | -------------------------- | ----------------------------------------------- |
 | Group                      | Channel — public or private                     |
 | Forum topic                | A channel, or a thread on a message             |
@@ -199,7 +203,7 @@ purpose has passed — better than deleting it, because the history survives.
 
 ### Topics and threads
 
-A Telegram forum with topics maps onto TDC in one of two ways, and the choice
+A Telegram forum with topics maps onto Baraza in one of two ways, and the choice
 matters.
 
 **Make each topic a channel** when the topics are durable — `#jobs`, `#android`,
@@ -210,7 +214,7 @@ and replies live in a panel beside the conversation rather than in the main
 timeline, so a long argument does not bury everything else. The conversation
 shows how many replies each thread has.
 
-![A thread open in a panel beside the channel, the original question at the top and four replies under it](images/using-tdc/thread.webp)
+![A thread open in a panel beside the channel, the original question at the top and four replies under it](images/using-baraza/thread.webp)
 
 A thread inherits its channel's permissions and visibility, so there is no way
 to make a thread more open than the channel around it.
@@ -220,11 +224,9 @@ threads. Thirty channels with four messages each is worse than three channels
 with threads in them, and this is the most common thing a community gets wrong
 in the first month.
 
-### Announcement channels are moderation, not a channel type
+### Announcement channels are a permission, not a channel type
 
-TDC has three kinds of room### Announcement channels are a permission, not a channel type
-
-TDC has three kinds of room — a channel, a direct conversation, and a disposable
+Baraza has three kinds of room — a channel, a direct conversation, and a disposable
 chat. There is no read-only or broadcast channel type, and none is needed:
 posting in a channel takes `channel.post`, and a permission can be withdrawn for
 one channel.
@@ -309,7 +311,7 @@ underestimated. Plan for it: see the cut-over section below.
 **No voice or video calls.** Not reduced, not lower-quality — absent. There is no
 calling code in the server at all. A community that runs voice meetings on
 Telegram or WhatsApp keeps running them there, or moves them to Jitsi, Meet or a
-phone, and TDC carries the text around them.
+phone, and Baraza carries the text around them.
 
 **No account recovery.** Covered above; it belongs in this list too. A forgotten
 password is an administrator's problem, every time.
@@ -384,7 +386,7 @@ and read a message from it before you need it for real.
 ### What is genuinely better
 
 **A private channel is actually invisible.** A refusal that distinguished "not
-allowed" from "does not exist" would confirm the channel is there, and TDC
+allowed" from "does not exist" would confirm the channel is there, and Baraza
 refuses identically in both cases, everywhere.
 
 **Administrators cannot read direct messages**, enforced by the server rather
@@ -579,7 +581,7 @@ up on different schedules and sized independently.
 
 ## Where to read next
 
-- **[Using TDC](using-tdc.md)** — what the application does, for the people who
+- **[Using Baraza](using-baraza.md)** — what the application does, for the people who
   will use it. The document to send to members.
 - **[Hosting](hosting.md)** — deploying, TLS, backup and restore. The document
   for whoever is responsible for the machine.

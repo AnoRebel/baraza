@@ -3,7 +3,7 @@ package shell
 import (
 	"runtime"
 
-	"github.com/AnoRebel/tdc/apps/desktop/internal/buildinfo"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/buildinfo"
 )
 
 /*
@@ -41,13 +41,13 @@ func NewAboutService() *AboutService { return &AboutService{} }
 // About reports what this build is.
 func (s *AboutService) About() About {
 	return About{
-		Name:    "TDC",
+		Name:    "Baraza",
 		Version: buildinfo.Version,
 		// GOOS and GOARCH as Go reports them, which is what a bug report needs
 		// rather than a prettier name that has to be translated back.
 		Platform:    runtime.GOOS + "/" + runtime.GOARCH,
-		Description: "Chat, project tracking, and a directory connecting developers with the people who need them.",
+		Description: "Chat, projects, a directory and calls for any community, on a server it runs itself. Each server is a baraza, and barazas connect.",
 		Licence:     "Apache-2.0",
-		Homepage:    "https://github.com/AnoRebel/tdc",
+		Homepage:    "https://github.com/AnoRebel/baraza",
 	}
 }

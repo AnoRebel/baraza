@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nameOf } from "#layers/ui/app/lib/names";
-import type { ProfileView } from "@tdc/types";
+import type { ProfileView } from "@baraza/types";
 import {
   BriefcaseBusiness,
   Building2,

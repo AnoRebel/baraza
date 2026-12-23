@@ -20,8 +20,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"github.com/AnoRebel/tdc/server/internal/db"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/db"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
 var (

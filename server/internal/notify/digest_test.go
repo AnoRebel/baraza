@@ -8,8 +8,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/notify"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/notify"
 )
 
 func at(t *testing.T, value string) time.Time {
@@ -117,23 +117,23 @@ func TestADigestScheduleThatCannotBeKeptIsRefused(t *testing.T) {
 
 // A summary counts; it never quotes. What was said stays on the server.
 func TestAComposedDigestCountsWithoutQuoting(t *testing.T) {
-	digest := notify.ComposeDigest("TDC", "Amina", notify.FrequencyDaily, []notify.DigestConversation{
-		{Name: "general", Notifications: 5, People: 3, Addressed: 2, Link: "https://tdc.test/rooms/1"},
+	digest := notify.ComposeDigest("Baraza", "Amina", notify.FrequencyDaily, []notify.DigestConversation{
+		{Name: "general", Notifications: 5, People: 3, Addressed: 2, Link: "https://baraza.test/rooms/1"},
 		{Name: "", Direct: true, Notifications: 1, People: 1, Addressed: 1},
-	}, 4, "https://tdc.test/settings")
+	}, 4, "https://baraza.test/settings")
 
 	for _, want := range []string{
 		"Hello Amina",
 		"general: 5 notifications from 3 people, 2 addressed to you",
 		"A direct conversation: 1 notification",
 		"And 4 more conversations.",
-		"https://tdc.test/settings",
+		"https://baraza.test/settings",
 	} {
 		if !strings.Contains(digest.Body, want) {
 			t.Errorf("the summary lacks %q:\n%s", want, digest.Body)
 		}
 	}
-	if digest.Subject != "6 notifications waiting for you on TDC" {
+	if digest.Subject != "6 notifications waiting for you on Baraza" {
 		t.Errorf("subject %q", digest.Subject)
 	}
 }
@@ -146,9 +146,9 @@ func eventIn(t *testing.T, queries *dbgen.Queries, room, sender uuid.UUID, seque
 		RoomID:        room,
 		Sequence:      sequence,
 		SenderID:      &sender,
-		SenderAddress: "someone@tdc.test",
-		RoomAddress:   "general@tdc.test",
-		OriginServer:  "tdc.test",
+		SenderAddress: "someone@baraza.test",
+		RoomAddress:   "general@baraza.test",
+		OriginServer:  "baraza.test",
 		Type:          "m.message",
 		Content:       []byte(`{"body":"@juma habari"}`),
 		CreatedAt:     time.Now().UnixMilli(),

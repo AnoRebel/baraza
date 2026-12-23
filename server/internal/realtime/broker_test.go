@@ -12,9 +12,9 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/db"
-	"github.com/AnoRebel/tdc/server/internal/dbtest"
-	"github.com/AnoRebel/tdc/server/internal/realtime"
+	"github.com/AnoRebel/baraza/server/internal/db"
+	"github.com/AnoRebel/baraza/server/internal/dbtest"
+	"github.com/AnoRebel/baraza/server/internal/realtime"
 )
 
 /*
@@ -419,7 +419,7 @@ func TestAnImpossiblePieceIsIgnored(t *testing.T) {
 		"i": uuid.New().String(), "o": "elsewhere", "n": 0, "of": 1 << 30,
 		"d": base64.StdEncoding.EncodeToString(whole),
 	})
-	if _, err := pool.Exec(ctx, "SELECT pg_notify('tdc_private', $1)", string(forged)); err != nil {
+	if _, err := pool.Exec(ctx, "SELECT pg_notify('baraza_private', $1)", string(forged)); err != nil {
 		t.Fatalf("notifying: %v", err)
 	}
 	time.Sleep(300 * time.Millisecond)

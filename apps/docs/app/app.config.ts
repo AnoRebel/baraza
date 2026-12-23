@@ -7,13 +7,13 @@ export default defineAppConfig({
   github: false,
 
   header: {
-    title: "TDC",
+    title: "Baraza",
   },
 
   seo: {
-    title: "TDC documentation",
+    title: "Baraza documentation",
     description:
-      "Using, hosting and building on TDC, the self-hostable platform of the Tanzania Developers Community.",
+      "Using, hosting and building on Baraza: chat, projects, a directory and calls for any community, on a server it runs itself.",
   },
 
   toc: {

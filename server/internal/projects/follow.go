@@ -8,8 +8,8 @@ import (
 	"strings"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/authz"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
 /*

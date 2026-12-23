@@ -1,6 +1,6 @@
 ## Purpose
 
-Defines the developer and company profiles that make TDC members discoverable — skills, experience, portfolio, and availability — so that a Tanzanian developer can be found by a client, which is the need the community's earlier directory attempt set out to meet.
+Defines the developer and company profiles that make the members of a baraza discoverable — skills, experience, portfolio, and availability — so that a developer can be found by a client, which is the need the Tanzania Developers Community (TDC)'s earlier directory attempt set out to meet.
 
 ## Requirements
 

@@ -37,7 +37,7 @@ describe("what somebody is told when subscribing fails", () => {
     // settings or the server's for a fault that is in neither.
     expect(message).toContain("browser");
     // And says what still works, because notifications are not simply gone.
-    expect(message.toLowerCase()).toContain("while it is open");
+    expect(message.toLowerCase()).toContain("while baraza is open");
   });
 
   /*

@@ -17,13 +17,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/actions"
-	"github.com/AnoRebel/tdc/server/internal/audit"
-	"github.com/AnoRebel/tdc/server/internal/authz"
-	"github.com/AnoRebel/tdc/server/internal/cache"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/rooms"
-	"github.com/AnoRebel/tdc/server/internal/settings"
+	"github.com/AnoRebel/baraza/server/internal/actions"
+	"github.com/AnoRebel/baraza/server/internal/audit"
+	"github.com/AnoRebel/baraza/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/cache"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/rooms"
+	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
 /*
@@ -38,10 +38,10 @@ it can post, and everything it posts says it came from the webhook rather than
 from anybody.
 */
 
-// incomingPrefix marks an incoming webhook's credential, the way tdc_ marks an
+// incomingPrefix marks an incoming webhook's credential, the way baraza_ marks an
 // API token, so a secret scanner finding one in a public repository knows what
 // it has found.
-const incomingPrefix = "tdc_hook_"
+const incomingPrefix = "baraza_hook_"
 
 func init() {
 	registerRoutes(func(s *Server) {

@@ -1,6 +1,6 @@
 ## Purpose
 
-Defines the spaces in which TDC conversation happens — servers, channels, threads, direct messages, and disposable chats — including how they are created, joined, discovered, archived, and how membership governs who can see what.
+Defines the spaces in which Baraza conversation happens — servers, channels, threads, direct messages, and disposable chats — including how they are created, joined, discovered, archived, and how membership governs who can see what.
 
 ## Requirements
 

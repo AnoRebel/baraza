@@ -1,8 +1,14 @@
-# Hosting a TDC server
+# Hosting a Baraza server
 
-Everything needed to run a TDC server for other people: getting it up, putting
-TLS in front of it, backing it up, restoring it, reloading and restarting it,
-and keeping it current.
+Everything needed to run a Baraza server for other people: getting it up,
+putting TLS in front of it, backing it up, restoring it, reloading and
+restarting it, and keeping it current.
+
+To the people who use it, the server you run is a _baraza_: their community's
+own place, with its members, channels, projects and calls. Barazas can connect
+to each other through [federation](#talking-to-other-servers), but every one is
+complete on its own. Here "server" means the program and the machine it runs
+on.
 
 The premise throughout is that this costs nothing to run. A working server needs
 Docker and a machine; it needs no account with anybody, no API key and no paid
@@ -21,8 +27,8 @@ and so does the canonical address.
 ## Getting it running
 
 ```sh
-git clone https://github.com/AnoRebel/tdc
-cd tdc
+git clone https://github.com/AnoRebel/baraza
+cd baraza
 docker compose up -d
 ```
 
@@ -48,23 +54,23 @@ before committing to it. Three things in it are marked `CHANGE ME` — the
 database password in both places it appears — and they, with one more beside
 them, matter before anybody else connects.
 
-**`TDC_SERVER_CANONICAL_ADDRESS`** — how this server is known. Set it to the
+**`BARAZA_SERVER_CANONICAL_ADDRESS`** — how this server is known. Set it to the
 name people will actually type, `chat.example.org`. It is never inferred from a
 request header, which is what keeps it correct behind a proxy, and it is the
 host part of every `user@server` address the server hands out. Left unset, the
 server warns at startup and calls itself `localhost`.
 
 **The database password** — it appears twice, in `POSTGRES_PASSWORD` and inside
-`TDC_DATABASE_URL`, and both must agree. The shipped value is published in a
+`BARAZA_DATABASE_URL`, and both must agree. The shipped value is published in a
 file in a public repository and is therefore not a secret.
 
-**`TDC_SERVER_SECURE_COOKIES`** — the compose file sets it to `false`, because
+**`BARAZA_SERVER_SECURE_COOKIES`** — the compose file sets it to `false`, because
 the local stack is plain HTTP and a `Secure` cookie there would be set and then
 never sent back. **Remove that line for any deployment served over HTTPS.**
 Leaving it means session cookies travel in the clear and can be read by anybody
 on the same wire.
 
-**`TDC_SERVER_ALLOWED_ORIGINS`** — not marked, but set in the shipped file for
+**`BARAZA_SERVER_ALLOWED_ORIGINS`** — not marked, but set in the shipped file for
 local development, where the web app runs on port 3000. A normal deployment
 serves the app from the same origin as the API and wants this empty.
 
@@ -79,7 +85,7 @@ proxy.
 
 Settings come from a file or from the environment, and the environment wins. An
 environment variable is the setting's name in capitals with dots as underscores
-and a `TDC_` prefix: `storage.backend` is `TDC_STORAGE_BACKEND`.
+and a `BARAZA_` prefix: `storage.backend` is `BARAZA_STORAGE_BACKEND`.
 
 The container is configured entirely by environment; it has no config file and
 no flag for one. Running the binary outside a container, `-config <path>` names
@@ -100,7 +106,7 @@ The settings an operator is most likely to touch:
 | -------------------------- | -------------------- | ---------------------------------------------------- |
 | `server.canonical_address` | —                    | How this server is known. Set it.                    |
 | `server.address`           | `:8080`              | What to listen on                                    |
-| `server.name`              | `TDC`                | What it calls itself                                 |
+| `server.name`              | `Baraza`             | What it calls itself                                 |
 | `server.secure_cookies`    | `true`               | Session cookies only over TLS                        |
 | `server.session_lifetime`  | `720h`               | How long a session lasts unrenewed                   |
 | `server.keepalive`         | `45s`                | How often an idle live connection is pinged          |
@@ -122,44 +128,44 @@ thinks is wrong.
 
 The rest, which most servers leave alone:
 
-| Setting                             | Default                                  | What it does                                                    |
-| ----------------------------------- | ---------------------------------------- | --------------------------------------------------------------- |
-| `server.description`                | `A Tanzania Developers Community server` | How it describes itself                                         |
-| `server.read_timeout`               | `15s`                                    | How long reading a request may take                             |
-| `server.write_timeout`              | `30s`                                    | How long writing a response may take                            |
-| `server.idle_timeout`               | `120s`                                   | How long an idle connection is kept open                        |
-| `server.shutdown_timeout`           | `20s`                                    | How long requests are given to finish when stopping             |
-| `server.expose_internal_errors`     | `false`                                  | Return internal error detail to callers; development only       |
-| `server.web_root`                   | `/usr/share/tdc/web`                     | Where the built web application is served from                  |
-| `server.multi_node`                 | `false`                                  | See [Running more than one node](#running-more-than-one-node)   |
-| `server.restart_method`             | `auto`                                   | See [Reload and restart](#reload-and-restart)                   |
-| `database.max_connections`          | `10`                                     | Largest the connection pool grows                               |
-| `database.min_connections`          | `2`                                      | Connections kept open; not more than the maximum                |
-| `database.connect_timeout`          | `10s`                                    | How long connecting to the database may take                    |
-| `database.max_conn_lifetime`        | `1h`                                     | When a pooled connection is replaced                            |
-| `database.max_conn_idle_time`       | `30m`                                    | When an unused pooled connection is closed                      |
-| `storage.s3.endpoint`               | —                                        | Required under `s3-aws` and `s3-minio`                          |
-| `storage.s3.bucket`                 | —                                        | Required under `s3-aws` and `s3-minio`                          |
-| `storage.s3.access_key`             | —                                        | Required under `s3-aws` and `s3-minio`; redacted                |
-| `storage.s3.secret_key`             | —                                        | Required under `s3-aws` and `s3-minio`; redacted                |
-| `storage.s3.region`                 | `us-east-1`                              | The bucket's region                                             |
-| `storage.s3.path_style`             | `true`                                   | Address the bucket in the path rather than the hostname         |
-| `attachments.scanner_address`       | —                                        | A clamd `host:port`. Empty is no malware scanning               |
-| `attachments.scanner_timeout`       | `30s`                                    | How long one scan may take                                      |
-| `attachments.scanner_fail_open`     | `false`                                  | Accept a file when the scanner cannot be reached                |
-| `attachments.media_sidecar_address` | —                                        | Make previews in another container. Empty does it in-process    |
-| `attachments.media_sidecar_timeout` | `30s`                                    | How long one request to the sidecar may take                    |
-| `attachments.link_previews`         | `true`                                   | Allow link previews at all; the `link-previews` feature as well |
-| `push.vapid_public`                 | —                                        | Notifications to closed browsers. Empty is no push              |
-| `push.vapid_private`                | —                                        | Its private half; redacted                                      |
-| `push.subject`                      | —                                        | A `mailto:` or `https:` address a push service can reach you at |
-| `gifs.provider`                     | —                                        | `tenor` or `giphy`; empty is no GIF search                      |
-| `gifs.api_key`                      | —                                        | Required with a provider; redacted                              |
-| `gifs.content_filter`               | —                                        | Empty is the strictest each provider offers                     |
-| `gifs.timeout`                      | `5s`                                     | How long one search may take                                    |
+| Setting                             | Default                 | What it does                                                    |
+| ----------------------------------- | ----------------------- | --------------------------------------------------------------- |
+| `server.description`                | `A community on Baraza` | How it describes itself                                         |
+| `server.read_timeout`               | `15s`                   | How long reading a request may take                             |
+| `server.write_timeout`              | `30s`                   | How long writing a response may take                            |
+| `server.idle_timeout`               | `120s`                  | How long an idle connection is kept open                        |
+| `server.shutdown_timeout`           | `20s`                   | How long requests are given to finish when stopping             |
+| `server.expose_internal_errors`     | `false`                 | Return internal error detail to callers; development only       |
+| `server.web_root`                   | `/usr/share/baraza/web` | Where the built web application is served from                  |
+| `server.multi_node`                 | `false`                 | See [Running more than one node](#running-more-than-one-node)   |
+| `server.restart_method`             | `auto`                  | See [Reload and restart](#reload-and-restart)                   |
+| `database.max_connections`          | `10`                    | Largest the connection pool grows                               |
+| `database.min_connections`          | `2`                     | Connections kept open; not more than the maximum                |
+| `database.connect_timeout`          | `10s`                   | How long connecting to the database may take                    |
+| `database.max_conn_lifetime`        | `1h`                    | When a pooled connection is replaced                            |
+| `database.max_conn_idle_time`       | `30m`                   | When an unused pooled connection is closed                      |
+| `storage.s3.endpoint`               | —                       | Required under `s3-aws` and `s3-minio`                          |
+| `storage.s3.bucket`                 | —                       | Required under `s3-aws` and `s3-minio`                          |
+| `storage.s3.access_key`             | —                       | Required under `s3-aws` and `s3-minio`; redacted                |
+| `storage.s3.secret_key`             | —                       | Required under `s3-aws` and `s3-minio`; redacted                |
+| `storage.s3.region`                 | `us-east-1`             | The bucket's region                                             |
+| `storage.s3.path_style`             | `true`                  | Address the bucket in the path rather than the hostname         |
+| `attachments.scanner_address`       | —                       | A clamd `host:port`. Empty is no malware scanning               |
+| `attachments.scanner_timeout`       | `30s`                   | How long one scan may take                                      |
+| `attachments.scanner_fail_open`     | `false`                 | Accept a file when the scanner cannot be reached                |
+| `attachments.media_sidecar_address` | —                       | Make previews in another container. Empty does it in-process    |
+| `attachments.media_sidecar_timeout` | `30s`                   | How long one request to the sidecar may take                    |
+| `attachments.link_previews`         | `true`                  | Allow link previews at all; the `link-previews` feature as well |
+| `push.vapid_public`                 | —                       | Notifications to closed browsers. Empty is no push              |
+| `push.vapid_private`                | —                       | Its private half; redacted                                      |
+| `push.subject`                      | —                       | A `mailto:` or `https:` address a push service can reach you at |
+| `gifs.provider`                     | —                       | `tenor` or `giphy`; empty is no GIF search                      |
+| `gifs.api_key`                      | —                       | Required with a provider; redacted                              |
+| `gifs.content_filter`               | —                       | Empty is the strictest each provider offers                     |
+| `gifs.timeout`                      | `5s`                    | How long one search may take                                    |
 
-`tdc-server -push-keys` prints a new key pair, and a subject to fill in, as
-`TDC_PUSH_*` lines.
+`baraza-server -push-keys` prints a new key pair, and a subject to fill in, as
+`BARAZA_PUSH_*` lines.
 
 Attachment storage, malware scanning, the media sidecar, link previews and GIF
 search are all covered in the repository's [README](../README.md), which is the
@@ -174,7 +180,7 @@ Nothing is configured by default: a stock server signs people in with a username
 and a password and involves nobody else. Providers are added by naming them in
 `oauth.providers`, and each name opens a namespace of its own — a provider
 called `forgejo` is configured under `oauth.forgejo.*`, which is
-`TDC_OAUTH_FORGEJO_*` in the environment.
+`BARAZA_OAUTH_FORGEJO_*` in the environment.
 
 | Setting                      | What it is                                         |
 | ---------------------------- | -------------------------------------------------- |
@@ -362,10 +368,10 @@ withdraw `channel.post` from Member in that channel, and grant it there on a
 role held by whoever announces:
 
 ```sh
-curl -X PUT "$TDC/api/admin/roles/$MEMBER/permissions" \
+curl -X PUT "https://baraza.example/api/admin/roles/$MEMBER/permissions" \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d "{\"permission\": \"channel.post\", \"channel\": \"$CHANNEL\", \"granted\": false}"
-curl -X PUT "$TDC/api/admin/roles/$ANNOUNCER/permissions" \
+curl -X PUT "https://baraza.example/api/admin/roles/$ANNOUNCER/permissions" \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d "{\"permission\": \"channel.post\", \"channel\": \"$CHANNEL\", \"granted\": true}"
 ```
@@ -457,7 +463,7 @@ configured they are on by default; the `notification-digests` feature toggle
 withdraws them if you want mail to carry recovery and nothing else:
 
 ```sh
-curl -X PUT https://tdc.example/api/admin/features/notification-digests \
+curl -X PUT https://baraza.example/api/admin/features/notification-digests \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"enabled": false}'
 ```
@@ -792,7 +798,7 @@ answer, the same fallback is offered.
 ### Talking to other servers
 
 Federation is off until you turn it on, and a server does not need it: everything
-in this guide describes a complete TDC server that talks to nobody else.
+in this guide describes a complete Baraza server that talks to nobody else.
 
 | Setting                              | Default | What it does                                               |
 | ------------------------------------ | ------- | ---------------------------------------------------------- |
@@ -802,7 +808,7 @@ in this guide describes a complete TDC server that talks to nobody else.
 Two things are worth knowing before you enable it.
 
 **Your canonical address has to be right.** A peer decides whether to trust this
-server by fetching `https://<your domain>/.well-known/tdc-federation` and
+server by fetching `https://<your domain>/.well-known/baraza-federation` and
 checking that the address inside names the same domain it fetched from. If
 `server.canonical_address` says something else — a stale value, an internal
 hostname, an IP — every peer will correctly refuse you as an impostor. The
@@ -897,7 +903,7 @@ one up to date by hand — after restoring a backup, say — stop the server and
 run:
 
 ```sh
-tdc-server -rebuild-replica WEB@their.server
+baraza-server -rebuild-replica WEB@their.server
 ```
 
 It fetches what the home has, replays the copy from its whole history, says
@@ -1016,7 +1022,7 @@ Redirects are never followed either way. Each attempt is bounded by
 `integrations.delivery_timeout_seconds` (default 5).
 
 The keys receivers verify deliveries with are the event log's own signing keys,
-published at `/.well-known/tdc-delivery-keys`, retired ones included. Rotating
+published at `/.well-known/baraza-delivery-keys`, retired ones included. Rotating
 the signing key — see [If a signing key is compromised](#if-a-signing-key-is-compromised)
 — rotates them too, with the same caveat: a receiver that cached the list keeps
 trusting the old key until it refetches. Receivers following the integration
@@ -1033,7 +1039,7 @@ nothing is listed, and the sidebar shows no link to it.
 Turning it on is a feature toggle, changed while the server runs:
 
 ```sh
-curl -X PUT https://tdc.example/api/admin/features/directory \
+curl -X PUT https://baraza.example/api/admin/features/directory \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"enabled": true}'
 ```
@@ -1063,7 +1069,7 @@ reviewer's token and one skill per line in `skills.txt`:
 
 ```sh
 while IFS= read -r skill; do
-  curl -s -X POST https://tdc.example/api/directory/skills \
+  curl -s -X POST https://baraza.example/api/directory/skills \
     -H "Authorization: Bearer $REVIEWER_TOKEN" -H 'Content-Type: application/json' \
     -d "$(jq -n --arg name "$skill" '{name: $name}')"
 done < skills.txt
@@ -1091,7 +1097,7 @@ turns it off. A page of results is always twenty at most, whatever these say.
 They take effect on the next request:
 
 ```sh
-curl -X PUT https://tdc.example/api/admin/settings/directory.reads_per_minute \
+curl -X PUT https://baraza.example/api/admin/settings/directory.reads_per_minute \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"value": "60"}'
 ```
@@ -1172,15 +1178,15 @@ translate on the device (recent Chrome), and anything else needs either an
 instance you configure or a key the member connects themselves.
 
 **Give everybody a free provider.** Run [LibreTranslate](https://libretranslate.com)
-(open source; a container beside TDC is enough) and point the server at it:
+(open source; a container beside Baraza is enough) and point the server at it:
 
 ```sh
-TDC_TRANSLATION_LIBRETRANSLATE_URL=http://libretranslate:5000
-TDC_TRANSLATION_LIBRETRANSLATE_API_KEY=   # only if your instance requires one
+BARAZA_TRANSLATION_LIBRETRANSLATE_URL=http://libretranslate:5000
+BARAZA_TRANSLATION_LIBRETRANSLATE_API_KEY=   # only if your instance requires one
 ```
 
 This address is yours, so it may be on a private network; it is reached directly.
-Message text then goes to your instance and nowhere else. TDC talks to it over
+Message text then goes to your instance and nowhere else. Baraza talks to it over
 its HTTP API and includes none of its code.
 
 **Let members connect their own keys.** Google Cloud Translation, Microsoft
@@ -1188,7 +1194,7 @@ Translator and DeepL need a member's own key, as can a LibreTranslate instance a
 member chooses. Keys are encrypted with a key only you hold:
 
 ```sh
-tdc-server -translation-key   # prints TDC_TRANSLATION_SECRET_KEY=…
+baraza-server -translation-key   # prints BARAZA_TRANSLATION_SECRET_KEY=…
 ```
 
 Without it members cannot save keys (the settings screen says so), and on-device
@@ -1235,7 +1241,7 @@ need nothing configured and nothing extra running. Turn them off while the
 server runs, and back on, without losing any:
 
 ```sh
-curl -X PUT https://tdc.example/api/admin/features/events \
+curl -X PUT https://baraza.example/api/admin/features/events \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"enabled": false}'
 ```
@@ -1299,7 +1305,7 @@ to anybody while they are. Turn them on under **Administration → What this
 server offers**, or while the server runs:
 
 ```sh
-curl -X PUT https://tdc.example/api/admin/features/calls \
+curl -X PUT https://baraza.example/api/admin/features/calls \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"enabled": true}'
 ```
@@ -1316,11 +1322,11 @@ A call is carried one of three ways, and they differ in what you, the
 operator, can see. Say this to your members; the user guide tells them the
 same.
 
-| How the call is carried                               | Where the audio and video go                                    | Encrypted between                      | What you can see                                                                                                                       |
-| ----------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| **Mesh** (the default, up to `calls.mesh_limit`)      | Directly between the people in the call                         | Each pair of devices (DTLS-SRTP)       | Who called whom, when, for how long; the network addresses their devices offered each other. Not the media                             |
-| **Through the relay** (for people who cannot connect) | Through coturn, still end to end                                | Each pair of devices — coturn forwards | As for a mesh, plus how much each relayed person sent. coturn cannot read what it forwards                                             |
-| **Through the forwarding unit** (past the mesh limit) | Each person to the TDC server, and the server to everybody else | Each device and the server             | **The media itself.** Encryption ends at the server: audio and video are in the clear in the TDC process's memory as they pass through |
+| How the call is carried                               | Where the audio and video go                                       | Encrypted between                      | What you can see                                                                                                                          |
+| ----------------------------------------------------- | ------------------------------------------------------------------ | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **Mesh** (the default, up to `calls.mesh_limit`)      | Directly between the people in the call                            | Each pair of devices (DTLS-SRTP)       | Who called whom, when, for how long; the network addresses their devices offered each other. Not the media                                |
+| **Through the relay** (for people who cannot connect) | Through coturn, still end to end                                   | Each pair of devices — coturn forwards | As for a mesh, plus how much each relayed person sent. coturn cannot read what it forwards                                                |
+| **Through the forwarding unit** (past the mesh limit) | Each person to the Baraza server, and the server to everybody else | Each device and the server             | **The media itself.** Encryption ends at the server: audio and video are in the clear in the Baraza process's memory as they pass through |
 
 Three things hold whichever way a call goes. The server **stores nothing a call
 carries** and has no way to record one; recording, where you allow it, happens
@@ -1352,9 +1358,9 @@ Settings change while the server runs, from **Administration** or
 `PUT /api/admin/settings/<name>`. And one piece of configuration, a secret
 rather than a setting, which a reload picks up without a restart:
 
-| Configuration       | Environment             | What it does                                                    |
-| ------------------- | ----------------------- | --------------------------------------------------------------- |
-| `calls.turn_secret` | `TDC_CALLS_TURN_SECRET` | Shared with the relay; without it no relay is offered to anyone |
+| Configuration       | Environment                | What it does                                                    |
+| ------------------- | -------------------------- | --------------------------------------------------------------- |
+| `calls.turn_secret` | `BARAZA_CALLS_TURN_SECRET` | Shared with the relay; without it no relay is offered to anyone |
 
 **Why four.** In a mesh every participant sends their own stream to every
 other, so upload grows with the size of the call:
@@ -1390,14 +1396,14 @@ and offices, run the relay.
 included in the compose file behind the `calls` profile:
 
 ```sh
-export TDC_CALLS_TURN_SECRET="$(openssl rand -hex 32)"   # the server reads the same variable
+export BARAZA_CALLS_TURN_SECRET="$(openssl rand -hex 32)"   # the server reads the same variable
 docker compose --profile calls up -d
-curl -X PUT https://tdc.example/api/admin/settings/calls.turn_urls \
+curl -X PUT https://baraza.example/api/admin/settings/calls.turn_urls \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
-  -d '{"value": "turn:tdc.example:3478?transport=udp,turn:tdc.example:3478?transport=tcp"}'
+  -d '{"value": "turn:baraza.example:3478?transport=udp,turn:baraza.example:3478?transport=tcp"}'
 ```
 
-It also answers STUN, so `calls.stun_urls` can be `stun:tdc.example:3478`.
+It also answers STUN, so `calls.stun_urls` can be `stun:baraza.example:3478`.
 coturn is not required: any TURN server that takes coturn's shared-secret
 credentials (`use-auth-secret`, the "TURN REST" scheme) works in its place with
 the same secret — for example one built on
@@ -1409,10 +1415,10 @@ the same secret — for example one built on
   relayed participant in a call holds a port from that range, so the range is
   how many relayed participants you can carry at once; widen `--min-port` /
   `--max-port` together with the firewall for more.
-- **The secret** is the same `TDC_CALLS_TURN_SECRET` for TDC and coturn. The
+- **The secret** is the same `BARAZA_CALLS_TURN_SECRET` for Baraza and coturn. The
   relay refuses to start without one, because an empty secret is a key anybody
-  can compute. `TDC_CALLS_TURN_REALM` (default `tdc`) names the relay's realm.
-- **Credentials** are minted by the TDC server per person and expire after four
+  can compute. `BARAZA_CALLS_TURN_REALM` (default `baraza`) names the relay's realm.
+- **Credentials** are minted by the Baraza server per person and expire after four
   hours, so the relay is not an open proxy, and it never relays into private
   networks — so a node it must reach, such as the forwarding unit, needs a
   public address.
@@ -1427,8 +1433,8 @@ the same secret — for example one built on
 out but TCP to port 443. The compose file's relay listens on 3478 without TLS,
 which those networks block. To reach them, give coturn a certificate and a
 `turns:` listener on 443 (`--tls-listening-port=443 --cert --pkey`, on an
-address nothing else uses for 443), and add `turns:tdc.example:443?transport=tcp`
-to `calls.turn_urls`. TDC needs nothing more.
+address nothing else uses for 443), and add `turns:baraza.example:443?transport=tcp`
+to `calls.turn_urls`. Baraza needs nothing more.
 
 **What clients do on a poor connection.** A call steps down rather than
 dropping — video to lower quality, then the camera paused, then sound at lower
@@ -1452,7 +1458,7 @@ server — [Pion](https://github.com/pion/webrtc) (MIT licence), inside the same
 binary, nothing else to run:
 
 ```sh
-curl -X PUT https://tdc.example/api/admin/settings/calls.sfu \
+curl -X PUT https://baraza.example/api/admin/settings/calls.sfu \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"value": "true"}'
 ```
@@ -1460,10 +1466,10 @@ curl -X PUT https://tdc.example/api/admin/settings/calls.sfu \
 **What it can see — decide this first.** As the table above says, a forwarded
 call is not encrypted end to end. The unit decrypts each packet to choose and
 forward it and encrypts it again for each receiver, so the audio and video of a
-forwarded call are in the clear in the TDC process's memory while they pass
-through. Nothing is written to disk or kept, and nothing in TDC records it — but
+forwarded call are in the clear in the Baraza process's memory while they pass
+through. Nothing is written to disk or kept, and nothing in Baraza records it — but
 whoever controls the server could. End-to-end encryption through the unit
-(insertable streams) is not available in every web view TDC runs in, so it is
+(insertable streams) is not available in every web view Baraza runs in, so it is
 not offered. Remote control of a shared screen, which needs the direct channel
 between two people, is refused in a forwarded call and says why.
 
@@ -1493,11 +1499,11 @@ container (the compose file does). Nothing listens on it until a call is
 forwarded. Or give it a range, one port per participant, if your network
 prefers that:
 
-| Configuration          | Environment                | Default | What it does                                                                                      |
-| ---------------------- | -------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
-| `calls.sfu_udp_ports`  | `TDC_CALLS_SFU_UDP_PORTS`  | `7882`  | One UDP port everybody shares, or a range (`50000-50100`) with a port per participant             |
-| `calls.sfu_public_ips` | `TDC_CALLS_SFU_PUBLIC_IPS` | —       | The public address(es) people reach this node at, when it is behind a one-to-one NAT              |
-| `calls.sfu_interfaces` | `TDC_CALLS_SFU_INTERFACES` | —       | Only offer these network interfaces (`eth0`), for a host with interfaces nobody outside can reach |
+| Configuration          | Environment                   | Default | What it does                                                                                      |
+| ---------------------- | ----------------------------- | ------- | ------------------------------------------------------------------------------------------------- |
+| `calls.sfu_udp_ports`  | `BARAZA_CALLS_SFU_UDP_PORTS`  | `7882`  | One UDP port everybody shares, or a range (`50000-50100`) with a port per participant             |
+| `calls.sfu_public_ips` | `BARAZA_CALLS_SFU_PUBLIC_IPS` | —       | The public address(es) people reach this node at, when it is behind a one-to-one NAT              |
+| `calls.sfu_interfaces` | `BARAZA_CALLS_SFU_INTERFACES` | —       | Only offer these network interfaces (`eth0`), for a host with interfaces nobody outside can reach |
 
 These are configuration rather than settings because each node has its own
 addresses. **In a container, or on a cloud VM** whose public address is not on
@@ -1564,7 +1570,7 @@ hold calls in rooms shared with them. Off by default; both servers must turn it
 on, and either saying no is final:
 
 ```sh
-curl -X PUT https://tdc.example/api/admin/settings/calls.federated \
+curl -X PUT https://baraza.example/api/admin/settings/calls.federated \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"value": "true"}'
 ```
@@ -1669,16 +1675,16 @@ role — here one of its own (add `"channel": "<room id>"` to the grant to allow
 it in one channel only):
 
 ```sh
-curl -X PUT https://tdc.example/api/admin/settings/calls.recording \
+curl -X PUT https://baraza.example/api/admin/settings/calls.recording \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"value": "true"}'
-ROLE=$(curl -s -X POST https://tdc.example/api/admin/roles \
+ROLE=$(curl -s -X POST https://baraza.example/api/admin/roles \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"name": "Recorders", "description": "May record calls"}' | jq -r .id)
-curl -X PUT "https://tdc.example/api/admin/roles/$ROLE/permissions" \
+curl -X PUT "https://baraza.example/api/admin/roles/$ROLE/permissions" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d '{"permission": "call.record", "granted": true}'
-curl -X POST "https://tdc.example/api/admin/roles/$ROLE/members" \
+curl -X POST "https://baraza.example/api/admin/roles/$ROLE/members" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
   -d "{\"user\": \"$USER_ID\"}"
 ```
@@ -1693,7 +1699,7 @@ the call's own peer-to-peer data channel, and the server neither sees nor
 relays them. Only the desktop application can be controlled, because only it
 can put input into the operating system: through X11's XTEST on Linux (not
 under Wayland, which does not allow it), `SendInput` on Windows, and Quartz
-events on macOS once the person has allowed TDC under Accessibility. Nothing
+events on macOS once the person has allowed Baraza under Accessibility. Nothing
 needs installing or configuring on the server for it, and it is unavailable in
 a forwarded call, which has no direct channel.
 
@@ -1818,7 +1824,7 @@ needs to be at least 8 MiB — nginx's default of 1 MiB is not — or uploads fa
 at the proxy with an error the application never sees and cannot explain. See
 [Files](#files) for the alternatives.
 
-Once TLS is in front, remove `TDC_SERVER_SECURE_COOKIES: "false"` from the
+Once TLS is in front, remove `BARAZA_SERVER_SECURE_COOKIES: "false"` from the
 compose file, and bind the server's port to loopback so that the plain-HTTP port
 is not reachable from anywhere else.
 
@@ -1847,7 +1853,7 @@ permission, which administrators hold and nobody else does unless granted it.
 ![The Backups page: what to keep, with parts another part needs ticked and greyed, a passphrase twice, Start the backup, and one archive made by hand with download, Restore and delete](images/hosting/backups.webp)
 
 **`pg_dump`** is the whole database exactly as Postgres holds it, restorable by
-Postgres's own tools whatever happens to TDC. It is the one to use for disaster
+Postgres's own tools whatever happens to Baraza. It is the one to use for disaster
 recovery you want independent of the application, and for moving to a new
 Postgres version. Both are worth having; neither replaces keeping a copy on
 another machine.
@@ -1903,10 +1909,10 @@ instant: a message and its reactions, a role and who holds it. A file deleted
 while the backup runs (by retention, usually) is listed as missing in the
 summary rather than failing the backup.
 
-The standard `age` tool opens one without TDC:
+The standard `age` tool opens one without Baraza:
 
 ```sh
-age -d tdc-2026-10-23-181052.tdcbackup | tar xz
+age -d baraza-2026-10-23-181052.barazabackup | tar xz
 ```
 
 **It is always encrypted.** An archive holds password hashes, second-factor
@@ -1957,10 +1963,10 @@ the audit log, and limited per person.
 
 ```sh
 docker compose exec -T database \
-  pg_dump -U tdc -d tdc --format=custom --file=/tmp/tdc.dump
+  pg_dump -U baraza -d baraza --format=custom --file=/tmp/baraza.dump
 
-docker compose cp database:/tmp/tdc.dump ./tdc-$(date +%F).dump
-docker compose exec -T database rm /tmp/tdc.dump
+docker compose cp database:/tmp/baraza.dump ./baraza-$(date +%F).dump
+docker compose exec -T database rm /tmp/baraza.dump
 ```
 
 `--format=custom` rather than plain SQL, because it restores with `pg_restore`,
@@ -1971,12 +1977,12 @@ The attachments, which `pg_dump` does not see:
 
 ```sh
 docker run --rm \
-  -v tdc_attachments:/data:ro \
+  -v baraza_attachments:/data:ro \
   -v "$PWD":/backup \
-  alpine tar czf /backup/tdc-attachments-$(date +%F).tar.gz -C /data .
+  alpine tar czf /backup/baraza-attachments-$(date +%F).tar.gz -C /data .
 ```
 
-The volume is named for the compose project, which the file sets to `tdc`. A
+The volume is named for the compose project, which the file sets to `baraza`. A
 dump is not encrypted: keep it somewhere only you can read.
 
 ### What a backup is worth
@@ -2063,12 +2069,12 @@ conflicts on every row that already exists and leaves a mixture of the two.
 ```sh
 docker compose stop server
 
-docker compose exec -T database dropdb -U tdc tdc
-docker compose exec -T database createdb -U tdc -O tdc tdc
+docker compose exec -T database dropdb -U baraza baraza
+docker compose exec -T database createdb -U baraza -O baraza baraza
 
-docker compose cp ./tdc-2026-09-17.dump database:/tmp/tdc.dump
-docker compose exec -T database pg_restore -U tdc -d tdc --no-owner /tmp/tdc.dump
-docker compose exec -T database rm /tmp/tdc.dump
+docker compose cp ./baraza-2026-09-17.dump database:/tmp/baraza.dump
+docker compose exec -T database pg_restore -U baraza -d baraza --no-owner /tmp/baraza.dump
+docker compose exec -T database rm /tmp/baraza.dump
 
 docker compose start server
 ```
@@ -2080,9 +2086,9 @@ Attachments go back the way they came:
 
 ```sh
 docker run --rm \
-  -v tdc_attachments:/data \
+  -v baraza_attachments:/data \
   -v "$PWD":/backup \
-  alpine sh -c 'cd /data && tar xzf /backup/tdc-attachments-2026-09-17.tar.gz'
+  alpine sh -c 'cd /data && tar xzf /backup/baraza-attachments-2026-09-17.tar.gz'
 ```
 
 Restore both from the same point in time where you can. A database that knows
@@ -2117,7 +2123,7 @@ build, and after a restore.
 
 **Restart** stops the node cleanly — live connections closed, background work
 finished, requests drained within `server.shutdown_timeout` — and starts it
-again. Before stopping anything it runs its own binary as `tdc-server -check`
+again. Before stopping anything it runs its own binary as `baraza-server -check`
 with the same arguments and environment: that loads the configuration, connects
 to the database, and checks the schema is one it can run against, changing
 nothing. If the check fails, the restart is refused and what it found is shown,

@@ -8,9 +8,9 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/events"
-	"github.com/AnoRebel/tdc/server/internal/projects"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/projects"
 )
 
 func (f fixture) plan(t *testing.T, actor projects.Actor, access projects.Access, zone, policy string) projects.Access {

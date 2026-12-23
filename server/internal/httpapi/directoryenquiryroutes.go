@@ -9,9 +9,9 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/cache"
-	"github.com/AnoRebel/tdc/server/internal/directory"
-	"github.com/AnoRebel/tdc/server/internal/settings"
+	"github.com/AnoRebel/baraza/server/internal/cache"
+	"github.com/AnoRebel/baraza/server/internal/directory"
+	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
 /*

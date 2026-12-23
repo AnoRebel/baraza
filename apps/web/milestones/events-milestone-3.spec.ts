@@ -58,7 +58,7 @@ test("a talk's call: started by its host, joined by attendees, and by a guest th
   browser,
   baseURL,
 }) => {
-  const eventId = process.env.TDC_EVENT_ID!;
+  const eventId = process.env.BARAZA_EVENT_ID!;
   expect(eventId, "the script names the talk").toBeTruthy();
   const neema = await personIn(browser, baseURL!, "neema");
   const kofi = await personIn(browser, baseURL!, "kofi");

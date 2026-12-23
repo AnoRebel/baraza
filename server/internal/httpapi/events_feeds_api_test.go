@@ -29,7 +29,7 @@ func TestAPersonalFeedFollowsItsOwner(t *testing.T) {
 
 	made := decode(t, mustCall(t, handler, http.MethodPost, "/api/me/calendar-feed", nil, amina, http.StatusCreated))
 	path := made["path"].(string)
-	if !strings.HasPrefix(path, "/api/calendar/feeds/tdcf_") {
+	if !strings.HasPrefix(path, "/api/calendar/feeds/baraza_feed_") {
 		t.Fatalf("the feed's address is %q", path)
 	}
 	if status := decode(t, mustCall(t, handler, http.MethodGet, "/api/me/calendar-feed", nil, amina, http.StatusOK)); status["path"] != nil {
@@ -60,7 +60,7 @@ func TestAPersonalFeedFollowsItsOwner(t *testing.T) {
 
 	mustCall(t, handler, http.MethodDelete, "/api/me/calendar-feed", nil, amina, http.StatusNoContent)
 	mustCall(t, handler, http.MethodGet, path, nil, "", http.StatusNotFound)
-	mustCall(t, handler, http.MethodGet, "/api/calendar/feeds/tdcf_guess/events.ics", nil, "", http.StatusNotFound)
+	mustCall(t, handler, http.MethodGet, "/api/calendar/feeds/baraza_feed_guess/events.ics", nil, "", http.StatusNotFound)
 }
 
 // The public feed is off until the operator publishes it, and then holds

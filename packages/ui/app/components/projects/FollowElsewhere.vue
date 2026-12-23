@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError, type PublishedProject } from "@tdc/types";
+import { isApiError, type PublishedProject } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Field } from "#layers/ui/app/components/ui/field";
 import { Input } from "#layers/ui/app/components/ui/input";

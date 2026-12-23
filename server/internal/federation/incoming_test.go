@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/AnoRebel/tdc/server/internal/events"
-	"github.com/AnoRebel/tdc/server/internal/federation"
+	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/federation"
 )
 
 // homeServerKeyring is the key a room's home server signs its events with,

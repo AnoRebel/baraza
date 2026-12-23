@@ -5,7 +5,7 @@ import type { AnyFieldApi } from "@tanstack/vue-form";
 import * as v from "valibot";
 import { ArrowLeft, Hash, Info, Search, Trash2, UserMinus, Users, X } from "lucide-vue-next";
 
-import { isApiError } from "@tdc/types";
+import { isApiError } from "@baraza/types";
 import { Avatar } from "#layers/ui/app/components/ui/avatar";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Field } from "#layers/ui/app/components/ui/field";

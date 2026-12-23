@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError } from "@tdc/types";
+import { isApiError } from "@baraza/types";
 import { useForm } from "@tanstack/vue-form";
 import { onKeyStroke } from "@vueuse/core";
 import * as v from "valibot";

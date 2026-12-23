@@ -34,7 +34,7 @@ reconnection, which is the same path a client with a bad network already takes.
 // notifyChannel is what every node listens on. One channel for every room,
 // because the announcement names the room and a channel per room would be
 // thousands of LISTENs on every node.
-const notifyChannel = "tdc_events"
+const notifyChannel = "baraza_events"
 
 /*
 reconnectDelay is how long to wait before listening again after the connection
@@ -56,7 +56,7 @@ A channel of its own rather than a kind of announcement, because what it
 carries is the content itself — an announcement names an event every node can
 read from the database, and a private frame is deliberately in no table at all.
 */
-const privateChannel = "tdc_private"
+const privateChannel = "baraza_private"
 
 /*
 privatePieceSize is how much of a private frame one notification carries.

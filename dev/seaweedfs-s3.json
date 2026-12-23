@@ -1,11 +1,11 @@
 {
   "identities": [
     {
-      "name": "tdc-test",
+      "name": "baraza-test",
       "credentials": [
         {
-          "accessKey": "tdc-test-access-key",
-          "secretKey": "tdc-test-secret-key"
+          "accessKey": "baraza-test-access-key",
+          "secretKey": "baraza-test-secret-key"
         }
       ],
       "actions": ["Admin", "Read", "Write", "List", "Tagging"]

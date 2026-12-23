@@ -1,6 +1,6 @@
 ## Purpose
 
-Defines how TDC decides what an authenticated actor is allowed to do, through roles and granular permissions scoped to a server, a channel, or an individual resource, so operators can delegate moderation and administration without granting unrelated power.
+Defines how Baraza decides what an authenticated actor is allowed to do, through roles and granular permissions scoped to a server, a channel, or an individual resource, so operators can delegate moderation and administration without granting unrelated power.
 
 ## Requirements
 

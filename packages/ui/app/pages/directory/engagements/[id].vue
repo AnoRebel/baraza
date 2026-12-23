@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { Engagement } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { Engagement } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { ArrowLeft, ChevronDown, History, SearchX } from "lucide-vue-next";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { fully } from "#layers/ui/app/lib/dates";

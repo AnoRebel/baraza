@@ -9,7 +9,7 @@ package config
 import "time"
 
 // EnvPrefix is prepended to every environment variable this server reads.
-const EnvPrefix = "TDC_"
+const EnvPrefix = "BARAZA_"
 
 // Config is the server's complete configuration.
 type Config struct {
@@ -308,7 +308,7 @@ type TranslationConfig struct {
 	LibreTranslateAPIKey string
 	/*
 		SecretKey encrypts the keys members connect providers with: base64 of
-		32 random bytes, from "tdc-server -translation-key".
+		32 random bytes, from "baraza-server -translation-key".
 
 		Kept here rather than in the database so that a copy of the database
 		on its own does not reveal anybody's key. Empty means members cannot
@@ -475,8 +475,8 @@ func Default() Config {
 	return Config{
 		Calls: CallsConfig{SFUUDPPorts: "7882"},
 		Server: ServerConfig{
-			Name:                 "TDC",
-			Description:          "A Tanzania Developers Community server",
+			Name:                 "Baraza",
+			Description:          "A community on Baraza",
 			CanonicalAddress:     "",
 			Address:              ":8080",
 			DefaultLanguage:      "en",
@@ -487,7 +487,7 @@ func Default() Config {
 			ExposeInternalErrors: false,
 			// The image puts the built application here. Empty on a
 			// development machine, where the app runs from its own server.
-			WebRoot:         "/usr/share/tdc/web",
+			WebRoot:         "/usr/share/baraza/web",
 			SecureCookies:   true,
 			SessionLifetime: 30 * 24 * time.Hour,
 			Keepalive:       45 * time.Second,

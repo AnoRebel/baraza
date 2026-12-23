@@ -2,7 +2,7 @@
 import { nameOf } from "#layers/ui/app/lib/names";
 import { ArrowLeft, Check, Hash, Info, Minus, Search, ShieldCheck, X } from "lucide-vue-next";
 
-import { isApiError } from "@tdc/types";
+import { isApiError } from "@baraza/types";
 import { Avatar } from "#layers/ui/app/components/ui/avatar";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Select } from "#layers/ui/app/components/ui/select";

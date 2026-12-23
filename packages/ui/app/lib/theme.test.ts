@@ -48,7 +48,7 @@ function apply(stored: Record<string, string | null>, deviceDark: boolean): Appl
 
 /** Just the light-or-dark half, which most of these are about. */
 function decide(stored: string | null, deviceDark: boolean): string {
-  const { classes } = apply({ "tdc-theme": stored }, deviceDark);
+  const { classes } = apply({ "baraza-theme": stored }, deviceDark);
   return classes.has("dark") ? "dark" : classes.has("light") ? "light" : "neither";
 }
 
@@ -124,7 +124,7 @@ describe("the pre-paint theme decision", () => {
  */
 describe("the pre-paint palette and accent", () => {
   it("applies a chosen palette", () => {
-    const { attributes } = apply({ "tdc-palette": "congrator" }, true);
+    const { attributes } = apply({ "baraza-palette": "congrator" }, true);
 
     expect(attributes.get("data-theme")).toBe("congrator");
   });
@@ -135,7 +135,7 @@ describe("the pre-paint palette and accent", () => {
    * attribute for it would mean writing those rules twice.
    */
   it("leaves the default palette unmarked", () => {
-    expect(apply({ "tdc-palette": "default" }, true).attributes.has("data-theme")).toBe(false);
+    expect(apply({ "baraza-palette": "default" }, true).attributes.has("data-theme")).toBe(false);
     expect(apply({}, true).attributes.has("data-theme")).toBe(false);
   });
 
@@ -149,7 +149,7 @@ describe("the pre-paint palette and accent", () => {
    */
   it("applies a chosen accent's derived pair", () => {
     const pair = JSON.stringify({ light: "oklch(0.51 0.23 277)", dark: "oklch(0.61 0.23 277)" });
-    const { properties } = apply({ "tdc-accent-pair": pair }, true);
+    const { properties } = apply({ "baraza-accent-pair": pair }, true);
 
     expect(properties.get("--accent-light")).toBe("oklch(0.51 0.23 277)");
     expect(properties.get("--accent-dark")).toBe("oklch(0.61 0.23 277)");
@@ -162,7 +162,7 @@ describe("the pre-paint palette and accent", () => {
   /* Storage somebody has edited by hand, or a value from an older version.
      A malformed pair leaves the palette's accent rather than a broken one. */
   it("ignores a stored pair it cannot read", () => {
-    const { properties } = apply({ "tdc-accent-pair": "not json" }, true);
+    const { properties } = apply({ "baraza-accent-pair": "not json" }, true);
 
     expect(properties.has("--accent-light")).toBe(false);
   });
@@ -172,7 +172,7 @@ describe("the pre-paint palette and accent", () => {
   it("keeps the three choices independent", () => {
     const pair = JSON.stringify({ light: "oklch(0.55 0.15 49)", dark: "oklch(0.6 0.15 49)" });
     const { classes, attributes, properties } = apply(
-      { "tdc-theme": "light", "tdc-palette": "congrator", "tdc-accent-pair": pair },
+      { "baraza-theme": "light", "baraza-palette": "congrator", "baraza-accent-pair": pair },
       true,
     );
 

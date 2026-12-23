@@ -7,7 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/events"
 )
 
 // ErrOriginNotFound refuses an issue made from a message the maker cannot

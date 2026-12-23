@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nameOf } from "#layers/ui/app/lib/names";
-import type { DirectoryFilters, DirectoryHit } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { DirectoryFilters, DirectoryHit } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { useForm } from "@tanstack/vue-form";
 import { BriefcaseBusiness, Contact, MapPin, Search, SearchX, UserRound } from "lucide-vue-next";
 import { Avatar } from "#layers/ui/app/components/ui/avatar";

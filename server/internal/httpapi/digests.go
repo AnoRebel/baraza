@@ -12,12 +12,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/authz"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/identity"
-	"github.com/AnoRebel/tdc/server/internal/mail"
-	"github.com/AnoRebel/tdc/server/internal/notify"
-	"github.com/AnoRebel/tdc/server/internal/settings"
+	"github.com/AnoRebel/baraza/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/identity"
+	"github.com/AnoRebel/baraza/server/internal/mail"
+	"github.com/AnoRebel/baraza/server/internal/notify"
+	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
 /*
@@ -464,5 +464,5 @@ func (s *Server) serverDisplayName(ctx context.Context) string {
 	if s.config.ServerName != "" {
 		return s.config.ServerName
 	}
-	return "TDC"
+	return "Baraza"
 }

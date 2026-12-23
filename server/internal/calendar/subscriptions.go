@@ -13,10 +13,10 @@ import (
 	"unicode/utf8"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/authz"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/delivery"
-	"github.com/AnoRebel/tdc/server/internal/unfurl"
+	"github.com/AnoRebel/baraza/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/delivery"
+	"github.com/AnoRebel/baraza/server/internal/unfurl"
 )
 
 /*
@@ -116,7 +116,7 @@ func (f *Fetcher) Fetch(ctx context.Context, address, etag, lastModified string)
 		return Fetched{}, ErrAddress
 	}
 	request.Header.Set("Accept", "text/calendar")
-	request.Header.Set("User-Agent", "TDC-Calendar/1")
+	request.Header.Set("User-Agent", "Baraza-Calendar/1")
 	if etag != "" {
 		request.Header.Set("If-None-Match", etag)
 	}

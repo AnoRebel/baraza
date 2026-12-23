@@ -1,8 +1,8 @@
 # Security policy
 
-TDC is software that communities run for themselves, so a vulnerability in it is
-a vulnerability on every server that runs it — servers whose operators may never
-read this repository. Reporting one privately, and giving time for a fix to
+Baraza is software that communities run for themselves, so a vulnerability in
+it is a vulnerability on every server that runs it — servers whose operators may
+never read this repository. Reporting one privately, and giving time for a fix to
 reach them before it is public, is what protects the people on those servers.
 
 ## Reporting a vulnerability
@@ -13,9 +13,9 @@ including people who would use it before a fix exists.
 
 Report it privately through GitHub instead:
 
-1. Go to the repository's [Security tab](https://github.com/AnoRebel/tdc/security).
+1. Go to the repository's [Security tab](https://github.com/AnoRebel/baraza/security).
 2. Choose **Report a vulnerability**, or go straight to
-   [the private report form](https://github.com/AnoRebel/tdc/security/advisories/new).
+   [the private report form](https://github.com/AnoRebel/baraza/security/advisories/new).
 
 Only the maintainers can read what you send, and the conversation, the fix and
 eventually the published advisory all happen in that one place. You need a
@@ -70,7 +70,7 @@ about your report is published without your agreement before the advisory is.
 
 ## Supported versions
 
-TDC has not reached 1.0. Until it does, **only the latest release is
+Baraza has not reached 1.0. Until it does, **only the latest release is
 supported**: a fix goes into the next release, and earlier releases are not
 patched separately. Upgrading across several releases at once is supported and
 needs no manual steps (see [Upgrading](docs/upgrading.md)), so moving to the
@@ -105,7 +105,7 @@ using a server relies on:
   protection, event signatures, and anything that lets one server impersonate
   another, forge an event, or read what it was not sent.
 
-Some things are not vulnerabilities in TDC, though a report is still welcome if
+Some things are not vulnerabilities in Baraza, though a report is still welcome if
 you are unsure:
 
 - **A configuration the server warns about.** `server.secure_cookies = false`
@@ -116,7 +116,7 @@ you are unsure:
   `server.configure` changing a setting is the permission working.
 - **Third-party services** an operator chooses to connect — a mail server, an
   object store, a GIF provider, a sign-in provider. Report those to whoever
-  runs them; how TDC uses them is in scope.
+  runs them; how Baraza uses them is in scope.
 - **Volumetric denial of service** — exhausting a server with ordinary traffic.
   A single request that costs the server far more than it should is in scope.
 - **Reports from automated scanners** that do not show an actual effect, and
@@ -125,6 +125,6 @@ you are unsure:
 
 ## Running a server
 
-If you run a TDC server, watch this repository's releases — **Watch → Custom →
+If you run a Baraza server, watch this repository's releases — **Watch → Custom →
 Releases** on GitHub — so a security release reaches you when it is published.
 The [hosting guide](docs/hosting.md) covers keeping a server current.

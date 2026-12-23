@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/attachments"
+	"github.com/AnoRebel/baraza/server/internal/attachments"
 )
 
 // TestLocalProcessorIsTheDefault checks that a server with no sidecar

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { IssueLabel } from "@tdc/types";
+import type { IssueLabel } from "@baraza/types";
 
 /**
  * A label, as a small chip.

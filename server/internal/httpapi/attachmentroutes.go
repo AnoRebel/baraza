@@ -13,11 +13,11 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/attachments"
-	"github.com/AnoRebel/tdc/server/internal/audit"
-	"github.com/AnoRebel/tdc/server/internal/authz"
-	"github.com/AnoRebel/tdc/server/internal/rooms"
-	"github.com/AnoRebel/tdc/server/internal/settings"
+	"github.com/AnoRebel/baraza/server/internal/attachments"
+	"github.com/AnoRebel/baraza/server/internal/audit"
+	"github.com/AnoRebel/baraza/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/rooms"
+	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
 // presignedLifetime is how long a redirect to the object store stays valid.

@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { isApiError, type BulkChange, type BulkResult, type Cycle, type Project } from "@tdc/types";
+import {
+  isApiError,
+  type BulkChange,
+  type BulkResult,
+  type Cycle,
+  type Project,
+} from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Field } from "#layers/ui/app/components/ui/field";
 import { Input } from "#layers/ui/app/components/ui/input";

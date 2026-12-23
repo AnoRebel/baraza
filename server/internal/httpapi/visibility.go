@@ -6,8 +6,8 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/federation"
-	"github.com/AnoRebel/tdc/server/internal/settings"
+	"github.com/AnoRebel/baraza/server/internal/federation"
+	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
 /*
@@ -109,7 +109,7 @@ func (s *Server) mayDiscover(c *echo.Context) bool {
 			return s.listsPeer(ctx, verified)
 		}
 
-		asking := strings.TrimSpace(c.Request().Header.Get("TDC-Peer-Server"))
+		asking := strings.TrimSpace(c.Request().Header.Get("Baraza-Peer-Server"))
 		if asking == "" {
 			return false
 		}

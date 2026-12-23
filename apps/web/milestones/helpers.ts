@@ -57,10 +57,10 @@ export interface Person {
   token: string;
 }
 
-/** The people the script made for this spec (TDC_PEOPLE_FILE), by username. */
+/** The people the script made for this spec (BARAZA_PEOPLE_FILE), by username. */
 export function people(): Record<string, Person> {
-  const file = process.env.TDC_PEOPLE_FILE;
-  if (!file) throw new Error("TDC_PEOPLE_FILE names the people the script made");
+  const file = process.env.BARAZA_PEOPLE_FILE;
+  if (!file) throw new Error("BARAZA_PEOPLE_FILE names the people the script made");
   return JSON.parse(readFileSync(file, "utf8")) as Record<string, Person>;
 }
 

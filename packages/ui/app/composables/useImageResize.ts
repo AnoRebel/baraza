@@ -2,7 +2,7 @@
  * Reduces an image before it is uploaded.
  *
  * Two reasons, both about the person sending it. A photograph from a modern
- * phone is several megabytes, and on the metered mobile data most TDC members
+ * phone is several megabytes, and on the metered mobile data most members
  * use, sending the original to be displayed at 512 pixels wastes their money.
  * And an avatar has a known size — resizing it here means the server is never
  * asked to store a 12-megapixel picture of someone's face.

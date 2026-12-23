@@ -1,4 +1,4 @@
-import type { ScheduledMessage } from "@tdc/types";
+import type { ScheduledMessage } from "@baraza/types";
 
 /**
  * Somebody's own messages waiting to be sent.

@@ -11,7 +11,7 @@ import type {
   ScheduledMessage,
   TypingPerson,
   UnreadCounts,
-} from "@tdc/types";
+} from "@baraza/types";
 import { learnNames } from "#layers/ui/app/lib/names";
 
 /** Reading and writing rooms and their messages. */

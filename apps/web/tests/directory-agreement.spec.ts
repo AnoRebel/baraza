@@ -148,7 +148,7 @@ test("a proposal is revised, agreed, exported and completed by both", async ({
   await expect(client.locator("[data-disclosure]")).toHaveText(shown ?? "");
   const developersCopy = await exported(page);
   const clientsCopy = await exported(client);
-  expect(developersCopy.format).toBe("tdc.directory.agreement/1");
+  expect(developersCopy.format).toBe("baraza.directory.agreement/1");
   expect(developersCopy.disclosure).toBe(shown?.trim());
   const { exportedAt: _a, ...developersTerms } = developersCopy;
   const { exportedAt: _b, ...clientsTerms } = clientsCopy;

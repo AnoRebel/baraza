@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nameOf } from "#layers/ui/app/lib/names";
-import { isApiError, type Call, type EventAnswer, type EventDetail } from "@tdc/types";
+import { isApiError, type Call, type EventAnswer, type EventDetail } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Avatar } from "#layers/ui/app/components/ui/avatar";
 import { Input } from "#layers/ui/app/components/ui/input";

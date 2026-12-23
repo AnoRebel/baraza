@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/AnoRebel/tdc/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/authz"
 )
 
 /*

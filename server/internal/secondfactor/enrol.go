@@ -9,7 +9,7 @@ import (
 
 	"github.com/pquerna/otp/totp"
 
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
 // Enrolment is what somebody needs to set up an authenticator app.

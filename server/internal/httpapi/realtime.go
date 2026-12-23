@@ -9,11 +9,11 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/attachments"
-	"github.com/AnoRebel/tdc/server/internal/authz"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/realtime"
-	"github.com/AnoRebel/tdc/server/internal/rooms"
+	"github.com/AnoRebel/baraza/server/internal/attachments"
+	"github.com/AnoRebel/baraza/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/realtime"
+	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
 
 // maxReplayEvents bounds how far back a reconnecting client may be replayed.

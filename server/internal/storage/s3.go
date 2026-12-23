@@ -14,7 +14,7 @@ import (
 // between them is a one-word change rather than a rewrite.
 type S3Config struct {
 	// Endpoint is the object store's address, e.g. "https://s3.example.org" or
-	// "http://garage:3900". Required: TDC targets self-hosted object stores, so
+	// "http://garage:3900". Required: Baraza targets self-hosted object stores, so
 	// there is no sensible default to fall back to.
 	Endpoint string
 

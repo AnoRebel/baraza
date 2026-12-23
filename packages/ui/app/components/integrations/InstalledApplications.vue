@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { Blocks } from "lucide-vue-next";
 
-import type { InstalledApplication, Room } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { InstalledApplication, Room } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { Field } from "#layers/ui/app/components/ui/field";
 import { Select } from "#layers/ui/app/components/ui/select";
 import { onDayAtTime } from "#layers/ui/app/lib/dates";

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError, type BoardFilter, type Cycle, type Project } from "@tdc/types";
+import { isApiError, type BoardFilter, type Cycle, type Project } from "@baraza/types";
 import { Field } from "#layers/ui/app/components/ui/field";
 import { Input } from "#layers/ui/app/components/ui/input";
 import { Select } from "#layers/ui/app/components/ui/select";

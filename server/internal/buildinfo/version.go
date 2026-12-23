@@ -8,13 +8,13 @@ package buildinfo
 
 // Version is the release version. Do not edit by hand: change the VERSION file
 // at the repository root and run "bun run version:sync".
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 // ProtocolVersion identifies the federation wire protocol this build speaks,
 // newest first where it speaks several (see federation.SupportedVersions). It
 // moves independently of Version: the software can be released many times
 // without the protocol changing.
-const ProtocolVersion = "tdc/1"
+const ProtocolVersion = "baraza/1"
 
 // APIVersion is the version of the client API under /api/v1, which /api also
 // serves. It changes only when something a client relies on stops working.

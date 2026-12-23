@@ -5,7 +5,7 @@ import * as v from "valibot";
 
 import { Field } from "#layers/ui/app/components/ui/field";
 import { Input } from "#layers/ui/app/components/ui/input";
-import { isApiError } from "@tdc/types";
+import { isApiError } from "@baraza/types";
 import { ShieldCheck } from "lucide-vue-next";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";
 import { Button } from "#layers/ui/app/components/ui/button";

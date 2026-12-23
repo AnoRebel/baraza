@@ -16,7 +16,7 @@ export default defineNuxtConfig({
     compatibilityVersion: 5,
   },
 
-  // The app is a client of a remote TDC server, not a renderer of its own
+  // The app is a client of a remote Baraza server, not a renderer of its own
   // content: there is nothing to render on the server that is not behind
   // authentication, and a single-page app is what the desktop client embeds.
   ssr: false,
@@ -85,11 +85,11 @@ export default defineNuxtConfig({
     filename: "sw.ts",
 
     manifest: {
-      name: "TDC",
-      short_name: "TDC",
+      name: "Baraza",
+      short_name: "Baraza",
       description:
-        "Chat, project tracking, and a directory connecting developers " +
-        "with the people who need them.",
+        "Chat, projects, a directory and calls for any community, on a server it runs itself. " +
+        "Each server is a baraza, and barazas connect.",
       // Standalone, so an installed application has no address bar competing
       // with its own header for the top of a small screen.
       display: "standalone",

@@ -2,8 +2,8 @@
 import { useForm, type AnyFieldApi } from "@tanstack/vue-form";
 import * as v from "valibot";
 
-import type { GrantablePermission } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { GrantablePermission } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Checkbox } from "#layers/ui/app/components/ui/checkbox";
 import { Field } from "#layers/ui/app/components/ui/field";

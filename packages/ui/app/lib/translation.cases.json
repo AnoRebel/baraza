@@ -58,13 +58,13 @@
   },
   {
     "name": "an email address is kept",
-    "source": "write to info@tdc.example today",
+    "source": "write to info@baraza.example today",
     "segments": [
       {
         "translate": "write to"
       },
       {
-        "keep": " info@tdc.example "
+        "keep": " info@baraza.example "
       },
       {
         "translate": "today"
@@ -112,13 +112,13 @@
   },
   {
     "name": "a bare link is kept",
-    "source": "the docs are at https://tdc.example/docs and good",
+    "source": "the docs are at https://baraza.example/docs and good",
     "segments": [
       {
         "translate": "the docs are at"
       },
       {
-        "keep": " https://tdc.example/docs "
+        "keep": " https://baraza.example/docs "
       },
       {
         "translate": "and good"
@@ -127,13 +127,13 @@
   },
   {
     "name": "a markdown link keeps its target and translates its label",
-    "source": "read [the guide](https://tdc.example/guide) first",
+    "source": "read [the guide](https://baraza.example/guide) first",
     "segments": [
       {
         "translate": "read [the guide"
       },
       {
-        "keep": "](https://tdc.example/guide) "
+        "keep": "](https://baraza.example/guide) "
       },
       {
         "translate": "first"
@@ -259,13 +259,13 @@
   },
   {
     "name": "swahili with a link",
-    "source": "Karibu https://tdc.example — tutaonana",
+    "source": "Karibu https://baraza.example — tutaonana",
     "segments": [
       {
         "translate": "Karibu"
       },
       {
-        "keep": " https://tdc.example "
+        "keep": " https://baraza.example "
       },
       {
         "translate": "— tutaonana"

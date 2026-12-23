@@ -5,8 +5,8 @@ import { usePermission } from "@vueuse/core";
 import { LocateFixed, MapPin, PenLine } from "lucide-vue-next";
 import * as v from "valibot";
 
-import type { DirectoryVisibility, LocationMode, OwnLocation } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { DirectoryVisibility, LocationMode, OwnLocation } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Field } from "#layers/ui/app/components/ui/field";
 import { Input } from "#layers/ui/app/components/ui/input";

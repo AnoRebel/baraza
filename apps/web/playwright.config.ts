@@ -42,7 +42,7 @@ export const SESSION = "test-results/.session.json";
  * registered: three engines registering their own would need nine of the five
  * registrations an hour the server allows one address.
  */
-process.env.TDC_DIRECTORY_RUN ??= Date.now().toString(36);
+process.env.BARAZA_DIRECTORY_RUN ??= Date.now().toString(36);
 export default defineConfig({
   testDir: "./tests",
   // One at a time. These share a server and a signed-in account, and the
@@ -58,7 +58,7 @@ export default defineConfig({
   reporter: process.env.CI ? "github" : "list",
 
   use: {
-    baseURL: process.env.TDC_TEST_URL ?? "http://127.0.0.1:8099",
+    baseURL: process.env.BARAZA_TEST_URL ?? "http://127.0.0.1:8099",
     // Kept only for a failure, since that is the only time anybody looks.
     trace: "retain-on-failure",
     screenshot: "only-on-failure",

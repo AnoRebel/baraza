@@ -6,7 +6,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/notify"
+	"github.com/AnoRebel/baraza/server/internal/notify"
 )
 
 // pinnedResponse is a message a room has marked as important.

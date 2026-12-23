@@ -20,8 +20,8 @@
 #
 # Usage: scripts/demo-milestone-events-5.sh   (SKIP_WEB_BUILD=1 to reuse a build)
 DEMO_NAME=m5
-DEMO_PORT="${TDC_DEMO_PORT:-8505}"
-CALENDAR_PORT="${TDC_DEMO_CALENDAR_PORT:-8509}"
+DEMO_PORT="${BARAZA_DEMO_PORT:-8505}"
+CALENDAR_PORT="${BARAZA_DEMO_CALENDAR_PORT:-8509}"
 source "$(dirname "${BASH_SOURCE[0]}")/demo-events-lib.sh"
 
 build
@@ -51,7 +51,7 @@ setting integrations.allow_private_addresses true
 note "integrations.allow_private_addresses on; the calendar is ${COMMUNITY_URL}"
 
 say "In the browser: import the Google Calendar export, then follow and refresh the community's"
-browser events-milestone-5 TDC_COMMUNITY_URL="$COMMUNITY_URL" TDC_COMMUNITY_DIR="$COMMUNITY_DIR"
+browser events-milestone-5 BARAZA_COMMUNITY_URL="$COMMUNITY_URL" BARAZA_COMMUNITY_DIR="$COMMUNITY_DIR"
 
 say "From outside the browser: what was imported is what Google meant"
 STUDY="$(api "$(token_of amina)" GET "/api/events?from=2027-01-01T00:00:00Z&to=2027-02-01T00:00:00Z" \

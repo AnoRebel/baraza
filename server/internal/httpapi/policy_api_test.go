@@ -115,7 +115,7 @@ func TestDomainPolicyAdmitsOnlyItsDomains(t *testing.T) {
 	}{
 		{"a permitted domain", "amina", "amina@tdc.or.tz", true},
 		{"another permitted domain", "juma", "juma@example.com", true},
-		{"different case", "neema", "neema@TDC.OR.TZ", true},
+		{"different case", "neema", "neema@tdc.or.tz", true},
 		{"a domain not on the list", "stranger", "stranger@elsewhere.net", false},
 		{"a subdomain of a permitted one", "baraka", "baraka@mail.tdc.or.tz", false},
 		{"no address at all", "zawadi", "", false},

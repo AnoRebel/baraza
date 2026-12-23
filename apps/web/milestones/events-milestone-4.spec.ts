@@ -13,7 +13,7 @@ import { signIn } from "./helpers";
  * with it — fetch it with no session, read it, put each occurrence at the
  * right local time — is done by the script with a real iCalendar parser; this
  * spec fetches it the way such an application would, and saves what came back
- * (TDC_FEED_OUT) for the script to read.
+ * (BARAZA_FEED_OUT) for the script to read.
  *
  * Made by scripts/demo-milestone-events-4.sh: james is in #dar-devs, which has
  * a weekly meetup at 18:00 Dar es Salaam time; #elsewhere, which he is not in,
@@ -61,7 +61,7 @@ test("james makes his calendar address, and it serves his meetups to anything th
     expect(response.headers()["content-type"]).toContain("text/calendar");
     const body = await response.text();
     expect(body).toContain("BEGIN:VCALENDAR");
-    writeFileSync(process.env.TDC_FEED_OUT!, body);
+    writeFileSync(process.env.BARAZA_FEED_OUT!, body);
     await application.dispose();
   });
 

@@ -36,6 +36,11 @@ declare const self: ServiceWorkerGlobalScope & {
 precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
 
+// Attachments cached before the rename to Baraza, which nothing reads now.
+self.addEventListener("activate", (event) => {
+  event.waitUntil(caches.delete("tdc-attachments"));
+});
+
 /*
  * What must never be answered from the cache.
  *
@@ -45,7 +50,7 @@ cleanupOutdatedCaches();
  * document does not fail in a way anything reports — it simply never connects,
  * and the application looks merely quiet.
  *
- * TDC serves its live connection at /api/live rather than a path of its own,
+ * Baraza serves its live connection at /api/live rather than a path of its own,
  * so one rule covers both.
  */
 const denylist = [
@@ -81,7 +86,7 @@ registerRoute(
    */
   ({ url }) => url.pathname.startsWith("/api/attachments/"),
   new CacheFirst({
-    cacheName: "tdc-attachments",
+    cacheName: "baraza-attachments",
     /*
      * The query string is not part of what identifies an attachment.
      *
@@ -181,7 +186,7 @@ self.addEventListener("push", (event) => {
    */
   const payload = readPayload(event);
 
-  const title = payload.title || "TDC";
+  const title = payload.title || "Baraza";
   const body = payload.body || "Something happened";
 
   if (payload.call) {
@@ -199,7 +204,7 @@ self.addEventListener("push", (event) => {
        * other rather than filling a lock screen. Without a tag, a busy
        * conversation buries everything else a phone was showing.
        */
-      tag: payload.room ? `room:${payload.room}` : "tdc",
+      tag: payload.room ? `room:${payload.room}` : "baraza",
       // Where activating it should go, since a notification is only useful if
       // it takes somebody to the thing it is about.
       data: { room: payload.room, event: payload.event },

@@ -34,9 +34,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/delivery"
-	"github.com/AnoRebel/tdc/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/delivery"
+	"github.com/AnoRebel/baraza/server/internal/events"
 )
 
 var (
@@ -542,7 +542,7 @@ func (s *Service) recordAccessLost(ctx context.Context, id uuid.UUID) {
 	}
 }
 
-// secretPrefix marks a webhook secret, as tdc_ marks a token.
+// secretPrefix marks a webhook secret, as baraza_ marks a token.
 const secretPrefix = "whsec_"
 
 func newSecret() (string, error) {

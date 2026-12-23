@@ -15,7 +15,7 @@ import * as Api from "#bindings/api";
  * all of them, including the one nobody thought to wire up.
  */
 export default defineNuxtPlugin({
-  name: "tdc:identity",
+  name: "baraza:identity",
   setup() {
     const { user } = useAuth();
     // Asked for here, in setup, and used whenever somebody signs in.

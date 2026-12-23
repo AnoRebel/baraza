@@ -55,9 +55,9 @@ export function meansDark(stored: unknown, deviceIsDark: boolean): boolean {
 }
 
 /** Where each choice is stored, so the script and the composable agree. */
-export const THEME_STORAGE_KEY = "tdc-theme";
-export const PALETTE_STORAGE_KEY = "tdc-palette";
-export const ACCENT_STORAGE_KEY = "tdc-accent";
+export const THEME_STORAGE_KEY = "baraza-theme";
+export const PALETTE_STORAGE_KEY = "baraza-palette";
+export const ACCENT_STORAGE_KEY = "baraza-accent";
 /**
  * The derived pair, stored alongside the chosen colour.
  *
@@ -66,7 +66,7 @@ export const ACCENT_STORAGE_KEY = "tdc-accent";
  * The colour somebody chose is stored too, so the field can show what they
  * typed rather than what was derived from it.
  */
-export const ACCENT_PAIR_STORAGE_KEY = "tdc-accent-pair";
+export const ACCENT_PAIR_STORAGE_KEY = "baraza-accent-pair";
 
 /**
  * The theme decision, made before the first paint.
@@ -91,13 +91,13 @@ export const ACCENT_PAIR_STORAGE_KEY = "tdc-accent-pair";
 export const PREPAINT_THEME_SCRIPT =
   "(function(){try{" +
   "var r=document.documentElement;" +
-  "var t=localStorage.getItem('tdc-theme');" +
+  "var t=localStorage.getItem('baraza-theme');" +
   "var d=t==='dark'||((!t||t==='auto')&&" +
   "window.matchMedia('(prefers-color-scheme: dark)').matches);" +
   "r.classList.toggle('dark',d);r.classList.toggle('light',!d);" +
-  "var p=localStorage.getItem('tdc-palette');" +
+  "var p=localStorage.getItem('baraza-palette');" +
   "if(p&&p!=='default')r.setAttribute('data-theme',p);" +
-  "var a=localStorage.getItem('tdc-accent-pair');" +
+  "var a=localStorage.getItem('baraza-accent-pair');" +
   "if(a){try{var p=JSON.parse(a);" +
   "r.style.setProperty('--accent-light',p.light);" +
   "r.style.setProperty('--accent-dark',p.dark);}catch(e){}}" +

@@ -19,7 +19,7 @@ export default defineConfig({
   // delivery between browsers, and a slow machine is not a failed milestone.
   timeout: 300_000,
   use: {
-    baseURL: process.env.TDC_TEST_URL ?? "http://localhost:8401",
+    baseURL: process.env.BARAZA_TEST_URL ?? "http://localhost:8401",
     // A step that cannot happen says so, rather than waiting out the test.
     actionTimeout: 20_000,
     navigationTimeout: 30_000,

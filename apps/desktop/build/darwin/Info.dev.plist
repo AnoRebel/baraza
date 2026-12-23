@@ -4,17 +4,17 @@
         <key>CFBundlePackageType</key>
             <string>APPL</string>
         <key>CFBundleName</key>
-            <string>TDC</string>
+            <string>Baraza</string>
         <key>CFBundleExecutable</key>
-            <string>tdc</string>
+            <string>baraza</string>
         <key>CFBundleIdentifier</key>
-            <string>net.anorebel.tdc</string>
+            <string>net.anorebel.baraza</string>
         <key>CFBundleVersion</key>
-            <string>0.1.0</string>
+            <string>0.2.0</string>
         <key>CFBundleGetInfoString</key>
             <string>Self-hosted, by the community, for the community.</string>
         <key>CFBundleShortVersionString</key>
-            <string>0.1.0</string>
+            <string>0.2.0</string>
         <key>CFBundleIconFile</key>
             <string>icons</string>
         <key>CFBundleIconName</key>
@@ -31,8 +31,8 @@
             <true/>
         </dict>
         <key>NSCameraUsageDescription</key>
-            <string>TDC uses your camera in video calls, only once you turn it on.</string>
+            <string>Baraza uses your camera in video calls, only once you turn it on.</string>
         <key>NSMicrophoneUsageDescription</key>
-            <string>TDC uses your microphone in calls, only once you join one.</string>
+            <string>Baraza uses your microphone in calls, only once you join one.</string>
     </dict>
 </plist>

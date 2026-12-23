@@ -1,4 +1,4 @@
-import type { NotificationPreferences, Room } from "@tdc/types";
+import type { NotificationPreferences, Room } from "@baraza/types";
 import { describe, expect, it } from "vitest";
 
 import {

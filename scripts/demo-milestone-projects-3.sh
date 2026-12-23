@@ -10,7 +10,7 @@
 #
 # Usage: scripts/demo-milestone-projects-3.sh   (SKIP_WEB_BUILD=1 to reuse a build)
 DEMO_NAME=m3
-DEMO_PORT="${TDC_DEMO_PORT:-8403}"
+DEMO_PORT="${BARAZA_DEMO_PORT:-8403}"
 source "$(dirname "${BASH_SOURCE[0]}")/demo-projects-lib.sh"
 
 build

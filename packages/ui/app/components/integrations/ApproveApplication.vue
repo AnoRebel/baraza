@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ShieldCheck, TriangleAlert } from "lucide-vue-next";
 
-import type { Application, GrantablePermission, Room } from "@tdc/types";
+import type { Application, GrantablePermission, Room } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Checkbox } from "#layers/ui/app/components/ui/checkbox";
 

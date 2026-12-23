@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AnoRebel/tdc/server/internal/config"
+	"github.com/AnoRebel/baraza/server/internal/config"
 )
 
 // TestStorageDefaultsToLocal checks that a server with no storage settings
@@ -90,12 +90,12 @@ func TestStorageAppearsInDescribe(t *testing.T) {
 // that is never exercised can silently go unbound — the operator sets it, the
 // server ignores it, and nothing says so.
 func TestStorageEnvironmentBinding(t *testing.T) {
-	t.Setenv("TDC_DATABASE_URL", "postgres://tdc:tdc@127.0.0.1:5432/tdc")
-	t.Setenv("TDC_STORAGE_BACKEND", "s3-minio")
-	t.Setenv("TDC_STORAGE_S3_ENDPOINT", "https://s3.example.org")
-	t.Setenv("TDC_STORAGE_S3_BUCKET", "attachments")
-	t.Setenv("TDC_STORAGE_S3_ACCESS_KEY", "an-access-key")
-	t.Setenv("TDC_STORAGE_S3_SECRET_KEY", "a-secret-key")
+	t.Setenv("BARAZA_DATABASE_URL", "postgres://baraza:baraza@127.0.0.1:5432/baraza")
+	t.Setenv("BARAZA_STORAGE_BACKEND", "s3-minio")
+	t.Setenv("BARAZA_STORAGE_S3_ENDPOINT", "https://s3.example.org")
+	t.Setenv("BARAZA_STORAGE_S3_BUCKET", "attachments")
+	t.Setenv("BARAZA_STORAGE_S3_ACCESS_KEY", "an-access-key")
+	t.Setenv("BARAZA_STORAGE_S3_SECRET_KEY", "a-secret-key")
 
 	loaded, err := config.Load("")
 	if err != nil {
@@ -103,11 +103,11 @@ func TestStorageEnvironmentBinding(t *testing.T) {
 	}
 
 	for _, check := range []struct{ name, got, want string }{
-		{"TDC_STORAGE_BACKEND", loaded.Storage.Backend, "s3-minio"},
-		{"TDC_STORAGE_S3_ENDPOINT", loaded.Storage.S3.Endpoint, "https://s3.example.org"},
-		{"TDC_STORAGE_S3_BUCKET", loaded.Storage.S3.Bucket, "attachments"},
-		{"TDC_STORAGE_S3_ACCESS_KEY", loaded.Storage.S3.AccessKey, "an-access-key"},
-		{"TDC_STORAGE_S3_SECRET_KEY", loaded.Storage.S3.SecretKey, "a-secret-key"},
+		{"BARAZA_STORAGE_BACKEND", loaded.Storage.Backend, "s3-minio"},
+		{"BARAZA_STORAGE_S3_ENDPOINT", loaded.Storage.S3.Endpoint, "https://s3.example.org"},
+		{"BARAZA_STORAGE_S3_BUCKET", loaded.Storage.S3.Bucket, "attachments"},
+		{"BARAZA_STORAGE_S3_ACCESS_KEY", loaded.Storage.S3.AccessKey, "an-access-key"},
+		{"BARAZA_STORAGE_S3_SECRET_KEY", loaded.Storage.S3.SecretKey, "a-secret-key"},
 	} {
 		if check.got != check.want {
 			t.Errorf("%s did not bind: got %q, set %q", check.name, check.got, check.want)

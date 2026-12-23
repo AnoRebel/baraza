@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CallReactionKind } from "@tdc/types";
+import type { CallReactionKind } from "@baraza/types";
 import { Hand, SmilePlus } from "lucide-vue-next";
 import { Button } from "#layers/ui/app/components/ui/button";
 

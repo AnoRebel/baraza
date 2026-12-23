@@ -34,7 +34,7 @@ export interface LiveSocketHandlers {
 /** Opens a live socket and returns a handle to it. */
 export type LiveSocketFactory = (handlers: LiveSocketHandlers) => LiveSocket;
 
-export const liveSocketKey = Symbol("tdc.liveSocket") as InjectionKey<LiveSocketFactory>;
+export const liveSocketKey = Symbol("baraza.liveSocket") as InjectionKey<LiveSocketFactory>;
 
 /**
  * How to open a live socket, from whichever application is running.
@@ -47,7 +47,7 @@ export function useLiveSocket(): LiveSocketFactory {
   const provided = inject(liveSocketKey, null);
   if (!provided) {
     throw new Error(
-      "No live socket has been provided. An application extending @tdc/ui must " +
+      "No live socket has been provided. An application extending @baraza/ui must " +
         "provide one under liveSocketKey — see the web client's live plugin.",
     );
   }

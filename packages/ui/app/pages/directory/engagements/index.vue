@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { Engagement } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { Engagement } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { ArrowLeft, Handshake } from "lucide-vue-next";
 import { whenBriefly } from "#layers/ui/app/lib/dates";
 

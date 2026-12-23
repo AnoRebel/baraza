@@ -16,7 +16,7 @@ import {
  * wrote. Losing it because the tab was closed would defeat the point of
  * queueing it at all.
  */
-const storageKey = "tdc.outbox";
+const storageKey = "baraza.outbox";
 
 /**
  * Messages waiting for a server that could not be reached.

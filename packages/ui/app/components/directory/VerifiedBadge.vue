@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Verified } from "@tdc/types";
+import type { Verified } from "@baraza/types";
 import { BadgeCheck } from "lucide-vue-next";
 import { onDate } from "#layers/ui/app/lib/dates";
 

@@ -4,7 +4,7 @@
 
 ## A note to the operator
 
-This is a template, not a finished agreement. TDC is self-hosted. There is no
+This is a template, not a finished agreement. Baraza is self-hosted. There is no
 central service and no company behind it. Whoever runs a server sets its rules,
 enforces them, and carries whatever responsibility comes with that. These terms
 are between you and the people using your server, and nobody else is party to
@@ -34,7 +34,7 @@ your server actually collects. Publish both or neither.
 ## What this is
 
 `[SERVER NAME]` is a chat and collaboration server run by `[OPERATOR NAME]` for
-`[WHO IT IS FOR]`. It runs TDC, which is open-source software.
+`[WHO IT IS FOR]`. It runs Baraza, which is open-source software.
 
 By creating an account or using this server, you agree to these terms. If you do
 not agree to them, do not use the server.
@@ -141,7 +141,7 @@ branding — STAYS THE OPERATOR'S. Say so here if it matters to you.]`
 
 ## The software, which is separate
 
-TDC — the software this server runs — is open source under the Apache License,
+Baraza — the software this server runs — is open source under the Apache License,
 Version 2.0. You can read it, run it, modify it, and run your own server with
 it, subject to that licence. The licence is in the project repository.
 
@@ -149,7 +149,7 @@ That licence covers the software. It does not cover what is on this server.
 Messages, files and anything else posted here belong to the people who posted
 them and are governed by these terms, not by the software licence.
 
-The people who wrote TDC do not run this server, have no access to it, and are
+The people who wrote Baraza do not run this server, have no access to it, and are
 not party to these terms. They are not responsible for anything that happens
 here. Do not contact them about this server.
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { Claim, ProfileClaims, QueuedSkill, Skill } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { Claim, ProfileClaims, QueuedSkill, Skill } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { useForm } from "@tanstack/vue-form";
 import * as v from "valibot";
 import { ArrowLeft, BadgeCheck, Check, GitMerge, Tags, X } from "lucide-vue-next";

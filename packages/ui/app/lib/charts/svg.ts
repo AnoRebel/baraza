@@ -1,4 +1,4 @@
-import type { ChartAdapter, ChartHandle, ChartPoint, ChartSpec } from "@tdc/types";
+import type { ChartAdapter, ChartHandle, ChartPoint, ChartSpec } from "@baraza/types";
 
 /**
  * A chart adapter that needs nothing.

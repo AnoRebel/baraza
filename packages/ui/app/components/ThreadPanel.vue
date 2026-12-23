@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useDropZone, useIntervalFn } from "@vueuse/core";
-import type { Message, Room, TypingPerson } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { Message, Room, TypingPerson } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { Bell, BellOff, Paperclip, X } from "lucide-vue-next";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Separator } from "#layers/ui/app/components/ui/separator";

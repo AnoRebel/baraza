@@ -1,5 +1,5 @@
 import { apiClientKey } from "#layers/ui/app/composables/useApi";
-import { createApiClient } from "@tdc/types";
+import { createApiClient } from "@baraza/types";
 
 import { createHttpTransport } from "~/lib/transport";
 
@@ -11,7 +11,7 @@ import { createHttpTransport } from "~/lib/transport";
  * Nuxt would be one only one of the two adapters ever had to satisfy.
  */
 export default defineNuxtPlugin({
-  name: "tdc:api",
+  name: "baraza:api",
   // Before anything that might call the server on mount.
   enforce: "pre",
   setup(nuxtApp) {

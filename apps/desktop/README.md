@@ -84,7 +84,7 @@ go test ./...
 
 ## Choosing a server
 
-TDC is self-hosted, so this application is installed once and pointed at
+Baraza is self-hosted, so this application is installed once and pointed at
 whichever server its owner belongs to — which the web client never has to ask,
 being served by the server it talks to. The first screen is that question, and
 `internal/api/address.go` decides which answers are acceptable.
@@ -161,14 +161,14 @@ Wails fills an empty one with the literal `Wails` — which is what panels showe
 on hover until it was set. The `Id` cannot change afterwards.
 
 On Linux the label is also the only hover text: Wails leaves `SetTooltip`
-unimplemented there. So it always carries the name, `TDC`, with the unread count
+unimplemented there. So it always carries the name, `Baraza`, with the unread count
 beside it, and is never emptied. macOS draws the label beside the icon, so it
 gets the bare count; Windows has no label and uses the tooltip.
 `shell.trayText` holds the rule for all three.
 
 Some panels — waybar among them — do not draw the picture the tray sends but
 look its `Id` up in the icon theme, and show a placeholder when nothing is
-called that. So the glyph is also installed as `TDC` in `hicolor`, at every
+called that. So the glyph is also installed as `Baraza` in `hicolor`, at every
 panel size plus a scalable copy. The deb and rpm ship it and refresh the icon
 cache on install and removal; an AppImage, a tarball or a development build
 installs nothing, so the application writes it into the person's own theme
@@ -230,7 +230,7 @@ is the difference between updating by hand and not knowing there is anything to
 update to.
 
 How often is somebody's choice — on launch, daily, weekly, or only when asked —
-because a check tells the release server that TDC is installed here and which
+because a check tells the release server that Baraza is installed here and which
 version. When the last check happened is kept by Go rather than the interface,
 so settings arriving from the webview cannot claim a check that never was.
 
@@ -286,7 +286,7 @@ see nor stop.
 
 ## One instance
 
-Launching TDC again means "show me TDC", not "give me a second copy". Two
+Launching Baraza again means "show me Baraza", not "give me a second copy". Two
 copies would hold two sessions, two trays and two sets of notifications for one
 person, and their unread counts would disagree.
 
@@ -324,7 +324,7 @@ does not produce forty banners for the same channel.
 
 ## Identity
 
-`net.anorebel.tdc`, everywhere: the bundle identifier, the keychain service
+`net.anorebel.baraza`, everywhere: the bundle identifier, the keychain service
 name, the GTK application id, the Wayland surface's app_id, the name the icons
 are installed under, and the desktop entry's `StartupWMClass`.
 
@@ -334,13 +334,13 @@ second, nameless icon, and pinning it to a dock pins something that never
 lights up.
 
 It was not always one name. Wails built the id as `org.wails.<Name>` and did
-not expose it, so the window reported `org.wails.tdc` and `StartupWMClass` had
+not expose it, so the window reported `org.wails.baraza` and `StartupWMClass` had
 to say so too. Since beta.23 the id is an option, and all of it says the same
 thing.
 
 The value is case-sensitive, and worth reading off a running window rather than
 assuming — `hyprctl clients` on Wayland, `xprop WM_CLASS` on X11. The
-application is named "TDC"; the id is lowercase.
+application is named "Baraza"; the id is lowercase.
 
 The per-platform metadata — the Windows version resource and installer, the
 macOS `Info.plist`, the Linux package's vendor and description — is generated
@@ -349,7 +349,7 @@ the hand-edited files too, so rather than running it in place, generate into a
 scratch directory and copy across only what changed:
 
 ```sh
-wails3 update build-assets -config build/config.yml -dir /tmp/assets -name tdc -binaryname tdc
+wails3 update build-assets -config build/config.yml -dir /tmp/assets -name baraza -binaryname baraza
 diff -r build /tmp/assets
 ```
 
@@ -512,17 +512,17 @@ What it produces, per platform:
 - what can update itself: an AppImage on Linux amd64, a zipped `.app` on macOS,
   the `.exe` on Windows;
 - for distributions, a `.deb` and an `.rpm` (amd64 and arm64);
-- `update-manifest.json`, listing one of those per platform, each signed;
+- `baraza-update-manifest.json`, listing one of those per platform, each signed;
 - a sigstore bundle beside every artifact (`.sigstore.json` appended), for
   anybody checking a download by hand: it proves `release.yml` built it for
   that tag, with no key involved.
 
 ### How the client updates
 
-Wails' updater does the work. It reads `update-manifest.json` from the latest
+Wails' updater does the work. It reads `baraza-update-manifest.json` from the latest
 release, downloads this platform's artifact, checks it was signed with the key
 whose public half is built into the application
-(`build/tdc.key.pub`), swaps it for the running copy — the AppImage, or the
+(`build/baraza.key.pub`), swaps it for the running copy — the AppImage, or the
 `.app` bundle — restarts, and rolls back if the new version will not start.
 
 Only a copy that can be replaced updates itself: an AppImage, a `.app`, or a
@@ -534,20 +534,20 @@ takes the first that matches.
 
 **Trying an update locally.** Build an AppImage, change the version in
 `internal/buildinfo/version.go` and build another, sign a manifest for the
-second with `wails3 updater manifest -key tdc.key -url-prefix
+second with `wails3 updater manifest -key baraza.key -url-prefix
 http://localhost:8491/`, serve that directory, and run the first AppImage with
-`TDC_UPDATE_MANIFEST=http://localhost:8491/update-manifest.json`. Help → Check
+`BARAZA_UPDATE_MANIFEST=http://localhost:8491/baraza-update-manifest.json`. Help → Check
 for updates then finds, downloads, verifies, installs and restarts into it. The
 override only changes where the manifest is read from: what it offers must
-still be signed with `tdc.key`.
+still be signed with `baraza.key`.
 
 ### The signing key
 
-`wails3 updater genkey -out tdc.key` made it. The private half is `tdc.key`
-(gitignored), kept as the `TDC_UPDATER_KEY` repository secret and an offline
+`wails3 updater genkey -out baraza.key` made it. The private half is `baraza.key`
+(gitignored), kept as the `BARAZA_UPDATER_KEY` repository secret and an offline
 backup; the release fails before publishing without it. Losing it strands every
 installed copy, since no update can then be signed for them. To change it, ship
-one release signed with the old key whose `build/tdc.key.pub` is the new one.
+one release signed with the old key whose `build/baraza.key.pub` is the new one.
 
 ## Platforms
 
@@ -573,7 +573,7 @@ proprietary driver. If you are on one of those cards and the window is blank,
 set the switch yourself:
 
 ```sh
-WEBKIT_DISABLE_DMABUF_RENDERER=1 tdc
+WEBKIT_DISABLE_DMABUF_RENDERER=1 baraza
 ```
 
 It is honoured whatever the detection concluded, so it is also the way to

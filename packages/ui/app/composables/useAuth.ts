@@ -8,8 +8,8 @@ import type {
   SignInRequest,
   SignInResult,
   User,
-} from "@tdc/types";
-import { needsSecondFactor } from "@tdc/types";
+} from "@baraza/types";
+import { needsSecondFactor } from "@baraza/types";
 
 import { readFailure } from "#layers/ui/app/lib/reachability";
 
@@ -21,7 +21,7 @@ import { readFailure } from "#layers/ui/app/lib/reachability";
  * here can read, and the server checks every request regardless of what this
  * says.
  */
-const rememberedUserKey = "tdc.user";
+const rememberedUserKey = "baraza.user";
 
 /**
  * The signed-in user and what they may do.

@@ -19,7 +19,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
 // MaxLength bounds a reply's text. Short on purpose: an automatic reply says

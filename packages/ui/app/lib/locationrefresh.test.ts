@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { ApiClient } from "@tdc/types";
+import type { ApiClient } from "@baraza/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LOCATION_REFRESH_MS, refreshLocation } from "./locationrefresh";
@@ -68,7 +68,7 @@ describe("refreshing a detected location", () => {
       longitude: 36.68,
     });
 
-    localStorage.setItem("tdc.location.checkedAt", String(Date.now() - LOCATION_REFRESH_MS));
+    localStorage.setItem("baraza.location.checkedAt", String(Date.now() - LOCATION_REFRESH_MS));
     await refreshLocation(api);
     expect(ask).toHaveBeenCalledTimes(2);
   });

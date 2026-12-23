@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { MessageLifetime } from "@tdc/types";
+import type { MessageLifetime } from "@baraza/types";
 import { Timer } from "lucide-vue-next";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Select } from "#layers/ui/app/components/ui/select";

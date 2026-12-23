@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/AnoRebel/tdc/apps/desktop/internal/shell"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/shell"
 )
 
 // moduleRoot walks up from the working directory until it finds go.mod.

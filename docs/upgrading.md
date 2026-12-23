@@ -1,10 +1,12 @@
-# Upgrading a TDC server
+# Upgrading a Baraza server
 
 What happens when you move a running server from one release to another: the
 ordinary case, the case where you have skipped several releases, what rolling
 back does and does not do, and what to do when a migration fails partway.
 
 This assumes the Compose deployment described in [hosting](hosting.md).
+Coming from a release named TDC (0.1.0 or earlier), read
+[Moving from TDC to Baraza](#moving-from-tdc-to-baraza-020) first.
 
 ## The ordinary upgrade
 
@@ -40,9 +42,9 @@ Every time, not only for the upgrades that look risky.
 
 ```sh
 docker compose exec -T database \
-  pg_dump -U tdc -d tdc --format=custom --file=/tmp/tdc.dump
-docker compose cp database:/tmp/tdc.dump ./before-upgrade.dump
-docker compose exec -T database rm /tmp/tdc.dump
+  pg_dump -U baraza -d baraza --format=custom --file=/tmp/baraza.dump
+docker compose cp database:/tmp/baraza.dump ./before-upgrade.dump
+docker compose exec -T database rm /tmp/baraza.dump
 ```
 
 Or take one from the application — Settings → More → Administration → Backups, everything — and download
@@ -207,3 +209,125 @@ For an upgrade you want to be able to walk away from:
 6. Check `/api/health` answers 200.
 7. Sign in and read a message. The health check knows the database answers; it
    does not know the application works.
+
+## Moving from TDC to Baraza (0.2.0)
+
+Release 0.2.0 renames the software from TDC to Baraza. It was first built for
+the Tanzania Developers Community, which is now one community running it, and
+every name the software used for itself changes in this one release. There is
+no period in which the old names still work.
+
+The database schema contains none of those names, so the data itself carries
+forward as in an ordinary upgrade. Everything around it changes.
+
+### Settings
+
+Every environment variable moves from the `TDC_` prefix to `BARAZA_`; the rest
+of each name is unchanged. A server started with only the old names finds no
+database URL and refuses to start, saying `BARAZA_DATABASE_URL` is required,
+rather than starting half configured. In a `.env` file the change is one line:
+
+```sh
+sed -i 's/^TDC_/BARAZA_/' .env
+```
+
+| Before                                    | After                                           |
+| ----------------------------------------- | ----------------------------------------------- |
+| `TDC_SERVER_CANONICAL_ADDRESS`            | `BARAZA_SERVER_CANONICAL_ADDRESS`               |
+| `TDC_SERVER_ADDRESS`                      | `BARAZA_SERVER_ADDRESS`                         |
+| `TDC_SERVER_NAME`                         | `BARAZA_SERVER_NAME`                            |
+| `TDC_SERVER_DESCRIPTION`                  | `BARAZA_SERVER_DESCRIPTION`                     |
+| `TDC_SERVER_ALLOWED_ORIGINS`              | `BARAZA_SERVER_ALLOWED_ORIGINS`                 |
+| `TDC_SERVER_SECURE_COOKIES`               | `BARAZA_SERVER_SECURE_COOKIES`                  |
+| `TDC_SERVER_EXPOSE_INTERNAL_ERRORS`       | `BARAZA_SERVER_EXPOSE_INTERNAL_ERRORS`          |
+| `TDC_SERVER_WEB_ROOT`                     | `BARAZA_SERVER_WEB_ROOT`                        |
+| `TDC_DATABASE_URL`                        | `BARAZA_DATABASE_URL`                           |
+| `TDC_DATABASE_CONNECT_TIMEOUT`            | `BARAZA_DATABASE_CONNECT_TIMEOUT`               |
+| `TDC_LOG_LEVEL`, `TDC_LOG_FORMAT`         | `BARAZA_LOG_LEVEL`, `BARAZA_LOG_FORMAT`         |
+| `TDC_STORAGE_BACKEND`                     | `BARAZA_STORAGE_BACKEND`                        |
+| `TDC_STORAGE_DIRECTORY`                   | `BARAZA_STORAGE_DIRECTORY`                      |
+| `TDC_STORAGE_S3_*`                        | `BARAZA_STORAGE_S3_*`                           |
+| `TDC_ATTACHMENTS_MEDIA_SIDECAR_*`         | `BARAZA_ATTACHMENTS_MEDIA_SIDECAR_*`            |
+| `TDC_ATTACHMENTS_SCANNER_*`               | `BARAZA_ATTACHMENTS_SCANNER_*`                  |
+| `TDC_CALLS_TURN_SECRET`                   | `BARAZA_CALLS_TURN_SECRET`                      |
+| `TDC_CALLS_TURN_REALM`                    | `BARAZA_CALLS_TURN_REALM`                       |
+| `TDC_CALLS_SFU_PUBLIC_IPS`                | `BARAZA_CALLS_SFU_PUBLIC_IPS`                   |
+| `TDC_CALLS_SFU_INTERFACES`                | `BARAZA_CALLS_SFU_INTERFACES`                   |
+| `TDC_CALLS_SFU_UDP_PORTS`                 | `BARAZA_CALLS_SFU_UDP_PORTS`                    |
+| `TDC_GIFS_PROVIDER`, `TDC_GIFS_API_KEY`   | `BARAZA_GIFS_PROVIDER`, `BARAZA_GIFS_API_KEY`   |
+| `TDC_OAUTH_PROVIDERS`, `TDC_OAUTH_<ID>_*` | `BARAZA_OAUTH_PROVIDERS`, `BARAZA_OAUTH_<ID>_*` |
+| `TDC_PUSH_SUBJECT`, `TDC_PUSH_VAPID_*`    | `BARAZA_PUSH_SUBJECT`, `BARAZA_PUSH_VAPID_*`    |
+| `TDC_TRANSLATION_SECRET_KEY`              | `BARAZA_TRANSLATION_SECRET_KEY`                 |
+| `TDC_TRANSLATION_LIBRETRANSLATE_*`        | `BARAZA_TRANSLATION_LIBRETRANSLATE_*`           |
+| `TDC_TEST_*`, `TDC_DEMO_*` (development)  | `BARAZA_TEST_*`, `BARAZA_DEMO_*`                |
+
+Any setting not listed follows the same rule. Two defaults change with the
+name: `server.name` is `Baraza` rather than `TDC`, and `server.description` is
+"A community on Baraza". A server that relied on them should set its own name
+and description now, which is what the Tanzania Developers Community's server
+does.
+
+### What has to be issued again
+
+Everything that carried the old name stops working, and is refused as unknown
+rather than read with the prefix stripped:
+
+- **Sessions.** The cookie is now `baraza_session`, so everybody signs in again.
+- **API tokens.** Tokens beginning `tdc_` are refused. Make new ones; they
+  begin `baraza_`.
+- **Hook addresses.** An incoming hook's address carried a `tdc_hook_` secret.
+  Make the hook again and give its new `baraza_hook_` address to whatever posts
+  to it.
+- **Call links.** Links beginning `tdcl_` open nothing; make new ones, which
+  begin `baraza_link_`.
+- **Calendar feeds.** Feed addresses beginning `tdcf_` stop answering. Subscribe
+  again from the new address, which begins `baraza_feed_`.
+
+One thing does not need reissuing. The authenticator issuer changes from TDC to
+Baraza, but second-factor secrets are unchanged, so existing entries in an
+authenticator app keep working under their old label; new enrolments show
+Baraza.
+
+### Integrations and federation
+
+A program that checks headers by name needs the new names. Signed deliveries
+carry `Baraza-Delivery`, `Baraza-Event` and `Baraza-Signature-HMAC` in place of
+the `TDC-` ones, sign with the label `baraza` and the component
+`baraza-delivery`, send `User-Agent: Baraza-Delivery/1`, and publish their keys
+at `/.well-known/baraza-delivery-keys`. Responses carry `Baraza-API-Version`,
+the OpenAPI document marks permissions with `x-baraza-permission`, and directory
+exports are `baraza.directory.profile/1` and `baraza.directory.agreement/1`.
+
+Federation speaks only `baraza/1`, with the `Baraza-Origin-Server` and
+`Baraza-Peer-Server` headers and discovery at `/.well-known/baraza-federation`.
+A server on 0.2.0 cannot federate with one still on TDC: negotiation fails with
+no common version. Upgrade both sides.
+
+### Backups, the image and the compose file
+
+**`.tdcbackup` archives do not restore** on 0.2.0. Archives are now named
+`baraza-<time>.barazabackup`. An old archive can still be opened by hand with
+`age -d`, as [hosting](hosting.md#the-archive) describes, but take a `pg_dump` before
+upgrading as well: that is the copy that restores on either release.
+
+The image is `ghcr.io/anorebel/baraza/baraza-server`, the binary inside it
+`baraza-server`, and the web application is served from `/usr/share/baraza/web`.
+Change the image in your compose file, and `server.web_root` if you set it to
+the old path.
+
+The compose project is named `baraza`, so its volumes are `baraza_database` and
+`baraza_attachments`. A stack that ran under the old file used `tdc_database`
+and `tdc_attachments`, and the new one does not read them: started as it is, it
+comes up empty. To keep your data, dump the database and archive the
+attachments from the old stack (as in [hosting](hosting.md#backup)), bring up
+the new one, and restore them into it. Remove the old volumes once you have
+checked the result.
+
+### The desktop application
+
+The TDC desktop application, version 0.1.0, does not update to Baraza. Baraza
+desktop is a different application (`net.anorebel.baraza`), and it publishes its
+updates under a new name, so the old application never finds them. Uninstall
+TDC, install Baraza from the
+[releases page](https://github.com/AnoRebel/baraza/releases), and add your
+baraza again. The old application's settings and saved sign-ins are not read.

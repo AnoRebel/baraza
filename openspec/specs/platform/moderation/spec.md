@@ -1,6 +1,6 @@
 ## Purpose
 
-Defines the tools a TDC server operator and their moderators use to keep a community healthy — content filtering, reporting, moderator actions, and retention — configured per server so each community can set its own standards.
+Defines the tools a Baraza server operator and their moderators use to keep a community healthy — content filtering, reporting, moderator actions, and retention — configured per server so each community can set its own standards.
 
 ## Requirements
 

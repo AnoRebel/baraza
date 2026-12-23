@@ -8,7 +8,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/identity"
+	"github.com/AnoRebel/baraza/server/internal/identity"
 )
 
 func testDevice() identity.DeviceContext {

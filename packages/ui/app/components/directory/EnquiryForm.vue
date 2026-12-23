@@ -4,8 +4,8 @@ import type { AnyFieldApi } from "@tanstack/vue-form";
 import * as v from "valibot";
 import { Send } from "lucide-vue-next";
 
-import type { Enquiry } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { Enquiry } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Field } from "#layers/ui/app/components/ui/field";
 import { Input } from "#layers/ui/app/components/ui/input";

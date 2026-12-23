@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/AnoRebel/tdc/server/internal/moderation"
+	"github.com/AnoRebel/baraza/server/internal/moderation"
 )
 
 // TestAnEmptyListMatchesNothing is what makes filtering off by default.

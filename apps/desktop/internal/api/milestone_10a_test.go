@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/apps/desktop/internal/api"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/api"
 )
 
 /*
@@ -29,18 +29,18 @@ contract suite (apps/web/app/lib/transport.test.ts) holds both adapters to one
 set of expectations. Between them the claim is whole, and the seam is named
 rather than hidden.
 
-Skipped unless TDC_MILESTONE_SERVER names a running server, because it needs
+Skipped unless BARAZA_MILESTONE_SERVER names a running server, because it needs
 one seeded exactly as the demonstration describes.
 */
 func TestMilestone10aDesktopPressReachesTheProgram(t *testing.T) {
-	address := os.Getenv("TDC_MILESTONE_SERVER")
-	room := os.Getenv("TDC_MILESTONE_ROOM")
-	message := os.Getenv("TDC_MILESTONE_MESSAGE")
-	username := os.Getenv("TDC_MILESTONE_USER")
-	password := os.Getenv("TDC_MILESTONE_PASSWORD")
+	address := os.Getenv("BARAZA_MILESTONE_SERVER")
+	room := os.Getenv("BARAZA_MILESTONE_ROOM")
+	message := os.Getenv("BARAZA_MILESTONE_MESSAGE")
+	username := os.Getenv("BARAZA_MILESTONE_USER")
+	password := os.Getenv("BARAZA_MILESTONE_PASSWORD")
 
 	if address == "" || room == "" || message == "" || username == "" || password == "" {
-		t.Skip("set TDC_MILESTONE_SERVER, _ROOM, _MESSAGE, _USER and _PASSWORD to run the demonstration")
+		t.Skip("set BARAZA_MILESTONE_SERVER, _ROOM, _MESSAGE, _USER and _PASSWORD to run the demonstration")
 	}
 
 	service := api.New()

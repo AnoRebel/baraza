@@ -47,7 +47,7 @@ func (s *Service) BeginLocalSave(filename string) (string, error) {
 	if err != nil || destination == "" {
 		return "", nil
 	}
-	partial, err := os.CreateTemp(filepath.Dir(destination), ".tdc-save-*")
+	partial, err := os.CreateTemp(filepath.Dir(destination), ".baraza-save-*")
 	if err != nil {
 		return "", fmt.Errorf("creating the file: %w", err)
 	}

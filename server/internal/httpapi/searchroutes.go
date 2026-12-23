@@ -9,7 +9,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/search"
+	"github.com/AnoRebel/baraza/server/internal/search"
 )
 
 // searchResult is one message that matched.

@@ -12,15 +12,15 @@ Skipped unless asked for, because it writes to the keychain of whoever runs it
 and because CI has no desktop session to provide one — a test that failed there
 would be reporting on the runner rather than on this code.
 
-	TDC_TEST_KEYCHAIN=1 go test ./internal/credentials/ -run TestTheRealKeychain -v
+	BARAZA_TEST_KEYCHAIN=1 go test ./internal/credentials/ -run TestTheRealKeychain -v
 
 What it demonstrates is the part the file-backed tests cannot: that the backend
 list actually finds this machine's keychain, and that a round trip through it
 works. Everything else about this package is exercised without touching it.
 */
 func TestTheRealKeychain(t *testing.T) {
-	if os.Getenv("TDC_TEST_KEYCHAIN") == "" {
-		t.Skip("set TDC_TEST_KEYCHAIN=1 to use this machine's own keychain")
+	if os.Getenv("BARAZA_TEST_KEYCHAIN") == "" {
+		t.Skip("set BARAZA_TEST_KEYCHAIN=1 to use this machine's own keychain")
 	}
 
 	store, err := Open()

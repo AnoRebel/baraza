@@ -8,13 +8,13 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/apitokens"
-	"github.com/AnoRebel/tdc/server/internal/authz"
-	"github.com/AnoRebel/tdc/server/internal/identity"
+	"github.com/AnoRebel/baraza/server/internal/apitokens"
+	"github.com/AnoRebel/baraza/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/identity"
 )
 
 // sessionCookieName is where a browser client keeps its session token.
-const sessionCookieName = "tdc_session"
+const sessionCookieName = "baraza_session"
 
 // bearerPrefix is how a non-browser client presents the same token.
 const bearerPrefix = "Bearer "

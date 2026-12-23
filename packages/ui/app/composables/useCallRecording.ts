@@ -1,5 +1,5 @@
-import type { Attachment } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { Attachment } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { createGlobalState } from "@vueuse/core";
 
 import type { UploadTransfer } from "#layers/ui/app/composables/useUploadTransfer";
@@ -53,7 +53,9 @@ export const useCallRecording = createGlobalState(() => {
     kept.value = null;
     try {
       // Everybody is told before this answers; nothing records until it has.
-      const state = await api.put<import("@tdc/types").Call>(`/api/rooms/${target}/call/recording`);
+      const state = await api.put<import("@baraza/types").Call>(
+        `/api/rooms/${target}/call/recording`,
+      );
       c.calls.value = { ...c.calls.value, [target]: state };
     } catch (cause) {
       phase.value = "idle";
@@ -111,7 +113,7 @@ export const useCallRecording = createGlobalState(() => {
     // Still in the call: say it has stopped. Gone from it: the server did.
     if (c.calls.value[target]) {
       try {
-        const state = await api.delete<import("@tdc/types").Call>(
+        const state = await api.delete<import("@baraza/types").Call>(
           `/api/rooms/${target}/call/recording`,
         );
         if (c.calls.value[target]) c.calls.value = { ...c.calls.value, [target]: state };

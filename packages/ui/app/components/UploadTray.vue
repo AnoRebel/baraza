@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { UploadProgress } from "@tdc/types";
+import type { UploadProgress } from "@baraza/types";
 import { AlertCircle, Check, RotateCw, X } from "lucide-vue-next";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";
 import { Button } from "#layers/ui/app/components/ui/button";

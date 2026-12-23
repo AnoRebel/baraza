@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError, type CalendarFeed } from "@tdc/types";
+import { isApiError, type CalendarFeed } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Input } from "#layers/ui/app/components/ui/input";
 import { fully } from "#layers/ui/app/lib/dates";

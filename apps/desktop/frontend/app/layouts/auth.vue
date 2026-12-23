@@ -21,7 +21,7 @@
         >
           T
         </div>
-        <h1 class="text-lg font-semibold">TDC</h1>
+        <h1 class="text-lg font-semibold">Baraza</h1>
       </div>
 
       <slot />

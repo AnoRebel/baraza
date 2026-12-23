@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError } from "@tdc/types";
+import { isApiError } from "@baraza/types";
 import { Select } from "#layers/ui/app/components/ui/select";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";
 import type { EntryState } from "#layers/ui/app/lib/roles";

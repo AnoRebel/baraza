@@ -17,9 +17,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT="${TDC_DEMO_PORT:-8471}"
-DATABASE_SERVER="${TDC_DEMO_DATABASE_SERVER:-postgres://tdc:tdc@127.0.0.1:55433}"
-DATABASE="tdc_calls7"
+PORT="${BARAZA_DEMO_PORT:-8471}"
+DATABASE_SERVER="${BARAZA_DEMO_DATABASE_SERVER:-postgres://baraza:baraza@127.0.0.1:55433}"
+DATABASE="baraza_calls7"
 PASSWORD="correct horse battery staple"
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
@@ -39,12 +39,12 @@ if [[ "${1:-}" == "--inside" ]]; then
   bridge=$!
   sleep 0.5
 
-  TDC_DATABASE_URL="${DATABASE_SERVER}/${DATABASE}?sslmode=disable" \
-  TDC_SERVER_ADDRESS="localhost:${PORT}" \
-  TDC_SERVER_CANONICAL_ADDRESS="http://localhost:${PORT}" \
-  TDC_SERVER_SECURE_COOKIES=false \
-  TDC_SERVER_WEB_ROOT="$ROOT/apps/web/.output/public" \
-    "$WORK/tdc-server" >"$WORK/server.log" 2>&1 &
+  BARAZA_DATABASE_URL="${DATABASE_SERVER}/${DATABASE}?sslmode=disable" \
+  BARAZA_SERVER_ADDRESS="localhost:${PORT}" \
+  BARAZA_SERVER_CANONICAL_ADDRESS="http://localhost:${PORT}" \
+  BARAZA_SERVER_SECURE_COOKIES=false \
+  BARAZA_SERVER_WEB_ROOT="$ROOT/apps/web/.output/public" \
+    "$WORK/baraza-server" >"$WORK/server.log" 2>&1 &
   server=$!
   # The bridge too: left running, it keeps the namespace alive after the demo.
   trap 'kill $server $bridge 2>/dev/null || true' EXIT
@@ -57,7 +57,7 @@ if [[ "${1:-}" == "--inside" ]]; then
     || { tail -30 "$WORK/server.log"; exit 1; }
 
   cd "$ROOT/apps/web"
-  TDC_TEST_URL="http://localhost:${PORT}" \
+  BARAZA_TEST_URL="http://localhost:${PORT}" \
     bunx playwright test -c playwright.projects.config.ts --project=calls-throttled --reporter=list \
     || { tail -20 "$WORK/server.log"; exit 1; }
   exit 0
@@ -72,7 +72,7 @@ cleanup() {
 trap cleanup EXIT
 
 say "Building the server and the web client from this checkout"
-(cd "$ROOT/server" && go build -o "$WORK/tdc-server" ./cmd/tdc-server)
+(cd "$ROOT/server" && go build -o "$WORK/baraza-server" ./cmd/baraza-server)
 if [[ -z "${SKIP_WEB_BUILD:-}" || ! -f "$ROOT/apps/web/.output/public/index.html" ]]; then
   (cd "$ROOT/apps/web" && NUXT_PUBLIC_API_BASE="" bunx nuxt generate >"$WORK/generate.log" 2>&1) \
     || { tail -30 "$WORK/generate.log"; exit 1; }

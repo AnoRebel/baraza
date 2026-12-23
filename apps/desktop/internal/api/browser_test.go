@@ -29,7 +29,7 @@ func TestOnlyAnHTTPSSignInIsOpened(t *testing.T) {
 		"no host":             "https://",
 		"not a url at all":    "authorize",
 		"nothing":             "",
-		"a scheme of its own": "tdc://open",
+		"a scheme of its own": "baraza://open",
 	}
 
 	for name, address := range refused {

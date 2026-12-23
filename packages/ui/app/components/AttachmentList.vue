@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Attachment } from "@tdc/types";
+import type { Attachment } from "@baraza/types";
 import { Download, EyeOff, FileCode, FileText, Music, Play } from "lucide-vue-next";
 
 /**

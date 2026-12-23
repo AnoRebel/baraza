@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { EventReminderFrame } from "@tdc/types";
+import type { EventReminderFrame } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 
 /**
@@ -21,7 +21,7 @@ function arrived(event: Event) {
     return;
   reminders.value = [...reminders.value, reminder].slice(-3);
 }
-useEventListener(window, "tdc:event-reminder", arrived);
+useEventListener(window, "baraza:event-reminder", arrived);
 
 function dismiss(reminder: EventReminderFrame) {
   reminders.value = reminders.value.filter((each) => each !== reminder);

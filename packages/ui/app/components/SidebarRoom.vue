@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Room } from "@tdc/types";
+import type { Room } from "@baraza/types";
 import { Avatar } from "#layers/ui/app/components/ui/avatar";
 import { nameOf } from "#layers/ui/app/lib/names";
 import { otherParticipants } from "#layers/ui/app/lib/sidebar";

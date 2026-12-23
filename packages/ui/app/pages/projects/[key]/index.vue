@@ -11,7 +11,7 @@ import {
   type IssueSearch,
   type Project,
   type ViewFilter,
-} from "@tdc/types";
+} from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Checkbox } from "#layers/ui/app/components/ui/checkbox";
 import { Field } from "#layers/ui/app/components/ui/field";

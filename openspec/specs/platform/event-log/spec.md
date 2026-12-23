@@ -1,6 +1,6 @@
 ## Purpose
 
-Defines the signed, append-only event model that records every message and state change in a TDC server, providing the single ordered history from which timelines, audit records, integrations, and future cross-server federation are all derived.
+Defines the signed, append-only event model that records every message and state change in a Baraza server, providing the single ordered history from which timelines, audit records, integrations, and future cross-server federation are all derived.
 
 ## Requirements
 

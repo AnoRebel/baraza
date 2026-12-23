@@ -24,7 +24,7 @@ export default defineConfig({
   reporter: "list",
   timeout: 300_000,
   use: {
-    baseURL: process.env.TDC_TEST_URL ?? "http://localhost:8521",
+    baseURL: process.env.BARAZA_TEST_URL ?? "http://localhost:8521",
     actionTimeout: 20_000,
     navigationTimeout: 30_000,
     trace: "retain-on-failure",

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/unfurl"
+	"github.com/AnoRebel/baraza/server/internal/unfurl"
 )
 
 /*
@@ -121,7 +121,7 @@ func (c *Client) Send(ctx context.Context, endpoint string, headers http.Header,
 	for name, values := range headers {
 		request.Header[name] = values
 	}
-	request.Header.Set("User-Agent", "TDC-Delivery/1")
+	request.Header.Set("User-Agent", "Baraza-Delivery/1")
 
 	response, err := c.http.Do(request)
 	if err != nil {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ImageUp, Trash2 } from "lucide-vue-next";
-import { isApiError } from "@tdc/types";
+import { isApiError } from "@baraza/types";
 
 import { Avatar } from "#layers/ui/app/components/ui/avatar";
 import { Button } from "#layers/ui/app/components/ui/button";

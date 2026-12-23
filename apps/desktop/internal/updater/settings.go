@@ -14,7 +14,7 @@ import (
 When to look for a newer version, and where to keep that decision.
 
 Checking is a network request to a third party that says something about this
-machine — that TDC is installed and which version. Somebody may reasonably not
+machine — that Baraza is installed and which version. Somebody may reasonably not
 want that on a schedule, so it is a setting rather than an assumption, and the
 default is modest.
 */

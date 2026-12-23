@@ -18,7 +18,7 @@ cleanup() {
   # demonstration's own runs drop them first, so nothing accumulates.
   if [[ -n "${DROP_DATABASES:-}" ]]; then
     for database in ${DATABASES_MADE:-}; do
-      docker exec tdc-database-1 psql -U tdc -d postgres \
+      docker exec baraza-database-1 psql -U baraza -d postgres \
         -c "DROP DATABASE IF EXISTS ${database} WITH (FORCE);" >/dev/null 2>&1 || true
     done
   fi
@@ -35,7 +35,7 @@ fail() {
 
 build_server() {
   say "Building the server"
-  (cd "$ROOT/server" && go build -o "$WORK/tdc-server" ./cmd/tdc-server)
+  (cd "$ROOT/server" && go build -o "$WORK/baraza-server" ./cmd/baraza-server)
 }
 
 build_web() {
@@ -48,22 +48,22 @@ build_web() {
 start_server() {
   local name="$1" port="$2"
   shift 2
-  local database="tdc_int_${name}"
+  local database="baraza_int_${name}"
 
-  docker exec tdc-database-1 psql -U tdc -d postgres \
+  docker exec baraza-database-1 psql -U baraza -d postgres \
     -c "DROP DATABASE IF EXISTS ${database} WITH (FORCE);" >/dev/null
-  docker exec tdc-database-1 psql -U tdc -d postgres \
+  docker exec baraza-database-1 psql -U baraza -d postgres \
     -c "CREATE DATABASE ${database};" >/dev/null
   DATABASES_MADE="${DATABASES_MADE:-} ${database}"
 
   env \
-    TDC_DATABASE_URL="postgres://tdc:tdc@127.0.0.1:55433/${database}?sslmode=disable" \
-    TDC_SERVER_ADDRESS="localhost:${port}" \
-    TDC_SERVER_CANONICAL_ADDRESS="http://localhost:${port}" \
-    TDC_SERVER_SECURE_COOKIES=false \
-    TDC_SERVER_WEB_ROOT="${WEB_ROOT:-}" \
+    BARAZA_DATABASE_URL="postgres://baraza:baraza@127.0.0.1:55433/${database}?sslmode=disable" \
+    BARAZA_SERVER_ADDRESS="localhost:${port}" \
+    BARAZA_SERVER_CANONICAL_ADDRESS="http://localhost:${port}" \
+    BARAZA_SERVER_SECURE_COOKIES=false \
+    BARAZA_SERVER_WEB_ROOT="${WEB_ROOT:-}" \
     "$@" \
-    "$WORK/tdc-server" >"$WORK/${name}.log" 2>&1 &
+    "$WORK/baraza-server" >"$WORK/${name}.log" 2>&1 &
   SERVER_PIDS="${SERVER_PIDS} $!"
 
   for _ in $(seq 1 30); do

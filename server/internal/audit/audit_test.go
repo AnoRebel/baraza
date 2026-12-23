@@ -12,10 +12,10 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/audit"
-	"github.com/AnoRebel/tdc/server/internal/db"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/dbtest"
+	"github.com/AnoRebel/baraza/server/internal/audit"
+	"github.com/AnoRebel/baraza/server/internal/db"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/dbtest"
 )
 
 func newTestRecorder(t *testing.T) (*audit.Recorder, *dbgen.Queries) {
@@ -77,7 +77,7 @@ func TestEntryRecordsWhoDidWhatAndWhen(t *testing.T) {
 		TargetID:   "server.name",
 		SourceIP:   netip.MustParseAddr("203.0.113.7"),
 		UserAgent:  "TestClient/1.0",
-		Detail:     map[string]any{"from": "TDC", "to": "TDC Tanzania"},
+		Detail:     map[string]any{"from": "Baraza", "to": "TDC Tanzania"},
 	}); err != nil {
 		t.Fatalf("Record: %v", err)
 	}

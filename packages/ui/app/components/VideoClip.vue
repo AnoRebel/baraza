@@ -58,7 +58,7 @@ const shape = computed(() =>
   <div class="group/video relative" :class="props.fill ? 'h-full w-full' : 'w-md max-w-full'">
     <media-i18n :lang="$getLocale()">
       <video-player>
-        <video-neutral-skin class="tdc-video" :style="shape">
+        <video-neutral-skin class="baraza-video" :style="shape">
           <!-- crossorigin is required, not cosmetic: a media element loading
                from another origin sends no cookies unless told to, and the
                session is a cookie. Without it, video silently never loads in
@@ -90,7 +90,7 @@ const shape = computed(() =>
 </template>
 
 <style>
-.tdc-video {
+.baraza-video {
   display: block;
   --media-accent-color: var(--primary);
   --media-accent-text-color: var(--primary-foreground);

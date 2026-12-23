@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ExternalLink } from "lucide-vue-next";
 
-import type { MessageControl } from "@tdc/types";
-import { renderableControlKinds } from "@tdc/types";
+import type { MessageControl } from "@baraza/types";
+import { renderableControlKinds } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Select } from "#layers/ui/app/components/ui/select";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";

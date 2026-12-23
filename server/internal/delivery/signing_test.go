@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/delivery"
-	"github.com/AnoRebel/tdc/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/delivery"
+	"github.com/AnoRebel/baraza/server/internal/events"
 )
 
 // signed makes a delivery with a fresh key, returning it with the key's
@@ -174,7 +174,7 @@ func TestAnUnpublishedKeyIsReportedAsUnknown(t *testing.T) {
 
 	// Both test keys share an identifier, so one is renamed to be absent.
 	headers.Set(delivery.HeaderSignatureInput,
-		`tdc=("content-digest" "tdc-delivery");created=`+createdOf(t, headers)+`;keyid="rotated-away";alg="ed25519"`)
+		`baraza=("content-digest" "baraza-delivery");created=`+createdOf(t, headers)+`;keyid="rotated-away";alg="ed25519"`)
 	if err := delivery.Verify(headers, body, other, time.Now()); !errors.Is(err, delivery.ErrUnknownKey) {
 		t.Fatalf("an unknown key returned %v", err)
 	}
@@ -187,7 +187,7 @@ func TestASignatureMustCoverTheDelivery(t *testing.T) {
 	receiver, _ := events.KeyringFromPublished(published)
 
 	headers.Set(delivery.HeaderSignatureInput,
-		`tdc=("content-digest");created=`+createdOf(t, headers)+`;keyid="delivery-test";alg="ed25519"`)
+		`baraza=("content-digest");created=`+createdOf(t, headers)+`;keyid="delivery-test";alg="ed25519"`)
 	if err := delivery.Verify(headers, body, receiver, time.Now()); !errors.Is(err, delivery.ErrMalformed) {
 		t.Fatalf("a signature not covering the delivery returned %v", err)
 	}

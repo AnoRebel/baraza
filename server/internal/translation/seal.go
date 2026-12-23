@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
 // ErrCannotStoreKeys is returned when the operator has not configured

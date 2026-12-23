@@ -24,7 +24,7 @@
  */
 export type MediaBase = () => string;
 
-export const mediaBaseKey = Symbol("tdc.mediaBase") as InjectionKey<MediaBase>;
+export const mediaBaseKey = Symbol("baraza.mediaBase") as InjectionKey<MediaBase>;
 
 /**
  * The base every media path is resolved against.

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/events"
 )
 
 // peer stands up a server publishing a discovery document, counting fetches so

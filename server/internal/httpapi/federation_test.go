@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/events"
-	"github.com/AnoRebel/tdc/server/internal/federation"
-	"github.com/AnoRebel/tdc/server/internal/rooms"
+	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/federation"
+	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
 
 // federationServer is a server that can sign, so the discovery document it
@@ -62,14 +62,14 @@ constant: a document that published a hard-coded address or an empty key list
 would still be valid JSON, and a test that only checked it parsed would pass.
 */
 func TestWellKnownDescribesThisServer(t *testing.T) {
-	server := federationServer(t, "https://tdc.example.org")
+	server := federationServer(t, "https://baraza.example.org")
 
 	rec, doc := fetchWellKnown(t, server)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
 
-	if doc.CanonicalAddress != "https://tdc.example.org" {
+	if doc.CanonicalAddress != "https://baraza.example.org" {
 		t.Errorf("address = %q, want the operator's canonical address", doc.CanonicalAddress)
 	}
 
@@ -99,7 +99,7 @@ event log's Published() was written to avoid. Serving it is what carries that
 guarantee across the network.
 */
 func TestWellKnownPublishesRetiredKeys(t *testing.T) {
-	server := federationServer(t, "https://tdc.example.org")
+	server := federationServer(t, "https://baraza.example.org")
 
 	// Rotate, so the original key becomes retired and a second one signs.
 	replacement, err := events.NewKeyPair("test-key-2")
@@ -134,7 +134,7 @@ participating" is an answer a peer's operator can read. A connection refused
 is not: it looks identical to a server that is down.
 */
 func TestWellKnownAnswersWithFederationDisabled(t *testing.T) {
-	server := federationServer(t, "https://tdc.example.org")
+	server := federationServer(t, "https://baraza.example.org")
 
 	rec, doc := fetchWellKnown(t, server)
 	if rec.Code != http.StatusOK {
@@ -154,10 +154,10 @@ func TestWellKnownAnswersWithFederationDisabled(t *testing.T) {
 // peer will apply to it — otherwise every correctly configured server would be
 // refused as an impostor.
 func TestThisServersDocumentPassesTheDomainCheck(t *testing.T) {
-	server := federationServer(t, "https://tdc.example.org")
+	server := federationServer(t, "https://baraza.example.org")
 	_, doc := fetchWellKnown(t, server)
 
-	if err := doc.DomainMatches("tdc.example.org"); err != nil {
+	if err := doc.DomainMatches("baraza.example.org"); err != nil {
 		t.Fatalf("a peer fetching this document from the right domain must accept it: %v", err)
 	}
 }

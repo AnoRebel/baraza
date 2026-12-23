@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/cache"
-	"github.com/AnoRebel/tdc/server/internal/config"
+	"github.com/AnoRebel/baraza/server/internal/cache"
+	"github.com/AnoRebel/baraza/server/internal/config"
 )
 
 /*
@@ -24,9 +24,9 @@ mutex would prove that mutexes work.
 func valkeyForTest(t *testing.T) *cache.Valkey {
 	t.Helper()
 
-	address := os.Getenv("TDC_TEST_CACHE_ADDRESS")
+	address := os.Getenv("BARAZA_TEST_CACHE_ADDRESS")
 	if address == "" {
-		t.Skip("set TDC_TEST_CACHE_ADDRESS to run the shared cache tests")
+		t.Skip("set BARAZA_TEST_CACHE_ADDRESS to run the shared cache tests")
 	}
 
 	connected, err := cache.NewValkey(config.CacheConfig{Address: address})

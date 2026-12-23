@@ -32,7 +32,7 @@ export function useCloseBehaviour() {
     Events.Emit(menuEvents.setCloseBehaviour, { behaviour });
 
     try {
-      localStorage.setItem("tdc-close-behaviour", behaviour);
+      localStorage.setItem("baraza-close-behaviour", behaviour);
     } catch {
       // Unreadable storage means being asked again next launch, which is a
       // small cost and better than not applying the choice at all.
@@ -45,7 +45,7 @@ export function useCloseBehaviour() {
    */
   onMounted(() => {
     try {
-      const stored = localStorage.getItem("tdc-close-behaviour");
+      const stored = localStorage.getItem("baraza-close-behaviour");
       if (stored === "tray" || stored === "quit") {
         Events.Emit(menuEvents.setCloseBehaviour, { behaviour: stored });
       }

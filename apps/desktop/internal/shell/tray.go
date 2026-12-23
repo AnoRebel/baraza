@@ -139,7 +139,7 @@ func (t *Tray) SetUnread(count int) {
 
 // TrayName is what the tray calls itself, and the name its icon is installed
 // under for panels that look tray icons up in the icon theme.
-const TrayName = "TDC"
+const TrayName = "Baraza"
 
 /*
 trayText decides the tray's label and tooltip for a platform and a count.
@@ -148,8 +148,8 @@ The two mean different things on different platforms, which is the whole
 reason this is a function rather than two calls:
 
   - macOS draws the label beside the icon in the menu bar, so it carries the
-    bare count and nothing when there is none — a menu bar reading "TDC" next
-    to the TDC icon says the same thing twice.
+    bare count and nothing when there is none — a menu bar reading "Baraza" next
+    to the Baraza icon says the same thing twice.
   - Linux has no separate tooltip: Wails leaves SetTooltip unimplemented there
     and panels show the label on hover instead. So the label must always carry
     the name, with the count beside it, and must never be emptied — an empty
@@ -265,9 +265,9 @@ func (t *Tray) rebuild() {
 	menu := application.NewMenu()
 
 	// What somebody came to the tray for: the window back.
-	label := "Show TDC"
+	label := "Show Baraza"
 	if shown {
-		label = "Hide TDC"
+		label = "Hide Baraza"
 	}
 	menu.Add(label).OnClick(func(*application.Context) { t.ToggleWindow() })
 
@@ -347,7 +347,7 @@ func (t *Tray) rebuild() {
 		t.WindowShown(true)
 		t.app.Event.Emit(EventShowUpdates)
 	})
-	menu.Add("About TDC").OnClick(func(*application.Context) {
+	menu.Add("About Baraza").OnClick(func(*application.Context) {
 		t.tray.ShowWindow()
 		t.WindowShown(true)
 		t.app.Event.Emit(EventShowAbout)
@@ -360,7 +360,7 @@ func (t *Tray) rebuild() {
 		quit that silently does nothing, which is exactly what this did when
 		the window was hidden in the tray.
 	*/
-	menu.Add("Quit TDC").OnClick(func(*application.Context) {
+	menu.Add("Quit Baraza").OnClick(func(*application.Context) {
 		t.tray.ShowWindow()
 		t.WindowShown(true)
 		t.app.Event.Emit(EventQuitRequested)

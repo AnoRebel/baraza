@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/delivery"
-	"github.com/AnoRebel/tdc/server/internal/events"
-	"github.com/AnoRebel/tdc/server/internal/httpapi"
-	"github.com/AnoRebel/tdc/server/internal/webhooks"
+	"github.com/AnoRebel/baraza/server/internal/delivery"
+	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/httpapi"
+	"github.com/AnoRebel/baraza/server/internal/webhooks"
 )
 
 /*

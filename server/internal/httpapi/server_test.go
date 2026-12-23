@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/buildinfo"
+	"github.com/AnoRebel/baraza/server/internal/buildinfo"
 )
 
 func testServer(t *testing.T) *Server {

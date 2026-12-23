@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError, type SavedView } from "@tdc/types";
+import { isApiError, type SavedView } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();

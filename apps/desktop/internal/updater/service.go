@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AnoRebel/tdc/apps/desktop/internal/buildinfo"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/buildinfo"
 	wails "github.com/wailsapp/wails/v3/pkg/updater"
 	"github.com/wailsapp/wails/v3/pkg/updater/providers/endpoint"
 )
@@ -348,7 +348,7 @@ user's own configuration directory, where another account cannot change them.
 */
 func DefaultPath() string {
 	if config, err := os.UserConfigDir(); err == nil && config != "" {
-		return filepath.Join(config, "tdc", "updates.json")
+		return filepath.Join(config, "baraza", "updates.json")
 	}
 	return ""
 }

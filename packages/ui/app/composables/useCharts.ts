@@ -1,4 +1,4 @@
-import type { ChartAdapter } from "@tdc/types";
+import type { ChartAdapter } from "@baraza/types";
 
 // Relative, not the layer alias: that alias is how an extending application
 // reaches in here, and a file already inside resolves its own neighbours.
@@ -11,7 +11,7 @@ import { svgCharts } from "../lib/charts/svg";
  * provided for charts to work, which is the difference between a fallback and
  * a requirement.
  */
-export const chartAdapterKey = Symbol("tdc.charts") as InjectionKey<ChartAdapter>;
+export const chartAdapterKey = Symbol("baraza.charts") as InjectionKey<ChartAdapter>;
 
 /**
  * How this application draws a chart.

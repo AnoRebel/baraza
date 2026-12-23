@@ -152,4 +152,35 @@ describe("the translations", () => {
         .join(", ")}`,
     ).toBeLessThan(inEnglish.size / 10);
   });
+
+  /*
+   * Swahili names the community's server *baraza* (class 5/6: baraza hili,
+   * mabaraza haya) and a channel *kijiwe* (class 7/8: kijiwe hiki, vijiwe
+   * vyote). Swapping the noun without its agreement reads as a mistake, so the
+   * old nouns and the wrong-class forms are both refused.
+   */
+  it("swahili uses the new nouns with their agreement", () => {
+    const inEnglish = stringsOf(english);
+
+    // Seva stays only where English still says "server": the program or the
+    // machine, such as restarting it or its settings, never the community's
+    // place.
+    const refused = [
+      /\bchaneli\b/i,
+      /\bchumba\b/i,
+      /\bTDC\b/,
+      /\bbaraza (hii|hiyo|yako ya)\b/,
+      /\bkijiwe (hii|hiyo)\b/,
+    ];
+
+    const wrong = [...stringsOf(swahili)]
+      .filter(
+        ([key, text]) =>
+          refused.some((pattern) => pattern.test(text)) ||
+          (/\bseva\b/i.test(text) && !/\bservers?\b/i.test(inEnglish.get(key) ?? "")),
+      )
+      .map(([key, text]) => `${key}: ${text}`);
+
+    expect(wrong).toEqual([]);
+  });
 });

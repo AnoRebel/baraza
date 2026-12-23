@@ -20,8 +20,8 @@ import type {
   WebhookHistory,
   WebhookScope,
   WebhookSubscription,
-} from "@tdc/types";
-import { isApiError } from "@tdc/types";
+} from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Checkbox } from "#layers/ui/app/components/ui/checkbox";
 import { Field } from "#layers/ui/app/components/ui/field";
@@ -533,7 +533,7 @@ function toggleType(field: AnyFieldApi, kind: string, on: boolean) {
                 type="url"
                 autocomplete="off"
                 :model-value="field.state.value"
-                placeholder="https://ci.example.org/hooks/tdc"
+                placeholder="https://ci.example.org/hooks/baraza"
                 :invalid="invalid"
                 :described-by="describedBy"
                 @update:model-value="field.handleChange($event)"

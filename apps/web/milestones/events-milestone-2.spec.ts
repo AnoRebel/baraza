@@ -165,7 +165,7 @@ test("a twenty-place workshop: invited by channel, waitlisted, moved up, reminde
   });
 
   await test.step("a day before it starts, everybody going is reminded — zuri on the page", async () => {
-    // zuri keeps the event open, as somebody with TDC open would; the reminder
+    // zuri keeps the event open, as somebody with Baraza open would; the reminder
     // arrives live at the corner of the page.
     await zuri.goto(`/events/${eventId}`);
     const toast = zuri.getByRole("status").filter({ hasText: TITLE });

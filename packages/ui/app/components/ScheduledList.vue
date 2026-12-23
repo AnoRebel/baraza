@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { Room, ScheduledMessage } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { Room, ScheduledMessage } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { onKeyStroke } from "@vueuse/core";
 import { CalendarClock, Clock, Pencil, SendHorizontal, Trash2, X } from "lucide-vue-next";
 

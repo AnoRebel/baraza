@@ -1,4 +1,4 @@
-import type { IssueFromMessage, PrivateReply, ThreadSummary } from "@tdc/types";
+import type { IssueFromMessage, PrivateReply, ThreadSummary } from "@baraza/types";
 import { inject, provide, type ComputedRef, type InjectionKey, type Ref } from "vue";
 
 import type { MenuItem } from "#layers/ui/app/components/ContextMenu.vue";
@@ -51,7 +51,7 @@ export interface MessageContext {
   toggleSelected(messageId: string): void;
 }
 
-const messageContextKey = Symbol("tdc.messages") as InjectionKey<MessageContext>;
+const messageContextKey = Symbol("baraza.messages") as InjectionKey<MessageContext>;
 
 export function provideMessageContext(context: MessageContext) {
   provide(messageContextKey, context);

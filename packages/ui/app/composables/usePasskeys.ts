@@ -1,4 +1,4 @@
-import type { Passkey, SecondFactorResult, SignInResult } from "@tdc/types";
+import type { Passkey, SecondFactorResult, SignInResult } from "@baraza/types";
 import { decodeBase64Url as decode, encodeBase64Url as encode } from "#layers/ui/app/lib/webauthn";
 
 /**

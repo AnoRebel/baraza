@@ -14,34 +14,34 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/apitokens"
-	"github.com/AnoRebel/tdc/server/internal/attachments"
-	"github.com/AnoRebel/tdc/server/internal/audit"
-	"github.com/AnoRebel/tdc/server/internal/authz"
-	"github.com/AnoRebel/tdc/server/internal/backup"
-	"github.com/AnoRebel/tdc/server/internal/cache"
-	"github.com/AnoRebel/tdc/server/internal/config"
-	"github.com/AnoRebel/tdc/server/internal/db"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/dbtest"
-	"github.com/AnoRebel/tdc/server/internal/events"
-	"github.com/AnoRebel/tdc/server/internal/httpapi"
-	"github.com/AnoRebel/tdc/server/internal/identity"
-	"github.com/AnoRebel/tdc/server/internal/invitations"
+	"github.com/AnoRebel/baraza/server/internal/apitokens"
+	"github.com/AnoRebel/baraza/server/internal/attachments"
+	"github.com/AnoRebel/baraza/server/internal/audit"
+	"github.com/AnoRebel/baraza/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/backup"
+	"github.com/AnoRebel/baraza/server/internal/cache"
+	"github.com/AnoRebel/baraza/server/internal/config"
+	"github.com/AnoRebel/baraza/server/internal/db"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/dbtest"
+	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/httpapi"
+	"github.com/AnoRebel/baraza/server/internal/identity"
+	"github.com/AnoRebel/baraza/server/internal/invitations"
 
-	"github.com/AnoRebel/tdc/server/internal/mail"
-	"github.com/AnoRebel/tdc/server/internal/moderation"
-	"github.com/AnoRebel/tdc/server/internal/notify"
-	"github.com/AnoRebel/tdc/server/internal/oauth"
-	"github.com/AnoRebel/tdc/server/internal/passkeys"
-	"github.com/AnoRebel/tdc/server/internal/presence"
-	"github.com/AnoRebel/tdc/server/internal/recovery"
-	"github.com/AnoRebel/tdc/server/internal/rooms"
-	"github.com/AnoRebel/tdc/server/internal/search"
-	"github.com/AnoRebel/tdc/server/internal/secondfactor"
-	"github.com/AnoRebel/tdc/server/internal/settings"
-	"github.com/AnoRebel/tdc/server/internal/sfu"
-	"github.com/AnoRebel/tdc/server/internal/storage"
+	"github.com/AnoRebel/baraza/server/internal/mail"
+	"github.com/AnoRebel/baraza/server/internal/moderation"
+	"github.com/AnoRebel/baraza/server/internal/notify"
+	"github.com/AnoRebel/baraza/server/internal/oauth"
+	"github.com/AnoRebel/baraza/server/internal/passkeys"
+	"github.com/AnoRebel/baraza/server/internal/presence"
+	"github.com/AnoRebel/baraza/server/internal/recovery"
+	"github.com/AnoRebel/baraza/server/internal/rooms"
+	"github.com/AnoRebel/baraza/server/internal/search"
+	"github.com/AnoRebel/baraza/server/internal/secondfactor"
+	"github.com/AnoRebel/baraza/server/internal/settings"
+	"github.com/AnoRebel/baraza/server/internal/sfu"
+	"github.com/AnoRebel/baraza/server/internal/storage"
 )
 
 const testPassword = "correct horse battery staple"
@@ -348,7 +348,7 @@ func newTestAPIConfigured(
 		Audit:     audit.NewRecorder(queries, logger),
 		Limiter:   cache.NewLimiter(memory),
 		APITokens: apitokens.NewService(queries),
-		Rooms:     rooms.NewService(queries, events.NewKeyring(signingKey), "tdc.test", logger),
+		Rooms:     rooms.NewService(queries, events.NewKeyring(signingKey), "baraza.test", logger),
 		// The local store, in a directory the test framework removes: the
 		// object-store backends have their own tests, and what matters here is
 		// the behaviour above the interface.
@@ -384,7 +384,7 @@ func newTestAPIConfigured(
 		Mail:     postboxForTest,
 		Recovery: recoveryForTest(queries, logger),
 		Backups: backup.NewService(pool.Pool, testStore(t), backup.Config{
-			Node: "test-node", Host: "test-host", ServerName: "tdc.test", ServerVersion: "test",
+			Node: "test-node", Host: "test-host", ServerName: "baraza.test", ServerVersion: "test",
 		}, logger),
 		Translation: translationForTest(t, logger),
 	}, logger)
@@ -784,7 +784,7 @@ func TestSessionCookieIsHttpOnly(t *testing.T) {
 	cookies := recorder.Result().Cookies()
 	var session *http.Cookie
 	for _, cookie := range cookies {
-		if cookie.Name == "tdc_session" {
+		if cookie.Name == "baraza_session" {
 			session = cookie
 		}
 	}
@@ -846,8 +846,8 @@ func (h settledHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // including a secret that must never appear in what the server serves.
 func configurationForTest() []config.Setting {
 	cfg := config.Default()
-	cfg.Database.URL = "postgres://tdc:" + secretInTestConfig +
-		"@db.example.test:5432/tdc?sslmode=require"
+	cfg.Database.URL = "postgres://baraza:" + secretInTestConfig +
+		"@db.example.test:5432/baraza?sslmode=require"
 	return cfg.Describe("")
 }
 

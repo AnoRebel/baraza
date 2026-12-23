@@ -3,7 +3,7 @@ package push
 import (
 	"strings"
 
-	"github.com/AnoRebel/tdc/server/internal/markup"
+	"github.com/AnoRebel/baraza/server/internal/markup"
 )
 
 /*
@@ -71,7 +71,7 @@ func Describe(about Describing) Payload {
 		channel exists anyway.
 	*/
 	if about.Private {
-		return Payload{Title: "New message", Body: "Open TDC to read it"}
+		return Payload{Title: "New message", Body: "Open Baraza to read it"}
 	}
 
 	return Payload{

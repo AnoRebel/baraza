@@ -3,19 +3,19 @@ package main
 import (
 	"html"
 
-	"github.com/AnoRebel/tdc/apps/desktop/internal/remotecontrol"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/remotecontrol"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // eventRemoteControl tells the window who controls the shared screen now.
-const eventRemoteControl = "tdc:remote-control"
+const eventRemoteControl = "baraza:remote-control"
 
 /*
 remoteControlFor makes remote control for this application: input through the
 platform's own way in, the displays as the application sees them, and — while
 somebody holds control — a small window above every other on the sharer's
 screen saying who it is and how to take control back, since the sharer may be
-looking at anything but TDC by then.
+looking at anything but Baraza by then.
 */
 func remoteControlFor(app *application.App) *remotecontrol.Service {
 	probe, open := remotecontrol.Platform()

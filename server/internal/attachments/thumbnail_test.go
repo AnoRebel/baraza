@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/attachments"
+	"github.com/AnoRebel/baraza/server/internal/attachments"
 )
 
 // drawTestImage makes a picture with actual detail in it, so that scaling has

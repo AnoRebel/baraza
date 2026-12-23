@@ -99,7 +99,7 @@ func TestALimitedServerAnswersOnlyTheServersItLists(t *testing.T) {
 	}
 
 	// Differently capitalised, which is the same domain.
-	cased := callAsPeer(t, handler, "/api/server", "VUE.TDC.OR.TZ")
+	cased := callAsPeer(t, handler, "/api/server", "VUE.tdc.or.tz")
 	if cased.Code != http.StatusOK {
 		t.Error("a listed peer was refused for the capitalisation of its domain")
 	}
@@ -169,7 +169,7 @@ func callAsPeer(t *testing.T, handler http.Handler, path, peer string) *httptest
 	t.Helper()
 
 	request := httptest.NewRequest(http.MethodGet, path, nil)
-	request.Header.Set("TDC-Peer-Server", peer)
+	request.Header.Set("Baraza-Peer-Server", peer)
 
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)

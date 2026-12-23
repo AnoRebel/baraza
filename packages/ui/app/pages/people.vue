@@ -4,7 +4,7 @@ import { useForm } from "@tanstack/vue-form";
 import type { AnyFieldApi } from "@tanstack/vue-form";
 import * as v from "valibot";
 
-import { isApiError } from "@tdc/types";
+import { isApiError } from "@baraza/types";
 import { ArrowLeft, Check, Copy, KeyRound, ShieldAlert, UserPlus, UserX } from "lucide-vue-next";
 import { Avatar } from "#layers/ui/app/components/ui/avatar";
 import type { Person } from "#layers/ui/app/composables/usePeople";

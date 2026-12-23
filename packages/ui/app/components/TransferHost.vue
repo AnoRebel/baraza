@@ -5,8 +5,8 @@ import type {
   DirectTransferSignal,
   Message,
   RoomMember,
-} from "@tdc/types";
-import { isApiError } from "@tdc/types";
+} from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import {
   AlertCircle,
   ArrowDownToLine,
@@ -286,9 +286,9 @@ function onOfferRequested(event: Event) {
   const detail = (event as CustomEvent<{ roomId: string; file: File }>).detail;
   if (detail?.roomId && detail.file) void offer(detail.roomId, detail.file);
 }
-onMounted(() => window.addEventListener("tdc:offer-transfer", onOfferRequested));
+onMounted(() => window.addEventListener("baraza:offer-transfer", onOfferRequested));
 onBeforeUnmount(() => {
-  window.removeEventListener("tdc:offer-transfer", onOfferRequested);
+  window.removeEventListener("baraza:offer-transfer", onOfferRequested);
   for (const id of sessions.keys()) end(id);
 });
 

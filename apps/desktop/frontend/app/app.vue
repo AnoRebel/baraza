@@ -11,7 +11,7 @@ const { $t, $ts } = useI18n();
  * on purpose rather than by drift.
  */
 useHead({
-  titleTemplate: (page?: string) => (page ? `${page} — TDC` : "TDC"),
+  titleTemplate: (page?: string) => (page ? `${page} — Baraza` : "Baraza"),
 });
 
 /*

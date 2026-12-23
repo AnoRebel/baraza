@@ -10,7 +10,7 @@
 #
 # Usage: scripts/demo-milestone-projects-1.sh   (SKIP_WEB_BUILD=1 to reuse a build)
 DEMO_NAME=m1
-DEMO_PORT="${TDC_DEMO_PORT:-8401}"
+DEMO_PORT="${BARAZA_DEMO_PORT:-8401}"
 source "$(dirname "${BASH_SOURCE[0]}")/demo-projects-lib.sh"
 
 build
@@ -50,9 +50,9 @@ say "The event log itself: signed, ordered, and replayable into the issue it des
 # The project's stream is verified with nothing but the keys this server
 # publishes — which is all a peer or an auditor would have — and replayed from
 # nothing to reproduce the issue's current columns.
-(cd "$ROOT/server" && go run ./cmd/tdc-projects-audit \
-  --database "postgres://tdc:tdc@127.0.0.1:55433/${DATABASE}?sslmode=disable" \
-  --published "${BASE}/.well-known/tdc-federation" \
+(cd "$ROOT/server" && go run ./cmd/baraza-projects-audit \
+  --database "postgres://baraza:baraza@127.0.0.1:55433/${DATABASE}?sslmode=disable" \
+  --published "${BASE}/.well-known/baraza-federation" \
   --project WEB)
 
 say "Projects Milestone 1 demonstrated"

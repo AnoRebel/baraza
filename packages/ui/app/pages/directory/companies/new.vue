@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Company } from "@tdc/types";
+import type { Company } from "@baraza/types";
 import { ArrowLeft } from "lucide-vue-next";
 
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();

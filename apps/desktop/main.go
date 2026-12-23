@@ -1,4 +1,4 @@
-// Command tdc is the TDC desktop client.
+// Command baraza is the Baraza desktop client.
 //
 // It is a webview around the same interface the browser shows, plus the things
 // a browser cannot do: a system tray, credentials in the operating system's
@@ -15,10 +15,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/AnoRebel/tdc/apps/desktop/internal/api"
-	"github.com/AnoRebel/tdc/apps/desktop/internal/notify"
-	"github.com/AnoRebel/tdc/apps/desktop/internal/shell"
-	"github.com/AnoRebel/tdc/apps/desktop/internal/updater"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/api"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/notify"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/shell"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/updater"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
@@ -57,20 +57,20 @@ The same files the deb and rpm install, embedded so a build installed by
 neither — an AppImage, a tarball, a development run — can put them in the
 person's own icon theme for panels that resolve tray icons by name.
 */
-//go:embed build/linux/icons/hicolor/*/apps/TDC.*
+//go:embed build/linux/icons/hicolor/*/apps/Baraza.*
 var trayIconTheme embed.FS
 
 /*
 updateManifest is the signed list of what the newest release offers each
 platform. GitHub's /latest/ skips drafts and pre-releases.
 */
-const updateManifest = "https://github.com/AnoRebel/tdc/releases/latest/download/update-manifest.json"
+const updateManifest = "https://github.com/AnoRebel/baraza/releases/latest/download/baraza-update-manifest.json"
 
 /*
 updateKey is the public half of the key every update is signed with. Built
 in, so somebody able to change a release still cannot sign one.
 */
-//go:embed build/tdc.key.pub
+//go:embed build/baraza.key.pub
 var updateKey []byte
 
 /*
@@ -90,7 +90,7 @@ func placementPath() string {
 	if err != nil || cache == "" {
 		return ""
 	}
-	return filepath.Join(cache, "tdc", "placement.json")
+	return filepath.Join(cache, "baraza", "placement.json")
 }
 
 // startupSettingsPath is where opening at login and opening hidden are kept.
@@ -99,7 +99,7 @@ func startupSettingsPath() string {
 	if err != nil || config == "" {
 		return ""
 	}
-	return filepath.Join(config, "tdc", "startup.json")
+	return filepath.Join(config, "baraza", "startup.json")
 }
 
 func windowSettingsPath() string {
@@ -107,7 +107,7 @@ func windowSettingsPath() string {
 	if err != nil || config == "" {
 		return ""
 	}
-	return filepath.Join(config, "tdc", "window.json")
+	return filepath.Join(config, "baraza", "window.json")
 }
 
 /*
@@ -151,12 +151,12 @@ func main() {
 
 	// Updates, which verify or refuse.
 	/*
-		TDC_UPDATE_MANIFEST points the updater at another manifest, for
+		BARAZA_UPDATE_MANIFEST points the updater at another manifest, for
 		trying an update against a local one. What it offers must still be
 		signed with updateKey, so this cannot install anything else.
 	*/
 	manifest := updateManifest
-	if override := os.Getenv("TDC_UPDATE_MANIFEST"); override != "" {
+	if override := os.Getenv("BARAZA_UPDATE_MANIFEST"); override != "" {
 		manifest = override
 	}
 	updates := updater.NewService(manifest, updateKey, updater.DefaultPath())
@@ -167,8 +167,8 @@ func main() {
 	apiService := api.New()
 
 	app := application.New(application.Options{
-		Name:        "TDC",
-		Description: "Chat, project tracking, and a directory connecting developers with the people who need them.",
+		Name:        "Baraza",
+		Description: "Chat, projects, a directory and calls for any community, on a server it runs itself. Each server is a baraza, and barazas connect.",
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
@@ -202,7 +202,7 @@ func main() {
 			document.
 
 			Launching it again — from a launcher, a notification, a desktop
-			file — means "show me TDC", not "give me a second copy". Two copies
+			file — means "show me Baraza", not "give me a second copy". Two copies
 			would hold two sessions, two trays and two sets of notifications
 			for the same person, and the unread counts would disagree.
 
@@ -212,7 +212,7 @@ func main() {
 		SingleInstance: &application.SingleInstanceOptions{
 			// The application id, so the lock is this application's rather
 			// than anything else that picked the same word.
-			UniqueID: "net.anorebel.tdc",
+			UniqueID: "net.anorebel.baraza",
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
 				if window != nil {
 					window.Show()
@@ -235,13 +235,13 @@ func main() {
 				The id used to be org.wails.<Name>, built by the toolkit and not
 				exposed, so this and StartupWMClass were both set to what the
 				toolkit produced rather than to what this application is called.
-				beta.23 lets the id be set, so all three are net.anorebel.tdc
+				beta.23 lets the id be set, so all three are net.anorebel.baraza
 				now, which is also what the icons and the package are named.
 
 				ProgramName is left to follow: Wails defaults it to the
 				application id precisely so the two cannot drift.
 			*/
-			ApplicationID: "net.anorebel.tdc",
+			ApplicationID: "net.anorebel.baraza",
 		},
 		Mac: application.MacOptions{
 			/*
@@ -268,7 +268,7 @@ func main() {
 
 		WebKitGTK latches its clear colour at the first composite and does not
 		refresh it from a later call, so this cannot be changed once the window
-		exists — which is why the setting says it applies when TDC is reopened.
+		exists — which is why the setting says it applies when Baraza is reopened.
 	*/
 	windowSettings := windowSettingsPath()
 	opacity := shell.SavedOpacity(windowSettings)
@@ -284,7 +284,7 @@ func main() {
 	openHidden := shell.StartsHidden(startupSettings)
 
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: "TDC",
+		Title: "Baraza",
 		/*
 			Large enough for a conversation beside a channel list, and small
 			enough to sit on a laptop screen beside something else. Window
@@ -333,7 +333,7 @@ func main() {
 	if theme, err := fs.Sub(trayIconTheme, "build/linux/icons/hicolor"); err == nil {
 		// Before the tray exists, so the first lookup by name already finds it.
 		if err := shell.InstallTrayIcon(theme); err != nil {
-			log.Printf("tdc: the tray icon could not be added to the icon theme: %v", err)
+			log.Printf("baraza: the tray icon could not be added to the icon theme: %v", err)
 		}
 	}
 
@@ -433,7 +433,7 @@ func main() {
 		Hiding the window, from the menu or its shortcut.
 
 		Through the tray rather than the window directly, so its menu says
-		"Show TDC" afterwards — a tray offering to hide a window that is
+		"Show Baraza" afterwards — a tray offering to hide a window that is
 		already hidden is the kind of small wrongness that makes an
 		application feel unmaintained.
 	*/
@@ -466,13 +466,13 @@ func main() {
 		them anything.
 	*/
 	if err := updates.Use(app.Updater); err != nil {
-		log.Printf("tdc: updates are off: %v", err)
+		log.Printf("baraza: updates are off: %v", err)
 	}
 	updateContext, stopUpdates := context.WithCancel(context.Background())
 	defer stopUpdates()
 	updates.Start(updateContext)
 
 	if err := app.Run(); err != nil {
-		log.Fatalf("tdc: %v", err)
+		log.Fatalf("baraza: %v", err)
 	}
 }

@@ -11,8 +11,8 @@ import (
 
 // theme is a small icon tree standing in for the embedded one.
 var theme = fstest.MapFS{
-	"22x22/apps/TDC.png":    {Data: []byte("png-22")},
-	"scalable/apps/TDC.svg": {Data: []byte("<svg/>")},
+	"22x22/apps/Baraza.png":    {Data: []byte("png-22")},
+	"scalable/apps/Baraza.svg": {Data: []byte("<svg/>")},
 }
 
 // sandbox points the icon search path at temporary directories, so a test can
@@ -91,7 +91,7 @@ application changed its own would show the old one indefinitely.
 func TestAnOutdatedIconIsReplaced(t *testing.T) {
 	home, _ := sandbox(t)
 
-	stale := filepath.Join(home, "icons", "hicolor", "22x22", "apps", "TDC.png")
+	stale := filepath.Join(home, "icons", "hicolor", "22x22", "apps", "Baraza.png")
 	if err := os.MkdirAll(filepath.Dir(stale), 0o755); err != nil {
 		t.Fatal(err)
 	}

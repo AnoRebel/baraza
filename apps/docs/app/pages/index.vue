@@ -4,22 +4,25 @@
  * the help centre's own names and one-line descriptions (lib/guides.ts).
  */
 const appConfig = useAppConfig();
-const { tdc } = appConfig as unknown as {
-  tdc: {
+const { baraza } = appConfig as unknown as {
+  baraza: {
     guides: { slug: string; group: string; title: string; description: string }[];
     groups: { id: string; title: string; description: string; icon: string }[];
   };
 };
 const { current } = useDocsVersions();
 
-// The site's own name is the whole title here, rather than "… · TDC docs".
+// The site's own name is the whole title here, rather than "… · Baraza docs".
 useHead({ titleTemplate: "%s" });
-useSeo({ title: "TDC documentation", description: appConfig.seo.description, type: "website" });
+useSeo({ title: "Baraza documentation", description: appConfig.seo.description, type: "website" });
 useDocsSeo();
 
 const groups = computed(() =>
-  tdc.groups
-    .map((group) => ({ ...group, guides: tdc.guides.filter((guide) => guide.group === group.id) }))
+  baraza.groups
+    .map((group) => ({
+      ...group,
+      guides: baraza.guides.filter((guide) => guide.group === group.id),
+    }))
     .filter((group) => group.guides.length),
 );
 </script>
@@ -27,13 +30,13 @@ const groups = computed(() =>
 <template>
   <UMain>
     <UPageHero
-      title="TDC documentation"
-      description="TDC is the self-hostable platform of the Tanzania Developers Community: conversations, projects and a directory on a server you run. These guides cover using it, hosting it and building on it."
+      title="Baraza documentation"
+      description="Chat, projects, a directory and calls for any community, on a server it runs itself. Each server is a baraza, and barazas connect. These guides cover using it, hosting it and building on it."
       :ui="{ container: 'py-16 sm:py-20 lg:py-24' }"
       :links="[
         {
-          label: 'Start using TDC',
-          to: '/using-tdc',
+          label: 'Start using Baraza',
+          to: '/using-baraza',
           icon: 'i-lucide-arrow-right',
           trailing: true,
         },
@@ -56,8 +59,8 @@ const groups = computed(() =>
         v-for="(group, order) in groups"
         :key="group.id"
         :aria-labelledby="`group-${group.id}`"
-        class="tdc-rise"
-        :style="{ '--tdc-order': order }"
+        class="baraza-rise"
+        :style="{ '--baraza-order': order }"
       >
         <div class="mb-5 flex items-start gap-3">
           <UIcon :name="group.icon" class="mt-1 size-5 text-primary shrink-0" />
@@ -76,7 +79,7 @@ const groups = computed(() =>
             :description="guide.description"
             :to="`/${guide.slug}`"
             variant="subtle"
-            class="tdc-card"
+            class="baraza-card"
           />
         </UPageGrid>
       </section>

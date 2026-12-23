@@ -27,8 +27,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/authz"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
 // ErrTokenInvalid is returned for a token that does not exist, has expired, or
@@ -68,14 +68,14 @@ be years.
 const tokenBytes = 32
 
 /*
-prefix marks a TDC API token in logs, code and secret scanners.
+prefix marks a Baraza API token in logs, code and secret scanners.
 
 A token that looks like anonymous base64 is one nobody recognises when it is
 pasted somewhere it should not be. A recognisable prefix is what lets a scanner
 say "this is a credential" rather than "this is a string", which is the
 difference between a leak somebody catches and one nobody does.
 */
-const prefix = "tdc_"
+const prefix = "baraza_"
 
 /*
 Looks reports whether a presented credential is shaped like an API token.

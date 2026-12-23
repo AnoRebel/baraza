@@ -1,4 +1,4 @@
-import type { ApiClient } from "@tdc/types";
+import type { ApiClient } from "@baraza/types";
 
 /**
  * The key an application provides its transport under.
@@ -6,7 +6,7 @@ import type { ApiClient } from "@tdc/types";
  * A symbol rather than a string, so nothing can collide with it by accident
  * and so a missing provider is a clear failure rather than a silent undefined.
  */
-export const apiClientKey = Symbol("tdc.api") as InjectionKey<ApiClient>;
+export const apiClientKey = Symbol("baraza.api") as InjectionKey<ApiClient>;
 
 /**
  * The server, as everything above this layer sees it.
@@ -27,7 +27,7 @@ export function useApi(): ApiClient {
      * distance from the line that caused it.
      */
     throw new Error(
-      "No API client has been provided. An application extending @tdc/ui must " +
+      "No API client has been provided. An application extending @baraza/ui must " +
         "provide one under apiClientKey — see the web client's api.client.ts plugin.",
     );
   }

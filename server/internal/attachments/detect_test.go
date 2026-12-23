@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AnoRebel/tdc/server/internal/attachments"
+	"github.com/AnoRebel/baraza/server/internal/attachments"
 )
 
 // Small but genuine file headers. Real magic bytes rather than invented ones,

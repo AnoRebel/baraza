@@ -30,7 +30,7 @@ every browser within one run, from the configuration, so the second and third
 engines sign in as the people the first registered rather than spending the
 allowance again.
 */
-const run = process.env.TDC_DIRECTORY_RUN ?? Date.now().toString(36);
+const run = process.env.BARAZA_DIRECTORY_RUN ?? Date.now().toString(36);
 export const people = {
   developer: `amani${run}`,
   client: `baraka${run}`,

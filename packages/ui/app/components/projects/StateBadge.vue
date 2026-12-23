@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { IssueState } from "@tdc/types";
+import type { IssueState } from "@baraza/types";
 
 /**
  * Which state an issue is in, at a glance.

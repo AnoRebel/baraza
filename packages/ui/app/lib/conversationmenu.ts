@@ -4,7 +4,7 @@ import type {
   OwnStatus,
   Room,
   ServerStatus,
-} from "@tdc/types";
+} from "@baraza/types";
 import {
   ArrowDown,
   ArrowUp,

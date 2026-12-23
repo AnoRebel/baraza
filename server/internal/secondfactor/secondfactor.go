@@ -31,7 +31,7 @@ import (
 	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
 
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
 /*
@@ -135,7 +135,7 @@ type Service struct {
 // app, which should be what the server calls itself.
 func NewService(issuer string, store Store, log *slog.Logger) *Service {
 	if strings.TrimSpace(issuer) == "" {
-		issuer = "TDC"
+		issuer = "Baraza"
 	}
 	return &Service{issuer: issuer, store: store, log: log, now: time.Now}
 }

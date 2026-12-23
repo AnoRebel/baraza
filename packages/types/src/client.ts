@@ -8,7 +8,7 @@
 import type { ApiError } from "./errors";
 
 /**
- * How this application talks to a TDC server.
+ * How this application talks to a Baraza server.
  *
  * Deliberately small, and deliberately not HTTP. The web client speaks it over
  * fetch; the desktop client speaks it over Wails bindings, which have no

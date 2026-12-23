@@ -1,4 +1,4 @@
-import type { SearchResults } from "@tdc/types";
+import type { SearchResults } from "@baraza/types";
 
 /** Empty results, used before a search and whenever the box is cleared. */
 function empty(): SearchResults {

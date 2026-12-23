@@ -1,5 +1,5 @@
 import { apiClientKey } from "#layers/ui/app/composables/useApi";
-import { createApiClient } from "@tdc/types";
+import { createApiClient } from "@baraza/types";
 import * as Api from "#bindings/api";
 
 import { createWailsTransport } from "~/lib/transport";
@@ -13,7 +13,7 @@ import { createWailsTransport } from "~/lib/transport";
  * merely compiling against the same interface.
  */
 export default defineNuxtPlugin({
-  name: "tdc:api",
+  name: "baraza:api",
   // Before anything that might call the server on mount.
   enforce: "pre",
   setup(nuxtApp) {

@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/AnoRebel/tdc/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/events"
 )
 
 /*
@@ -17,7 +17,7 @@ Federation starts with a question that has to be answered before any content
 moves: is the server at this address really the server it says it is? The
 answer here is deliberately the same one DNS and TLS already give. A server
 claiming to be example.org is example.org only if
-https://example.org/.well-known/tdc-federation says so — the claim is checked
+https://example.org/.well-known/baraza-federation says so — the claim is checked
 against the domain it names, not against the peer's own word for itself over a
 connection that peer already controls.
 
@@ -26,8 +26,8 @@ GET caches trivially, and a peer that only wants to verify one signature should
 not have to negotiate anything to do it.
 */
 
-// WellKnownPath is where every TDC server publishes its identity.
-const WellKnownPath = "/.well-known/tdc-federation"
+// WellKnownPath is where every Baraza server publishes its identity.
+const WellKnownPath = "/.well-known/baraza-federation"
 
 /*
 Document is what a server publishes at WellKnownPath.
@@ -176,7 +176,7 @@ Deliberately not Host. The two answer different questions and must not be
 conflated:
 
   - Host asks "which server is this?" — a matter of identity, where a port is
-    irrelevant, because tdc.example.org on :8443 is the same server as on :443.
+    irrelevant, because baraza.example.org on :8443 is the same server as on :443.
   - Authority asks "what did the signature say it was addressed to?" — a matter
     of exact bytes, where the port is part of the value both sides must
     reproduce identically or the signature will not verify.

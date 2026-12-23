@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nameOf } from "#layers/ui/app/lib/names";
-import type { PersonHit } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { PersonHit } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { onKeyStroke } from "@vueuse/core";
 import { Check, X } from "lucide-vue-next";
 

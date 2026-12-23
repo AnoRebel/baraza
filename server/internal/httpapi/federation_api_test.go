@@ -23,7 +23,7 @@ func TestADisabledServerPublishesItsIdentityAndRefusesEverythingElse(t *testing.
 
 	// The identity is served without federation being enabled, and without a
 	// credential: this is the document a peer reads before it can authenticate.
-	recorder := call(t, handler, http.MethodGet, "/.well-known/tdc-federation", nil, "")
+	recorder := call(t, handler, http.MethodGet, "/.well-known/baraza-federation", nil, "")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("a disabled server must still publish its identity, got %d", recorder.Code)
 	}
@@ -45,7 +45,7 @@ func TestADisabledServerPublishesItsIdentityAndRefusesEverythingElse(t *testing.
 
 	// Every other federated route refuses while federation is off.
 	refused := call(t, handler, http.MethodPost, "/api/federation/version",
-		map[string]any{"versions": []string{"tdc/1"}}, "")
+		map[string]any{"versions": []string{"baraza/1"}}, "")
 	if refused.Code == http.StatusOK {
 		t.Fatal("a federated route answered on a server with federation disabled")
 	}
@@ -69,7 +69,7 @@ func TestAnEnabledServerNegotiatesAVersion(t *testing.T) {
 	}
 
 	recorder := call(t, handler, http.MethodPost, "/api/federation/version",
-		map[string]any{"versions": []string{"tdc/1"}}, "")
+		map[string]any{"versions": []string{"baraza/1"}}, "")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("an enabled server must negotiate, got %d: %s", recorder.Code, recorder.Body)
 	}
@@ -80,12 +80,12 @@ func TestAnEnabledServerNegotiatesAVersion(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &agreed); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if agreed.Version != "tdc/1" {
-		t.Errorf("agreed version = %q, want tdc/1", agreed.Version)
+	if agreed.Version != "baraza/1" {
+		t.Errorf("agreed version = %q, want baraza/1", agreed.Version)
 	}
 
 	// The document now says so too, so a peer can tell without trying.
-	identity := call(t, handler, http.MethodGet, "/.well-known/tdc-federation", nil, "")
+	identity := call(t, handler, http.MethodGet, "/.well-known/baraza-federation", nil, "")
 	var document struct {
 		Enabled bool `json:"enabled"`
 	}
@@ -116,13 +116,13 @@ func TestAPeerWithNoSharedVersionIsRefusedLegibly(t *testing.T) {
 	}
 
 	recorder := call(t, handler, http.MethodPost, "/api/federation/version",
-		map[string]any{"versions": []string{"tdc/99"}}, "")
+		map[string]any{"versions": []string{"baraza/99"}}, "")
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
 	}
 
 	body := recorder.Body.String()
-	for _, named := range []string{"tdc/99", "tdc/1"} {
+	for _, named := range []string{"baraza/99", "baraza/1"} {
 		if !strings.Contains(body, named) {
 			t.Errorf("the refusal must name %q so an operator can see the mismatch, got %s", named, body)
 		}

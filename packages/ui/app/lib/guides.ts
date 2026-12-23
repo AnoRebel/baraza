@@ -51,7 +51,7 @@ export interface Guide {
  * repository's index of these and is deliberately absent.
  */
 export const GUIDES: readonly Guide[] = [
-  { slug: "using-tdc", group: "using", icon: MessagesSquare },
+  { slug: "using-baraza", group: "using", icon: MessagesSquare },
   { slug: "moving-from-telegram-and-whatsapp", group: "using", icon: ArrowRightLeft },
   { slug: "projects", group: "using", icon: Kanban },
   { slug: "directory", group: "using", icon: Contact },
@@ -90,7 +90,7 @@ export function guideKey(slug: string): string {
  * repository page is a file beside it. Inside the application that path means
  * nothing, so it is sent to the same file in the source repository.
  */
-export const SOURCE_REPOSITORY = "https://github.com/AnoRebel/tdc/blob/main/";
+export const SOURCE_REPOSITORY = "https://github.com/AnoRebel/baraza/blob/main/";
 
 /**
  * A heading's anchor, the way a repository page makes one.

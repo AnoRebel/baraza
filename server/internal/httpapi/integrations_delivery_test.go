@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/delivery"
-	"github.com/AnoRebel/tdc/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/delivery"
+	"github.com/AnoRebel/baraza/server/internal/events"
 )
 
 func fetchDeliveryKeys(t *testing.T, server *Server) (*httptest.ResponseRecorder, deliveryKeys) {
@@ -36,7 +36,7 @@ keyring that had never rotated would pass whether retired keys were published
 or dropped.
 */
 func TestDeliveryKeysArePublishedWithoutACredential(t *testing.T) {
-	server := federationServer(t, "https://tdc.example.org")
+	server := federationServer(t, "https://baraza.example.org")
 
 	next, err := events.NewKeyPair("test-key-2")
 	if err != nil {
@@ -74,7 +74,7 @@ same independence the federation-readiness test proves for events, proved for
 deliveries.
 */
 func TestASentDeliveryVerifiesFromThePublishedKeysAlone(t *testing.T) {
-	server := federationServer(t, "https://tdc.example.org")
+	server := federationServer(t, "https://baraza.example.org")
 
 	// The receiver here is on loopback, which deliveries refuse unless an
 	// operator allows it; this is that operator.

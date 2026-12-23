@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/actions"
+	"github.com/AnoRebel/baraza/server/internal/actions"
 )
 
 /*

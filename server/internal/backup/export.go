@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/AnoRebel/tdc/server/internal/storage"
+	"github.com/AnoRebel/baraza/server/internal/storage"
 )
 
 // Progress is how far a backup or restore has got.
@@ -165,7 +165,7 @@ func exportTable(
 	ctx context.Context, tx pgx.Tx, archive *archiveWriter,
 	part Part, spec tableSpec, info *tableInfo, rooms []uuid.UUID, workDirectory string,
 ) (int64, error) {
-	spool, err := os.CreateTemp(workDirectory, "tdc-backup-table-*.ndjson")
+	spool, err := os.CreateTemp(workDirectory, "baraza-backup-table-*.ndjson")
 	if err != nil {
 		return 0, fmt.Errorf("backup: spooling %s: %w", spec.name, err)
 	}

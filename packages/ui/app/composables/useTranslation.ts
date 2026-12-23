@@ -5,7 +5,7 @@ import {
   type TranslationOverview,
   type TranslationPreferences,
   type TranslationProvider,
-} from "@tdc/types";
+} from "@baraza/types";
 
 /**
  * Translating messages inline, with whichever provider this person chose.

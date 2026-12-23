@@ -197,13 +197,13 @@ jobs:
         # anybody who wants only that.
         run: |
           version="${{ needs.version.outputs.version }}"
-          stem="tdc-${version}-${{ matrix.goos }}-${{ matrix.goarch }}"
+          stem="baraza-${version}-${{ matrix.goos }}-${{ matrix.goarch }}"
           wails() { go run github.com/wailsapp/wails/v3/cmd/wails3 "$@"; }
           made=()
           if [ "${{ matrix.goos }}" = "darwin" ]; then
             wails task darwin:package
             # ditto keeps the bundle's symlinks and attributes, which zip does not.
-            ditto -c -k --keepParent bin/tdc.app "../../${stem}.app.zip"
+            ditto -c -k --keepParent bin/baraza.app "../../${stem}.app.zip"
             made+=("${stem}.app.zip")
           else
             # The AppImage only on amd64: the tool that makes one has no arm64
@@ -227,17 +227,17 @@ jobs:
         # One name carrying the version and the platform, so a directory of
         # downloads is readable and nothing collides.
         run: |
-          name="tdc-${{ needs.version.outputs.version }}-${{ matrix.goos }}-${{ matrix.goarch }}"
+          name="baraza-${{ needs.version.outputs.version }}-${{ matrix.goos }}-${{ matrix.goarch }}"
           # Named so nobody downloads the legacy build by accident, and so it
           # does not collide with the default one for the same platform.
           if [ -n "${{ matrix.variant }}" ]; then
             name="$name-${{ matrix.variant }}"
           fi
           if [ "${{ matrix.goos }}" = "windows" ]; then
-            mv apps/desktop/bin/tdc.exe "$name.exe"
+            mv apps/desktop/bin/baraza.exe "$name.exe"
             echo "path=$name.exe" >> "$GITHUB_OUTPUT"
           else
-            mv apps/desktop/bin/tdc "$name"
+            mv apps/desktop/bin/baraza "$name"
             echo "path=$name" >> "$GITHUB_OUTPUT"
           fi
           echo "key=${{ matrix.goos }}/${{ matrix.goarch }}" >> "$GITHUB_OUTPUT"
@@ -257,10 +257,10 @@ jobs:
       - name: Keep the artifact and its proof together
         uses: actions/upload-artifact@v7
         with:
-          name: tdc-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.variant && format('-{0}', matrix.variant) || '' }}
+          name: baraza-${{ matrix.goos }}-${{ matrix.goarch }}${{ matrix.variant && format('-{0}', matrix.variant) || '' }}
           # Each bundle's name is its artifact's with .sigstore.json appended.
           path: |
-            tdc-*
+            baraza-*
           if-no-files-found: error
 
   # The server, which unlike the desktop client cross-compiles.
@@ -334,9 +334,9 @@ jobs:
           go build \
             -trimpath \
             -ldflags="-s -w -buildid= \
-              -X github.com/AnoRebel/tdc/server/internal/buildinfo.Commit=${GITHUB_SHA} \
-              -X github.com/AnoRebel/tdc/server/internal/buildinfo.BuildTime=${BUILD_TIME}" \
-            -o ../tdc-server ./cmd/tdc-server
+              -X github.com/AnoRebel/baraza/server/internal/buildinfo.Commit=${GITHUB_SHA} \
+              -X github.com/AnoRebel/baraza/server/internal/buildinfo.BuildTime=${BUILD_TIME}" \
+            -o ../baraza-server ./cmd/baraza-server
 
       - name: Package it
         id: artifact
@@ -344,15 +344,15 @@ jobs:
         # both and an operator downloading one file should get a working
         # server rather than half of one.
         run: |
-          name="tdc-server-${{ needs.version.outputs.version }}-${{ matrix.goos }}-${{ matrix.goarch }}"
+          name="baraza-server-${{ needs.version.outputs.version }}-${{ matrix.goos }}-${{ matrix.goarch }}"
           mkdir -p "$name/web"
           cp -r apps/web/.output/public/. "$name/web/"
           cp VERSION "$name/"
 
           if [ "${{ matrix.goos }}" = "windows" ]; then
-            mv tdc-server "$name/tdc-server.exe"
+            mv baraza-server "$name/baraza-server.exe"
           else
-            mv tdc-server "$name/tdc-server"
+            mv baraza-server "$name/baraza-server"
           fi
 
           tar --sort=name --mtime="@${SOURCE_DATE_EPOCH:-0}" \
@@ -369,7 +369,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: tdc-server-${{ matrix.goos }}-${{ matrix.goarch }}
+          name: baraza-server-${{ matrix.goos }}-${{ matrix.goarch }}
           path: |
             ${{ steps.artifact.outputs.path }}
             ${{ steps.artifact.outputs.path }}.sigstore.json
@@ -419,7 +419,7 @@ jobs:
         # The version, and `latest` — but only for a real release. A manual run
         # exercising the workflow must not move the tag everybody pulls.
         run: |
-          image="ghcr.io/${GITHUB_REPOSITORY,,}/tdc-server"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/baraza-server"
           tags="$image:${{ needs.version.outputs.version }}"
           if [ "${{ github.event_name }}" = "push" ]; then
             tags="$tags,$image:latest"
@@ -473,20 +473,20 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: tdc-windows-arm64
+          name: baraza-windows-arm64
           path: signed
 
       - name: Sign it
         uses: sigstore/gh-action-sigstore-python@v3.5.0
         with:
-          inputs: signed/tdc-*.exe
+          inputs: signed/baraza-*.exe
           upload-signing-artifacts: false
 
       - name: Put it back with its proof
         uses: actions/upload-artifact@v7
         with:
-          name: tdc-windows-arm64
-          path: signed/tdc-*
+          name: baraza-windows-arm64
+          path: signed/baraza-*
           overwrite: true
           if-no-files-found: error
 
@@ -509,7 +509,7 @@ jobs:
         with:
           # Ours only. The image build also uploads a Docker build record,
           # which is not a release file and does not download as one.
-          pattern: tdc-*
+          pattern: baraza-*
           path: artifacts
           merge-multiple: true
 
@@ -526,35 +526,35 @@ jobs:
         # public half the client carries; the private half is only here.
         env:
           VERSION: ${{ needs.version.outputs.version }}
-          TDC_UPDATER_KEY: ${{ secrets.TDC_UPDATER_KEY }}
+          BARAZA_UPDATER_KEY: ${{ secrets.BARAZA_UPDATER_KEY }}
           # The Wails CLI links GTK and WebKit through cgo on Linux, and this
           # runner has neither; its pure-Go path signs manifests just the same.
           CGO_ENABLED: "0"
         run: |
-          if [ -z "$TDC_UPDATER_KEY" ]; then
-            echo "TDC_UPDATER_KEY is not set, so no update can be signed" >&2
+          if [ -z "$BARAZA_UPDATER_KEY" ]; then
+            echo "BARAZA_UPDATER_KEY is not set, so no update can be signed" >&2
             exit 1
           fi
           key="$(mktemp)"
           trap 'rm -f "$key"' EXIT
           chmod 600 "$key"
-          printf '%s\n' "$TDC_UPDATER_KEY" > "$key"
+          printf '%s\n' "$BARAZA_UPDATER_KEY" > "$key"
 
           mkdir offered
           for file in \
-            "artifacts/tdc-${VERSION}-linux-amd64.AppImage" \
-            "artifacts/tdc-${VERSION}-linux-arm64" \
-            artifacts/tdc-"${VERSION}"-darwin-*.app.zip \
-            artifacts/tdc-"${VERSION}"-windows-*.exe; do
+            "artifacts/baraza-${VERSION}-linux-amd64.AppImage" \
+            "artifacts/baraza-${VERSION}-linux-arm64" \
+            artifacts/baraza-"${VERSION}"-darwin-*.app.zip \
+            artifacts/baraza-"${VERSION}"-windows-*.exe; do
             ln "$file" offered/
           done
 
           wails() { (cd apps/desktop && go run github.com/wailsapp/wails/v3/cmd/wails3 "$@"); }
           wails updater manifest -version "$VERSION" -key "$key" \
             -url-prefix "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/" \
-            -output "$PWD/artifacts/update-manifest.json" "$PWD/offered"
-          wails updater verify -manifest "$PWD/artifacts/update-manifest.json" \
-            -publickey "$PWD/apps/desktop/build/tdc.key.pub" -dir "$PWD/offered"
+            -output "$PWD/artifacts/baraza-update-manifest.json" "$PWD/offered"
+          wails updater verify -manifest "$PWD/artifacts/baraza-update-manifest.json" \
+            -publickey "$PWD/apps/desktop/build/baraza.key.pub" -dir "$PWD/offered"
 
       - name: Write the checksums
         # One file covering every artifact, so somebody who downloaded over a
@@ -626,7 +626,7 @@ jobs:
         with:
           tag_name: v${{ needs.version.outputs.version }}
           body_path: release-notes.md
-          # Every artifact, its signature, and update-manifest.json, which the
+          # Every artifact, its signature, and baraza-update-manifest.json, which the
           # desktop client reads from the latest release.
           files: |
             artifacts/*

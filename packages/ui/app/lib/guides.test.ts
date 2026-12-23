@@ -211,11 +211,11 @@ describe("the table of contents", () => {
  */
 describe("front matter", () => {
   const edited =
-    "---\ntitle: Hosting a TDC server\ndescription: Everything needed.\n---\n\n# Hosting a TDC server\n\nEverything needed.\n\n## TLS\n\nText.\n";
+    "---\ntitle: Hosting a Baraza server\ndescription: Everything needed.\n---\n\n# Hosting a Baraza server\n\nEverything needed.\n\n## TLS\n\nText.\n";
 
   it("is not shown, and the guide's own heading stays its title", () => {
     const { title, toc, page } = render(edited);
-    expect(title).toBe("Hosting a TDC server");
+    expect(title).toBe("Hosting a Baraza server");
     expect(toc).toEqual([{ id: "tls", text: "TLS", depth: 2 }]);
     expect(page.querySelector("hr")).toBeNull();
     expect(page.textContent).not.toContain("description:");

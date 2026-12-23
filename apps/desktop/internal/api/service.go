@@ -1,5 +1,5 @@
 /*
-Package api carries requests from the window to a TDC server.
+Package api carries requests from the window to a baraza.
 
 The web client has a browser doing this: it keeps the cookie, follows the
 redirect, and knows what origin it was served from. Here there is no origin —
@@ -28,7 +28,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AnoRebel/tdc/apps/desktop/internal/credentials"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/credentials"
 )
 
 /*

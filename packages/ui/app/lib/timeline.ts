@@ -1,4 +1,4 @@
-import type { Attachment, ControlsUpdate, Message, MessageAction } from "@tdc/types";
+import type { Attachment, ControlsUpdate, Message, MessageAction } from "@baraza/types";
 import { learnName } from "./names";
 
 /*

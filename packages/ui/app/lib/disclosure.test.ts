@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { lastSeenOf, presenceOf, statusOf, withheldFrom } from "./disclosure";
 
-import type { RoomMember } from "@tdc/types";
+import type { RoomMember } from "@baraza/types";
 
 function member(extra: Partial<RoomMember> = {}): RoomMember {
   return {
     id: "1",
     username: "juma",
     displayName: "Juma",
-    address: "juma@tdc.tz",
+    address: "juma@baraza.tz",
     joinedAt: "2026-01-01T00:00:00Z",
     ...extra,
   };

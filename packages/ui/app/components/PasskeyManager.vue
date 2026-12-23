@@ -6,8 +6,8 @@ import { Field } from "#layers/ui/app/components/ui/field";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";
 import ConfirmDialog from "#layers/ui/app/components/ConfirmDialog.vue";
 
-import { isApiError } from "@tdc/types";
-import type { Passkey } from "@tdc/types";
+import { isApiError } from "@baraza/types";
+import type { Passkey } from "@baraza/types";
 import { whenBriefly } from "#layers/ui/app/lib/dates";
 
 const { $t, $ts } = useI18n();

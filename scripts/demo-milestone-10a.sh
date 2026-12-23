@@ -16,9 +16,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT="${TDC_DEMO_PORT:-8104}"
+PORT="${BARAZA_DEMO_PORT:-8104}"
 BASE="http://127.0.0.1:${PORT}"
-DATABASE="${TDC_DEMO_DATABASE:-tdc_milestone_10a}"
+DATABASE="${BARAZA_DEMO_DATABASE:-baraza_milestone_10a}"
 PASSWORD="correct horse battery staple"
 WORK="$(mktemp -d)"
 
@@ -31,19 +31,19 @@ trap cleanup EXIT
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 
 say "Building the server and the web client"
-(cd "$ROOT/server" && go build -o "$WORK/tdc-server" ./cmd/tdc-server)
+(cd "$ROOT/server" && go build -o "$WORK/baraza-server" ./cmd/baraza-server)
 NUXT_PUBLIC_API_BASE="" bun run --cwd "$ROOT/apps/web" generate >/dev/null
 
 say "A fresh database, so the demonstration starts from nothing"
-docker exec tdc-database-1 psql -U tdc -d postgres \
+docker exec baraza-database-1 psql -U baraza -d postgres \
   -c "DROP DATABASE IF EXISTS ${DATABASE};" >/dev/null
-docker exec tdc-database-1 psql -U tdc -d postgres \
+docker exec baraza-database-1 psql -U baraza -d postgres \
   -c "CREATE DATABASE ${DATABASE};" >/dev/null
 
-TDC_DATABASE_URL="postgres://tdc:tdc@127.0.0.1:55433/${DATABASE}?sslmode=disable" \
-TDC_SERVER_WEB_ROOT="$ROOT/apps/web/.output/public" \
-TDC_SERVER_ADDRESS="127.0.0.1:${PORT}" \
-  "$WORK/tdc-server" >"$WORK/server.log" 2>&1 &
+BARAZA_DATABASE_URL="postgres://baraza:baraza@127.0.0.1:55433/${DATABASE}?sslmode=disable" \
+BARAZA_SERVER_WEB_ROOT="$ROOT/apps/web/.output/public" \
+BARAZA_SERVER_ADDRESS="127.0.0.1:${PORT}" \
+  "$WORK/baraza-server" >"$WORK/server.log" 2>&1 &
 SERVER_PID=$!
 
 for _ in $(seq 1 30); do
@@ -56,7 +56,7 @@ curl -sf -X POST "$BASE/api/setup" -H 'Content-Type: application/json' \
   -d "{\"username\":\"founder\",\"password\":\"${PASSWORD}\"}" >/dev/null
 
 say "The web client: a program asks, and a person presses Deploy"
-(cd "$ROOT/apps/web" && TDC_TEST_URL="$BASE" \
+(cd "$ROOT/apps/web" && BARAZA_TEST_URL="$BASE" \
   bunx playwright test --project=milestone-10a --reporter=list) | tee "$WORK/web.out"
 
 # What the web half created, so the desktop presses the same question.
@@ -78,11 +78,11 @@ fi
 
 say "The desktop client: the other choice, through the Wails service"
 (cd "$ROOT/apps/desktop" &&
-  TDC_MILESTONE_SERVER="$BASE" \
-  TDC_MILESTONE_ROOM="$MILESTONE_ROOM" \
-  TDC_MILESTONE_MESSAGE="$MILESTONE_MESSAGE" \
-  TDC_MILESTONE_USER="founder" \
-  TDC_MILESTONE_PASSWORD="$PASSWORD" \
+  BARAZA_MILESTONE_SERVER="$BASE" \
+  BARAZA_MILESTONE_ROOM="$MILESTONE_ROOM" \
+  BARAZA_MILESTONE_MESSAGE="$MILESTONE_MESSAGE" \
+  BARAZA_MILESTONE_USER="founder" \
+  BARAZA_MILESTONE_PASSWORD="$PASSWORD" \
   go test ./internal/api/ -run TestMilestone10aDesktopPressReachesTheProgram -v -count=1)
 
 say "What the channel holds afterwards"

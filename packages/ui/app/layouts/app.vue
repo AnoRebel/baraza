@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { ConnectedServer, Room, UnreadCounts } from "@tdc/types";
+import type { ConnectedServer, Room, UnreadCounts } from "@baraza/types";
 import { useForm } from "@tanstack/vue-form";
 import { useIntervalFn, useLocalStorage, useMediaQuery, useWindowFocus } from "@vueuse/core";
 import type { AnyFieldApi } from "@tanstack/vue-form";
 import * as v from "valibot";
 
-import { isApiError } from "@tdc/types";
+import { isApiError } from "@baraza/types";
 
 import { chatTour } from "#layers/ui/app/lib/chattour";
 import { readFailure } from "#layers/ui/app/lib/reachability";
@@ -29,7 +29,7 @@ const eventsOffered = computed(() => offersCapability("events"));
  * request, so a stale list here shows a conversation that will refuse to open
  * rather than granting access to one.
  */
-const lastSeenRoomsKey = "tdc.lastseen.rooms";
+const lastSeenRoomsKey = "baraza.lastseen.rooms";
 
 /**
  * The application shell: sidebar beside content, on every signed-in page.
@@ -303,7 +303,7 @@ watch(focused, (now) => {
  * it next time too. On a narrow screen the sidebar is a drawer already, and
  * the same key opens and closes that instead.
  */
-const sidebarHidden = useLocalStorage("tdc-sidebar-hidden", false, { writeDefaults: false });
+const sidebarHidden = useLocalStorage("baraza-sidebar-hidden", false, { writeDefaults: false });
 const wide = useMediaQuery("(min-width: 768px)");
 
 function toggleSidebar() {

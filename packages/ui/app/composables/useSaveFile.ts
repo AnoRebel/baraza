@@ -10,14 +10,14 @@
  */
 export type SaveFile = (file: Blob, filename: string) => Promise<boolean>;
 
-export const saveFileKey = Symbol("tdc.saveFile") as InjectionKey<SaveFile>;
+export const saveFileKey = Symbol("baraza.saveFile") as InjectionKey<SaveFile>;
 
 /** How to save a file made here, from whichever application is running. */
 export function useSaveFile(): SaveFile {
   const provided = inject(saveFileKey, null);
   if (!provided) {
     throw new Error(
-      "No file saver has been provided. An application extending @tdc/ui must " +
+      "No file saver has been provided. An application extending @baraza/ui must " +
         "provide one under saveFileKey — see the web client's media plugin.",
     );
   }

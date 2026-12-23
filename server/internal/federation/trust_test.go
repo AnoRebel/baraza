@@ -155,7 +155,7 @@ func TestAnUnrecognisedModeIsOpen(t *testing.T) {
 /*
 A peer is identified by host, not by host and port.
 
-This follows from a server's identity ignoring the port — tdc.example.org on
+This follows from a server's identity ignoring the port — baraza.example.org on
 :8443 is the same server as on :443 — and it is what an operator means by
 blocking a server. Worth pinning, because it also means two servers sharing a
 hostname on different ports cannot be told apart by these lists, which is

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AnoRebel/tdc/server/internal/push"
+	"github.com/AnoRebel/baraza/server/internal/push"
 )
 
 /*

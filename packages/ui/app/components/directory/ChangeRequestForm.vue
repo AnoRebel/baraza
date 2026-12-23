@@ -3,7 +3,7 @@ import { useForm } from "@tanstack/vue-form";
 import type { AnyFieldApi } from "@tanstack/vue-form";
 import * as v from "valibot";
 
-import type { ProposalVersion } from "@tdc/types";
+import type { ProposalVersion } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Field } from "#layers/ui/app/components/ui/field";
 import { Select } from "#layers/ui/app/components/ui/select";

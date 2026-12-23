@@ -6,14 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AnoRebel/tdc/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/events"
 )
 
 func newEvent() events.Event {
 	return events.Event{
-		Room:      "general@tdc.example",
-		Sender:    "amina@tdc.example",
-		Origin:    "tdc.example",
+		Room:      "general@baraza.example",
+		Sender:    "amina@baraza.example",
+		Origin:    "baraza.example",
 		Type:      events.TypeMessageSent,
 		CreatedAt: events.Now(),
 		Nonce:     "test-nonce-fixed",
@@ -55,8 +55,8 @@ func TestIdentifierChangesWithEverySignedField(t *testing.T) {
 	}
 
 	variations := map[string]func(*events.Event){
-		"room":      func(e *events.Event) { e.Room = "other@tdc.example" },
-		"sender":    func(e *events.Event) { e.Sender = "juma@tdc.example" },
+		"room":      func(e *events.Event) { e.Room = "other@baraza.example" },
+		"sender":    func(e *events.Event) { e.Sender = "juma@baraza.example" },
 		"origin":    func(e *events.Event) { e.Origin = "elsewhere.example" },
 		"type":      func(e *events.Event) { e.Type = events.TypeMessageEdited },
 		"createdAt": func(e *events.Event) { e.CreatedAt = base.CreatedAt + 1 },
@@ -119,7 +119,7 @@ func TestTamperingIsDetected(t *testing.T) {
 
 	t.Run("sender altered", func(t *testing.T) {
 		tampered := event
-		tampered.Sender = "impostor@tdc.example"
+		tampered.Sender = "impostor@baraza.example"
 		if err := ring.Verify(tampered); !errors.Is(err, events.ErrSignatureInvalid) {
 			t.Errorf("error = %v, want ErrSignatureInvalid", err)
 		}

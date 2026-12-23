@@ -6,7 +6,7 @@ import {
   type ProjectMember,
   type RelatedIssue,
   type RelationKind,
-} from "@tdc/types";
+} from "@baraza/types";
 import { useForm } from "@tanstack/vue-form";
 import * as v from "valibot";
 

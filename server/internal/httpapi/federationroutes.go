@@ -15,13 +15,13 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/audit"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/events"
-	"github.com/AnoRebel/tdc/server/internal/federation"
-	"github.com/AnoRebel/tdc/server/internal/moderation"
-	"github.com/AnoRebel/tdc/server/internal/rooms"
-	"github.com/AnoRebel/tdc/server/internal/settings"
+	"github.com/AnoRebel/baraza/server/internal/audit"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/federation"
+	"github.com/AnoRebel/baraza/server/internal/moderation"
+	"github.com/AnoRebel/baraza/server/internal/rooms"
+	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
 /*
@@ -193,7 +193,7 @@ func (s *Server) requireSignature(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		request := c.Request()
 
-		origin := strings.TrimSpace(request.Header.Get("TDC-Origin-Server"))
+		origin := strings.TrimSpace(request.Header.Get("Baraza-Origin-Server"))
 		if origin == "" {
 			return s.refuseFederated(c, "no origin server named", federation.ErrNotSigned)
 		}
@@ -284,7 +284,7 @@ func (s *Server) refuseFederated(c *echo.Context, reason string, err error) erro
 		"reason", reason,
 		"error", err,
 		"path", c.Request().URL.Path,
-		"origin", c.Request().Header.Get("TDC-Origin-Server"),
+		"origin", c.Request().Header.Get("Baraza-Origin-Server"),
 		"from", c.RealIP())
 	return echo.NewHTTPError(http.StatusUnauthorized, reason)
 }

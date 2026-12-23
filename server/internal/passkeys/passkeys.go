@@ -29,7 +29,7 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
 /*
@@ -158,7 +158,7 @@ func NewService(settings Settings, store Store, log *slog.Logger) (*Service, err
 func (s *Service) Enabled() bool { return s != nil && s.web != nil }
 
 /*
-account adapts a TDC account to what the library expects of a user.
+account adapts a Baraza account to what the library expects of a user.
 
 The handle is deliberately not the account's id: that appears in URLs, in
 responses and in the audit log, and WebAuthn asks for a value that cannot be

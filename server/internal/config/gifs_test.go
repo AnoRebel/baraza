@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AnoRebel/tdc/server/internal/config"
+	"github.com/AnoRebel/baraza/server/internal/config"
 )
 
 /*
@@ -21,17 +21,17 @@ func TestHalfAGifConfigurationIsRefused(t *testing.T) {
 		expect string
 	}{
 		"a key with no provider": {
-			env:    map[string]string{"TDC_GIFS_API_KEY": "abc123"},
+			env:    map[string]string{"BARAZA_GIFS_API_KEY": "abc123"},
 			expect: "gifs.provider",
 		},
 		"a provider with no key": {
-			env:    map[string]string{"TDC_GIFS_PROVIDER": "tenor"},
+			env:    map[string]string{"BARAZA_GIFS_PROVIDER": "tenor"},
 			expect: "gifs.api_key",
 		},
 		"a provider nobody supports": {
 			env: map[string]string{
-				"TDC_GIFS_PROVIDER": "someotherlibrary",
-				"TDC_GIFS_API_KEY":  "abc123",
+				"BARAZA_GIFS_PROVIDER": "someotherlibrary",
+				"BARAZA_GIFS_API_KEY":  "abc123",
 			},
 			expect: "gifs.provider",
 		},
@@ -43,7 +43,7 @@ func TestHalfAGifConfigurationIsRefused(t *testing.T) {
 				t.Setenv(key, value)
 			}
 			// The database URL is required, so it is set for every case.
-			t.Setenv("TDC_DATABASE_URL", "postgres://tdc@localhost/tdc")
+			t.Setenv("BARAZA_DATABASE_URL", "postgres://baraza@localhost/baraza")
 
 			_, err := config.Load("")
 			if err == nil {
@@ -59,7 +59,7 @@ func TestHalfAGifConfigurationIsRefused(t *testing.T) {
 // TestNoGifConfigurationIsFine covers the default, which is the case almost
 // every server runs in.
 func TestNoGifConfigurationIsFine(t *testing.T) {
-	t.Setenv("TDC_DATABASE_URL", "postgres://tdc@localhost/tdc")
+	t.Setenv("BARAZA_DATABASE_URL", "postgres://baraza@localhost/baraza")
 
 	cfg, err := config.Load("")
 	if err != nil {

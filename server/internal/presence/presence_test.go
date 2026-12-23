@@ -9,10 +9,10 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/AnoRebel/tdc/server/internal/db"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/dbtest"
-	"github.com/AnoRebel/tdc/server/internal/presence"
+	"github.com/AnoRebel/baraza/server/internal/db"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/dbtest"
+	"github.com/AnoRebel/baraza/server/internal/presence"
 )
 
 func newTestService(t *testing.T) (*presence.Service, *dbgen.Queries, *pgxpool.Pool) {
@@ -399,7 +399,7 @@ func makeRoom(t *testing.T, queries *dbgen.Queries, creator uuid.UUID) uuid.UUID
 		Name:       slug,
 		Kind:       "channel",
 		Visibility: "public",
-		HomeServer: "tdc.test",
+		HomeServer: "baraza.test",
 		CreatedBy:  &creator,
 	})
 	if err != nil {

@@ -51,7 +51,7 @@ func TestAnIncomingWebhookPostsAsItself(t *testing.T) {
 	roomID := makeRoom(t, handler, owner, "builds", "public")
 	created := createIncoming(t, handler, owner, roomID, "Build server")
 
-	if !strings.HasPrefix(created["token"].(string), "tdc_hook_") ||
+	if !strings.HasPrefix(created["token"].(string), "baraza_hook_") ||
 		!strings.HasSuffix(created["url"].(string), "/api/hooks/"+created["token"].(string)) {
 		t.Fatalf("the credential or its address is not what the guide promises: %v", created)
 	}

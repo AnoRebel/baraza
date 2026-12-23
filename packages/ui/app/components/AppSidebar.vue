@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { nameOf } from "#layers/ui/app/lib/names";
 import { isMac } from "#layers/ui/app/lib/platform";
-import type { ConnectedServer, Room, UnreadCounts } from "@tdc/types";
-import type { Notification } from "@tdc/types";
+import type { ConnectedServer, Room, UnreadCounts } from "@baraza/types";
+import type { Notification } from "@baraza/types";
 import { Avatar } from "#layers/ui/app/components/ui/avatar";
 import { Kbd } from "#layers/ui/app/components/ui/kbd";
 import { Button } from "#layers/ui/app/components/ui/button";

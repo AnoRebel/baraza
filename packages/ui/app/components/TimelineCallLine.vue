@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Message } from "@tdc/types";
+import type { Message } from "@baraza/types";
 import { Circle, Phone, PhoneOff, Square } from "lucide-vue-next";
 import { atTime } from "#layers/ui/app/lib/dates";
 import { nameAt } from "#layers/ui/app/lib/names";

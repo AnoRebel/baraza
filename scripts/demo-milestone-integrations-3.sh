@@ -15,8 +15,8 @@
 # Usage: scripts/demo-milestone-integrations-3.sh
 set -euo pipefail
 
-PORT="${TDC_DEMO_PORT:-8205}"
-RECEIVER_PORT="${TDC_DEMO_RECEIVER_PORT:-8206}"
+PORT="${BARAZA_DEMO_PORT:-8205}"
+RECEIVER_PORT="${BARAZA_DEMO_RECEIVER_PORT:-8206}"
 source "$(dirname "${BASH_SOURCE[0]}")/demo-integrations-common.sh"
 BASE="http://localhost:${PORT}"
 RECEIVER="http://localhost:${RECEIVER_PORT}/hook"
@@ -41,7 +41,7 @@ cat >"$WORK/receiver.ts" <<EOF
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { verifyDelivery, verifyHMAC } from "./verify-delivery";
 
-const keys = (await (await fetch("${BASE}/.well-known/tdc-delivery-keys")).json()).keys;
+const keys = (await (await fetch("${BASE}/.well-known/baraza-delivery-keys")).json()).keys;
 const secretFile = "${WORK}/secret";
 
 Bun.serve({
@@ -85,7 +85,7 @@ start_receiver
 touch "$WORK/received.jsonl"
 
 say "The guide's subscribe request, pointed at the local receiver"
-OUT="$(ROOM="$ROOM" TOKEN="$FOUNDER" DOC_SED="s#https://ci.example.test/hooks/tdc#${RECEIVER}#" \
+OUT="$(ROOM="$ROOM" TOKEN="$FOUNDER" DOC_SED="s#https://ci.example.test/hooks/baraza#${RECEIVER}#" \
   run_doc_example subscribe "$PORT" "$ROOT/docs/webhooks-and-apps.md")"
 expect_doc_statuses "$OUT" "subscribing"
 CREATED="$(grep -E '^\{' <<<"$OUT" | head -1)"

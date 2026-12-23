@@ -1,5 +1,5 @@
 /**
- * Shared type definitions for the TDC platform.
+ * Shared type definitions for the Baraza platform.
  *
  * This package is transport-agnostic and framework-agnostic: it describes the
  * shapes exchanged between clients and a server, and nothing about how they

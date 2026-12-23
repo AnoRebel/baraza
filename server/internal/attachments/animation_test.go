@@ -8,7 +8,7 @@ import (
 	"image/png"
 	"testing"
 
-	"github.com/AnoRebel/tdc/server/internal/attachments"
+	"github.com/AnoRebel/baraza/server/internal/attachments"
 )
 
 // stillGIF is a single-frame GIF, which is what a screenshot saved as one is.

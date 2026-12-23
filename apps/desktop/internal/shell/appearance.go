@@ -127,7 +127,7 @@ SetOpacity records a new choice.
 Applied to the window too, which helps on platforms that honour it — but the
 value that matters is the one saved, because WebKitGTK on Linux keeps whatever
 alpha the window was created with. So the interface says this takes effect when
-TDC is reopened rather than pretending otherwise.
+Baraza is reopened rather than pretending otherwise.
 */
 func (t *Translucency) SetOpacity(percent int) {
 	t.mu.Lock()

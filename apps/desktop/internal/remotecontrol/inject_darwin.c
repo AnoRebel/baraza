@@ -7,18 +7,18 @@
 #include <Carbon/Carbon.h>
 #include <dispatch/dispatch.h>
 
-extern void tdcRevokeKeyPressed(void);
+extern void barazaRevokeKeyPressed(void);
 
-int tdcTrusted(void) { return AXIsProcessTrusted() ? 1 : 0; }
+int barazaTrusted(void) { return AXIsProcessTrusted() ? 1 : 0; }
 
-void tdcMouse(int type, int button, double x, double y) {
+void barazaMouse(int type, int button, double x, double y) {
   CGEventRef event = CGEventCreateMouseEvent(NULL, (CGEventType)type, CGPointMake(x, y), (CGMouseButton)button);
   if (!event) return;
   CGEventPost(kCGHIDEventTap, event);
   CFRelease(event);
 }
 
-void tdcWhere(double *x, double *y) {
+void barazaWhere(double *x, double *y) {
   CGEventRef event = CGEventCreate(NULL);
   CGPoint point = event ? CGEventGetLocation(event) : CGPointZero;
   if (event) CFRelease(event);
@@ -26,14 +26,14 @@ void tdcWhere(double *x, double *y) {
   *y = point.y;
 }
 
-void tdcWheel(int dy, int dx) {
+void barazaWheel(int dy, int dx) {
   CGEventRef event = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitLine, 2, dy, dx);
   if (!event) return;
   CGEventPost(kCGHIDEventTap, event);
   CFRelease(event);
 }
 
-void tdcKey(int code, int down, unsigned long long flags) {
+void barazaKey(int code, int down, unsigned long long flags) {
   CGEventRef event = CGEventCreateKeyboardEvent(NULL, (CGKeyCode)code, down ? true : false);
   if (!event) return;
   CGEventSetFlags(event, (CGEventFlags)flags);
@@ -41,34 +41,34 @@ void tdcKey(int code, int down, unsigned long long flags) {
   CFRelease(event);
 }
 
-static EventHotKeyRef tdcHotKey;
-static EventHandlerRef tdcHandler;
+static EventHotKeyRef barazaHotKey;
+static EventHandlerRef barazaHandler;
 
-static OSStatus tdcOnHotKey(EventHandlerCallRef next, EventRef event, void *data) {
-  tdcRevokeKeyPressed();
+static OSStatus barazaOnHotKey(EventHandlerCallRef next, EventRef event, void *data) {
+  barazaRevokeKeyPressed();
   return noErr;
 }
 
 // Control-Option-Command-Escape, registered on the main thread, where Carbon
 // delivers application events.
-void tdcWatch(void) {
+void barazaWatch(void) {
   dispatch_async(dispatch_get_main_queue(), ^{
     EventTypeSpec spec = {kEventClassKeyboard, kEventHotKeyPressed};
-    if (InstallApplicationEventHandler(&tdcOnHotKey, 1, &spec, NULL, &tdcHandler) != noErr) return;
-    EventHotKeyID id = {'tdcr', 1};
+    if (InstallApplicationEventHandler(&barazaOnHotKey, 1, &spec, NULL, &barazaHandler) != noErr) return;
+    EventHotKeyID id = {'bzrk', 1};
     if (RegisterEventHotKey(kVK_Escape, cmdKey | optionKey | controlKey, id, GetApplicationEventTarget(), 0,
-                            &tdcHotKey) != noErr) {
-      RemoveEventHandler(tdcHandler);
-      tdcHandler = NULL;
+                            &barazaHotKey) != noErr) {
+      RemoveEventHandler(barazaHandler);
+      barazaHandler = NULL;
     }
   });
 }
 
-void tdcUnwatch(void) {
+void barazaUnwatch(void) {
   dispatch_async(dispatch_get_main_queue(), ^{
-    if (tdcHotKey) UnregisterEventHotKey(tdcHotKey);
-    if (tdcHandler) RemoveEventHandler(tdcHandler);
-    tdcHotKey = NULL;
-    tdcHandler = NULL;
+    if (barazaHotKey) UnregisterEventHotKey(barazaHotKey);
+    if (barazaHandler) RemoveEventHandler(barazaHandler);
+    barazaHotKey = NULL;
+    barazaHandler = NULL;
   });
 }

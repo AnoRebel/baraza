@@ -6,7 +6,7 @@ import (
 	"testing"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/authz"
 )
 
 // Every project permission is grantable exactly where it can take effect:

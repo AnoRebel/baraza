@@ -27,8 +27,8 @@ export function useDocsSeo() {
     ogImageWidth: 1200,
     ogImageHeight: 630,
     ogImageType: "image/png",
-    ogImageAlt: "TDC documentation",
+    ogImageAlt: "Baraza documentation",
     twitterImage: image,
-    twitterImageAlt: "TDC documentation",
+    twitterImageAlt: "Baraza documentation",
   });
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError, type LinkedEngagement, type Project } from "@tdc/types";
+import { isApiError, type LinkedEngagement, type Project } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { whenBriefly } from "#layers/ui/app/lib/dates";
 

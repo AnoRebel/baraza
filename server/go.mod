@@ -1,6 +1,6 @@
-module github.com/AnoRebel/tdc/server
+module github.com/AnoRebel/baraza/server
 
-go 1.27.4
+go 1.27.5
 
 require (
 	filippo.io/age v1.3.2

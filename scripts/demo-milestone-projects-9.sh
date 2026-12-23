@@ -19,7 +19,7 @@
 #
 # Usage: scripts/demo-milestone-projects-9.sh   (SKIP_WEB_BUILD=1 to reuse a build)
 DEMO_NAME=m9
-DEMO_PORT="${TDC_DEMO_PORT:-8409}"
+DEMO_PORT="${BARAZA_DEMO_PORT:-8409}"
 source "$(dirname "${BASH_SOURCE[0]}")/demo-projects-lib.sh"
 ENGINES="${ENGINES:-chromium firefox}"
 
@@ -33,7 +33,7 @@ if [[ -z "${GUIDE_ONLY:-}" ]]; then
 say "The browser suite: every existing check, and the projects checks with them"
 PROJECTS=()
 for engine in $ENGINES; do PROJECTS+=("--project=${engine}"); done
-(cd "$ROOT/apps/web" && TDC_TEST_URL="$BASE" \
+(cd "$ROOT/apps/web" && BARAZA_TEST_URL="$BASE" \
   bunx playwright test --project=setup "${PROJECTS[@]}" --project=arrival --reporter=list) \
   | tee "$WORK/suite.log" | grep -E "✓|✘|passed|failed|skipped|flaky|board:|issue:" || true
 SUMMARY="$(grep -E '^\s+[0-9]+ (passed|failed|flaky|skipped)' "$WORK/suite.log" | tr -s ' ' | tr '\n' ' ')"

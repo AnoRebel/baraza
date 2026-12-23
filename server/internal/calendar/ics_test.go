@@ -8,7 +8,7 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
 func sampleExport() Export {
@@ -22,7 +22,7 @@ func sampleExport() Export {
 	event := func(title string, start, end time.Time, zone, rule string) Listed {
 		return Listed{CalendarEvent: dbgen.CalendarEvent{
 			ID: uuid.New(), Kind: KindMeetup, Title: title, StartsAt: start.UTC(), EndsAt: end.UTC(),
-			TimeZone: zone, Recurrence: rule, Uid: uuid.New().String() + "@tdc.test",
+			TimeZone: zone, Recurrence: rule, Uid: uuid.New().String() + "@baraza.test",
 			CreatedAt: stamp, UpdatedAt: stamp,
 		}}
 	}
@@ -36,8 +36,8 @@ func sampleExport() Export {
 	off := event("Called off", once.AddDate(0, 0, 7), once.AddDate(0, 0, 7).Add(time.Hour), "Africa/Dar_es_Salaam", "")
 	off.CancelledAt = &cancelled
 	return Export{
-		Name: "TDC", Now: time.Date(2026, time.October, 13, 0, 0, 0, 0, time.UTC),
-		Link:   func(id uuid.UUID) string { return "https://tdc.test/events/" + id.String() },
+		Name: "Baraza", Now: time.Date(2026, time.October, 13, 0, 0, 0, 0, time.UTC),
+		Link:   func(id uuid.UUID) string { return "https://baraza.test/events/" + id.String() },
 		Events: []Listed{series, single, allDay, off},
 	}
 }
@@ -49,7 +49,7 @@ func TestTheExportIsWellFormed(t *testing.T) {
 	}
 	text := out.String()
 	// Written for a second implementation to read, when asked.
-	if path := os.Getenv("TDC_ICS_SAMPLE"); path != "" {
+	if path := os.Getenv("BARAZA_ICS_SAMPLE"); path != "" {
 		_ = os.WriteFile(path, out.Bytes(), 0o600)
 	}
 	for _, line := range strings.Split(strings.TrimSuffix(text, "\r\n"), "\r\n") {

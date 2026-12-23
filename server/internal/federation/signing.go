@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/events"
 )
 
 /*
@@ -39,7 +39,7 @@ Plus created/expires, which bound how long a captured request stays useful.
 const (
 	// signatureLabel names our signature within the header. One signature per
 	// request, so the label is a constant rather than something to negotiate.
-	signatureLabel = "tdc"
+	signatureLabel = "baraza"
 
 	/*
 		SignatureLifetime is how long a signed request stays valid.
@@ -84,7 +84,7 @@ var (
 	ErrDigestMismatch = errors.New("body does not match the signed digest")
 )
 
-// coveredComponents are what every TDC federated signature covers, in the
+// coveredComponents are what every Baraza federated signature covers, in the
 // order they appear in the signature base. The order is part of what is
 // signed, so it is fixed rather than assembled per request.
 var coveredComponents = []string{"@method", "@path", "@authority", "content-digest"}

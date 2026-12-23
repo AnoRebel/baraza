@@ -1,4 +1,4 @@
-import type { Capability, ServerInfo } from "@tdc/types";
+import type { Capability, ServerInfo } from "@baraza/types";
 
 /**
  * What this server is and what it offers.
@@ -63,8 +63,8 @@ export function useServerInfo() {
   const branding = computed(
     () =>
       info.value?.branding ?? {
-        name: "TDC",
-        initials: "TDC",
+        name: "Baraza",
+        initials: "B",
       },
   );
 

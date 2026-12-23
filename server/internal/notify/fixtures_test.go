@@ -8,9 +8,9 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/db"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/dbtest"
+	"github.com/AnoRebel/baraza/server/internal/db"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/dbtest"
 )
 
 func quietLogger() *slog.Logger {
@@ -80,7 +80,7 @@ func createRoom(t *testing.T, queries *dbgen.Queries, name string) uuid.UUID {
 		Name:       name,
 		Kind:       "channel",
 		Visibility: "public",
-		HomeServer: "tdc.test",
+		HomeServer: "baraza.test",
 	})
 	if err != nil {
 		t.Fatalf("CreateRoom %q: %v", name, err)
@@ -96,9 +96,9 @@ func createEvent(t *testing.T, queries *dbgen.Queries, room, sender uuid.UUID) d
 		RoomID:        room,
 		Sequence:      1,
 		SenderID:      &sender,
-		SenderAddress: "someone@tdc.test",
-		RoomAddress:   "general@tdc.test",
-		OriginServer:  "tdc.test",
+		SenderAddress: "someone@baraza.test",
+		RoomAddress:   "general@baraza.test",
+		OriginServer:  "baraza.test",
 		Type:          "m.message",
 		Content:       []byte(`{"body":"Habari"}`),
 		CreatedAt:     time.Now().UnixMilli(),

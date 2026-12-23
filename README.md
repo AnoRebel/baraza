@@ -1,8 +1,19 @@
-# TDC
+<p align="center"><img src="docs/images/readme/baraza.gif" alt="Barazas appearing, people talking in one, its chat, projects, directory and calls lighting up, and two more barazas connecting to it" width="800"></p>
 
-Chat, project tracking, and a directory connecting developers with the people
-who need them — for the Tanzania Developers Community, and for anyone who wants
-to run the same thing themselves.
+# Baraza
+
+Chat, projects, a directory and calls for any community, on a server it runs
+itself. Each server is a baraza, and barazas connect.
+
+A _baraza_ is the bench outside a house where neighbours sit and talk, and by
+extension a council: the place people meet. Here it is the name for a server a
+community runs. Each one is its own place, with its own members, channels,
+projects and directory, and barazas can connect so that people on one can talk
+with people on another.
+
+Baraza was started for the Tanzania Developers Community (TDC), the first
+community to use it. Nothing in it is specific to TDC: any community can run a
+baraza of its own.
 
 Free and open source. Self-hosted, always.
 
@@ -44,7 +55,7 @@ bun run --cwd apps/web dev
 ```
 
 That serves on port 3000 and reaches the API on 8080 — two origins, which is
-what the `TDC_SERVER_ALLOWED_ORIGINS` line in `compose.yaml` allows for.
+what the `BARAZA_SERVER_ALLOWED_ORIGINS` line in `compose.yaml` allows for.
 
 Opening the app on a server with no accounts leads to first-run setup, which
 creates the administrator. That route closes as soon as an account exists, so
@@ -82,7 +93,7 @@ fault and is not one.
 
 Settings come from a file or from the environment, and the environment wins.
 An environment variable is the setting's name in capitals with dots as
-underscores, prefixed with `TDC_`: `storage.backend` is `TDC_STORAGE_BACKEND`.
+underscores, prefixed with `BARAZA_`: `storage.backend` is `BARAZA_STORAGE_BACKEND`.
 
 ### Storage
 
@@ -211,12 +222,12 @@ On by default, and needs nothing: members can translate on their own device
 where the browser can. Add an instance everybody may use, and a key that lets
 members save their own provider keys:
 
-| Setting                              | Default | What it does                                                     |
-| ------------------------------------ | ------- | ---------------------------------------------------------------- |
-| `translation.libretranslate_url`     | —       | Your LibreTranslate instance, used by anybody here.              |
-| `translation.libretranslate_api_key` | —       | Its key, if it needs one.                                        |
-| `translation.secret_key`             | —       | Encrypts members' keys; `tdc-server -translation-key` makes one. |
-| `translation.timeout`                | `10s`   | Bounds one call to a provider.                                   |
+| Setting                              | Default | What it does                                                        |
+| ------------------------------------ | ------- | ------------------------------------------------------------------- |
+| `translation.libretranslate_url`     | —       | Your LibreTranslate instance, used by anybody here.                 |
+| `translation.libretranslate_api_key` | —       | Its key, if it needs one.                                           |
+| `translation.secret_key`             | —       | Encrypts members' keys; `baraza-server -translation-key` makes one. |
+| `translation.timeout`                | `10s`   | Bounds one call to a provider.                                      |
 
 Which providers members may use, and how often, are policy settings; see
 [Translation](docs/hosting.md#translation) in the hosting guide.
@@ -240,21 +251,23 @@ invitations by pasting them somewhere that renders previews.
 
 ### Federation
 
-Off until an operator turns it on, and then per-room: enabling federation does
-not expose rooms a community already has.
+Federation is how barazas connect. It is off until an operator turns it on, and
+then per channel: enabling federation does not expose channels a community
+already has.
 
-Servers discover each other at a well-known path, sign every request, and
-replicate a room's events with the home server deciding their order. A member
-on one server can join and post into a room on another; their own server signs
-what they wrote, so the room's host orders it without being able to invent it.
-Operators choose who to federate with, and a block stops traffic both ways.
+Barazas discover each other at a well-known path, sign every request, and
+replicate a conversation's events with its home baraza deciding their order. A
+member of one baraza can join and post into a channel on another; their own
+baraza signs what they wrote, so the channel's host orders it without being able
+to invent it. Operators choose who to federate with, and a block stops traffic
+both ways.
 
-Two things it deliberately does not do. A room's home server going down takes
-that room away from remote participants until it returns — the alternative is
-two servers ordering the same room independently, which produces two
-conversations that can never be reconciled. And moderation is local: removing a
-federated message removes it here, and the origin keeps its copy, because no
-server can compel another to forget something.
+Two things it deliberately does not do. A conversation's home baraza going down
+takes that conversation away from remote participants until it returns — the
+alternative is two barazas ordering the same conversation independently, which
+produces two histories that can never be reconciled. And moderation is local:
+removing a federated message removes it here, and the origin keeps its copy,
+because no baraza can compel another to forget something.
 
 The [protocol](docs/federation-protocol.md) is published in full, including the
 event format and how identifiers are derived, so another implementation can

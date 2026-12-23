@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { MessageVia } from "@tdc/types";
+import type { MessageVia } from "@baraza/types";
 import { Avatar } from "#layers/ui/app/components/ui/avatar";
 import { MessageGroup } from "#layers/ui/app/components/ui/message";
 import { atTime } from "#layers/ui/app/lib/dates";

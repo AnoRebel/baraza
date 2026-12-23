@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nameOf } from "#layers/ui/app/lib/names";
-import type { RoomMember } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { RoomMember } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import {
   Clock,
   FileText,
@@ -187,7 +187,7 @@ function pickFiles(event: Event) {
     pickingDirect.value = false;
     for (const file of files) {
       window.dispatchEvent(
-        new CustomEvent("tdc:offer-transfer", { detail: { roomId: props.roomId, file } }),
+        new CustomEvent("baraza:offer-transfer", { detail: { roomId: props.roomId, file } }),
       );
     }
     return;

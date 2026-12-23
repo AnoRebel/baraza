@@ -7,7 +7,7 @@
  *
  * @vitest-environment jsdom
  */
-import type { ChartAdapter, ChartHandle, ChartSpec } from "@tdc/types";
+import type { ChartAdapter, ChartHandle, ChartSpec } from "@baraza/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { svgCharts } from "./svg";

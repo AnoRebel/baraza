@@ -1,4 +1,4 @@
-import type { PersonHit, Room } from "@tdc/types";
+import type { PersonHit, Room } from "@baraza/types";
 
 import type { MenuItem } from "#layers/ui/app/components/ContextMenu.vue";
 

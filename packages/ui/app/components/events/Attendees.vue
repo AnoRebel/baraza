@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nameOf } from "#layers/ui/app/lib/names";
-import type { EventAttendance, EventDetail } from "@tdc/types";
+import type { EventAttendance, EventDetail } from "@baraza/types";
 import { Avatar } from "#layers/ui/app/components/ui/avatar";
 
 /**

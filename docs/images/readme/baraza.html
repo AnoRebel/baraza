@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Baraza</title>
+    <!--
+  The README animation. Four beats on an eight-second loop:
+    1. a baraza appears, people sit down and talk
+    2. chat, projects, the directory and calls light up in turn
+    3. two more barazas appear and connect, a message crosses between them
+    4. the wordmark settles underneath
+  The motion is CSS; every animation is paused and window.seek(ms) moves them
+  all to one moment, so render.ts can capture frames deterministically.
+  Opened directly, a small clock plays it on a loop.
+-->
+    <style>
+      @font-face {
+        font-family: "Geist";
+        src: url("geist.woff2") format("woff2");
+        font-weight: 100 900;
+      }
+
+      :root {
+        /* --primary from packages/ui main.css (light), and the mark's ground. */
+        --primary: oklch(0.53 0.16 269);
+        --ground-top: #5b52ea;
+        --ground-bottom: #3f37c2;
+        --ink: #ffffff;
+        --warm: oklch(0.82 0.12 75);
+        --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      }
+
+      html,
+      body {
+        margin: 0;
+        background: transparent;
+      }
+
+      .card {
+        position: relative;
+        width: 800px;
+        height: 360px;
+        border-radius: 28px;
+        overflow: hidden;
+        background:
+          radial-gradient(520px 260px at 50% 38%, rgb(255 255 255 / 0.1), transparent 70%),
+          linear-gradient(170deg, var(--ground-top), var(--ground-bottom));
+        font-family: "Geist", system-ui, sans-serif;
+        color: var(--ink);
+      }
+
+      svg.stage {
+        position: absolute;
+        inset: 0;
+      }
+
+      /* Every animated thing: one run, held at both ends, paused for seek(). */
+      .a {
+        animation-duration: var(--t, 800ms);
+        animation-delay: var(--d, 0ms);
+        animation-fill-mode: both;
+        animation-timing-function: var(--ease-out);
+        animation-play-state: paused;
+        transform-box: fill-box;
+        transform-origin: center bottom;
+      }
+
+      .up {
+        animation-name: up;
+      }
+      .left {
+        animation-name: from-left;
+      }
+      .right {
+        animation-name: from-right;
+      }
+      .msg {
+        animation-name: msg;
+        --t: 1300ms;
+        animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
+      }
+      .draw {
+        animation-name: draw;
+        --t: 700ms;
+        transform-origin: left center;
+      }
+      .draw.rev {
+        transform-origin: right center;
+      }
+      .cross {
+        animation-name: cross;
+        --t: 950ms;
+        animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+      }
+      .light {
+        animation-name: light;
+        --t: 1400ms;
+      }
+      .dim {
+        animation-name: dim;
+        --t: 700ms;
+      }
+      .glow {
+        animation-name: glow;
+      }
+      /* Literal timings, not the variables: those would be inherited by everything inside. */
+      .out {
+        animation-name: out;
+        animation-duration: 550ms;
+        animation-delay: 7350ms;
+        animation-timing-function: cubic-bezier(0.4, 0, 1, 1);
+      }
+
+      @keyframes up {
+        from {
+          opacity: 0;
+          transform: translateY(10px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      @keyframes from-left {
+        from {
+          opacity: 0;
+          transform: translateX(-22px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      @keyframes from-right {
+        from {
+          opacity: 0;
+          transform: translateX(22px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      @keyframes msg {
+        0% {
+          opacity: 0;
+          transform: translateY(4px) scale(0.85);
+        }
+        18% {
+          opacity: 1;
+          transform: translateY(0) scale(1);
+        }
+        72% {
+          opacity: 1;
+          transform: translateY(-8px);
+        }
+        100% {
+          opacity: 0;
+          transform: translateY(-14px);
+        }
+      }
+      @keyframes draw {
+        from {
+          transform: scaleX(0);
+        }
+        to {
+          transform: scaleX(1);
+        }
+      }
+      @keyframes cross {
+        0% {
+          opacity: 0;
+          transform: translateX(0);
+        }
+        14% {
+          opacity: 1;
+        }
+        86% {
+          opacity: 1;
+        }
+        100% {
+          opacity: 0;
+          transform: translateX(var(--dx));
+        }
+      }
+      @keyframes light {
+        0% {
+          opacity: 0;
+          transform: translateY(8px);
+        }
+        30% {
+          opacity: 1;
+          transform: none;
+        }
+        100% {
+          opacity: 1;
+          transform: none;
+        }
+      }
+      /* The panel's own glow, on the same delay through the inherited --d. */
+      @keyframes glow {
+        0%,
+        30% {
+          fill-opacity: 0.32;
+          stroke-opacity: 0.6;
+        }
+        100% {
+          fill-opacity: 0.12;
+          stroke-opacity: 0.28;
+        }
+      }
+      @keyframes dim {
+        from {
+          opacity: 1;
+        }
+        to {
+          opacity: 0.62;
+        }
+      }
+      @keyframes out {
+        from {
+          opacity: 1;
+        }
+        to {
+          opacity: 0;
+        }
+      }
+
+      .wall {
+        fill: #fff;
+        fill-opacity: 0.07;
+      }
+      .bench {
+        fill: #fff;
+      }
+      .shadow {
+        fill: #1d1870;
+        fill-opacity: 0.35;
+      }
+      .p1 {
+        fill: #ffffff;
+      }
+      .p2 {
+        fill: #ffd9a8;
+      }
+      .p3 {
+        fill: #cdc8ff;
+      }
+      .bubble {
+        fill: #fff;
+      }
+      .bubble.warm {
+        fill: var(--warm);
+      }
+      .lines {
+        fill: var(--primary);
+      }
+      .bubble.warm + .lines,
+      .warm .lines {
+        fill: #6b4a12;
+      }
+
+      .panel rect.pf {
+        fill: #fff;
+        fill-opacity: 0.12;
+        stroke: #fff;
+        stroke-opacity: 0.28;
+        stroke-width: 1;
+      }
+      .panel .ic {
+        fill: none;
+        stroke: #fff;
+        stroke-width: 1.6;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .panel text {
+        fill: #fff;
+        font-size: 14px;
+        font-weight: 500;
+        letter-spacing: -0.005em;
+      }
+
+      .link {
+        fill: none;
+        stroke: #fff;
+        stroke-opacity: 0.6;
+        stroke-width: 3;
+        stroke-linecap: round;
+        stroke-dasharray: 0 9;
+      }
+
+      .wordmark {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 42px;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 12px;
+      }
+      .wordmark .a {
+        transform-origin: center;
+      }
+      .wordmark span {
+        font-size: 34px;
+        font-weight: 620;
+        letter-spacing: -0.03em;
+        line-height: 1;
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="a out" style="position: absolute; inset: 0">
+        <svg class="stage" viewBox="0 0 800 360" width="800" height="360" aria-hidden="true">
+          <defs>
+            <!-- A sitting person, origin on the seat. -->
+            <g id="person-body">
+              <path d="M-12 0V-8a12 12 0 0 1 24 0V0z" />
+              <circle cy="-29" r="8.5" />
+            </g>
+            <!-- A message bubble, origin at its tail. Tail on the left. -->
+            <g id="say">
+              <path class="bubble" d="M-2 -6 Q-4 0 -9 2 Q1 2 6 -3 Z" />
+              <rect class="bubble" x="-6" y="-24" width="32" height="19" rx="9.5" />
+              <rect class="lines" x="2" y="-18" width="16" height="2.5" rx="1.25" />
+              <rect class="lines" x="2" y="-13" width="10" height="2.5" rx="1.25" />
+            </g>
+            <g id="say-warm">
+              <path class="bubble warm" d="M-2 -6 Q-4 0 -9 2 Q1 2 6 -3 Z" />
+              <rect class="bubble warm" x="-6" y="-24" width="32" height="19" rx="9.5" />
+              <rect
+                class="lines"
+                style="fill: #7a5414"
+                x="2"
+                y="-18"
+                width="16"
+                height="2.5"
+                rx="1.25"
+              />
+              <rect
+                class="lines"
+                style="fill: #7a5414"
+                x="2"
+                y="-13"
+                width="10"
+                height="2.5"
+                rx="1.25"
+              />
+            </g>
+            <!-- A bench against a wall: the baraza itself. -->
+            <g id="bench">
+              <rect class="bench" x="-72" y="0" width="144" height="9" rx="4.5" />
+              <rect class="bench" x="-60" y="8" width="7" height="17" rx="2" />
+              <rect class="bench" x="53" y="8" width="7" height="17" rx="2" />
+            </g>
+          </defs>
+
+          <!-- Beat 3: the links, under everything else. -->
+          <g transform="translate(0 0)">
+            <line class="a draw link" style="--d: 4100ms" x1="136" y1="162" x2="324" y2="162" />
+            <line class="a draw rev link" style="--d: 4250ms" x1="476" y1="162" x2="664" y2="162" />
+          </g>
+
+          <!-- Beat 1: the first baraza. -->
+          <g transform="translate(400 152)">
+            <ellipse class="a up shadow" style="--d: 150ms" cx="0" cy="27" rx="96" ry="6" />
+            <rect
+              class="a up wall"
+              style="--d: 100ms; --t: 900ms"
+              x="-92"
+              y="-70"
+              width="184"
+              height="96"
+              rx="14"
+            />
+            <g class="a up" style="--d: 220ms"><use href="#bench" /></g>
+            <g class="a left" style="--d: 480ms"><use href="#person-body" class="p2" x="-44" /></g>
+            <g class="a up" style="--d: 600ms"><use href="#person-body" class="p1" x="0" /></g>
+            <g class="a right" style="--d: 720ms"><use href="#person-body" class="p3" x="44" /></g>
+            <!-- They talk. -->
+            <g class="a msg" style="--d: 1000ms"><use href="#say" x="-36" y="-44" /></g>
+            <g class="a msg" style="--d: 1400ms">
+              <use href="#say" transform="translate(36 -44) scale(-1 1)" />
+            </g>
+            <g class="a msg" style="--d: 2600ms"><use href="#say" x="6" y="-48" /></g>
+            <g class="a msg" style="--d: 3400ms">
+              <use href="#say" transform="translate(36 -44) scale(-1 1)" />
+            </g>
+          </g>
+
+          <!-- Beat 2: what a baraza holds, lighting up in turn. -->
+          <g class="a dim" style="--d: 3800ms">
+            <g transform="translate(152 76)">
+              <g class="a light panel" style="--d: 1900ms">
+                <rect class="a glow pf" width="128" height="40" rx="12" />
+                <path
+                  class="ic"
+                  transform="translate(14 12)"
+                  d="M3 4.5A2.5 2.5 0 0 1 5.5 2h6A2.5 2.5 0 0 1 14 4.5v4a2.5 2.5 0 0 1-2.5 2.5H8l-3.5 3v-3A2.5 2.5 0 0 1 3 8.5z"
+                />
+                <text x="42" y="25">Chat</text>
+              </g>
+            </g>
+            <g transform="translate(520 76)">
+              <g class="a light panel" style="--d: 2250ms">
+                <rect class="a glow pf" width="128" height="40" rx="12" />
+                <g class="ic" transform="translate(14 12)">
+                  <rect x="1.5" y="1.5" width="3.6" height="13" rx="1.2" />
+                  <rect x="6.2" y="1.5" width="3.6" height="8.5" rx="1.2" />
+                  <rect x="10.9" y="1.5" width="3.6" height="10.8" rx="1.2" />
+                </g>
+                <text x="42" y="25">Projects</text>
+              </g>
+            </g>
+            <g transform="translate(152 196)">
+              <g class="a light panel" style="--d: 2600ms">
+                <rect class="a glow pf" width="128" height="40" rx="12" />
+                <g class="ic" transform="translate(14 12)">
+                  <circle cx="6" cy="5" r="2.8" />
+                  <path d="M1 14a5 5 0 0 1 10 0M12 5h3M12 8.5h3" />
+                </g>
+                <text x="42" y="25">Directory</text>
+              </g>
+            </g>
+            <g transform="translate(520 196)">
+              <g class="a light panel" style="--d: 2950ms">
+                <rect class="a glow pf" width="128" height="40" rx="12" />
+                <g class="ic" transform="translate(14 12)">
+                  <rect x="1" y="3.5" width="9.5" height="9" rx="2.2" />
+                  <path d="M10.5 7l4.5-2.5v7L10.5 9z" />
+                </g>
+                <text x="42" y="25">Calls</text>
+              </g>
+            </g>
+          </g>
+
+          <!-- Beat 3: two more barazas. -->
+          <g transform="translate(84 152) scale(0.6)">
+            <g class="a up" style="--d: 3700ms">
+              <rect class="wall" x="-92" y="-70" width="184" height="96" rx="14" />
+              <use href="#bench" />
+              <use href="#person-body" class="p3" x="-26" />
+              <use href="#person-body" class="p1" x="26" />
+            </g>
+          </g>
+          <g transform="translate(716 152) scale(0.6)">
+            <g class="a up" style="--d: 3850ms">
+              <rect class="wall" x="-92" y="-70" width="184" height="96" rx="14" />
+              <use href="#bench" />
+              <use href="#person-body" class="p1" x="-26" />
+              <use href="#person-body" class="p2" x="26" />
+            </g>
+          </g>
+
+          <!-- A message crosses from one baraza to the next, and on. -->
+          <g transform="translate(140 146)">
+            <g class="a cross" style="--d: 4600ms; --dx: 168px"><use href="#say-warm" /></g>
+          </g>
+          <g transform="translate(482 146)">
+            <g class="a cross" style="--d: 5250ms; --dx: 160px"><use href="#say-warm" /></g>
+          </g>
+        </svg>
+
+        <!-- Beat 4: the wordmark settles. -->
+        <div class="wordmark">
+          <svg
+            class="a up"
+            style="--d: 5700ms; --t: 1000ms"
+            width="40"
+            height="40"
+            viewBox="60 80 400 400"
+            aria-hidden="true"
+          >
+            <path
+              fill="#fff"
+              fill-opacity="0.55"
+              d="M262 96h134a54 54 0 0 1 54 54v92a54 54 0 0 1-54 54h-6v54l-56-54h-72a54 54 0 0 1-54-54v-92a54 54 0 0 1 54-54z"
+            />
+            <path
+              fill="#fff"
+              d="M116 226h150a54 54 0 0 1 54 54v96a54 54 0 0 1-54 54h-72l-62 52 8-52h-24a54 54 0 0 1-54-54v-96a54 54 0 0 1 54-54z"
+            />
+          </svg>
+          <span class="a up" style="--d: 5820ms; --t: 1000ms">Baraza</span>
+        </div>
+      </div>
+    </div>
+    <script>
+      const LOOP = 8000;
+      window.seek = (ms) => {
+        for (const a of document.getAnimations()) a.currentTime = ms % LOOP;
+      };
+      if (!location.search.includes("capture")) {
+        const start = performance.now();
+        const tick = (now) => {
+          window.seek(now - start);
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }
+    </script>
+  </body>
+</html>

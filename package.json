@@ -1,10 +1,10 @@
 {
-  "name": "tdc",
-  "version": "0.1.0",
+  "name": "baraza",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "engines": {
     "node": ">=22.0.0"
   },
@@ -16,8 +16,8 @@
       "packages/*"
     ],
     "catalog": {
-      "@tdc/types": "workspace:*",
-      "@tdc/ui": "workspace:*"
+      "@baraza/types": "workspace:*",
+      "@baraza/ui": "workspace:*"
     },
     "catalogs": {
       "vue": {
@@ -75,23 +75,23 @@
     "postinstall": "lefthook install",
     "version:sync": "bun run scripts/sync-version.ts",
     "version:check": "bun run scripts/sync-version.ts --check",
-    "dev": "bun run --filter=@tdc/web dev",
-    "dev:web": "bun run --filter=@tdc/web dev",
+    "dev": "bun run --filter=@baraza/web dev",
+    "dev:web": "bun run --filter=@baraza/web dev",
     "dev:server": "cd server && air",
-    "dev:docs": "bun run --filter=@tdc/docs dev",
+    "dev:docs": "bun run --filter=@baraza/docs dev",
     "dev:desktop": "cd apps/desktop && wails3 dev",
-    "build": "bun run --filter=@tdc/web build",
-    "build:web": "bun run --filter=@tdc/web build",
-    "build:docs": "bun run --filter=@tdc/docs build",
-    "build:server": "cd server && go build -o ../bin/tdc-server ./cmd/tdc-server",
+    "build": "bun run --filter=@baraza/web build",
+    "build:web": "bun run --filter=@baraza/web build",
+    "build:docs": "bun run --filter=@baraza/docs build",
+    "build:server": "cd server && go build -o ../bin/baraza-server ./cmd/baraza-server",
     "build:desktop": "cd apps/desktop && wails3 task build",
-    "typecheck": "bun run --filter=@tdc/web --filter=@tdc/types --filter=@tdc/desktop-frontend --filter=@tdc/docs typecheck",
-    "lint": "bun run --filter=@tdc/web --filter=@tdc/types --filter=@tdc/desktop-frontend --filter=@tdc/ui lint",
-    "lint:fix": "bun run --filter=@tdc/web --filter=@tdc/types lint:fix",
+    "typecheck": "bun run --filter=@baraza/web --filter=@baraza/types --filter=@baraza/desktop-frontend --filter=@baraza/docs typecheck",
+    "lint": "bun run --filter=@baraza/web --filter=@baraza/types --filter=@baraza/desktop-frontend --filter=@baraza/ui lint",
+    "lint:fix": "bun run --filter=@baraza/web --filter=@baraza/types lint:fix",
     "lint:go": "cd server && golangci-lint run",
     "format": "prettier --write \"**/*.{ts,tsx,vue,js,json,md}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,vue,js,json,md}\"",
-    "test": "bun run --filter=@tdc/web --filter=@tdc/types --filter=@tdc/desktop-frontend --filter=@tdc/docs test",
+    "test": "bun run --filter=@baraza/web --filter=@baraza/types --filter=@baraza/desktop-frontend --filter=@baraza/docs test",
     "test:go": "cd server && go test -race ./...",
     "clean": "rm -rf node_modules apps/*/node_modules apps/*/*/node_modules packages/*/node_modules bin"
   }

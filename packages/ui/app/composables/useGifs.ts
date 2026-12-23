@@ -1,4 +1,4 @@
-import type { GifSearchResults } from "@tdc/types";
+import type { GifSearchResults } from "@baraza/types";
 
 /**
  * Searching a third-party GIF library, when this server offers one.

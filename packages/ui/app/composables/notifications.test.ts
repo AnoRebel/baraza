@@ -1,4 +1,4 @@
-import type { Notification } from "@tdc/types";
+import type { Notification } from "@baraza/types";
 import { describe, expect, it } from "vitest";
 
 import en from "../../locales/en.json";

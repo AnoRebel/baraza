@@ -12,8 +12,8 @@ set -eu
 here=$(dirname "$0")
 cd "$here/../.."
 
-svg=build/icons/tdc.svg
-symbolic=build/icons/tdc-symbolic.svg
+svg=build/icons/baraza.svg
+symbolic=build/icons/baraza-symbolic.svg
 
 command -v rsvg-convert >/dev/null || {
 	echo "rsvg-convert is needed to render the icons (librsvg)" >&2
@@ -29,21 +29,21 @@ rsvg-convert -w 1024 -h 1024 "$svg" -o build/appicon.png
 for size in 16 22 24 32 48 64 128 256 512; do
 	mkdir -p "build/linux/icons/hicolor/${size}x${size}/apps"
 	rsvg-convert -w "$size" -h "$size" "$svg" \
-		-o "build/linux/icons/hicolor/${size}x${size}/apps/net.anorebel.tdc.png"
+		-o "build/linux/icons/hicolor/${size}x${size}/apps/net.anorebel.baraza.png"
 done
 
 # And the scalable one, which is preferred where it exists.
 mkdir -p build/linux/icons/hicolor/scalable/apps
-cp "$svg" build/linux/icons/hicolor/scalable/apps/net.anorebel.tdc.svg
+cp "$svg" build/linux/icons/hicolor/scalable/apps/net.anorebel.baraza.svg
 
 # The tray, in one colour for a panel whose background this cannot read.
 mkdir -p build/linux/icons/hicolor/symbolic/apps
-cp "$symbolic" build/linux/icons/hicolor/symbolic/apps/net.anorebel.tdc-symbolic.svg
+cp "$symbolic" build/linux/icons/hicolor/symbolic/apps/net.anorebel.baraza-symbolic.svg
 for size in 16 22 24 32; do
 	rsvg-convert -w "$size" -h "$size" "$symbolic" -o "build/icons/tray-${size}.png"
 done
 
-# The tray glyph again, under the name the tray announces (TrayName, "TDC").
+# The tray glyph again, under the name the tray announces (TrayName, "Baraza").
 #
 # Some panels — waybar among them — find a tray icon by looking its Id up in
 # the icon theme rather than drawing the picture they are sent, and show a
@@ -53,8 +53,8 @@ done
 for size in 16 22 24 32 48 64; do
 	mkdir -p "build/linux/icons/hicolor/${size}x${size}/apps"
 	rsvg-convert -w "$size" -h "$size" "$symbolic" \
-		-o "build/linux/icons/hicolor/${size}x${size}/apps/TDC.png"
+		-o "build/linux/icons/hicolor/${size}x${size}/apps/Baraza.png"
 done
-cp "$symbolic" build/linux/icons/hicolor/scalable/apps/TDC.svg
+cp "$symbolic" build/linux/icons/hicolor/scalable/apps/Baraza.svg
 
 echo "icons rendered"

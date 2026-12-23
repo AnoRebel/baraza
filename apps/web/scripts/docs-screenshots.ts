@@ -23,9 +23,9 @@
  *   --attach         photograph the server a --serve run left up, without
  *                    seeding again — for working on one screenshot
  *
- * TDC_DOCS_POSTGRES names the Postgres server (the compose file's by default),
- * TDC_DOCS_DATABASE the scratch database it creates and drops,
- * TDC_DOCS_PORT the port the server listens on (8131); the port after it takes
+ * BARAZA_DOCS_POSTGRES names the Postgres server (the compose file's by default),
+ * BARAZA_DOCS_DATABASE the scratch database it creates and drops,
+ * BARAZA_DOCS_PORT the port the server listens on (8131); the port after it takes
  * the seeded outgoing webhook's deliveries, and the one after that is a second
  * server, on a database of its own, for the screens of a project shared
  * between two.
@@ -48,11 +48,11 @@ import { shots, type Shot } from "./docs-shots";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
 const IMAGES = join(ROOT, "docs", "images");
-const POSTGRES = process.env.TDC_DOCS_POSTGRES ?? "postgres://tdc:tdc@127.0.0.1:55433";
-const DATABASE = process.env.TDC_DOCS_DATABASE ?? "tdc_docs_screenshots";
-const PORT = Number(process.env.TDC_DOCS_PORT ?? 8131);
+const POSTGRES = process.env.BARAZA_DOCS_POSTGRES ?? "postgres://baraza:baraza@127.0.0.1:55433";
+const DATABASE = process.env.BARAZA_DOCS_DATABASE ?? "baraza_docs_screenshots";
+const PORT = Number(process.env.BARAZA_DOCS_PORT ?? 8131);
 const BASE = `http://127.0.0.1:${PORT}`;
-const BINARY = join(tmpdir(), "tdc-docs-screenshots-server");
+const BINARY = join(tmpdir(), "baraza-docs-screenshots-server");
 const ELSEWHERE_PORT = PORT + 2;
 const ELSEWHERE_BASE = `http://127.0.0.1:${ELSEWHERE_PORT}`;
 const ELSEWHERE_DATABASE = `${DATABASE}_elsewhere`;
@@ -151,7 +151,7 @@ async function dropDatabases() {
 }
 
 function build() {
-  run("go", ["build", "-o", BINARY, "./cmd/tdc-server"], join(ROOT, "server"));
+  run("go", ["build", "-o", BINARY, "./cmd/baraza-server"], join(ROOT, "server"));
   // Empty, so the application calls the server it is served from.
   run("bun", ["run", "generate"], join(ROOT, "apps", "web"), { NUXT_PUBLIC_API_BASE: "" });
 }
@@ -165,15 +165,15 @@ async function startServer(
     stdio: ["ignore", "ignore", "inherit"],
     env: {
       ...process.env,
-      TDC_DATABASE_URL: `${POSTGRES}/${database}?sslmode=disable`,
-      TDC_SERVER_WEB_ROOT: join(ROOT, "apps", "web", ".output", "public"),
-      TDC_SERVER_ADDRESS: `127.0.0.1:${port}`,
-      TDC_SERVER_SECURE_COOKIES: "false",
+      BARAZA_DATABASE_URL: `${POSTGRES}/${database}?sslmode=disable`,
+      BARAZA_SERVER_WEB_ROOT: join(ROOT, "apps", "web", ".output", "public"),
+      BARAZA_SERVER_ADDRESS: `127.0.0.1:${port}`,
+      BARAZA_SERVER_SECURE_COOKIES: "false",
       // So people read as neema@community.localhost, which the pictures show
       // as neema@community.example, rather than neema@localhost.
-      TDC_SERVER_CANONICAL_ADDRESS: canonical,
-      TDC_LOG_LEVEL: "error",
-      TDC_TRANSLATION_LIBRETRANSLATE_URL: `http://127.0.0.1:${PORT + 1}`,
+      BARAZA_SERVER_CANONICAL_ADDRESS: canonical,
+      BARAZA_LOG_LEVEL: "error",
+      BARAZA_TRANSLATION_LIBRETRANSLATE_URL: `http://127.0.0.1:${PORT + 1}`,
     },
   });
   for (let attempt = 0; attempt < 100; attempt++) {
@@ -295,7 +295,7 @@ async function photograph({ seeded, elsewhere }: Sessions, home?: ChildProcess) 
       });
       if (username) {
         await context.addCookies([
-          { name: "tdc_session", value: people[username]!.token, url: base },
+          { name: "baraza_session", value: people[username]!.token, url: base },
         ]);
       }
       await context.addInitScript(disguise, DISGUISES);
@@ -354,7 +354,7 @@ async function photograph({ seeded, elsewhere }: Sessions, home?: ChildProcess) 
   return failed;
 }
 
-const SESSIONS = join(tmpdir(), "tdc-docs-screenshots-sessions.json");
+const SESSIONS = join(tmpdir(), "baraza-docs-screenshots-sessions.json");
 
 function report(failed: string[]) {
   if (!failed.length) return;

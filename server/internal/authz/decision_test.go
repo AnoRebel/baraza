@@ -4,7 +4,7 @@ import (
 	"testing"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/authz"
 )
 
 func channel() *uuid.UUID {

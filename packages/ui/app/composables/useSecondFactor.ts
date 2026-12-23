@@ -1,4 +1,4 @@
-import type { SecondFactorEnrolment, SecondFactorResult, SecondFactorStatus } from "@tdc/types";
+import type { SecondFactorEnrolment, SecondFactorResult, SecondFactorStatus } from "@baraza/types";
 
 /**
  * A second thing somebody must have, beyond the one they know.

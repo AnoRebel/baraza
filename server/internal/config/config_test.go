@@ -7,19 +7,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AnoRebel/tdc/server/internal/config"
+	"github.com/AnoRebel/baraza/server/internal/config"
 )
 
 func writeConfig(t *testing.T, contents string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "tdc.conf")
+	path := filepath.Join(t.TempDir(), "baraza.conf")
 	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
 	return path
 }
 
-const validDatabaseURL = "postgres://tdc:secret@localhost:5432/tdc"
+const validDatabaseURL = "postgres://baraza:secret@localhost:5432/baraza"
 
 func TestLoadAppliesDefaults(t *testing.T) {
 	cfg, err := config.Load(writeConfig(t, "database.url = "+validDatabaseURL))
@@ -72,7 +72,7 @@ func TestLoadReportsEveryProblem(t *testing.T) {
 // The database URL is required: a server that starts without one would fail on
 // its first request instead of at startup, where an operator is watching.
 func TestLoadRequiresDatabaseURL(t *testing.T) {
-	_, err := config.Load(writeConfig(t, "server.name = TDC"))
+	_, err := config.Load(writeConfig(t, "server.name = Baraza"))
 	if err == nil {
 		t.Fatal("Load accepted configuration with no database URL")
 	}
@@ -87,7 +87,7 @@ func TestEnvironmentOverridesFile(t *testing.T) {
 		"server.address = :9999",
 	}, "\n"))
 
-	t.Setenv("TDC_SERVER_ADDRESS", ":7777")
+	t.Setenv("BARAZA_SERVER_ADDRESS", ":7777")
 
 	cfg, err := config.Load(path)
 	if err != nil {
@@ -99,7 +99,7 @@ func TestEnvironmentOverridesFile(t *testing.T) {
 }
 
 func TestLoadWithoutFileUsesEnvironment(t *testing.T) {
-	t.Setenv("TDC_DATABASE_URL", validDatabaseURL)
+	t.Setenv("BARAZA_DATABASE_URL", validDatabaseURL)
 
 	cfg, err := config.Load("")
 	if err != nil {
@@ -130,7 +130,7 @@ func TestRedactRemovesDatabasePassword(t *testing.T) {
 	}
 	// The host and database name must survive, so an operator can still
 	// confirm what the server is pointed at.
-	if !strings.Contains(redacted, "localhost:5432") || !strings.Contains(redacted, "/tdc") {
+	if !strings.Contains(redacted, "localhost:5432") || !strings.Contains(redacted, "/baraza") {
 		t.Errorf("redacted value lost identifying detail: %q", redacted)
 	}
 }
@@ -140,7 +140,7 @@ func TestDescribeRedactsSecretsAndNamesSources(t *testing.T) {
 		"database.url = " + validDatabaseURL,
 		"server.name = From File",
 	}, "\n"))
-	t.Setenv("TDC_LOG_LEVEL", "debug")
+	t.Setenv("BARAZA_LOG_LEVEL", "debug")
 
 	cfg, err := config.Load(path)
 	if err != nil {
@@ -167,8 +167,8 @@ func TestDescribeRedactsSecretsAndNamesSources(t *testing.T) {
 }
 
 func TestWarningsFlagUnsafeSettings(t *testing.T) {
-	t.Setenv("TDC_DATABASE_URL", validDatabaseURL+"?sslmode=disable")
-	t.Setenv("TDC_SERVER_EXPOSE_INTERNAL_ERRORS", "true")
+	t.Setenv("BARAZA_DATABASE_URL", validDatabaseURL+"?sslmode=disable")
+	t.Setenv("BARAZA_SERVER_EXPOSE_INTERNAL_ERRORS", "true")
 
 	cfg, err := config.Load("")
 	if err != nil {

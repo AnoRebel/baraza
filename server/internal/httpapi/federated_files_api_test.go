@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/events"
-	"github.com/AnoRebel/tdc/server/internal/federation"
+	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/federation"
 )
 
 const thisServer = "https://this.example.org"
@@ -115,7 +115,7 @@ func (p *fakePeer) signed(t *testing.T, handler http.Handler, method, path strin
 	if payload != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	request.Header.Set("TDC-Origin-Server", p.address)
+	request.Header.Set("Baraza-Origin-Server", p.address)
 	if err := federation.Sign(request, body, p.keyring, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestAFileSentElsewhereIsCopiedOnFirstView(t *testing.T) {
 		t.Helper()
 		nonce, _ := events.NewNonce()
 		event := events.Event{
-			Room:      "shared@tdc.test",
+			Room:      "shared@baraza.test",
 			Sender:    "amina@" + peer.host(t),
 			Origin:    peer.host(t),
 			Type:      events.TypeMessageSent,

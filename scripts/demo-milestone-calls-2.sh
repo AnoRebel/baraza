@@ -3,7 +3,7 @@
 # Calls Milestone 2: ringing, and who may call whom, in real browsers.
 #
 # One server built from this checkout, serving the web client, with calls and
-# the directory turned on as docs/hosting.md says. The rest is docs/using-tdc.md,
+# the directory turned on as docs/hosting.md says. The rest is docs/using-baraza.md,
 # done in Chromium with a fake camera and microphone: somebody rings a
 # colleague from her profile; it rings on both her devices, beside what she
 # was doing rather than over it; answering on one stops the other; and a
@@ -14,9 +14,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT="${TDC_DEMO_PORT:-8511}"
-DATABASE_SERVER="${TDC_DEMO_DATABASE_SERVER:-postgres://tdc:tdc@127.0.0.1:55433}"
-DATABASE="tdc_ca_m2"
+PORT="${BARAZA_DEMO_PORT:-8511}"
+DATABASE_SERVER="${BARAZA_DEMO_DATABASE_SERVER:-postgres://baraza:baraza@127.0.0.1:55433}"
+DATABASE="baraza_ca_m2"
 PASSWORD="correct horse battery staple"
 WORK="$(mktemp -d)"
 SERVER=""
@@ -33,7 +33,7 @@ note() { printf '  %s\n' "$*"; }
 json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 
 say "Building the server and the web client from this checkout"
-(cd "$ROOT/server" && go build -o "$WORK/tdc-server" ./cmd/tdc-server)
+(cd "$ROOT/server" && go build -o "$WORK/baraza-server" ./cmd/baraza-server)
 if [[ -z "${SKIP_WEB_BUILD:-}" || ! -f "$ROOT/apps/web/.output/public/index.html" ]]; then
   # Same-origin: an empty API base.
   (cd "$ROOT/apps/web" && NUXT_PUBLIC_API_BASE="" bunx nuxt generate >"$WORK/generate.log" 2>&1) \
@@ -44,12 +44,12 @@ say "A server on a fresh database"
 psql "${DATABASE_SERVER}/postgres" -q -c "DROP DATABASE IF EXISTS ${DATABASE} WITH (FORCE);" >/dev/null
 psql "${DATABASE_SERVER}/postgres" -q -c "CREATE DATABASE ${DATABASE};" >/dev/null
 # Plain HTTP, so the session cookie must not be marked Secure.
-TDC_DATABASE_URL="${DATABASE_SERVER}/${DATABASE}?sslmode=disable" \
-TDC_SERVER_ADDRESS="localhost:${PORT}" \
-TDC_SERVER_CANONICAL_ADDRESS="http://localhost:${PORT}" \
-TDC_SERVER_SECURE_COOKIES=false \
-TDC_SERVER_WEB_ROOT="$ROOT/apps/web/.output/public" \
-  "$WORK/tdc-server" >"$WORK/server.log" 2>&1 &
+BARAZA_DATABASE_URL="${DATABASE_SERVER}/${DATABASE}?sslmode=disable" \
+BARAZA_SERVER_ADDRESS="localhost:${PORT}" \
+BARAZA_SERVER_CANONICAL_ADDRESS="http://localhost:${PORT}" \
+BARAZA_SERVER_SECURE_COOKIES=false \
+BARAZA_SERVER_WEB_ROOT="$ROOT/apps/web/.output/public" \
+  "$WORK/baraza-server" >"$WORK/server.log" 2>&1 &
 SERVER=$!
 for _ in $(seq 1 120); do
   curl -sf "http://localhost:${PORT}/api/health" >/dev/null 2>&1 && break
@@ -69,7 +69,7 @@ done
 note "on http://localhost:${PORT}"
 
 say "The milestone, in Chromium"
-if ! (cd "$ROOT/apps/web" && TDC_TEST_URL="http://localhost:${PORT}" \
+if ! (cd "$ROOT/apps/web" && BARAZA_TEST_URL="http://localhost:${PORT}" \
   bunx playwright test -c playwright.calls-a.config.ts milestones/calls-milestone-2.spec.ts --reporter=list); then
   tail -n 30 "$WORK/server.log" || true
   printf '\n\033[31mCalls Milestone 2 was not demonstrated\033[0m\n' >&2

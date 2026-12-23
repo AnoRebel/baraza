@@ -183,24 +183,24 @@ tasks:
       APP_NAME: '{{.APP_NAME}}'
       # The binary stays lowercase; this is what a person reads in their
       # applications menu, where every other entry is capitalised.
-      DISPLAY_NAME: 'TDC'
+      DISPLAY_NAME: 'Baraza'
       EXEC: '{{.APP_NAME}}'
       # The name the icon files are installed under, which is the application
       # id rather than the binary name — an entry naming an icon nothing is
       # installed as shows a blank square in the launcher.
-      ICON: 'net.anorebel.tdc'
+      ICON: 'net.anorebel.baraza'
       # What somebody who does not know the name would search for.
       GENERIC_NAME: 'Team chat'
-      COMMENT: 'Chat, project tracking, and a directory connecting developers with the people who need them.'
+      COMMENT: 'Chat, projects, a directory and calls for any community, on a server it runs itself. Each server is a baraza, and barazas connect.'
       # The template's default is 'wails', which is the tool this was built
       # with rather than anything somebody would type.
-      KEYWORDS: 'chat;messaging;team;community;tdc;'
+      KEYWORDS: 'chat;messaging;team;community;baraza;'
       # The application id the window carries, which the desktop matches
       # case-sensitively. It was org.wails.<Name> while the toolkit built the
       # id itself; beta.23 lets it be set, so this, the id in main.go and the
       # icons all say the same thing now. Worth confirming against a running
       # window (`hyprctl clients`, `xprop WM_CLASS`) rather than assumed.
-      WM_CLASS: 'net.anorebel.tdc'
+      WM_CLASS: 'net.anorebel.baraza'
       # What this is, to somebody searching their applications menu. The
       # template's default is Development, which is what the tool was built
       # with rather than what this is: people look for a chat application under

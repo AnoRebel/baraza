@@ -71,9 +71,9 @@ type LiveBridge struct {
 // Named here and matched in the desktop's live plugin; a mismatch is a live
 // connection that opens and is never heard from, so they are worth pinning.
 const (
-	LiveFrameEvent = "tdc:live:frame"
-	LiveOpenEvent  = "tdc:live:open"
-	LiveCloseEvent = "tdc:live:close"
+	LiveFrameEvent = "baraza:live:frame"
+	LiveOpenEvent  = "baraza:live:open"
+	LiveCloseEvent = "baraza:live:close"
 )
 
 /*

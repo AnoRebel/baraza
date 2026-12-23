@@ -1,6 +1,6 @@
 # Webhooks and applications
 
-How other systems take part in a TDC server without anybody holding a session:
+How other systems take part in a baraza without anybody holding a session:
 being told what happens in a channel, posting into one from outside, and acting
 as an application with permissions of its own.
 
@@ -31,7 +31,7 @@ curl -X POST http://localhost:8080/api/me/webhooks \
   -d '{
     "roomId": "'"$ROOM"'",
     "label": "Build notifications",
-    "url": "https://ci.example.test/hooks/tdc",
+    "url": "https://ci.example.test/hooks/baraza",
     "eventTypes": ["message.sent", "action.pressed"]
   }'
 ```
@@ -40,7 +40,7 @@ curl -X POST http://localhost:8080/api/me/webhooks \
 {
   "id": "0199f2a0-…",
   "label": "Build notifications",
-  "url": "https://ci.example.test/hooks/tdc",
+  "url": "https://ci.example.test/hooks/baraza",
   "roomId": "5a1c…",
   "eventTypes": ["message.sent", "action.pressed"],
   "payloadVersion": 1,
@@ -67,7 +67,7 @@ curl -X POST http://localhost:8080/api/me/webhooks \
     "scope": "project",
     "projectId": "'"$PROJECT"'",
     "label": "Tracker bridge",
-    "url": "https://tracker.example.test/hooks/tdc",
+    "url": "https://tracker.example.test/hooks/baraza",
     "eventTypes": ["issue.created", "issue.closed", "issue.commented"]
   }'
 
@@ -77,7 +77,7 @@ curl -X POST http://localhost:8080/api/me/webhooks \
   -d '{
     "scope": "server",
     "label": "Welcome bot",
-    "url": "https://welcome.example.test/hooks/tdc",
+    "url": "https://welcome.example.test/hooks/baraza",
     "eventTypes": ["account.created", "member.joined"]
   }'
 ```
@@ -127,7 +127,7 @@ this is **Settings → More → Integrations** in the web client.
 ### What arrives
 
 Each event is a `POST` of JSON, signed as described in
-[signed deliveries](integrating.md#signed-deliveries), with `TDC-Event` naming
+[signed deliveries](integrating.md#signed-deliveries), with `Baraza-Event` naming
 the event type:
 
 ```json
@@ -150,16 +150,16 @@ the event type:
 }
 ```
 
-| Field            | Meaning                                                                  |
-| ---------------- | ------------------------------------------------------------------------ |
-| `version`        | The payload version this subscription was made against                   |
-| `id`             | This delivery — the same as `TDC-Delivery`, and the same across retries  |
-| `occurredAt`     | When the event happened, RFC 3339 in UTC                                 |
-| `event`          | The event as the timeline gives it; `createdAt` is epoch milliseconds    |
-| `event.sequence` | The event's position in its room, which is how to recover order          |
-| `room`           | Where it happened; absent only for an event in no room                   |
-| `project`        | `{id, key}`, for an event in a project or one of its issues' discussions |
-| `issue`          | `{id, key}`, for a comment in an issue's discussion                      |
+| Field            | Meaning                                                                    |
+| ---------------- | -------------------------------------------------------------------------- |
+| `version`        | The payload version this subscription was made against                     |
+| `id`             | This delivery — the same as `Baraza-Delivery`, and the same across retries |
+| `occurredAt`     | When the event happened, RFC 3339 in UTC                                   |
+| `event`          | The event as the timeline gives it; `createdAt` is epoch milliseconds      |
+| `event.sequence` | The event's position in its room, which is how to recover order            |
+| `room`           | Where it happened; absent only for an event in no room                     |
+| `project`        | `{id, key}`, for an event in a project or one of its issues' discussions   |
+| `issue`          | `{id, key}`, for a comment in an issue's discussion                        |
 
 A `message.sent` that carries files describes them in `event.content.attachments`
 — `id`, `filename`, `contentType`, `size`, `sha256`, and `width`, `height` and
@@ -457,7 +457,7 @@ a webhook.
 ### What it can carry
 
 Measured by `TestDeliveryLoadLeavesChatUnaffected` (run on its own with
-`TDC_LOAD_TESTS=1`, since beside the rest of the suite it would measure the
+`BARAZA_LOAD_TESTS=1`, since beside the rest of the suite it would measure the
 machine's load instead) and `TestDeliveryPoolFitsItsMemoryTarget`. CI runs both
 in the job that reports the server's memory, on every pull request to a release
 branch: the first fails if a target is missed, the second is reported with its
@@ -520,13 +520,13 @@ curl -X POST "http://localhost:8080/api/rooms/$ROOM/incoming-webhooks" \
   "posted": 0,
   "refused": 0,
   "sender": "webhook-0199f3b0e1a2@chat.example.org",
-  "url": "https://chat.example.org/api/hooks/tdc_hook_…",
-  "token": "tdc_hook_…"
+  "url": "https://chat.example.org/api/hooks/baraza_hook_…",
+  "token": "baraza_hook_…"
 }
 ```
 
 **`url` is shown once.** It contains the credential, which is stored only as a
-hash; nobody can retrieve it afterwards. It starts `tdc_hook_` so a secret
+hash; nobody can retrieve it afterwards. It starts `baraza_hook_` so a secret
 scanner that finds one in a public repository knows what it has found.
 
 `GET` on the same path lists a channel's webhooks — how many posts each has
@@ -703,7 +703,7 @@ The answer is the application, now `approved`, with its first credential:
   "granted": ["channel.post"],
   "account": "app-deploy-bot-0199f4@chat.example.org",
   "channels": [{ "id": "5a1c…", "name": "deploys" }],
-  "credential": { "id": "0199f4c3-…", "label": "Deploy bot", "token": "tdc_…" }
+  "credential": { "id": "0199f4c3-…", "label": "Deploy bot", "token": "baraza_…" }
 }
 ```
 
@@ -767,7 +767,7 @@ as nobody speaking, and not reply. A bot that writes to somebody directly or
 names them in a channel is never answered by their automatic reply: nothing
 carrying a `via` is.
 
-![A channel holding a message from Build server marked Webhook, and one from Deploy bot marked Bot that asks whether to deploy, with Deploy, Not yet and See the changes buttons](images/using-tdc/program-messages.webp)
+![A channel holding a message from Build server marked Webhook, and one from Deploy bot marked Bot that asks whether to deploy, with Deploy, Not yet and See the changes buttons](images/using-baraza/program-messages.webp)
 
 **It is moderated as anybody is.** Its account is an ordinary account —
 `accountId` in `GET /api/admin/applications/{id}` — and every moderation action

@@ -1,4 +1,4 @@
-import type { DirectTransferSignal } from "@tdc/types";
+import type { DirectTransferSignal } from "@baraza/types";
 
 /**
  * Sending a file straight between two devices, over a WebRTC data channel.

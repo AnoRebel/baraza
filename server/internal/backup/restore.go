@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/AnoRebel/tdc/server/internal/storage"
+	"github.com/AnoRebel/baraza/server/internal/storage"
 )
 
 // Mode is how a restore treats what is already there.
@@ -279,7 +279,7 @@ func Restore(ctx context.Context, pool *pgxpool.Pool, store storage.Store, in io
 // checkRestore refuses a restore that cannot be done as asked.
 func checkRestore(manifest Manifest, opts RestoreOptions, schemaVersion uint) error {
 	if manifest.SchemaVersion != schemaVersion {
-		return fmt.Errorf("%w: this archive was made at schema version %d by TDC %s, and this server is at "+
+		return fmt.Errorf("%w: this archive was made at schema version %d by Baraza %s, and this server is at "+
 			"schema version %d; restore it with the release that made it, then upgrade",
 			ErrInvalid, manifest.SchemaVersion, manifest.ServerVersion, schemaVersion)
 	}

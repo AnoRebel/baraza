@@ -70,7 +70,7 @@ func appBundle(exe string) (string, bool) {
 // removing a file there. Permission bits alone miss ACLs, read-only mounts
 // and sandboxing.
 func writable(dir string) bool {
-	f, err := os.CreateTemp(dir, ".tdc-write-probe-*")
+	f, err := os.CreateTemp(dir, ".baraza-write-probe-*")
 	if err != nil {
 		return false
 	}

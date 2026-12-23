@@ -41,7 +41,7 @@ func (e Export) Write(w io.Writer) error {
 	out := &icsWriter{w: w}
 	out.line("BEGIN:VCALENDAR")
 	out.line("VERSION:2.0")
-	out.line("PRODID:-//TDC//Events//EN")
+	out.line("PRODID:-//Baraza//Events//EN")
 	out.line("CALSCALE:GREGORIAN")
 	out.line("METHOD:PUBLISH")
 	if e.Name != "" {

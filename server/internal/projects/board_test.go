@@ -10,8 +10,8 @@ import (
 	"testing"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/projects"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/projects"
 )
 
 /*
@@ -125,7 +125,7 @@ func TestTheBoardStaysWithinItsBudgetAtAnySize(t *testing.T) {
 	if _, err := f.pool.Exec(context.Background(), `
 		WITH made AS (
 			INSERT INTO rooms (id, name, kind, visibility, home_server)
-			SELECT gen_random_uuid(), 'bulk', 'issue-discussion', 'private', 'tdc.test'
+			SELECT gen_random_uuid(), 'bulk', 'issue-discussion', 'private', 'baraza.test'
 			FROM generate_series(1, 600)
 			RETURNING id
 		), numbered AS (

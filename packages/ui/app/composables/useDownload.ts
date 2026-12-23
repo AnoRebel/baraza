@@ -14,7 +14,7 @@
  */
 export type Download = (path: string, filename: string) => Promise<void>;
 
-export const downloadKey = Symbol("tdc.download") as InjectionKey<Download>;
+export const downloadKey = Symbol("baraza.download") as InjectionKey<Download>;
 
 /**
  * How to save a server file, from whichever application is running.
@@ -26,7 +26,7 @@ export function useDownload(): Download {
   const provided = inject(downloadKey, null);
   if (!provided) {
     throw new Error(
-      "No download has been provided. An application extending @tdc/ui must " +
+      "No download has been provided. An application extending @baraza/ui must " +
         "provide one under downloadKey — see the web client's media plugin.",
     );
   }

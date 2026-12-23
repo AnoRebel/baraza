@@ -1,4 +1,4 @@
-import type { Room, RoomMember } from "@tdc/types";
+import type { Room, RoomMember } from "@baraza/types";
 
 /**
  * What the person may change about one channel.

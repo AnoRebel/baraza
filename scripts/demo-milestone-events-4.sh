@@ -19,7 +19,7 @@
 #
 # Usage: scripts/demo-milestone-events-4.sh   (SKIP_WEB_BUILD=1 to reuse a build)
 DEMO_NAME=m4
-DEMO_PORT="${TDC_DEMO_PORT:-8504}"
+DEMO_PORT="${BARAZA_DEMO_PORT:-8504}"
 source "$(dirname "${BASH_SOURCE[0]}")/demo-events-lib.sh"
 
 python3 -c 'import icalendar, dateutil' 2>/dev/null \
@@ -60,7 +60,7 @@ note "a weekly meetup from ${THURSDAY}, a talk on ${TALK_DAY}, and an event in #
 
 say "In the browser: james makes his calendar address, and it is fetched as an application would"
 FEED="$WORK/feed.ics"
-browser events-milestone-4 TDC_FEED_OUT="$FEED"
+browser events-milestone-4 BARAZA_FEED_OUT="$FEED"
 
 say "A second implementation reads the feed and puts each event at its local time"
 python3 -I - "$FEED" "$THURSDAY" "$TALK_DAY" <<'PY'

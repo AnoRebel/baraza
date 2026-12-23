@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
 /*

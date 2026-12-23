@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { ApiToken, IssuedApiToken } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { ApiToken, IssuedApiToken } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { useForm } from "@tanstack/vue-form";
 import * as v from "valibot";
 import { Check, Copy, KeyRound, Plus, Trash2 } from "lucide-vue-next";

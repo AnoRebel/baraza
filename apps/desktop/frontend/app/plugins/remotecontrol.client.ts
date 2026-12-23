@@ -12,7 +12,7 @@ import * as RemoteControl from "#bindings/remotecontrol";
  * else in the call. Go keeps the rules; this only carries the calls across.
  */
 export default defineNuxtPlugin({
-  name: "tdc:remote-control",
+  name: "baraza:remote-control",
   setup(nuxtApp) {
     nuxtApp.vueApp.provide(remoteControlKey, {
       capability: () => RemoteControl.Service.Capability(),
@@ -22,7 +22,7 @@ export default defineNuxtPlugin({
       revoke: () => RemoteControl.Service.Revoke(),
       apply: (controller, input) => RemoteControl.Service.Apply(controller, input),
       onChange(listener) {
-        return Events.On("tdc:remote-control", (event: { data: ControlState }) =>
+        return Events.On("baraza:remote-control", (event: { data: ControlState }) =>
           listener(event.data),
         );
       },

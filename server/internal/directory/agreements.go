@@ -14,7 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
 /*
@@ -42,7 +42,7 @@ const Disclosure = "This is a record of what the two parties agreed, kept by thi
 	"this server."
 
 // AgreementExportFormat names the shape of an exported agreement.
-const AgreementExportFormat = "tdc.directory.agreement/1"
+const AgreementExportFormat = "baraza.directory.agreement/1"
 
 var (
 	// ErrNotLatest reports a response to a version that has been superseded.

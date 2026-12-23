@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError, type SavedView, type ViewFilter } from "@tdc/types";
+import { isApiError, type SavedView, type ViewFilter } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import SaveView from "#layers/ui/app/components/projects/SaveView.vue";
 import ViewList from "#layers/ui/app/components/projects/ViewList.vue";

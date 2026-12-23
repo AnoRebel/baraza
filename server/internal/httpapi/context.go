@@ -6,9 +6,9 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/apitokens"
-	"github.com/AnoRebel/tdc/server/internal/authz"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/apitokens"
+	"github.com/AnoRebel/baraza/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
 // Keys under which per-request values are stored on the Echo context.
@@ -16,12 +16,12 @@ import (
 // Unexported so that only this package can set them: a handler must not be
 // able to fabricate an identity by writing to the context itself.
 const (
-	contextKeyUser        = "tdc.user"
-	contextKeySession     = "tdc.session"
-	contextKeyPermissions = "tdc.permissions"
+	contextKeyUser        = "baraza.user"
+	contextKeySession     = "baraza.session"
+	contextKeyPermissions = "baraza.permissions"
 	// contextKeyAPIToken marks a request made by a program rather than a
 	// person, and names which token. Absent for a session.
-	contextKeyAPIToken = "tdc.apiToken"
+	contextKeyAPIToken = "baraza.apiToken"
 )
 
 /*

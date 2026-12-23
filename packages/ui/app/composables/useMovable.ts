@@ -16,7 +16,7 @@ export function useMovable(
   name: string,
   defaultCorner: string,
 ) {
-  const placed = useLocalStorage<{ x: number; y: number } | null>(`tdc.${name}.position`, null, {
+  const placed = useLocalStorage<{ x: number; y: number } | null>(`baraza.${name}.position`, null, {
     serializer: {
       read: (raw) => (raw ? JSON.parse(raw) : null),
       write: (value) => JSON.stringify(value),

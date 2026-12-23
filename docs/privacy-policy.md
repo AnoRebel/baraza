@@ -4,7 +4,7 @@
 
 ## A note to the operator
 
-This is a template, not a finished policy. TDC is self-hosted: there is no
+This is a template, not a finished policy. Baraza is self-hosted: there is no
 central service and no company behind it. Whoever runs a server decides what it
 does, holds its database, and is the data controller for everyone on it. That is
 you, and this document is yours to adapt.
@@ -29,7 +29,7 @@ written to be accurate about what the software actually does, so that a lawyer
 you consult — or a member who asks — is reading something true.
 
 The technical claims in this document were written against the source. If you
-have modified your copy of TDC, check that they are still true of yours.
+have modified your copy of Baraza, check that they are still true of yours.
 
 ---
 
@@ -44,13 +44,13 @@ have modified your copy of TDC, check that they are still true of yours.
 it. The data lives on `[WHERE — a machine in a named country, a named hosting
 provider and region]`.
 
-TDC is open-source software. The people who wrote it do not run this server, do
+Baraza is open-source software. The people who wrote it do not run this server, do
 not have access to it, and receive nothing from it. Questions about your data on
 this server go to the operator above and nowhere else.
 
 ## What the software collects
 
-This section describes what TDC stores by design. It is written from the
+This section describes what Baraza stores by design. It is written from the
 database schema, so it is a complete account of the personal data the software
 itself keeps.
 
@@ -238,7 +238,7 @@ with it. The directory is not shared with other servers.
 
 ## What the software does not collect
 
-**There is no analytics and no telemetry.** TDC contains no analytics library,
+**There is no analytics and no telemetry.** Baraza contains no analytics library,
 no crash reporter, no usage counter, and no code that reports anything to its
 authors or to anyone else. No part of the software calls home. This was checked
 against the source, not assumed.
@@ -343,7 +343,7 @@ machine or elsewhere. If elsewhere, files leave this server.]`
 are sent to a separate process for preview generation. `[Say whether that
 process runs on the same machine.]`
 
-Nothing on this list is required for TDC to work. A server with all of it
+Nothing on this list is required for Baraza to work. A server with all of it
 switched off makes no outbound request on your behalf at all.
 
 ## How long things are kept

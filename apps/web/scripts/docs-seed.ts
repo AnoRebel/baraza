@@ -37,7 +37,7 @@ export interface Seeded {
 /*
  * Neema runs the server and is who most screenshots are taken as. Amani and
  * Baraka are the developer and the client of the directory's walk-through in
- * using-tdc.md, so the pictures match the story the guide tells.
+ * using-baraza.md, so the pictures match the story the guide tells.
  */
 const PEOPLE: [string, string][] = [
   ["neema", "Neema Mushi"],
@@ -1190,7 +1190,7 @@ async function seedDirectory(api: Api): Promise<string> {
   }
   await api("amani", "POST", "/api/directory/me/companies/kilele-labs/accept");
 
-  // The walk-through in using-tdc.md: Baraka asks, Amani takes it up.
+  // The walk-through in using-baraza.md: Baraka asks, Amani takes it up.
   const enquiry = await api<{ id: string }>(
     "baraka",
     "POST",

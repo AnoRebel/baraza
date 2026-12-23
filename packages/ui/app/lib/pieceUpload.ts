@@ -1,5 +1,5 @@
-import type { ApiClient, Attachment } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { ApiClient, Attachment } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 
 import type { UploadTransfer } from "#layers/ui/app/composables/useUploadTransfer";
 

@@ -8,7 +8,7 @@ import type {
   EventInput,
   EventInvite,
   ImportPlan,
-} from "@tdc/types";
+} from "@baraza/types";
 
 /**
  * Events, through whichever transport this client has.

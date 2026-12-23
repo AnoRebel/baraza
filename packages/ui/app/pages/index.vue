@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nameOf } from "#layers/ui/app/lib/names";
-import type { Room } from "@tdc/types";
+import type { Room } from "@baraza/types";
 import { Hash, MessagesSquare } from "lucide-vue-next";
 
 /**

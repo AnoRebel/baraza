@@ -25,7 +25,7 @@ import {
  * against a moment ago should not reappear while that is in flight.
  */
 function storageKey(who: string): string {
-  return `tdc.tours.${who}`;
+  return `baraza.tours.${who}`;
 }
 
 /**

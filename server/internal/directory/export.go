@@ -8,7 +8,7 @@ import (
 
 // ProfileExportFormat names the shape of an exported profile, so a reader can
 // tell which version of it they are holding. Documented in docs/directory.md.
-const ProfileExportFormat = "tdc.directory.profile/1"
+const ProfileExportFormat = "baraza.directory.profile/1"
 
 /*
 ProfileExport is somebody's own profile in a form they can take elsewhere.

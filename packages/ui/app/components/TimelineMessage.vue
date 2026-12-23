@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { MessageLifetime } from "@tdc/types";
+import type { MessageLifetime } from "@baraza/types";
 import {
   EyeOff,
   Languages,

@@ -55,7 +55,7 @@ export interface RemoteControlHost {
   onChange(listener: (state: ControlState) => void): () => void;
 }
 
-export const remoteControlKey = Symbol("tdc.remoteControl") as InjectionKey<RemoteControlHost>;
+export const remoteControlKey = Symbol("baraza.remoteControl") as InjectionKey<RemoteControlHost>;
 
 /** The way in, or null where there is none — every browser. */
 export function useRemoteControlHost(): RemoteControlHost | null {

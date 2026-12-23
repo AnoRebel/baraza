@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nameOf } from "#layers/ui/app/lib/names";
-import type { Session } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { Session } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import {
   ArrowLeft,
   Bell,

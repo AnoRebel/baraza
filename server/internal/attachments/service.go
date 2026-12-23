@@ -18,9 +18,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/db"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/storage"
+	"github.com/AnoRebel/baraza/server/internal/db"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/storage"
 )
 
 // ErrNotFound is returned when no attachment has the given identifier.
@@ -309,7 +309,7 @@ func (s *Service) ingest(
 // costs disk rather than the server's working set, and many concurrent uploads
 // cannot exhaust memory between them.
 func (s *Service) spool(body io.Reader) (*os.File, int64, error) {
-	file, err := os.CreateTemp(s.spoolDir, "tdc-upload-*")
+	file, err := os.CreateTemp(s.spoolDir, "baraza-upload-*")
 	if err != nil {
 		return nil, 0, fmt.Errorf("attachments: creating a temporary file: %w", err)
 	}

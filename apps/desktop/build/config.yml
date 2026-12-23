@@ -8,16 +8,16 @@ version: '3'
 
 # This information is used to generate the build assets.
 info:
-  companyName: "Tanzania Developers Community"
-  productName: "TDC"
-  productIdentifier: "net.anorebel.tdc"
-  description: "Chat, project tracking, and a directory connecting developers with the people who need them."
+  companyName: "Baraza"
+  productName: "Baraza"
+  productIdentifier: "net.anorebel.baraza"
+  description: "Chat, projects, a directory and calls for any community, on a server it runs itself. Each server is a baraza, and barazas connect."
   copyright: "(c) 2026 Ano Rebel and contributors"
   comments: "Self-hosted, by the community, for the community."
   # Written by scripts/sync-version.ts from the VERSION file at the root.
   # Nothing here should be edited by hand: two places claiming a version is
   # one place being wrong, and this is the one people read on an About screen.
-  version: "0.1.0"
+  version: "0.2.0"
   # cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)
   #                               # Should match the name of your .icon file without the extension
   #                               # If not set and Assets.car exists, defaults to "appicon"

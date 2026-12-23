@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError, type Cycle, type Issue, type Project } from "@tdc/types";
+import { isApiError, type Cycle, type Issue, type Project } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { fully, onCalendarDay } from "#layers/ui/app/lib/dates";
 

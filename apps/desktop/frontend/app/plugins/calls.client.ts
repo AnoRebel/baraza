@@ -7,7 +7,7 @@ import * as Shell from "#bindings/shell";
  * offering a call that would fail.
  */
 export default defineNuxtPlugin({
-  name: "tdc:calls",
+  name: "baraza:calls",
   setup(nuxtApp) {
     nuxtApp.vueApp.provide(callSupportKey, () => Shell.CallSupport.Missing());
   },

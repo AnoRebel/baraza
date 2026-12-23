@@ -128,9 +128,9 @@ jobs:
       postgres:
         image: postgres:18
         env:
-          POSTGRES_USER: tdc
-          POSTGRES_PASSWORD: tdc
-          POSTGRES_DB: tdc
+          POSTGRES_USER: baraza
+          POSTGRES_PASSWORD: baraza
+          POSTGRES_DB: baraza
         options: >-
           --health-cmd pg_isready
           --health-interval 10s
@@ -187,16 +187,16 @@ jobs:
 
       - name: Serve the application
         env:
-          TDC_DATABASE_URL: postgres://tdc:tdc@127.0.0.1:5432/tdc?sslmode=disable
-          TDC_SERVER_WEB_ROOT: ${{ github.workspace }}/apps/web/.output/public
-          TDC_SERVER_ADDRESS: 127.0.0.1:8099
+          BARAZA_DATABASE_URL: postgres://baraza:baraza@127.0.0.1:5432/baraza?sslmode=disable
+          BARAZA_SERVER_WEB_ROOT: ${{ github.workspace }}/apps/web/.output/public
+          BARAZA_SERVER_ADDRESS: 127.0.0.1:8099
           # Plain HTTP: a Secure session cookie is never sent back over it.
           # Chromium makes an exception for a loopback address; WebKit does
           # not, and signs nobody in.
-          TDC_SERVER_SECURE_COOKIES: "false"
+          BARAZA_SERVER_SECURE_COOKIES: "false"
         run: |
-          go build -o /tmp/tdc-server ./cmd/tdc-server
-          /tmp/tdc-server &
+          go build -o /tmp/baraza-server ./cmd/baraza-server
+          /tmp/baraza-server &
           for _ in $(seq 1 30); do
             curl -sf http://127.0.0.1:8099/api/server >/dev/null && break
             sleep 1
@@ -222,16 +222,16 @@ jobs:
       # afresh, as the directory's journeys below do.
       - name: Check
         env:
-          TDC_DATABASE_URL: postgres://tdc:tdc@127.0.0.1:5432/tdc?sslmode=disable
-          TDC_SERVER_WEB_ROOT: ${{ github.workspace }}/apps/web/.output/public
-          TDC_SERVER_ADDRESS: 127.0.0.1:8099
-          TDC_SERVER_SECURE_COOKIES: "false"
+          BARAZA_DATABASE_URL: postgres://baraza:baraza@127.0.0.1:5432/baraza?sslmode=disable
+          BARAZA_SERVER_WEB_ROOT: ${{ github.workspace }}/apps/web/.output/public
+          BARAZA_SERVER_ADDRESS: 127.0.0.1:8099
+          BARAZA_SERVER_SECURE_COOKIES: "false"
         run: |
           status=0
           bunx playwright test --project=setup --project=chromium --project=firefox --project=webkit --project=calls-chromium --project=calls-firefox --project=calls-webkit || status=1
-          pkill -f /tmp/tdc-server || true
+          pkill -f /tmp/baraza-server || true
           sleep 1
-          /tmp/tdc-server >/tmp/tdc-server.log 2>&1 &
+          /tmp/baraza-server >/tmp/baraza-server.log 2>&1 &
           for _ in $(seq 1 30); do
             curl -sf http://127.0.0.1:8099/api/server >/dev/null && break
             sleep 1
@@ -249,19 +249,19 @@ jobs:
       # themselves, so nothing above depends on it.
       - name: Check the directory
         env:
-          TDC_DATABASE_URL: postgres://tdc:tdc@127.0.0.1:5432/tdc?sslmode=disable
-          TDC_SERVER_WEB_ROOT: ${{ github.workspace }}/apps/web/.output/public
-          TDC_SERVER_ADDRESS: 127.0.0.1:8099
+          BARAZA_DATABASE_URL: postgres://baraza:baraza@127.0.0.1:5432/baraza?sslmode=disable
+          BARAZA_SERVER_WEB_ROOT: ${{ github.workspace }}/apps/web/.output/public
+          BARAZA_SERVER_ADDRESS: 127.0.0.1:8099
           # Plain HTTP: a Secure session cookie is never sent back over it.
           # Chromium makes an exception for a loopback address; WebKit does
           # not, and signs nobody in.
-          TDC_SERVER_SECURE_COOKIES: "false"
-          TDC_DIRECTORY_RUN: ci${{ github.run_id }}${{ github.run_attempt }}
+          BARAZA_SERVER_SECURE_COOKIES: "false"
+          BARAZA_DIRECTORY_RUN: ci${{ github.run_id }}${{ github.run_attempt }}
         run: |
           for project in directory directory-webkit directory-firefox; do
-            pkill -f /tmp/tdc-server || true
+            pkill -f /tmp/baraza-server || true
             sleep 1
-            /tmp/tdc-server >/tmp/tdc-server.log 2>&1 &
+            /tmp/baraza-server >/tmp/baraza-server.log 2>&1 &
             for i in $(seq 1 30); do
               curl -sf http://127.0.0.1:8099/api/server >/dev/null && break
               sleep 1
@@ -278,9 +278,9 @@ jobs:
         env:
           ENGINES: chromium firefox webkit
           SKIP_WEB_BUILD: "1"
-          TDC_DEMO_DATABASE_SERVER: postgres://tdc:tdc@127.0.0.1:5432
+          BARAZA_DEMO_DATABASE_SERVER: postgres://baraza:baraza@127.0.0.1:5432
         run: |
-          pkill -f /tmp/tdc-server || true
+          pkill -f /tmp/baraza-server || true
           scripts/demo-milestone-project-federation-5.sh
 
       - name: Keep what a failure produced
@@ -302,18 +302,18 @@ jobs:
       postgres:
         image: postgres:18
         env:
-          POSTGRES_USER: tdc
-          POSTGRES_PASSWORD: tdc
-          POSTGRES_DB: tdc
+          POSTGRES_USER: baraza
+          POSTGRES_PASSWORD: baraza
+          POSTGRES_DB: baraza
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U tdc"
+          --health-cmd "pg_isready -U baraza"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
 
     env:
-      TDC_TEST_DATABASE_URL: postgres://tdc:tdc@127.0.0.1:5432/tdc?sslmode=disable
+      BARAZA_TEST_DATABASE_URL: postgres://baraza:baraza@127.0.0.1:5432/baraza?sslmode=disable
 
     steps:
       - uses: actions/checkout@v7
@@ -492,12 +492,12 @@ jobs:
       postgres:
         image: postgres:18
         env:
-          POSTGRES_USER: tdc
-          POSTGRES_PASSWORD: tdc
-          POSTGRES_DB: tdc
+          POSTGRES_USER: baraza
+          POSTGRES_PASSWORD: baraza
+          POSTGRES_DB: baraza
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U tdc"
+          --health-cmd "pg_isready -U baraza"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -513,7 +513,7 @@ jobs:
       - name: Apply every migration from empty
         working-directory: server
         env:
-          TDC_TEST_DATABASE_URL: postgres://tdc:tdc@127.0.0.1:5432/tdc?sslmode=disable
+          BARAZA_TEST_DATABASE_URL: postgres://baraza:baraza@127.0.0.1:5432/baraza?sslmode=disable
         run: |
           # A migration that only works against the schema its author happened
           # to have is the classic way an upgrade breaks for everyone else. The
@@ -555,7 +555,7 @@ jobs:
           build() {
             go build -trimpath \
               -ldflags="-s -w -buildid=" \
-              -o "$1" ./cmd/tdc-server
+              -o "$1" ./cmd/baraza-server
           }
 
           build /tmp/first
@@ -611,12 +611,12 @@ jobs:
         run: |
           mkdir -p frontend/dist
           [ -e frontend/dist/index.html ] || echo '<!doctype html>' > frontend/dist/index.html
-          go build -tags "production,gtk3" -o /tmp/tdc-gtk3 .
+          go build -tags "production,gtk3" -o /tmp/baraza-gtk3 .
 
           # Every versioned glibc symbol the binary imports. The highest is the
           # floor: a system with an older glibc cannot supply it, and the binary
           # fails to start rather than degrading.
-          floor=$(objdump -T /tmp/tdc-gtk3 \
+          floor=$(objdump -T /tmp/baraza-gtk3 \
             | grep -o "GLIBC_[0-9.]*" \
             | sed "s/GLIBC_//" \
             | sort -V -u \
@@ -641,9 +641,9 @@ jobs:
           # And it is genuinely the legacy toolkit, not a default build wearing
           # the name. A GTK4 binary here would pass the check above on a runner
           # whose glibc happened to be old enough.
-          if ! ldd /tmp/tdc-gtk3 | grep -q "libgtk-3.so.0"; then
+          if ! ldd /tmp/baraza-gtk3 | grep -q "libgtk-3.so.0"; then
             echo "This build does not link GTK3, so the tag did not reach the compiler."
-            ldd /tmp/tdc-gtk3 | grep -E "gtk|webkit" || true
+            ldd /tmp/baraza-gtk3 | grep -E "gtk|webkit" || true
             exit 1
           fi
 
@@ -701,12 +701,12 @@ jobs:
       postgres:
         image: postgres:18
         env:
-          POSTGRES_USER: tdc
-          POSTGRES_PASSWORD: tdc
-          POSTGRES_DB: tdc
+          POSTGRES_USER: baraza
+          POSTGRES_PASSWORD: baraza
+          POSTGRES_DB: baraza
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U tdc"
+          --health-cmd "pg_isready -U baraza"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -727,7 +727,7 @@ jobs:
         id: measure
         working-directory: server
         env:
-          TDC_TEST_DATABASE_URL: postgres://tdc:tdc@127.0.0.1:5432/tdc?sslmode=disable
+          BARAZA_TEST_DATABASE_URL: postgres://baraza:baraza@127.0.0.1:5432/baraza?sslmode=disable
         run: |
           go test ./internal/loadprofile/ -run TestServerFitsItsMemoryTarget -v 2>&1 | tee measurement.txt
           grep '^MEMORY_BYTES=' measurement.txt >> "$GITHUB_OUTPUT"
@@ -744,8 +744,8 @@ jobs:
       - name: Measure webhook delivery under load
         working-directory: server
         env:
-          TDC_TEST_DATABASE_URL: postgres://tdc:tdc@127.0.0.1:5432/tdc?sslmode=disable
-          TDC_LOAD_TESTS: "1"
+          BARAZA_TEST_DATABASE_URL: postgres://baraza:baraza@127.0.0.1:5432/baraza?sslmode=disable
+          BARAZA_LOAD_TESTS: "1"
         run: go test ./internal/httpapi/ -run TestDeliveryLoadLeavesChatUnaffected -v -count=1
 
       - name: Compare against the base
@@ -753,7 +753,7 @@ jobs:
         id: baseline
         working-directory: server
         env:
-          TDC_TEST_DATABASE_URL: postgres://tdc:tdc@127.0.0.1:5432/tdc?sslmode=disable
+          BARAZA_TEST_DATABASE_URL: postgres://baraza:baraza@127.0.0.1:5432/baraza?sslmode=disable
           BASE: ${{ github.event.pull_request.base.sha }}
         # The same measurement on the commit this branches from. A failure here
         # is not a failure of the change: an older commit may not have the test

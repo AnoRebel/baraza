@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ProposalVersion } from "@tdc/types";
+import type { ProposalVersion } from "@baraza/types";
 import { formatMoney } from "#layers/ui/app/lib/money";
 
 const { $t, $ts } = useI18n();
