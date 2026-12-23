@@ -13,7 +13,7 @@
 # Usage: scripts/demo-milestone-integrations-1.sh
 set -euo pipefail
 
-PORT="${TDC_DEMO_PORT:-8201}"
+PORT="${BARAZA_DEMO_PORT:-8201}"
 source "$(dirname "${BASH_SOURCE[0]}")/demo-integrations-common.sh"
 BASE="http://localhost:${PORT}"
 
@@ -23,7 +23,7 @@ WEB_ROOT="$ROOT/apps/web/.output/public" start_server m1 "$PORT"
 FOUNDER="$(setup_founder "$PORT")"
 
 say "In the browser: a menu and a field, answered, answered privately, and replaced"
-(cd "$ROOT/apps/web" && TDC_TEST_URL="$BASE" TDC_DEMO_INTEGRATIONS=1 \
+(cd "$ROOT/apps/web" && BARAZA_TEST_URL="$BASE" BARAZA_DEMO_INTEGRATIONS=1 \
   bunx playwright test --project=chromium tests/integrations-milestone-1.spec.ts --reporter=list) |
   tee "$WORK/browser.out" || fail "the browser half failed; see the output above"
 grep -qE "✓.*integrations-milestone-1\.spec\.ts" "$WORK/browser.out" ||

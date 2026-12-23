@@ -18,7 +18,7 @@ import { expect, test, type APIRequestContext, type Browser, type Page } from "@
  * limits per hour.
  */
 
-test.skip(!process.env.TDC_DEMO_INTEGRATIONS, "run by scripts/demo-milestone-integrations-1.sh");
+test.skip(!process.env.BARAZA_DEMO_INTEGRATIONS, "run by scripts/demo-milestone-integrations-1.sh");
 
 const password = "correct horse battery staple";
 

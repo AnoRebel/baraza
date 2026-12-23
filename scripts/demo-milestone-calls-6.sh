@@ -17,9 +17,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT="${TDC_DEMO_PORT:-8526}"
-DATABASE_SERVER="${TDC_DEMO_DATABASE_SERVER:-postgres://tdc:tdc@127.0.0.1:55433}"
-DATABASE="tdc_cb_calls6"
+PORT="${BARAZA_DEMO_PORT:-8526}"
+DATABASE_SERVER="${BARAZA_DEMO_DATABASE_SERVER:-postgres://baraza:baraza@127.0.0.1:55433}"
+DATABASE="baraza_cb_calls6"
 PASSWORD="correct horse battery staple"
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
@@ -36,13 +36,13 @@ if [[ "${1:-}" == "--inside" ]]; then
   bridge=$!
 
   cd "$WORK"
-  TDC_DATABASE_URL="${DATABASE_SERVER}/${DATABASE}?sslmode=disable" \
-  TDC_SERVER_ADDRESS="localhost:${PORT}" \
-  TDC_SERVER_CANONICAL_ADDRESS="http://localhost:${PORT}" \
-  TDC_SERVER_SECURE_COOKIES=false \
-  TDC_SERVER_WEB_ROOT="$WORK/web" \
-  TDC_STORAGE_DIRECTORY="$WORK/attachments" \
-    "$WORK/tdc-server" >"$WORK/server.log" 2>&1 &
+  BARAZA_DATABASE_URL="${DATABASE_SERVER}/${DATABASE}?sslmode=disable" \
+  BARAZA_SERVER_ADDRESS="localhost:${PORT}" \
+  BARAZA_SERVER_CANONICAL_ADDRESS="http://localhost:${PORT}" \
+  BARAZA_SERVER_SECURE_COOKIES=false \
+  BARAZA_SERVER_WEB_ROOT="$WORK/web" \
+  BARAZA_STORAGE_DIRECTORY="$WORK/attachments" \
+    "$WORK/baraza-server" >"$WORK/server.log" 2>&1 &
   server=$!
   trap 'kill $server $bridge 2>/dev/null || true' EXIT
   for _ in $(seq 1 120); do
@@ -64,7 +64,7 @@ if [[ "${1:-}" == "--inside" ]]; then
     -H 'Content-Type: application/json' -d '{"enabled": true}' >/dev/null
 
   cd "$ROOT/apps/web"
-  TDC_TEST_URL="http://localhost:${PORT}" \
+  BARAZA_TEST_URL="http://localhost:${PORT}" \
     bunx playwright test -c playwright.calls-b.config.ts --project=calls-6 --reporter=list \
     || { tail -n 20 "$WORK/server.log"; exit 1; }
   exit 0
@@ -79,15 +79,15 @@ cleanup() {
 trap cleanup EXIT
 
 say "Building the server and the web client from this checkout"
-(cd "$ROOT/server" && go build -o "$WORK/tdc-server" ./cmd/tdc-server)
+(cd "$ROOT/server" && go build -o "$WORK/baraza-server" ./cmd/baraza-server)
 if [[ -z "${SKIP_WEB_BUILD:-}" || ! -f "$ROOT/apps/web/.output/public/index.html" ]]; then
-  (cd "$ROOT/apps/web" && flock /tmp/tdc-web-build.lock env NUXT_PUBLIC_API_BASE="" bunx nuxt generate >"$WORK/generate.log" 2>&1) \
+  (cd "$ROOT/apps/web" && flock /tmp/baraza-web-build.lock env NUXT_PUBLIC_API_BASE="" bunx nuxt generate >"$WORK/generate.log" 2>&1) \
     || { tail -30 "$WORK/generate.log"; exit 1; }
 fi
 # A copy, taken while nobody is building: the checkout's build may be
 # regenerated while this runs, and a page holding the old one's chunk names
 # would break.
-flock /tmp/tdc-web-build.lock cp -r "$ROOT/apps/web/.output/public" "$WORK/web"
+flock /tmp/baraza-web-build.lock cp -r "$ROOT/apps/web/.output/public" "$WORK/web"
 
 psql "${DATABASE_SERVER}/postgres" -q -c "DROP DATABASE IF EXISTS ${DATABASE} WITH (FORCE);" >/dev/null
 psql "${DATABASE_SERVER}/postgres" -q -c "CREATE DATABASE ${DATABASE};" >/dev/null

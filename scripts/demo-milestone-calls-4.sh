@@ -4,7 +4,7 @@
 #
 # Two servers built from this checkout, each serving the web client. The
 # operator's part comes from docs/hosting.md: federation on, each trusting the
-# other, calls on, and calls across servers on. The rest is docs/using-tdc.md,
+# other, calls on, and calls across servers on. The rest is docs/using-baraza.md,
 # in Chromium with a fake camera and microphone: a person on A rings a person
 # on B by his address and he answers with his camera; with B's federated
 # calling off, with his own setting refusing other servers, and with A's
@@ -14,9 +14,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT_A="${TDC_DEMO_PORT_A:-8513}"
-PORT_B="${TDC_DEMO_PORT_B:-8514}"
-DATABASE_SERVER="${TDC_DEMO_DATABASE_SERVER:-postgres://tdc:tdc@127.0.0.1:55433}"
+PORT_A="${BARAZA_DEMO_PORT_A:-8513}"
+PORT_B="${BARAZA_DEMO_PORT_B:-8514}"
+DATABASE_SERVER="${BARAZA_DEMO_DATABASE_SERVER:-postgres://baraza:baraza@127.0.0.1:55433}"
 PASSWORD="correct horse battery staple"
 WORK="$(mktemp -d)"
 SERVER_PIDS=()
@@ -24,7 +24,7 @@ SERVER_PIDS=()
 cleanup() {
   for pid in "${SERVER_PIDS[@]}"; do kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; done
   for name in a b; do
-    psql "${DATABASE_SERVER}/postgres" -q -c "DROP DATABASE IF EXISTS tdc_ca_m4_${name} WITH (FORCE);" >/dev/null 2>&1 || true
+    psql "${DATABASE_SERVER}/postgres" -q -c "DROP DATABASE IF EXISTS baraza_ca_m4_${name} WITH (FORCE);" >/dev/null 2>&1 || true
   done
   if [[ -z "${KEEP_DEMO:-}" ]]; then rm -rf "$WORK"; else echo "kept: logs in $WORK"; fi
 }
@@ -35,7 +35,7 @@ note() { printf '  %s\n' "$*"; }
 json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 
 say "Building the server and the web client from this checkout"
-(cd "$ROOT/server" && go build -o "$WORK/tdc-server" ./cmd/tdc-server)
+(cd "$ROOT/server" && go build -o "$WORK/baraza-server" ./cmd/baraza-server)
 if [[ -z "${SKIP_WEB_BUILD:-}" || ! -f "$ROOT/apps/web/.output/public/index.html" ]]; then
   # Same-origin: an empty API base.
   (cd "$ROOT/apps/web" && NUXT_PUBLIC_API_BASE="" bunx nuxt generate >"$WORK/generate.log" 2>&1) \
@@ -44,16 +44,16 @@ fi
 
 # start_server NAME PORT — a fresh database, the server on it, a founder.
 start_server() {
-  local name="$1" port="$2" database="tdc_ca_m4_$1"
+  local name="$1" port="$2" database="baraza_ca_m4_$1"
   psql "${DATABASE_SERVER}/postgres" -q -c "DROP DATABASE IF EXISTS ${database} WITH (FORCE);" >/dev/null 2>&1
   psql "${DATABASE_SERVER}/postgres" -q -c "CREATE DATABASE ${database};" >/dev/null
   # Plain HTTP, so the session cookie must not be marked Secure.
-  TDC_DATABASE_URL="${DATABASE_SERVER}/${database}?sslmode=disable" \
-  TDC_SERVER_ADDRESS="localhost:${port}" \
-  TDC_SERVER_CANONICAL_ADDRESS="http://${name}.localhost:${port}" \
-  TDC_SERVER_SECURE_COOKIES=false \
-  TDC_SERVER_WEB_ROOT="$ROOT/apps/web/.output/public" \
-    "$WORK/tdc-server" >"$WORK/${name}.log" 2>&1 &
+  BARAZA_DATABASE_URL="${DATABASE_SERVER}/${database}?sslmode=disable" \
+  BARAZA_SERVER_ADDRESS="localhost:${port}" \
+  BARAZA_SERVER_CANONICAL_ADDRESS="http://${name}.localhost:${port}" \
+  BARAZA_SERVER_SECURE_COOKIES=false \
+  BARAZA_SERVER_WEB_ROOT="$ROOT/apps/web/.output/public" \
+    "$WORK/baraza-server" >"$WORK/${name}.log" 2>&1 &
   SERVER_PIDS+=($!)
   for _ in $(seq 1 120); do
     curl -sf "http://localhost:${port}/api/health" >/dev/null 2>&1 && break
@@ -91,8 +91,8 @@ note "A on http://localhost:${PORT_A} and B on http://localhost:${PORT_B}, trust
 
 say "The milestone, in Chromium, a browser on each server"
 if ! (cd "$ROOT/apps/web" && \
-  TDC_TEST_URL_A="http://localhost:${PORT_A}" TDC_TEST_URL_B="http://localhost:${PORT_B}" \
-  TDC_CANONICAL_A="http://a.localhost:${PORT_A}" TDC_CANONICAL_B="http://b.localhost:${PORT_B}" \
+  BARAZA_TEST_URL_A="http://localhost:${PORT_A}" BARAZA_TEST_URL_B="http://localhost:${PORT_B}" \
+  BARAZA_CANONICAL_A="http://a.localhost:${PORT_A}" BARAZA_CANONICAL_B="http://b.localhost:${PORT_B}" \
   bunx playwright test -c playwright.calls-a.config.ts milestones/calls-milestone-4.spec.ts --reporter=list); then
   grep -v '"msg":"request"' "$WORK/a.log" | tail -n 15 || true
   grep -v '"msg":"request"' "$WORK/b.log" | tail -n 15 || true

@@ -82,7 +82,7 @@ async function aPrivateChannel(baseURL: string) {
   /*
    * Created with a bearer token rather than the stored browser session.
    *
-   * tdc_session is a Secure cookie, so it is never sent over the plain HTTP
+   * baraza_session is a Secure cookie, so it is never sent over the plain HTTP
    * this suite runs against and an API request context built from the stored
    * state authenticates with nothing. A token is what a program outside the
    * browser would use anyway.

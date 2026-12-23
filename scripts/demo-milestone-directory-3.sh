@@ -10,11 +10,11 @@
 # verification means read on three screens.
 #
 # Usage: scripts/demo-milestone-directory-3.sh
-#        TDC_DEMO_SKIP_GENERATE=1 to reuse an existing web build.
+#        BARAZA_DEMO_SKIP_GENERATE=1 to reuse an existing web build.
 set -euo pipefail
 
 DEMO_NAME=m3
-DEMO_PORT="${TDC_DEMO_PORT:-8303}"
+DEMO_PORT="${BARAZA_DEMO_PORT:-8303}"
 # shellcheck source=scripts/demo-directory-common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/demo-directory-common.sh"
 

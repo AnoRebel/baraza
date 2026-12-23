@@ -118,7 +118,7 @@ test("a webhook is made, delivers, fails, retries and turns off, all visible", a
   await expect.poll(() => received.length, { timeout: 10_000 }).toBeGreaterThan(0);
   const first = received[0]!;
   const [, created, signature] = /t=(\d+),v1=([0-9a-f]+)/.exec(
-    String(first.headers["tdc-signature-hmac"]),
+    String(first.headers["baraza-signature-hmac"]),
   )!;
   expect(createHmac("sha256", secret).update(`${created}.${first.body}`).digest("hex")).toBe(
     signature,
@@ -184,7 +184,7 @@ test("an incoming webhook posts as itself, and stops when revoked", async ({ pag
   const notice = section.getByRole("status").filter({ hasText: "not shown again" });
   await expect(notice).toBeVisible();
   const address = (await notice.locator("code").textContent())?.trim() ?? "";
-  expect(address).toContain("/api/hooks/tdc_hook_");
+  expect(address).toContain("/api/hooks/baraza_hook_");
   const path = new URL(address, page.url()).pathname;
 
   await section.getByRole("button", { name: "Done" }).click();

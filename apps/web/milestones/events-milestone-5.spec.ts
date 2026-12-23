@@ -14,7 +14,7 @@ import { choose, signIn } from "./helpers";
  * exports one: its own VTIMEZONEs, a weekly study group in Dar es Salaam with a
  * week skipped, a call in London time, and an all-day event. The community
  * calendar is fixtures/community-calendar.ics, served by the script from a
- * plain HTTP server on this machine (TDC_COMMUNITY_DIR) — which the server
+ * plain HTTP server on this machine (BARAZA_COMMUNITY_DIR) — which the server
  * fetches only because the script turned integrations.allow_private_addresses
  * on, as the hosting guide says a test setup must.
  *
@@ -86,7 +86,7 @@ test("a Google Calendar export imports at the right times; a followed calendar r
     await dialog.getByRole("button", { name: "Close" }).first().click();
   });
 
-  const community = process.env.TDC_COMMUNITY_URL!;
+  const community = process.env.BARAZA_COMMUNITY_URL!;
   await test.step("amina follows the Nairobi Gophers' calendar", async () => {
     await amina.getByRole("button", { name: "Followed calendars" }).click();
     const dialog = amina.getByRole("dialog", { name: "Followed calendars" });
@@ -101,7 +101,7 @@ test("a Google Calendar export imports at the right times; a followed calendar r
   });
 
   await test.step("the community adds an event; after a refresh it is here", async () => {
-    const served = join(process.env.TDC_COMMUNITY_DIR!, "community.ics");
+    const served = join(process.env.BARAZA_COMMUNITY_DIR!, "community.ics");
     copyFileSync(join(FIXTURES, "community-calendar-updated.ics"), served);
     // Its modification time moved on, as a publisher's would: the server asks
     // with If-Modified-Since, and a file changed within the same second would

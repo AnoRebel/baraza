@@ -14,7 +14,7 @@
 #
 # Usage: scripts/demo-milestone-events-3.sh   (SKIP_WEB_BUILD=1 to reuse a build)
 DEMO_NAME=m3
-DEMO_PORT="${TDC_DEMO_PORT:-8503}"
+DEMO_PORT="${BARAZA_DEMO_PORT:-8503}"
 source "$(dirname "${BASH_SOURCE[0]}")/demo-events-lib.sh"
 
 build
@@ -45,7 +45,7 @@ EVENT="$(api "$(token_of neema)" POST /api/events "{
 note "the talk is ${BASE}/events/${EVENT}, starting ${STARTS}"
 
 say "In the browser: the host starts the call, attendees join, a guest comes in by link"
-browser events-milestone-3 TDC_EVENT_ID="$EVENT"
+browser events-milestone-3 BARAZA_EVENT_ID="$EVENT"
 
 say "From outside the browser: the call was the talk's own"
 CALLS="$(psql "${DATABASE_SERVER}/${DATABASE}" -tAq -c "SELECT count(*) || ':' || bool_and(ended_at IS NOT NULL) || ':' || bool_and(started_by = '$(id_of neema)') FROM calls WHERE room_id = '${EVENT}'")"

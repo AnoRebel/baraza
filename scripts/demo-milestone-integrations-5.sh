@@ -13,7 +13,7 @@
 # Usage: scripts/demo-milestone-integrations-5.sh
 set -euo pipefail
 
-PORT="${TDC_DEMO_PORT:-8209}"
+PORT="${BARAZA_DEMO_PORT:-8209}"
 source "$(dirname "${BASH_SOURCE[0]}")/demo-integrations-common.sh"
 GUIDE="$ROOT/docs/webhooks-and-apps.md"
 

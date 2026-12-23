@@ -12,8 +12,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT_A="${TDC_DEMO_PORT_A:-8431}"
-PORT_B="${TDC_DEMO_PORT_B:-8432}"
+PORT_A="${BARAZA_DEMO_PORT_A:-8431}"
+PORT_B="${BARAZA_DEMO_PORT_B:-8432}"
 PASSWORD="correct horse battery staple"
 WORK="$(mktemp -d)"
 
@@ -21,8 +21,8 @@ cleanup() {
   for pid in ${SERVER_PIDS:-}; do kill "$pid" 2>/dev/null || true; done
   if [[ -z "${KEEP_DEMO:-}" ]]; then
     for name in a b; do
-      docker exec tdc-database-1 psql -U tdc -d postgres -q \
-        -c "DROP DATABASE IF EXISTS tdc_pf4_${name} WITH (FORCE);" >/dev/null 2>&1 || true
+      docker exec baraza-database-1 psql -U baraza -d postgres -q \
+        -c "DROP DATABASE IF EXISTS baraza_pf4_${name} WITH (FORCE);" >/dev/null 2>&1 || true
     done
     rm -rf "$WORK"
   else
@@ -57,19 +57,19 @@ eventually() {
 }
 
 say "Building the server"
-(cd "$ROOT/server" && go build -o "$WORK/tdc-server" ./cmd/tdc-server)
+(cd "$ROOT/server" && go build -o "$WORK/baraza-server" ./cmd/baraza-server)
 
 start_server() {
   local name="$1" port="$2"
-  local database="tdc_pf4_${name}"
-  docker exec tdc-database-1 psql -U tdc -d postgres -q \
+  local database="baraza_pf4_${name}"
+  docker exec baraza-database-1 psql -U baraza -d postgres -q \
     -c "DROP DATABASE IF EXISTS ${database} WITH (FORCE);" >/dev/null
-  docker exec tdc-database-1 psql -U tdc -d postgres -q -c "CREATE DATABASE ${database};" >/dev/null
-  TDC_DATABASE_URL="postgres://tdc:tdc@127.0.0.1:55433/${database}?sslmode=disable" \
-  TDC_SERVER_ADDRESS="localhost:${port}" \
-  TDC_SERVER_CANONICAL_ADDRESS="http://${name}.localhost:${port}" \
-  TDC_SERVER_SECURE_COOKIES=false \
-    "$WORK/tdc-server" >"$WORK/${name}.log" 2>&1 &
+  docker exec baraza-database-1 psql -U baraza -d postgres -q -c "CREATE DATABASE ${database};" >/dev/null
+  BARAZA_DATABASE_URL="postgres://baraza:baraza@127.0.0.1:55433/${database}?sslmode=disable" \
+  BARAZA_SERVER_ADDRESS="localhost:${port}" \
+  BARAZA_SERVER_CANONICAL_ADDRESS="http://${name}.localhost:${port}" \
+  BARAZA_SERVER_SECURE_COOKIES=false \
+    "$WORK/baraza-server" >"$WORK/${name}.log" 2>&1 &
   SERVER_PIDS="${SERVER_PIDS:-} $!"
   for _ in $(seq 1 300); do
     curl -sf "http://localhost:${port}/api/health" >/dev/null 2>&1 && break

@@ -22,7 +22,7 @@ import {
  *
  * Run by scripts/demo-milestone-calls-1.sh inside a network namespace of its
  * own. The second test's browsers each run in a namespace of their own besides
- * (TDC_NETNS_A and TDC_NETNS_B, processes holding them), which reach the
+ * (BARAZA_NETNS_A and BARAZA_NETNS_B, processes holding them), which reach the
  * server and the relay and not each other.
  */
 
@@ -123,9 +123,9 @@ async function browserIn(holder: string, name: string): Promise<Browser> {
 
 test("with a relay, two networks that cannot reach each other hold a call", async ({ baseURL }) => {
   const [holderA, holderB, relay] = [
-    process.env.TDC_NETNS_A,
-    process.env.TDC_NETNS_B,
-    process.env.TDC_RELAY_URL,
+    process.env.BARAZA_NETNS_A,
+    process.env.BARAZA_NETNS_B,
+    process.env.BARAZA_RELAY_URL,
   ];
   test.skip(!holderA || !holderB || !relay, "run by scripts/demo-milestone-calls-1.sh");
 
@@ -142,7 +142,7 @@ test("with a relay, two networks that cannot reach each other hold a call", asyn
 
   // Calls on (the first test turned them on from Administration; this one
   // stands on its own), and the operator points the server at the relay; the secret it shares with
-  // the relay is in the server's configuration (TDC_CALLS_TURN_SECRET).
+  // the relay is in the server's configuration (BARAZA_CALLS_TURN_SECRET).
   expect(
     (await inPage(founder, "PUT", "/api/admin/features/calls", { enabled: true })).status,
   ).toBe(204);

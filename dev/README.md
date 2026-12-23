@@ -17,7 +17,7 @@ browser with no credentials, that a declared size is honoured.
 Start one:
 
 ```
-docker run -d --name tdc-s3 -p 8333:8333 \
+docker run -d --name baraza-s3 -p 8333:8333 \
   -v "$PWD/dev/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro" \
   chrislusf/seaweedfs:latest \
   server -s3 -s3.config=/etc/seaweedfs/s3.json -dir=/data
@@ -26,7 +26,7 @@ docker run -d --name tdc-s3 -p 8333:8333 \
 Then point the tests at it:
 
 ```
-TDC_TEST_S3_ENDPOINT=http://127.0.0.1:8333 go test ./internal/storage/
+BARAZA_TEST_S3_ENDPOINT=http://127.0.0.1:8333 go test ./internal/storage/
 ```
 
 The tests skip when that variable is unset, so this is optional — a contributor

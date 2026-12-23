@@ -11,7 +11,7 @@
 # Usage: scripts/demo-milestone-integrations-4.sh
 set -euo pipefail
 
-PORT="${TDC_DEMO_PORT:-8208}"
+PORT="${BARAZA_DEMO_PORT:-8208}"
 source "$(dirname "${BASH_SOURCE[0]}")/demo-integrations-common.sh"
 GUIDE="$ROOT/docs/webhooks-and-apps.md"
 
@@ -30,9 +30,9 @@ expect_doc_statuses "$OUT" "creating the webhook"
 CREATED="$(grep -E '^\{' <<<"$OUT" | head -1)"
 HOOK="$(json '["id"]' <<<"$CREATED")"
 WEBHOOK_URL="$(json '["url"]' <<<"$CREATED")"
-[[ "$WEBHOOK_URL" == "http://localhost:${PORT}/api/hooks/tdc_hook_"* ]] ||
+[[ "$WEBHOOK_URL" == "http://localhost:${PORT}/api/hooks/baraza_hook_"* ]] ||
   fail "the address is not what the guide describes: ${WEBHOOK_URL}"
-note "address: ${WEBHOOK_URL%%tdc_hook_*}tdc_hook_… (shown once)"
+note "address: ${WEBHOOK_URL%%baraza_hook_*}baraza_hook_… (shown once)"
 
 LISTED="$(body_of "$(api "$PORT" "$FOUNDER" GET "/api/rooms/${ROOM}/incoming-webhooks")")"
 grep -q "${WEBHOOK_URL##*/}" <<<"$LISTED" && fail "the listing shows the credential again"

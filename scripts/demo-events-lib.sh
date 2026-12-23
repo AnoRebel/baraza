@@ -14,8 +14,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PASSWORD="correct horse battery staple"
-DATABASE_SERVER="${TDC_DEMO_DATABASE_SERVER:-postgres://tdc:tdc@127.0.0.1:55433}"
-DATABASE="tdc_ev_${DEMO_NAME}"
+DATABASE_SERVER="${BARAZA_DEMO_DATABASE_SERVER:-postgres://baraza:baraza@127.0.0.1:55433}"
+DATABASE="baraza_ev_${DEMO_NAME}"
 BASE="http://localhost:${DEMO_PORT}"
 # The API is reached by address, so a request can be sent from a chosen
 # loopback address (see register).
@@ -56,17 +56,17 @@ check() {
 
 build() {
   say "Building the server and the web client from this checkout"
-  (cd "$ROOT/server" && go build -o "$WORK/tdc-server" ./cmd/tdc-server)
+  (cd "$ROOT/server" && go build -o "$WORK/baraza-server" ./cmd/baraza-server)
   if [[ -z "${SKIP_WEB_BUILD:-}" || ! -f "$ROOT/apps/web/.output/public/index.html" ]]; then
     # Same-origin: an empty API base, or the build points the browser at
     # whatever happens to answer on the default port.
-    (cd "$ROOT/apps/web" && flock /tmp/tdc-web-build.lock env NUXT_PUBLIC_API_BASE="" bunx nuxt generate >"$WORK/generate.log" 2>&1) \
+    (cd "$ROOT/apps/web" && flock /tmp/baraza-web-build.lock env NUXT_PUBLIC_API_BASE="" bunx nuxt generate >"$WORK/generate.log" 2>&1) \
       || { tail -30 "$WORK/generate.log"; exit 1; }
   fi
   # A copy of its own to serve: the build in apps/web is shared, and a rebuild
   # started by somebody else part way through a demonstration would empty it
   # under the running server. Copied while no build holds the lock.
-  flock -s /tmp/tdc-web-build.lock cp -a "$ROOT/apps/web/.output/public" "$WORK/public"
+  flock -s /tmp/baraza-web-build.lock cp -a "$ROOT/apps/web/.output/public" "$WORK/public"
   [[ -f "$WORK/public/index.html" ]] || fail "the web client build has no index.html"
   note "server and web client built"
 }
@@ -77,13 +77,13 @@ start_server() {
   psql "${DATABASE_SERVER}/postgres" -q -c "CREATE DATABASE ${DATABASE};" >/dev/null
   # Plain HTTP, so the session cookie must not be marked Secure or the
   # browser keeps it and never sends it back.
-  env TDC_DATABASE_URL="${DATABASE_SERVER}/${DATABASE}?sslmode=disable" \
-    TDC_SERVER_ADDRESS="127.0.0.1:${DEMO_PORT}" \
-    TDC_SERVER_CANONICAL_ADDRESS="${BASE}" \
-    TDC_SERVER_SECURE_COOKIES=false \
-    TDC_SERVER_WEB_ROOT="$WORK/public" \
+  env BARAZA_DATABASE_URL="${DATABASE_SERVER}/${DATABASE}?sslmode=disable" \
+    BARAZA_SERVER_ADDRESS="127.0.0.1:${DEMO_PORT}" \
+    BARAZA_SERVER_CANONICAL_ADDRESS="${BASE}" \
+    BARAZA_SERVER_SECURE_COOKIES=false \
+    BARAZA_SERVER_WEB_ROOT="$WORK/public" \
     "$@" \
-    "$WORK/tdc-server" >"$WORK/server.log" 2>&1 &
+    "$WORK/baraza-server" >"$WORK/server.log" 2>&1 &
   SERVER_PID=$!
   # Migrating a fresh database can take minutes on a busy machine.
   for _ in $(seq 1 300); do
@@ -163,7 +163,7 @@ channel() {
 browser() {
   local spec="$1"
   shift
-  (cd "$ROOT/apps/web" && env TDC_TEST_URL="$BASE" TDC_PEOPLE_FILE="$PEOPLE" TDC_DEMO_NAME="$DEMO_NAME" "$@" \
+  (cd "$ROOT/apps/web" && env BARAZA_TEST_URL="$BASE" BARAZA_PEOPLE_FILE="$PEOPLE" BARAZA_DEMO_NAME="$DEMO_NAME" "$@" \
     bunx playwright test -c playwright.events.config.ts "$spec" --reporter=list) \
     || { tail -30 "$WORK/server.log"; fail "the browser part of this milestone failed"; }
 }

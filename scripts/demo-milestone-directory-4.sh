@@ -8,11 +8,11 @@
 # succession is rate limited. Then the same on a phone.
 #
 # Usage: scripts/demo-milestone-directory-4.sh
-#        TDC_DEMO_SKIP_GENERATE=1 to reuse an existing web build.
+#        BARAZA_DEMO_SKIP_GENERATE=1 to reuse an existing web build.
 set -euo pipefail
 
 DEMO_NAME=m4
-DEMO_PORT="${TDC_DEMO_PORT:-8304}"
+DEMO_PORT="${BARAZA_DEMO_PORT:-8304}"
 # shellcheck source=scripts/demo-directory-common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/demo-directory-common.sh"
 

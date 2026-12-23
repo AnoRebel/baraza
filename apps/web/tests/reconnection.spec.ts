@@ -50,7 +50,7 @@ test("a partition loses nothing and repeats nothing", async ({ page, context, ba
   /*
    * A token for the client that stays connected, taken before the partition.
    *
-   * Not the browser's stored session: tdc_session is Secure, so it is never
+   * Not the browser's stored session: baraza_session is Secure, so it is never
    * sent over the plain HTTP this suite runs against and an API request
    * context authenticates with nothing. A bearer token is what a program
    * outside the browser would use anyway.

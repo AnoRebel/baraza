@@ -41,7 +41,7 @@ test("a tab presented, a call recorded with everybody told, and the record of it
     expect((await inPage(page, "POST", `/api/rooms/${roomId}/join`)).status).toBeLessThan(300);
   }
 
-  // The tab neema will present, open beside TDC.
+  // The tab neema will present, open beside Baraza.
   const agenda = await neema.context().newPage();
   await agenda.setContent(
     "<title>Agenda</title><body style='font:48px sans-serif;background:#fde68a'>" +

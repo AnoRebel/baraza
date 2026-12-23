@@ -16,9 +16,9 @@ import { registered, ringsArriving, seesTheOther, signIn, tokenFor, tourSeen } f
  * and went would still be counted.
  */
 
-const A = process.env.TDC_TEST_URL_A ?? "http://localhost:8513";
-const B = process.env.TDC_TEST_URL_B ?? "http://localhost:8514";
-const SERVER_B = new URL(process.env.TDC_CANONICAL_B ?? "http://b.localhost:8514").hostname;
+const A = process.env.BARAZA_TEST_URL_A ?? "http://localhost:8513";
+const B = process.env.BARAZA_TEST_URL_B ?? "http://localhost:8514";
+const SERVER_B = new URL(process.env.BARAZA_CANONICAL_B ?? "http://b.localhost:8514").hostname;
 
 const run = Date.now().toString(36);
 const ASHA = `asha${run}`;

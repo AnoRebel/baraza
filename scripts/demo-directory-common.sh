@@ -9,12 +9,12 @@
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PASSWORD="correct horse battery staple"
 WORK="$(mktemp -d)"
-DATABASE="tdc_dir_${DEMO_NAME}"
+DATABASE="baraza_dir_${DEMO_NAME}"
 BASE="http://localhost:${DEMO_PORT}"
 
 cleanup() {
   [[ -n "${SERVER_PID:-}" ]] && kill "$SERVER_PID" 2>/dev/null || true
-  docker exec tdc-database-1 psql -U tdc -d postgres \
+  docker exec baraza-database-1 psql -U baraza -d postgres \
     -c "DROP DATABASE IF EXISTS ${DATABASE} WITH (FORCE);" >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
@@ -29,8 +29,8 @@ pass() { printf '  \033[32mok\033[0m %s\n' "$*"; }
 # it serves — with an empty API base, so the page calls the host it came from.
 build() {
   say "Building the server and the web application"
-  (cd "$ROOT/server" && go build -o "$WORK/tdc-server" ./cmd/tdc-server)
-  if [[ -z "${TDC_DEMO_SKIP_GENERATE:-}" ]]; then
+  (cd "$ROOT/server" && go build -o "$WORK/baraza-server" ./cmd/baraza-server)
+  if [[ -z "${BARAZA_DEMO_SKIP_GENERATE:-}" ]]; then
     (cd "$ROOT/apps/web" && NUXT_PUBLIC_API_BASE="" bunx nuxt generate >"$WORK/generate.log" 2>&1) \
       || fail "the web application did not build; see $WORK/generate.log"
   fi
@@ -39,20 +39,20 @@ build() {
 # Starts the server on its own database. A hostname rather than an IP for the
 # canonical address, which passkey configuration refuses.
 start() {
-  docker exec tdc-database-1 psql -U tdc -d postgres \
+  docker exec baraza-database-1 psql -U baraza -d postgres \
     -c "DROP DATABASE IF EXISTS ${DATABASE} WITH (FORCE);" >/dev/null
-  docker exec tdc-database-1 psql -U tdc -d postgres -c "CREATE DATABASE ${DATABASE};" >/dev/null
+  docker exec baraza-database-1 psql -U baraza -d postgres -c "CREATE DATABASE ${DATABASE};" >/dev/null
   launch
 }
 
 # Starts the server on the database as it stands.
 launch() {
-  TDC_DATABASE_URL="postgres://tdc:tdc@127.0.0.1:55433/${DATABASE}?sslmode=disable" \
-  TDC_SERVER_ADDRESS="localhost:${DEMO_PORT}" \
-  TDC_SERVER_CANONICAL_ADDRESS="http://d.localhost:${DEMO_PORT}" \
-  TDC_SERVER_SECURE_COOKIES=false \
-  TDC_SERVER_WEB_ROOT="$ROOT/apps/web/.output/public" \
-    "$WORK/tdc-server" >"$WORK/server.log" 2>&1 &
+  BARAZA_DATABASE_URL="postgres://baraza:baraza@127.0.0.1:55433/${DATABASE}?sslmode=disable" \
+  BARAZA_SERVER_ADDRESS="localhost:${DEMO_PORT}" \
+  BARAZA_SERVER_CANONICAL_ADDRESS="http://d.localhost:${DEMO_PORT}" \
+  BARAZA_SERVER_SECURE_COOKIES=false \
+  BARAZA_SERVER_WEB_ROOT="$ROOT/apps/web/.output/public" \
+    "$WORK/baraza-server" >"$WORK/server.log" 2>&1 &
   SERVER_PID=$!
 
   for _ in $(seq 1 30); do
@@ -144,6 +144,6 @@ browser() {
   kill "$SERVER_PID" 2>/dev/null || true
   wait "$SERVER_PID" 2>/dev/null || true
   launch
-  (cd "$ROOT/apps/web" && TDC_TEST_URL="$BASE" bunx playwright test --project=directory "$@") \
+  (cd "$ROOT/apps/web" && BARAZA_TEST_URL="$BASE" bunx playwright test --project=directory "$@") \
     || fail "the browser checks did not pass"
 }

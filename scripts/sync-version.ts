@@ -96,7 +96,7 @@ const targets: Target[] = [
   ),
   everyMatch(
     "apps/desktop/build/windows/wails.exe.manifest",
-    /(<assemblyIdentity type="win32" name="net\.anorebel\.tdc" version=")([^"]*)(")/g,
+    /(<assemblyIdentity type="win32" name="net\.anorebel\.baraza" version=")([^"]*)(")/g,
     core,
   ),
   everyMatch(

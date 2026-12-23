@@ -14,22 +14,22 @@
 # throughout.
 #
 # Usage: scripts/demo-milestone-directory-7.sh
-#        TDC_DEMO_SKIP_GENERATE=1 to reuse an existing web build.
+#        BARAZA_DEMO_SKIP_GENERATE=1 to reuse an existing web build.
 set -euo pipefail
 
 DEMO_NAME=m7
-DEMO_PORT="${TDC_DEMO_PORT:-8307}"
+DEMO_PORT="${BARAZA_DEMO_PORT:-8307}"
 # shellcheck source=scripts/demo-directory-common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/demo-directory-common.sh"
 
 # The browser half's people, named for this demonstration.
-export TDC_DIRECTORY_RUN="m7$(date +%s | tail -c 6)"
-DEVELOPER="amani$TDC_DIRECTORY_RUN"
-CLIENT_NAME="baraka$TDC_DIRECTORY_RUN"
+export BARAZA_DIRECTORY_RUN="m7$(date +%s | tail -c 6)"
+DEVELOPER="amani$BARAZA_DIRECTORY_RUN"
+CLIENT_NAME="baraka$BARAZA_DIRECTORY_RUN"
 
 # Against this server as it runs: no restart, which is the claim.
 in_browser() {
-  (cd "$ROOT/apps/web" && TDC_TEST_URL="$BASE" bunx playwright test --project=directory "$@") \
+  (cd "$ROOT/apps/web" && BARAZA_TEST_URL="$BASE" bunx playwright test --project=directory "$@") \
     || fail "the browser checks did not pass"
 }
 still_running() {
@@ -120,7 +120,7 @@ api POST "/api/rooms/$GENERAL/messages" "$DEV" '{"body":"Still here"}' >/dev/nul
 expect_status 201 "and posts in it"
 api GET "/api/rooms/$GENERAL/timeline" "$FOUNDER" >/dev/null
 check '"Karibu, everyone" in json.dumps(d) and "Still here" in json.dumps(d)' "the channel has both messages"
-COUNTS="$(docker exec tdc-database-1 psql -U tdc -d "$DATABASE" -tAc \
+COUNTS="$(docker exec baraza-database-1 psql -U baraza -d "$DATABASE" -tAc \
   "SELECT (SELECT count(*) FROM directory_profiles), (SELECT count(*) FROM engagements), (SELECT count(*) FROM engagement_agreements)")"
 [[ "$COUNTS" == "1|1|1" ]] || fail "the directory's rows changed: profiles|engagements|agreements = $COUNTS"
 pass "the profile, the engagement and the agreement are all stored ($COUNTS)"

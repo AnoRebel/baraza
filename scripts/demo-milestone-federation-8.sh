@@ -15,9 +15,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT_A="${TDC_DEMO_PORT_A:-8111}"
-PORT_B="${TDC_DEMO_PORT_B:-8112}"
-PORT_LIAR="${TDC_DEMO_PORT_LIAR:-8113}"
+PORT_A="${BARAZA_DEMO_PORT_A:-8111}"
+PORT_B="${BARAZA_DEMO_PORT_B:-8112}"
+PORT_LIAR="${BARAZA_DEMO_PORT_LIAR:-8113}"
 PASSWORD="correct horse battery staple"
 WORK="$(mktemp -d)"
 
@@ -31,24 +31,24 @@ say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 note() { printf '  %s\n' "$*"; }
 
 say "Building the server"
-(cd "$ROOT/server" && go build -o "$WORK/tdc-server" ./cmd/tdc-server)
+(cd "$ROOT/server" && go build -o "$WORK/baraza-server" ./cmd/baraza-server)
 
 # Each server gets its own database: two servers sharing one would share a
 # keyring, and "two servers verified each other" would prove nothing.
 start_server() {
   local name="$1" port="$2" canonical="$3"
-  local database="tdc_fed_${name}"
+  local database="baraza_fed_${name}"
 
-  docker exec tdc-database-1 psql -U tdc -d postgres \
+  docker exec baraza-database-1 psql -U baraza -d postgres \
     -c "DROP DATABASE IF EXISTS ${database};" >/dev/null
-  docker exec tdc-database-1 psql -U tdc -d postgres \
+  docker exec baraza-database-1 psql -U baraza -d postgres \
     -c "CREATE DATABASE ${database};" >/dev/null
 
-  TDC_DATABASE_URL="postgres://tdc:tdc@127.0.0.1:55433/${database}?sslmode=disable" \
-  TDC_SERVER_ADDRESS="localhost:${port}" \
-  TDC_SERVER_CANONICAL_ADDRESS="${canonical}" \
-  TDC_SERVER_SECURE_COOKIES=false \
-    "$WORK/tdc-server" >"$WORK/${name}.log" 2>&1 &
+  BARAZA_DATABASE_URL="postgres://baraza:baraza@127.0.0.1:55433/${database}?sslmode=disable" \
+  BARAZA_SERVER_ADDRESS="localhost:${port}" \
+  BARAZA_SERVER_CANONICAL_ADDRESS="${canonical}" \
+  BARAZA_SERVER_SECURE_COOKIES=false \
+    "$WORK/baraza-server" >"$WORK/${name}.log" 2>&1 &
   SERVER_PIDS="${SERVER_PIDS:-} $!"
 
   for _ in $(seq 1 30); do
@@ -124,7 +124,7 @@ say "Hosting guide: 'Talking to other servers' — each publishes its identity"
 # The document says a server publishes its identity at a well-known path, and
 # that the canonical address must match the domain serving it.
 for port in "$PORT_A" "$PORT_B"; do
-  curl -sf "http://localhost:${port}/.well-known/tdc-federation" \
+  curl -sf "http://localhost:${port}/.well-known/baraza-federation" \
     | python3 -c '
 import json, sys
 doc = json.load(sys.stdin)
@@ -136,13 +136,13 @@ print("  %s speaks %s, publishing %d key(s)" % (doc["canonicalAddress"], ",".joi
 '
 done
 
-say "Protocol document: 'Agreeing on a version' — both speak tdc/1"
-api "$PORT_A" POST /api/federation/version '{"versions":["tdc/1"]}' | sed 's/^/  /'
+say "Protocol document: 'Agreeing on a version' — both speak baraza/1"
+api "$PORT_A" POST /api/federation/version '{"versions":["baraza/1"]}' | sed 's/^/  /'
 
 say "And two servers sharing no version refuse, naming both lists"
-RESULT="$(api "$PORT_A" POST /api/federation/version '{"versions":["tdc/99"]}')"
+RESULT="$(api "$PORT_A" POST /api/federation/version '{"versions":["baraza/99"]}')"
 echo "  $RESULT"
-echo "$RESULT" | grep -q "tdc/99" && echo "$RESULT" | grep -q "tdc/1" \
+echo "$RESULT" | grep -q "baraza/99" && echo "$RESULT" | grep -q "baraza/1" \
   || { echo "FAILED: the refusal does not name both version lists" >&2; exit 1; }
 
 say "Hosting guide: federate a room, and adopt it on the other side"

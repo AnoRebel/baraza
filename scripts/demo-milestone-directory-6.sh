@@ -11,11 +11,11 @@
 # cycle by two people in two browsers on phones.
 #
 # Usage: scripts/demo-milestone-directory-6.sh
-#        TDC_DEMO_SKIP_GENERATE=1 to reuse an existing web build.
+#        BARAZA_DEMO_SKIP_GENERATE=1 to reuse an existing web build.
 set -euo pipefail
 
 DEMO_NAME=m6
-DEMO_PORT="${TDC_DEMO_PORT:-8306}"
+DEMO_PORT="${BARAZA_DEMO_PORT:-8306}"
 # shellcheck source=scripts/demo-directory-common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/demo-directory-common.sh"
 
@@ -84,11 +84,11 @@ check 'd["agreement"]["version"] == 2 and d["agreement"]["clientAcceptedAt"] and
 SHOWN="$(json 'd["disclosure"]')"
 
 say "The record cannot be rewritten"
-REFUSED="$(docker exec tdc-database-1 psql -U tdc -d "$DATABASE" -tAc \
+REFUSED="$(docker exec baraza-database-1 psql -U baraza -d "$DATABASE" -tAc \
   "UPDATE engagement_agreements SET terms = '{}'::jsonb" 2>&1 || true)"
 [[ "$REFUSED" == *"cannot be changed"* ]] || fail "the database let the agreement be rewritten: $REFUSED"
 pass "even the database owner is refused: ${REFUSED%%$'\n'*}"
-REFUSED="$(docker exec tdc-database-1 psql -U tdc -d "$DATABASE" -tAc \
+REFUSED="$(docker exec baraza-database-1 psql -U baraza -d "$DATABASE" -tAc \
   "UPDATE proposal_versions SET total_minor = 1" 2>&1 || true)"
 [[ "$REFUSED" == *"cannot be changed"* ]] || fail "a sent version was rewritten: $REFUSED"
 pass "and so is changing a sent version"
@@ -104,7 +104,7 @@ a, b = (json.load(open(p)) for p in sys.argv[1:3])
 for d in (a, b):
     d.pop("exportedAt")
 assert a == b, (a, b)
-assert a["format"] == "tdc.directory.agreement/1"
+assert a["format"] == "baraza.directory.agreement/1"
 assert a["disclosure"] == sys.argv[3]
 assert a["terms"]["totalMinor"] == 215000000 and a["terms"]["currency"] == "TZS"
 EOF

@@ -13,9 +13,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT_A="${TDC_DEMO_PORT_A:-8421}"
-PORT_B="${TDC_DEMO_PORT_B:-8422}"
-PORT_C="${TDC_DEMO_PORT_C:-8423}"
+PORT_A="${BARAZA_DEMO_PORT_A:-8421}"
+PORT_B="${BARAZA_DEMO_PORT_B:-8422}"
+PORT_C="${BARAZA_DEMO_PORT_C:-8423}"
 PASSWORD="correct horse battery staple"
 WORK="$(mktemp -d)"
 
@@ -23,8 +23,8 @@ cleanup() {
   for pid in ${SERVER_PIDS:-}; do kill "$pid" 2>/dev/null || true; done
   if [[ -z "${KEEP_DEMO:-}" ]]; then
     for name in a b c; do
-      docker exec tdc-database-1 psql -U tdc -d postgres -q \
-        -c "DROP DATABASE IF EXISTS tdc_pf3_${name} WITH (FORCE);" >/dev/null 2>&1 || true
+      docker exec baraza-database-1 psql -U baraza -d postgres -q \
+        -c "DROP DATABASE IF EXISTS baraza_pf3_${name} WITH (FORCE);" >/dev/null 2>&1 || true
     done
     rm -rf "$WORK"
   else
@@ -59,19 +59,19 @@ eventually() {
 }
 
 say "Building the server"
-(cd "$ROOT/server" && go build -o "$WORK/tdc-server" ./cmd/tdc-server)
+(cd "$ROOT/server" && go build -o "$WORK/baraza-server" ./cmd/baraza-server)
 
 start_server() {
   local name="$1" port="$2"
-  local database="tdc_pf3_${name}"
-  docker exec tdc-database-1 psql -U tdc -d postgres -q \
+  local database="baraza_pf3_${name}"
+  docker exec baraza-database-1 psql -U baraza -d postgres -q \
     -c "DROP DATABASE IF EXISTS ${database} WITH (FORCE);" >/dev/null
-  docker exec tdc-database-1 psql -U tdc -d postgres -q -c "CREATE DATABASE ${database};" >/dev/null
-  TDC_DATABASE_URL="postgres://tdc:tdc@127.0.0.1:55433/${database}?sslmode=disable" \
-  TDC_SERVER_ADDRESS="localhost:${port}" \
-  TDC_SERVER_CANONICAL_ADDRESS="http://${name}.localhost:${port}" \
-  TDC_SERVER_SECURE_COOKIES=false \
-    "$WORK/tdc-server" >"$WORK/${name}.log" 2>&1 &
+  docker exec baraza-database-1 psql -U baraza -d postgres -q -c "CREATE DATABASE ${database};" >/dev/null
+  BARAZA_DATABASE_URL="postgres://baraza:baraza@127.0.0.1:55433/${database}?sslmode=disable" \
+  BARAZA_SERVER_ADDRESS="localhost:${port}" \
+  BARAZA_SERVER_CANONICAL_ADDRESS="http://${name}.localhost:${port}" \
+  BARAZA_SERVER_SECURE_COOKIES=false \
+    "$WORK/baraza-server" >"$WORK/${name}.log" 2>&1 &
   SERVER_PIDS="${SERVER_PIDS:-} $!"
   for _ in $(seq 1 300); do
     curl -sf "http://localhost:${port}/api/health" >/dev/null 2>&1 && break
@@ -143,9 +143,9 @@ check "B's board for WEB shows A's issue" \
 check "WEB is nowhere on C, not even to its administrator" \
   bash -c "! curl -sf -H 'Authorization: Bearer ${C}' http://localhost:${PORT_C}/api/projects | grep -q WEB"
 check "B and C, holding replicas, offer A's projects to nobody" \
-  test "$(docker exec tdc-database-1 psql -U tdc -d tdc_pf3_b -tAc "SELECT count(*) FROM project_replicas")$(docker exec tdc-database-1 psql -U tdc -d tdc_pf3_c -tAc "SELECT count(*) FROM project_replicas")" = 00
+  test "$(docker exec baraza-database-1 psql -U baraza -d baraza_pf3_b -tAc "SELECT count(*) FROM project_replicas")$(docker exec baraza-database-1 psql -U baraza -d baraza_pf3_c -tAc "SELECT count(*) FROM project_replicas")" = 00
 check "C's database holds no room of WEB's at all" \
-  test "$(docker exec tdc-database-1 psql -U tdc -d tdc_pf3_c -tAc "SELECT count(*) FROM rooms WHERE name = 'Website' OR id = '${WEB1}'")" = 0
+  test "$(docker exec baraza-database-1 psql -U baraza -d baraza_pf3_c -tAc "SELECT count(*) FROM rooms WHERE name = 'Website' OR id = '${WEB1}'")" = 0
 
 say "The issue's discussion is on B, and so is what A says next"
 said() { api "$1" "$2" GET "/api/rooms/$3/timeline" | grep -q "$4"; }
@@ -165,10 +165,10 @@ check "WEB-1 moved to Done on A is Done on B" \
 
 say "Removing B's last member ends B's replica"
 api "$PORT_A" "$A" DELETE /api/projects/WEB/members/dalila@b.localhost >/dev/null
-gone() { ! has_project "$PORT_B" "$B" "WEB@a.localhost" && test "$(docker exec tdc-database-1 psql -U tdc -d tdc_pf3_b -tAc "SELECT count(*) FROM rooms WHERE id IN ('${WEB1}','${WEB2}')")" = 0; }
+gone() { ! has_project "$PORT_B" "$B" "WEB@a.localhost" && test "$(docker exec baraza-database-1 psql -U baraza -d baraza_pf3_b -tAc "SELECT count(*) FROM rooms WHERE id IN ('${WEB1}','${WEB2}')")" = 0; }
 check "B no longer holds WEB, its issues or their discussions" eventually 30 gone
 check "A no longer delivers WEB to B" \
-  test "$(docker exec tdc-database-1 psql -U tdc -d tdc_pf3_a -tAc "SELECT count(*) FROM room_peers WHERE peer = 'b.localhost'")" = 0
+  test "$(docker exec baraza-database-1 psql -U baraza -d baraza_pf3_a -tAc "SELECT count(*) FROM room_peers WHERE peer = 'b.localhost'")" = 0
 check "C still holds OPS" has_project "$PORT_C" "$CHAUSIKU" "OPS@a.localhost"
 
 say "Project federation Milestone 3 demonstrated"

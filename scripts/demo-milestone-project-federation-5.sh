@@ -20,11 +20,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT_A="${TDC_DEMO_PORT_A:-8441}"
-PORT_B="${TDC_DEMO_PORT_B:-8442}"
+PORT_A="${BARAZA_DEMO_PORT_A:-8441}"
+PORT_B="${BARAZA_DEMO_PORT_B:-8442}"
 # Where the databases are made: the development database by default, CI's
 # service when it says so.
-DATABASE_SERVER="${TDC_DEMO_DATABASE_SERVER:-postgres://tdc:tdc@127.0.0.1:55433}"
+DATABASE_SERVER="${BARAZA_DEMO_DATABASE_SERVER:-postgres://baraza:baraza@127.0.0.1:55433}"
 ENGINES="${ENGINES:-chromium firefox}"
 PASSWORD="correct horse battery staple"
 WORK="$(mktemp -d)"
@@ -38,7 +38,7 @@ cleanup() {
   stop_servers
   if [[ -z "${KEEP_DEMO:-}" ]]; then
     for name in a b; do
-      psql "${DATABASE_SERVER}/postgres" -q -c "DROP DATABASE IF EXISTS tdc_pf5_${name} WITH (FORCE);" >/dev/null 2>&1 || true
+      psql "${DATABASE_SERVER}/postgres" -q -c "DROP DATABASE IF EXISTS baraza_pf5_${name} WITH (FORCE);" >/dev/null 2>&1 || true
     done
     rm -rf "$WORK"
   else
@@ -52,7 +52,7 @@ note() { printf '  %s\n' "$*"; }
 json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 
 say "Building the server and the web client from this checkout"
-(cd "$ROOT/server" && go build -o "$WORK/tdc-server" ./cmd/tdc-server)
+(cd "$ROOT/server" && go build -o "$WORK/baraza-server" ./cmd/baraza-server)
 if [[ -z "${SKIP_WEB_BUILD:-}" || ! -f "$ROOT/apps/web/.output/public/index.html" ]]; then
   # Same-origin: an empty API base, or the build points the browser at whatever
   # happens to answer on the default port.
@@ -62,16 +62,16 @@ fi
 
 # start_server NAME PORT — a fresh database, the server on it, a founder.
 start_server() {
-  local name="$1" port="$2" database="tdc_pf5_$1"
+  local name="$1" port="$2" database="baraza_pf5_$1"
   psql "${DATABASE_SERVER}/postgres" -q -c "DROP DATABASE IF EXISTS ${database} WITH (FORCE);" >/dev/null
   psql "${DATABASE_SERVER}/postgres" -q -c "CREATE DATABASE ${database};" >/dev/null
   # Plain HTTP, so the session cookie must not be marked Secure.
-  TDC_DATABASE_URL="${DATABASE_SERVER}/${database}?sslmode=disable" \
-  TDC_SERVER_ADDRESS="localhost:${port}" \
-  TDC_SERVER_CANONICAL_ADDRESS="http://${name}.localhost:${port}" \
-  TDC_SERVER_SECURE_COOKIES=false \
-  TDC_SERVER_WEB_ROOT="$ROOT/apps/web/.output/public" \
-    "$WORK/tdc-server" >"$WORK/${name}.log" 2>&1 &
+  BARAZA_DATABASE_URL="${DATABASE_SERVER}/${database}?sslmode=disable" \
+  BARAZA_SERVER_ADDRESS="localhost:${port}" \
+  BARAZA_SERVER_CANONICAL_ADDRESS="http://${name}.localhost:${port}" \
+  BARAZA_SERVER_SECURE_COOKIES=false \
+  BARAZA_SERVER_WEB_ROOT="$ROOT/apps/web/.output/public" \
+    "$WORK/baraza-server" >"$WORK/${name}.log" 2>&1 &
   SERVER_PIDS+=($!)
   for _ in $(seq 1 300); do
     curl -sf "http://localhost:${port}/api/health" >/dev/null 2>&1 && break
@@ -108,9 +108,9 @@ for engine in $ENGINES; do
 
   say "In ${engine}: the journey, in a browser on each server"
   if ! (cd "$ROOT/apps/web" && \
-    TDC_TEST_URL_A="http://localhost:${PORT_A}" TDC_TEST_URL_B="http://localhost:${PORT_B}" \
-    TDC_CANONICAL_A="http://a.localhost:${PORT_A}" TDC_CANONICAL_B="http://b.localhost:${PORT_B}" \
-    TDC_SERVER_A_PID="${SERVER_PIDS[0]}" TDC_FEDERATION_RUN="${engine}" \
+    BARAZA_TEST_URL_A="http://localhost:${PORT_A}" BARAZA_TEST_URL_B="http://localhost:${PORT_B}" \
+    BARAZA_CANONICAL_A="http://a.localhost:${PORT_A}" BARAZA_CANONICAL_B="http://b.localhost:${PORT_B}" \
+    BARAZA_SERVER_A_PID="${SERVER_PIDS[0]}" BARAZA_FEDERATION_RUN="${engine}" \
     bunx playwright test -c playwright.projects.config.ts --project="federation-${engine}" --reporter=list); then
     FAILED=1
     tail -n 20 "$WORK/a.log" "$WORK/b.log" || true

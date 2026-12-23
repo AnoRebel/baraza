@@ -13,18 +13,18 @@
 # relay, and cannot reach each other. A browser runs in each.
 #
 # The relay is pion/turn (MIT), already among the server's dependencies, built
-# here into a small program that takes the shared-secret credentials TDC mints
+# here into a small program that takes the shared-secret credentials Baraza mints
 # (coturn's use-auth-secret scheme) — standing in for the compose file's coturn,
 # which needs root or Docker. The server is configured as docs/hosting.md says:
-# TDC_CALLS_TURN_SECRET in its environment, calls.turn_urls set by the operator.
+# BARAZA_CALLS_TURN_SECRET in its environment, calls.turn_urls set by the operator.
 #
 # Usage: scripts/demo-milestone-calls-1.sh   (SKIP_WEB_BUILD=1 to reuse a build)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT="${TDC_DEMO_PORT:-8521}"
-DATABASE_SERVER="${TDC_DEMO_DATABASE_SERVER:-postgres://tdc:tdc@127.0.0.1:55433}"
-DATABASE="tdc_cb_calls1"
+PORT="${BARAZA_DEMO_PORT:-8521}"
+DATABASE_SERVER="${BARAZA_DEMO_DATABASE_SERVER:-postgres://baraza:baraza@127.0.0.1:55433}"
+DATABASE="baraza_cb_calls1"
 PASSWORD="correct horse battery staple"
 # The core's own address, which both networks route to.
 CORE=10.9.0.1
@@ -69,19 +69,19 @@ if [[ "${1:-}" == "--inside" ]]; then
   network a 1
   network b 2
 
-  export TDC_CALLS_TURN_SECRET
-  TDC_CALLS_TURN_SECRET="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+  export BARAZA_CALLS_TURN_SECRET
+  BARAZA_CALLS_TURN_SECRET="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
   "$WORK/relay" -listen "$CORE:3478" -relay-ip "$CORE" >"$WORK/relay.log" 2>&1 &
   pids+=($!)
 
   cd "$WORK"
-  TDC_DATABASE_URL="${DATABASE_SERVER}/${DATABASE}?sslmode=disable" \
-  TDC_SERVER_ADDRESS="0.0.0.0:${PORT}" \
-  TDC_SERVER_CANONICAL_ADDRESS="http://localhost:${PORT}" \
-  TDC_SERVER_SECURE_COOKIES=false \
-  TDC_SERVER_WEB_ROOT="$WORK/web" \
-  TDC_STORAGE_DIRECTORY="$WORK/attachments" \
-    "$WORK/tdc-server" >"$WORK/server.log" 2>&1 &
+  BARAZA_DATABASE_URL="${DATABASE_SERVER}/${DATABASE}?sslmode=disable" \
+  BARAZA_SERVER_ADDRESS="0.0.0.0:${PORT}" \
+  BARAZA_SERVER_CANONICAL_ADDRESS="http://localhost:${PORT}" \
+  BARAZA_SERVER_SECURE_COOKIES=false \
+  BARAZA_SERVER_WEB_ROOT="$WORK/web" \
+  BARAZA_STORAGE_DIRECTORY="$WORK/attachments" \
+    "$WORK/baraza-server" >"$WORK/server.log" 2>&1 &
   pids+=($!)
   trap 'kill "${pids[@]}" 2>/dev/null || true' EXIT
   for _ in $(seq 1 120); do
@@ -109,9 +109,9 @@ if [[ "${1:-}" == "--inside" ]]; then
 
   say "Two calls: in one network, and between the two through the relay"
   cd "$ROOT/apps/web"
-  TDC_TEST_URL="http://localhost:${PORT}" \
-  TDC_NETNS_A="$HOLDER_a" TDC_NETNS_B="$HOLDER_b" \
-  TDC_RELAY_URL="turn:${CORE}:3478?transport=udp" \
+  BARAZA_TEST_URL="http://localhost:${PORT}" \
+  BARAZA_NETNS_A="$HOLDER_a" BARAZA_NETNS_B="$HOLDER_b" \
+  BARAZA_RELAY_URL="turn:${CORE}:3478?transport=udp" \
     bunx playwright test -c playwright.calls-b.config.ts --project=calls-1 --reporter=list \
     || { tail -n 20 "$WORK/server.log" "$WORK/relay.log"; exit 1; }
   exit 0
@@ -126,13 +126,13 @@ cleanup() {
 trap cleanup EXIT
 
 say "Building the server, the relay and the web client from this checkout"
-(cd "$ROOT/server" && go build -o "$WORK/tdc-server" ./cmd/tdc-server)
+(cd "$ROOT/server" && go build -o "$WORK/baraza-server" ./cmd/baraza-server)
 # The relay: a few lines over pion/turn, built offline from the module cache
 # the server's own build filled, at the version the server's go.sum pins.
 mkdir -p "$WORK/relay-src"
 cat >"$WORK/relay-src/main.go" <<'GO'
 // A TURN relay for the demonstration: pion/turn, with the shared-secret
-// credentials coturn's use-auth-secret takes, which is what TDC mints.
+// credentials coturn's use-auth-secret takes, which is what Baraza mints.
 package main
 
 import (
@@ -150,16 +150,16 @@ func main() {
 	listen := flag.String("listen", "0.0.0.0:3478", "UDP address to answer on")
 	relayIP := flag.String("relay-ip", "", "address relayed media is sent from")
 	flag.Parse()
-	secret := os.Getenv("TDC_CALLS_TURN_SECRET")
+	secret := os.Getenv("BARAZA_CALLS_TURN_SECRET")
 	if secret == "" || *relayIP == "" {
-		log.Fatal("TDC_CALLS_TURN_SECRET and -relay-ip are needed")
+		log.Fatal("BARAZA_CALLS_TURN_SECRET and -relay-ip are needed")
 	}
 	conn, err := net.ListenPacket("udp4", *listen)
 	if err != nil {
 		log.Fatal(err)
 	}
 	server, err := turn.NewServer(turn.ServerConfig{
-		Realm:       "tdc",
+		Realm:       "baraza",
 		AuthHandler: turn.LongTermTURNRESTAuthHandler(secret, nil),
 		PacketConnConfigs: []turn.PacketConnConfig{{
 			PacketConn: conn,
@@ -185,13 +185,13 @@ printf 'module demorelay\n\ngo 1.27.4\n\nrequire github.com/pion/turn/v5 %s\n' "
 cp "$ROOT/server/go.sum" "$WORK/relay-src/go.sum"
 (cd "$WORK/relay-src" && GOWORK=off GOFLAGS=-mod=mod GOPROXY="${GOPROXY:-off}" go build -o "$WORK/relay" .)
 if [[ -z "${SKIP_WEB_BUILD:-}" || ! -f "$ROOT/apps/web/.output/public/index.html" ]]; then
-  (cd "$ROOT/apps/web" && flock /tmp/tdc-web-build.lock env NUXT_PUBLIC_API_BASE="" bunx nuxt generate >"$WORK/generate.log" 2>&1) \
+  (cd "$ROOT/apps/web" && flock /tmp/baraza-web-build.lock env NUXT_PUBLIC_API_BASE="" bunx nuxt generate >"$WORK/generate.log" 2>&1) \
     || { tail -30 "$WORK/generate.log"; exit 1; }
 fi
 # A copy, taken while nobody is building: the checkout's build may be
 # regenerated while this runs, and a page holding the old one's chunk names
 # would break.
-flock /tmp/tdc-web-build.lock cp -r "$ROOT/apps/web/.output/public" "$WORK/web"
+flock /tmp/baraza-web-build.lock cp -r "$ROOT/apps/web/.output/public" "$WORK/web"
 
 psql "${DATABASE_SERVER}/postgres" -q -c "DROP DATABASE IF EXISTS ${DATABASE} WITH (FORCE);" >/dev/null
 psql "${DATABASE_SERVER}/postgres" -q -c "CREATE DATABASE ${DATABASE};" >/dev/null
@@ -209,5 +209,5 @@ note "the operator turned calls on from Administration; before that no call butt
 note "founder and neema held a video call, each receiving the other's camera"
 note "neema muted, and the founder saw the mark on her tile; she left, and he saw her go"
 note "the call's start and end are lines in the conversation, for both of them"
-note "with TDC_CALLS_TURN_SECRET and calls.turn_urls set, two networks that cannot"
+note "with BARAZA_CALLS_TURN_SECRET and calls.turn_urls set, two networks that cannot"
 note "reach each other held a video call, each side's connection through the relay"

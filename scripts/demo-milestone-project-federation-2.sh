@@ -12,11 +12,11 @@
 #
 # Usage: scripts/demo-milestone-project-federation-2.sh   (SKIP_WEB_BUILD=1 to reuse a build)
 DEMO_NAME=pf2
-DEMO_PORT="${TDC_DEMO_PORT:-8412}"
+DEMO_PORT="${BARAZA_DEMO_PORT:-8412}"
 source "$(dirname "${BASH_SOURCE[0]}")/demo-projects-lib.sh"
 
 sql() {
-  docker exec tdc-database-1 psql -U tdc -d "$DATABASE" -tAc "$1"
+  docker exec baraza-database-1 psql -U baraza -d "$DATABASE" -tAc "$1"
 }
 
 build

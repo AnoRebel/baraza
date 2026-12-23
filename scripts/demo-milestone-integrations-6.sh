@@ -12,8 +12,8 @@
 # Usage: scripts/demo-milestone-integrations-6.sh
 set -euo pipefail
 
-PORT="${TDC_DEMO_PORT:-8209}"
-RECEIVER_PORT="${TDC_DEMO_RECEIVER_PORT:-8204}"
+PORT="${BARAZA_DEMO_PORT:-8209}"
+RECEIVER_PORT="${BARAZA_DEMO_RECEIVER_PORT:-8204}"
 source "$(dirname "${BASH_SOURCE[0]}")/demo-integrations-common.sh"
 GUIDE="$ROOT/docs/webhooks-and-apps.md"
 BASE="http://localhost:${PORT}"
@@ -61,7 +61,7 @@ print("  %s: no mark" % person["sender"])
 ' || fail "the bot is not distinguishable from a person"
 
 say "In the browser, the page names it and marks it as a bot"
-(cd "$ROOT/apps/web" && TDC_TEST_URL="$BASE" \
+(cd "$ROOT/apps/web" && BARAZA_TEST_URL="$BASE" \
   bunx playwright test --project=setup --project=chromium tests/applications.spec.ts --reporter=list) |
   tee "$WORK/browser.out" || fail "the browser half failed; see the output above"
 grep -qE "✓.*applications\.spec\.ts" "$WORK/browser.out" || fail "the browser half did not run"
@@ -93,8 +93,8 @@ doc_example invoked-bot "$PORT" >"$WORK/deploybot.ts"
 [[ -s "$WORK/verify-delivery.ts" && -s "$WORK/deploybot.ts" ]] || fail "the guide's examples are missing"
 grep -q "WebSocket\|/api/live" "$WORK/deploybot.ts" && fail "the variant holds a live connection"
 note "the program opens no live connection: it only listens for invocations"
-PORT="$RECEIVER_PORT" TDC_SERVER="$BASE" TDC_TOKEN="$RELEASE_TOKEN" TDC_CHANNEL="$CHANNEL" \
-  TDC_INVOCATION_SECRET="$SECRET" bun run --cwd "$WORK" deploybot.ts >"$WORK/deploybot.log" 2>&1 &
+PORT="$RECEIVER_PORT" BARAZA_SERVER="$BASE" BARAZA_TOKEN="$RELEASE_TOKEN" BARAZA_CHANNEL="$CHANNEL" \
+  BARAZA_INVOCATION_SECRET="$SECRET" bun run --cwd "$WORK" deploybot.ts >"$WORK/deploybot.log" 2>&1 &
 BOT_PID=$!
 HELPER_PIDS="${HELPER_PIDS:-} ${BOT_PID}"
 

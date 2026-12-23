@@ -19,7 +19,7 @@ import urllib.error
 import urllib.request
 
 API = "http://localhost:8080"
-PASSWORD = "kilimanjaro-2026-tdc"
+PASSWORD = "kilimanjaro-2026-baraza"
 
 passed, failed = [], []
 
@@ -53,9 +53,9 @@ def request(method, path, body=None, token=None, headers=None):
 def sql(statement):
     """Only for the clock: a demonstration cannot wait out a retention period."""
     subprocess.run(
-        ["psql", "-h", "127.0.0.1", "-p", "55433", "-U", "tdc", "-d", "tdc",
+        ["psql", "-h", "127.0.0.1", "-p", "55433", "-U", "baraza", "-d", "baraza",
          "-tAc", statement],
-        env={"PGPASSWORD": "tdc", "PATH": "/usr/bin:/bin"},
+        env={"PGPASSWORD": "baraza", "PATH": "/usr/bin:/bin"},
         check=True, capture_output=True,
     )
 
@@ -69,7 +69,7 @@ print("\n=== First run: the operator sets the server up ===")
 
 status, _ = request("POST", "/api/setup", {
     "username": "mwendeshaji", "password": PASSWORD,
-    "displayName": "Mwendeshaji", "serverName": "TDC",
+    "displayName": "Mwendeshaji", "serverName": "Baraza",
 })
 check("the first administrator is created", status in (200, 201), f"HTTP {status}")
 

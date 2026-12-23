@@ -15,9 +15,9 @@
 # Usage: scripts/demo-milestone-integrations-2.sh
 set -euo pipefail
 
-PORT="${TDC_DEMO_PORT:-8202}"
-RECEIVER_PORT="${TDC_DEMO_RECEIVER_PORT:-8203}"
-CHECKER_PORT="${TDC_DEMO_CHECKER_PORT:-8204}"
+PORT="${BARAZA_DEMO_PORT:-8202}"
+RECEIVER_PORT="${BARAZA_DEMO_RECEIVER_PORT:-8203}"
+CHECKER_PORT="${BARAZA_DEMO_CHECKER_PORT:-8204}"
 source "$(dirname "${BASH_SOURCE[0]}")/demo-integrations-common.sh"
 BASE="http://localhost:${PORT}"
 
@@ -26,7 +26,7 @@ start_server m2 "$PORT"
 FOUNDER="$(setup_founder "$PORT")"
 
 say "The keys, fetched with no credential at all"
-KEYS="$(curl -sf "${BASE}/.well-known/tdc-delivery-keys")" || fail "the keys are not published"
+KEYS="$(curl -sf "${BASE}/.well-known/baraza-delivery-keys")" || fail "the keys are not published"
 echo "$KEYS" | python3 -c '
 import json, sys
 document = json.load(sys.stdin)
@@ -49,7 +49,7 @@ doc_example delivery-receiver "$PORT" | sed "s/port: 9000/port: ${RECEIVER_PORT}
 [[ -s "$WORK/verify-delivery.ts" && -s "$WORK/receiver.ts" ]] || fail "the guide's examples are missing"
 # Started directly rather than in a subshell, so the recorded process is bun
 # itself and cleanup stops it rather than leaving it holding the port.
-TDC_SERVER="$BASE" bun run --cwd "$WORK" receiver.ts >"$WORK/receiver.log" 2>&1 &
+BARAZA_SERVER="$BASE" bun run --cwd "$WORK" receiver.ts >"$WORK/receiver.log" 2>&1 &
 HELPER_PIDS="${HELPER_PIDS:-} $!"
 
 # A second receiver, holding the same documented function, that also tries it
@@ -59,7 +59,7 @@ import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { verifyDelivery, verifyHMAC } from "./verify-delivery";
 
-const keys = (await (await fetch("${BASE}/.well-known/tdc-delivery-keys")).json()).keys;
+const keys = (await (await fetch("${BASE}/.well-known/baraza-delivery-keys")).json()).keys;
 
 function outcome(check: () => void): string {
   try {
@@ -111,7 +111,7 @@ rm -f "$WORK/checked.json"
 say "The server sends a signed test delivery to the documented receiver"
 # The documented request, with its placeholder address pointed at the receiver
 # started above and nothing else changed.
-OUT="$(TOKEN="$FOUNDER" DOC_SED="s#https://hooks.example.test/tdc#http://localhost:${RECEIVER_PORT}/#" \
+OUT="$(TOKEN="$FOUNDER" DOC_SED="s#https://hooks.example.test/baraza#http://localhost:${RECEIVER_PORT}/#" \
   run_doc_example test-delivery "$PORT")"
 expect_doc_statuses "$OUT" "the documented test-delivery request"
 SENT="$(grep -E '^\{' <<<"$OUT" | head -1)"

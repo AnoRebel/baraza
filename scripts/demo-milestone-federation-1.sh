@@ -2,7 +2,7 @@
 #
 # The federation Milestone 1 demonstration.
 #
-# Two TDC servers on different addresses publish their identities; the
+# Two Baraza servers on different addresses publish their identities; the
 # discovery client on one fetches, caches and verifies the other's; and a third
 # instance claiming a domain it is not served from is refused.
 #
@@ -15,9 +15,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT_A="${TDC_DEMO_PORT_A:-8111}"
-PORT_B="${TDC_DEMO_PORT_B:-8112}"
-PORT_LIAR="${TDC_DEMO_PORT_LIAR:-8113}"
+PORT_A="${BARAZA_DEMO_PORT_A:-8111}"
+PORT_B="${BARAZA_DEMO_PORT_B:-8112}"
+PORT_LIAR="${BARAZA_DEMO_PORT_LIAR:-8113}"
 PASSWORD="correct horse battery staple"
 WORK="$(mktemp -d)"
 
@@ -31,24 +31,24 @@ say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 note() { printf '  %s\n' "$*"; }
 
 say "Building the server"
-(cd "$ROOT/server" && go build -o "$WORK/tdc-server" ./cmd/tdc-server)
+(cd "$ROOT/server" && go build -o "$WORK/baraza-server" ./cmd/baraza-server)
 
 # Each server gets its own database: two servers sharing one would share a
 # keyring, and "two servers verified each other" would prove nothing.
 start_server() {
   local name="$1" port="$2" canonical="$3"
-  local database="tdc_fed_${name}"
+  local database="baraza_fed_${name}"
 
-  docker exec tdc-database-1 psql -U tdc -d postgres \
+  docker exec baraza-database-1 psql -U baraza -d postgres \
     -c "DROP DATABASE IF EXISTS ${database};" >/dev/null
-  docker exec tdc-database-1 psql -U tdc -d postgres \
+  docker exec baraza-database-1 psql -U baraza -d postgres \
     -c "CREATE DATABASE ${database};" >/dev/null
 
-  TDC_DATABASE_URL="postgres://tdc:tdc@127.0.0.1:55433/${database}?sslmode=disable" \
-  TDC_SERVER_ADDRESS="localhost:${port}" \
-  TDC_SERVER_CANONICAL_ADDRESS="${canonical}" \
-  TDC_SERVER_SECURE_COOKIES=false \
-    "$WORK/tdc-server" >"$WORK/${name}.log" 2>&1 &
+  BARAZA_DATABASE_URL="postgres://baraza:baraza@127.0.0.1:55433/${database}?sslmode=disable" \
+  BARAZA_SERVER_ADDRESS="localhost:${port}" \
+  BARAZA_SERVER_CANONICAL_ADDRESS="${canonical}" \
+  BARAZA_SERVER_SECURE_COOKIES=false \
+    "$WORK/baraza-server" >"$WORK/${name}.log" 2>&1 &
   SERVER_PIDS="${SERVER_PIDS:-} $!"
 
   for _ in $(seq 1 30); do
@@ -94,15 +94,15 @@ note "server B is b.localhost:${PORT_B}"
 
 say "Each publishes its identity, unauthenticated, at the well-known path"
 for port in "$PORT_A" "$PORT_B"; do
-  echo "  --- http://localhost:${port}/.well-known/tdc-federation"
-  curl -sf "http://localhost:${port}/.well-known/tdc-federation" \
+  echo "  --- http://localhost:${port}/.well-known/baraza-federation"
+  curl -sf "http://localhost:${port}/.well-known/baraza-federation" \
     | python3 -m json.tool | sed 's/^/  /'
 done
 
 say "The two servers hold genuinely different keys"
-KEY_A="$(curl -sf "http://localhost:${PORT_A}/.well-known/tdc-federation" \
+KEY_A="$(curl -sf "http://localhost:${PORT_A}/.well-known/baraza-federation" \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["keys"][0]["publicKey"])')"
-KEY_B="$(curl -sf "http://localhost:${PORT_B}/.well-known/tdc-federation" \
+KEY_B="$(curl -sf "http://localhost:${PORT_B}/.well-known/baraza-federation" \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["keys"][0]["publicKey"])')"
 if [[ "$KEY_A" == "$KEY_B" ]]; then
   echo "FAILED: both servers published the same key — they are not independent" >&2
@@ -117,11 +117,11 @@ say "A third instance claiming a domain it is not served from"
 # from the wrong place.
 start_server liar "$PORT_LIAR" "http://b.localhost:${PORT_B}"
 note "the impostor on c.localhost:${PORT_LIAR} claims to be b.localhost:${PORT_B}"
-curl -sf "http://localhost:${PORT_LIAR}/.well-known/tdc-federation" \
+curl -sf "http://localhost:${PORT_LIAR}/.well-known/baraza-federation" \
   | python3 -m json.tool | sed 's/^/  /'
 
 say "The discovery client: fetching, caching, verifying, and refusing"
-(cd "$ROOT/server" && go run ./cmd/tdc-federation-probe \
+(cd "$ROOT/server" && go run ./cmd/baraza-federation-probe \
   --peer "http://b.localhost:${PORT_B}" \
   --impostor "http://c.localhost:${PORT_LIAR}")
 

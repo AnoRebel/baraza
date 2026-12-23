@@ -13,7 +13,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PASSWORD="correct horse battery staple"
 DEMO_PORT="${DEMO_PORT:-8401}"
-DATABASE="tdc_prj_${DEMO_NAME:-demo}"
+DATABASE="baraza_prj_${DEMO_NAME:-demo}"
 # A hostname rather than an address: passkey configuration refuses an IP, and
 # the server refuses to start with one as its canonical address.
 BASE="http://localhost:${DEMO_PORT}"
@@ -24,7 +24,7 @@ SERVER_PID=""
 cleanup() {
   if [[ -n "$SERVER_PID" ]]; then kill "$SERVER_PID" 2>/dev/null || true; wait "$SERVER_PID" 2>/dev/null || true; fi
   if [[ -z "${KEEP_DEMO:-}" ]]; then
-    docker exec tdc-database-1 psql -U tdc -d postgres -q \
+    docker exec baraza-database-1 psql -U baraza -d postgres -q \
       -c "DROP DATABASE IF EXISTS ${DATABASE} WITH (FORCE);" >/dev/null 2>&1 || true
     rm -rf "$WORK"
   else
@@ -54,7 +54,7 @@ json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 
 build() {
   say "Building the server and the web client from this checkout"
-  (cd "$ROOT/server" && go build -o "$WORK/tdc-server" ./cmd/tdc-server)
+  (cd "$ROOT/server" && go build -o "$WORK/baraza-server" ./cmd/baraza-server)
   if [[ -z "${SKIP_WEB_BUILD:-}" || ! -f "$ROOT/apps/web/.output/public/index.html" ]]; then
     # Same-origin: an empty API base, or the build points the browser at
     # whatever happens to answer on the default port.
@@ -65,9 +65,9 @@ build() {
 }
 
 start_server() {
-  docker exec tdc-database-1 psql -U tdc -d postgres -q \
+  docker exec baraza-database-1 psql -U baraza -d postgres -q \
     -c "DROP DATABASE IF EXISTS ${DATABASE} WITH (FORCE);" >/dev/null
-  docker exec tdc-database-1 psql -U tdc -d postgres -q -c "CREATE DATABASE ${DATABASE};" >/dev/null
+  docker exec baraza-database-1 psql -U baraza -d postgres -q -c "CREATE DATABASE ${DATABASE};" >/dev/null
 
   # Plain HTTP here, so the session cookie must not be marked Secure or the
   # browser keeps it and never sends it back.
@@ -75,14 +75,14 @@ start_server() {
   # AS_CI=1 starts the server as the CI suite meets it: no canonical address,
   # so no passkeys, and the sign-in page offers exactly one way to sign in —
   # which is what the suite's own sign-in step expects.
-  local canonical=(TDC_SERVER_CANONICAL_ADDRESS="${CANONICAL}")
+  local canonical=(BARAZA_SERVER_CANONICAL_ADDRESS="${CANONICAL}")
   if [[ -n "${AS_CI:-}" ]]; then canonical=(); fi
-  env TDC_DATABASE_URL="postgres://tdc:tdc@127.0.0.1:55433/${DATABASE}?sslmode=disable" \
-    TDC_SERVER_ADDRESS="localhost:${DEMO_PORT}" \
+  env BARAZA_DATABASE_URL="postgres://baraza:baraza@127.0.0.1:55433/${DATABASE}?sslmode=disable" \
+    BARAZA_SERVER_ADDRESS="localhost:${DEMO_PORT}" \
     "${canonical[@]}" \
-    TDC_SERVER_SECURE_COOKIES=false \
-    TDC_SERVER_WEB_ROOT="$ROOT/apps/web/.output/public" \
-    "$WORK/tdc-server" >"$WORK/server.log" 2>&1 &
+    BARAZA_SERVER_SECURE_COOKIES=false \
+    BARAZA_SERVER_WEB_ROOT="$ROOT/apps/web/.output/public" \
+    "$WORK/baraza-server" >"$WORK/server.log" 2>&1 &
   SERVER_PID=$!
 
   # Migrating a fresh database can take minutes on a busy machine.
@@ -130,6 +130,6 @@ status() {
 
 # browser SPEC — drives the real web client through a Playwright spec.
 browser() {
-  (cd "$ROOT/apps/web" && TDC_TEST_URL="$BASE" \
+  (cd "$ROOT/apps/web" && BARAZA_TEST_URL="$BASE" \
     bunx playwright test -c playwright.projects.config.ts "$1" --reporter=list)
 }
