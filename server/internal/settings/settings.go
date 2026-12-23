@@ -346,7 +346,7 @@ var definitions = map[Key]definition{
 	},
 	BrandName: {
 		fallback:    "",
-		description: "What this server calls itself in the interface. Empty uses the configured name.",
+		description: "What this baraza calls itself in the interface. Empty uses the configured name.",
 	},
 	BrandInitials: {
 		fallback:    "",
@@ -396,7 +396,7 @@ var definitions = map[Key]definition{
 	},
 	FederationMode: {
 		fallback:    "open",
-		description: `Which peers this server deals with: "open", "allowlist" or "blocklist".`,
+		description: `Which barazas this one deals with: "open", "allowlist" or "blocklist".`,
 		validate: func(value string) error {
 			switch value {
 			case "open", "allowlist", "blocklist":
@@ -407,11 +407,11 @@ var definitions = map[Key]definition{
 	},
 	FederationAllowedServers: {
 		fallback:    "",
-		description: "Servers this one federates with under allowlist mode, comma separated.",
+		description: "Barazas this one connects with under allowlist mode, comma separated.",
 	},
 	FederationBlockedServers: {
 		fallback:    "",
-		description: "Servers this one refuses entirely, comma separated.",
+		description: "Barazas this one refuses entirely, comma separated.",
 	},
 	FederationAllowPrivateAddresses: {
 		fallback:    "false",
@@ -420,12 +420,12 @@ var definitions = map[Key]definition{
 	},
 	FederationEnabled: {
 		fallback:    "false",
-		description: "Whether this server exchanges rooms and messages with other servers.",
+		description: "Whether this baraza exchanges channels and messages with other barazas.",
 		validate:    boolean,
 	},
 	VisibilityAllowedServers: {
 		fallback:    "",
-		description: "Servers that may discover this one under limited visibility, comma separated.",
+		description: "Barazas that may discover this one under limited visibility, comma separated.",
 	},
 	AuditRetentionDays: {
 		fallback:    "0",
