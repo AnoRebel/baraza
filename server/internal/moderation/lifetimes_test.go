@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
 // existing builds a stored lifetime for the comparison tests.

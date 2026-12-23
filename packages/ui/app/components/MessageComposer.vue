@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nameOf } from "#layers/ui/app/lib/names";
-import type { RoomMember } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { RoomMember } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import {
   Clock,
   FileText,

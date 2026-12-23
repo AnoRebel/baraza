@@ -8,11 +8,11 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/authz"
-	"github.com/AnoRebel/tdc/server/internal/buildinfo"
-	"github.com/AnoRebel/tdc/server/internal/federation"
-	"github.com/AnoRebel/tdc/server/internal/oauth"
-	"github.com/AnoRebel/tdc/server/internal/settings"
+	"github.com/AnoRebel/baraza/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/buildinfo"
+	"github.com/AnoRebel/baraza/server/internal/federation"
+	"github.com/AnoRebel/baraza/server/internal/oauth"
+	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
 // routes mounts the endpoints available before any capability is configured.

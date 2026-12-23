@@ -11,12 +11,12 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/actions"
-	"github.com/AnoRebel/tdc/server/internal/authz"
-	"github.com/AnoRebel/tdc/server/internal/cache"
-	"github.com/AnoRebel/tdc/server/internal/realtime"
-	"github.com/AnoRebel/tdc/server/internal/rooms"
-	"github.com/AnoRebel/tdc/server/internal/settings"
+	"github.com/AnoRebel/baraza/server/internal/actions"
+	"github.com/AnoRebel/baraza/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/cache"
+	"github.com/AnoRebel/baraza/server/internal/realtime"
+	"github.com/AnoRebel/baraza/server/internal/rooms"
+	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
 /*

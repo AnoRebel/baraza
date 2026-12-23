@@ -1,4 +1,4 @@
-import type { DigestFrequency, DigestSetting } from "@tdc/types";
+import type { DigestFrequency, DigestSetting } from "@baraza/types";
 
 /**
  * A periodic summary of missed activity, by email, instead of interruptions.

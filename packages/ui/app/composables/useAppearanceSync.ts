@@ -1,4 +1,4 @@
-import type { Appearance } from "@tdc/types";
+import type { Appearance } from "@baraza/types";
 
 /**
  * Keeps the interface's colours in step with the server.

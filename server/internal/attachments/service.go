@@ -18,9 +18,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/db"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/storage"
+	"github.com/AnoRebel/baraza/server/internal/db"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/storage"
 )
 
 // ErrNotFound is returned when no attachment has the given identifier.

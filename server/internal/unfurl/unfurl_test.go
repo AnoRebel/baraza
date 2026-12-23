@@ -11,7 +11,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/AnoRebel/tdc/server/internal/unfurl"
+	"github.com/AnoRebel/baraza/server/internal/unfurl"
 )
 
 // TestPrivateAddressesAreRefused is the test this package exists for.

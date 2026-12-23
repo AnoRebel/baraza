@@ -8,7 +8,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-vue-next";
-import { isApiError } from "@tdc/types";
+import { isApiError } from "@baraza/types";
 
 import { Button } from "#layers/ui/app/components/ui/button";
 

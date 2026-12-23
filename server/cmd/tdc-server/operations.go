@@ -15,10 +15,10 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/config"
-	"github.com/AnoRebel/tdc/server/internal/db"
-	"github.com/AnoRebel/tdc/server/internal/httpapi"
-	"github.com/AnoRebel/tdc/server/internal/settings"
+	"github.com/AnoRebel/baraza/server/internal/config"
+	"github.com/AnoRebel/baraza/server/internal/db"
+	"github.com/AnoRebel/baraza/server/internal/httpapi"
+	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
 /*

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nameOf } from "#layers/ui/app/lib/names";
-import type { Call } from "@tdc/types";
+import type { Call } from "@baraza/types";
 import { Maximize2, Mic, Phone, Play, TriangleAlert, Video } from "lucide-vue-next";
 import { Button } from "#layers/ui/app/components/ui/button";
 

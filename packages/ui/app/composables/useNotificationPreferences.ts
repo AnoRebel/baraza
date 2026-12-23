@@ -1,4 +1,8 @@
-import type { NotificationLevel, NotificationPreferences, NotificationSetting } from "@tdc/types";
+import type {
+  NotificationLevel,
+  NotificationPreferences,
+  NotificationSetting,
+} from "@baraza/types";
 
 import { settingFor } from "#layers/ui/app/lib/sidebar";
 

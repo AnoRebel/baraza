@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError } from "@tdc/types";
+import { isApiError } from "@baraza/types";
 import { CircleCheck, CircleX, RefreshCw, Power } from "lucide-vue-next";
 import type {
   NodesOverview,

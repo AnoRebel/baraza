@@ -31,7 +31,7 @@ import (
 	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
 
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
 /*

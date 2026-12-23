@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError, type Progress } from "@tdc/types";
+import { isApiError, type Progress } from "@baraza/types";
 import { useWindowFocus } from "@vueuse/core";
 import { Chart } from "#layers/ui/app/components/ui/chart";
 import { Skeleton } from "#layers/ui/app/components/ui/skeleton";

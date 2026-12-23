@@ -24,12 +24,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/db"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/events"
-	"github.com/AnoRebel/tdc/server/internal/federation"
-	"github.com/AnoRebel/tdc/server/internal/projects"
-	"github.com/AnoRebel/tdc/server/internal/rooms"
+	"github.com/AnoRebel/baraza/server/internal/db"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/federation"
+	"github.com/AnoRebel/baraza/server/internal/projects"
+	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
 
 func main() {

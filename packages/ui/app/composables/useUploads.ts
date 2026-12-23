@@ -1,4 +1,4 @@
-import type { Attachment, UploadProgress } from "@tdc/types";
+import type { Attachment, UploadProgress } from "@baraza/types";
 import type { PieceUploadHandlers } from "#layers/ui/app/lib/pieceUpload";
 
 /** A running upload, which can be stopped. Safe to stop more than once. */

@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AnoRebel/tdc/apps/desktop/internal/buildinfo"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/buildinfo"
 	wails "github.com/wailsapp/wails/v3/pkg/updater"
 	"github.com/wailsapp/wails/v3/pkg/updater/providers/endpoint"
 )

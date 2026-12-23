@@ -13,7 +13,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/buildinfo"
+	"github.com/AnoRebel/baraza/server/internal/buildinfo"
 )
 
 /*

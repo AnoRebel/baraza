@@ -1,4 +1,4 @@
-module github.com/AnoRebel/tdc/apps/desktop
+module github.com/AnoRebel/baraza/apps/desktop
 
 go 1.27.5
 

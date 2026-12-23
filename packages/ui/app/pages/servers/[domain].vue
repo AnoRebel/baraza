@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { ConnectedServer, Room } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { ConnectedServer, Room } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { Globe, Hash, Lock, Server, WifiOff } from "lucide-vue-next";
 import { Skeleton } from "#layers/ui/app/components/ui/skeleton";
 

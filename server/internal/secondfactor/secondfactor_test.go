@@ -14,10 +14,10 @@ import (
 	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
 
-	"github.com/AnoRebel/tdc/server/internal/db"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/dbtest"
-	"github.com/AnoRebel/tdc/server/internal/secondfactor"
+	"github.com/AnoRebel/baraza/server/internal/db"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/dbtest"
+	"github.com/AnoRebel/baraza/server/internal/secondfactor"
 )
 
 /*

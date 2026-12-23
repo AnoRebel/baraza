@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError, type Cycle, type Milestone, type Project } from "@tdc/types";
+import { isApiError, type Cycle, type Milestone, type Project } from "@baraza/types";
 import { onCalendarDay } from "#layers/ui/app/lib/dates";
 
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();

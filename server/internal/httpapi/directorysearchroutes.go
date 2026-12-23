@@ -7,7 +7,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/directory"
+	"github.com/AnoRebel/baraza/server/internal/directory"
 )
 
 /*

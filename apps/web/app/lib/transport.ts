@@ -1,4 +1,4 @@
-import type { ApiRequest, ApiResponse } from "@tdc/types";
+import type { ApiRequest, ApiResponse } from "@baraza/types";
 
 /**
  * How the web client reaches the server: over HTTP, with $fetch.

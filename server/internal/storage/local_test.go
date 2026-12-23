@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/AnoRebel/tdc/server/internal/storage"
+	"github.com/AnoRebel/baraza/server/internal/storage"
 )
 
 // The local store is the default, so it runs the whole conformance suite.

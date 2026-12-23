@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nameAt } from "#layers/ui/app/lib/names";
-import type { Notification } from "@tdc/types";
+import type { Notification } from "@baraza/types";
 import {
   AtSign,
   Bell,

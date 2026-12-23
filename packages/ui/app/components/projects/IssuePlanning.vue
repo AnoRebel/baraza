@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError, type Cycle, type Issue, type Milestone, type PlanRef } from "@tdc/types";
+import { isApiError, type Cycle, type Issue, type Milestone, type PlanRef } from "@baraza/types";
 import { Field } from "#layers/ui/app/components/ui/field";
 import { Select } from "#layers/ui/app/components/ui/select";
 import { onCalendarWeekday } from "#layers/ui/app/lib/dates";

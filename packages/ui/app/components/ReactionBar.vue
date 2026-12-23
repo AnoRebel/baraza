@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nameAt } from "#layers/ui/app/lib/names";
-import type { Reaction } from "@tdc/types";
+import type { Reaction } from "@baraza/types";
 import { SmilePlus } from "lucide-vue-next";
 import { quickReactions } from "#layers/ui/app/lib/emoji";
 

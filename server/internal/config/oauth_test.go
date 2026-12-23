@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AnoRebel/tdc/server/internal/config"
+	"github.com/AnoRebel/baraza/server/internal/config"
 )
 
 // withDatabase sets the one setting every configuration needs, so each test

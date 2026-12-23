@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError, type Project, type ProjectHistoryEntry } from "@tdc/types";
+import { isApiError, type Project, type ProjectHistoryEntry } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 
 const { $t, $ts } = useI18n();

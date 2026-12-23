@@ -10,9 +10,9 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/cache"
-	"github.com/AnoRebel/tdc/server/internal/delivery"
-	"github.com/AnoRebel/tdc/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/cache"
+	"github.com/AnoRebel/baraza/server/internal/delivery"
+	"github.com/AnoRebel/baraza/server/internal/events"
 )
 
 /*

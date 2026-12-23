@@ -39,7 +39,7 @@ export function useUploadTransfer(): UploadTransfer {
   const provided = inject(uploadTransferKey, null);
   if (!provided) {
     throw new Error(
-      "No upload transfer has been provided. An application extending @tdc/ui " +
+      "No upload transfer has been provided. An application extending @baraza/ui " +
         "must provide one under uploadTransferKey — see the web client's media plugin.",
     );
   }

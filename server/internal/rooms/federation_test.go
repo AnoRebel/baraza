@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/AnoRebel/tdc/server/internal/events"
-	"github.com/AnoRebel/tdc/server/internal/rooms"
+	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
 
 /*

@@ -3,8 +3,8 @@ package webhooks
 import (
 	"slices"
 
-	"github.com/AnoRebel/tdc/server/internal/authz"
-	"github.com/AnoRebel/tdc/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/events"
 )
 
 /*

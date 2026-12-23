@@ -24,7 +24,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/config"
+	"github.com/AnoRebel/baraza/server/internal/config"
 )
 
 // ErrNotConfigured reports a server with no mail server to send through.

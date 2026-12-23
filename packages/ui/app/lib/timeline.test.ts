@@ -1,4 +1,4 @@
-import type { Message } from "@tdc/types";
+import type { Message } from "@baraza/types";
 import { describe, expect, it } from "vitest";
 
 import {

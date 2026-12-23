@@ -4,8 +4,8 @@ import { Button } from "#layers/ui/app/components/ui/button";
 import { Select } from "#layers/ui/app/components/ui/select";
 import { fully } from "#layers/ui/app/lib/dates";
 
-import { isApiError } from "@tdc/types";
-import type { DigestFrequency, DigestSetting } from "@tdc/types";
+import { isApiError } from "@baraza/types";
+import type { DigestFrequency, DigestSetting } from "@baraza/types";
 
 /**
  * Somebody's choice of an emailed summary instead of interruptions.

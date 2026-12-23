@@ -7,12 +7,12 @@ import (
 	"slices"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/calendar"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/events"
-	"github.com/AnoRebel/tdc/server/internal/notify"
-	"github.com/AnoRebel/tdc/server/internal/realtime"
-	"github.com/AnoRebel/tdc/server/internal/settings"
+	"github.com/AnoRebel/baraza/server/internal/calendar"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/notify"
+	"github.com/AnoRebel/baraza/server/internal/realtime"
+	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
 // reminderInterval is how often occurrences coming up are looked for.

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { IssuePriority } from "@tdc/types";
+import type { IssuePriority } from "@baraza/types";
 
 const { $ts } = useI18n();
 

@@ -13,9 +13,9 @@ including people who would use it before a fix exists.
 
 Report it privately through GitHub instead:
 
-1. Go to the repository's [Security tab](https://github.com/AnoRebel/tdc/security).
+1. Go to the repository's [Security tab](https://github.com/AnoRebel/baraza/security).
 2. Choose **Report a vulnerability**, or go straight to
-   [the private report form](https://github.com/AnoRebel/tdc/security/advisories/new).
+   [the private report form](https://github.com/AnoRebel/baraza/security/advisories/new).
 
 Only the maintainers can read what you send, and the conversation, the fix and
 eventually the published advisory all happen in that one place. You need a

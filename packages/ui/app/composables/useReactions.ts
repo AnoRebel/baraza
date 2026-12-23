@@ -1,4 +1,4 @@
-import type { Reaction } from "@tdc/types";
+import type { Reaction } from "@baraza/types";
 
 /**
  * Reactions on a room's messages.

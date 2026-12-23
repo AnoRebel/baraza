@@ -12,10 +12,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/time/rate"
 
-	"github.com/AnoRebel/tdc/server/internal/cache"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/delivery"
-	"github.com/AnoRebel/tdc/server/internal/settings"
+	"github.com/AnoRebel/baraza/server/internal/cache"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/delivery"
+	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
 // Settings is the policy surface the queue reads, on every decision, so an

@@ -17,7 +17,7 @@ export function useSaveFile(): SaveFile {
   const provided = inject(saveFileKey, null);
   if (!provided) {
     throw new Error(
-      "No file saver has been provided. An application extending @tdc/ui must " +
+      "No file saver has been provided. An application extending @baraza/ui must " +
         "provide one under saveFileKey — see the web client's media plugin.",
     );
   }

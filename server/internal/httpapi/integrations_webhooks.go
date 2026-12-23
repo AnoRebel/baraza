@@ -9,10 +9,10 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/audit"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/delivery"
-	"github.com/AnoRebel/tdc/server/internal/webhooks"
+	"github.com/AnoRebel/baraza/server/internal/audit"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/delivery"
+	"github.com/AnoRebel/baraza/server/internal/webhooks"
 )
 
 /*

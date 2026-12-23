@@ -3,7 +3,7 @@ package rooms_test
 import (
 	"testing"
 
-	"github.com/AnoRebel/tdc/server/internal/rooms"
+	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
 
 // TestReactionsRefuseText is the check that keeps the column an emoji field.

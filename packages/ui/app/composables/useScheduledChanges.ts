@@ -1,4 +1,4 @@
-import type { Message, ScheduledMessage } from "@tdc/types";
+import type { Message, ScheduledMessage } from "@baraza/types";
 
 /**
  * Changing scheduled messages: rewording, moving, sending now, cancelling.

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/apps/desktop/internal/api"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/api"
 )
 
 /*

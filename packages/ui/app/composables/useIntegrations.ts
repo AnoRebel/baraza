@@ -12,7 +12,7 @@ import type {
   WebhookHistory,
   WebhookScope,
   WebhookSubscription,
-} from "@tdc/types";
+} from "@baraza/types";
 
 /** What registering an application asks for. */
 export interface NewApplication {

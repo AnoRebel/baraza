@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/AnoRebel/tdc/server/internal/openapigen"
+	"github.com/AnoRebel/baraza/server/internal/openapigen"
 )
 
 func main() {

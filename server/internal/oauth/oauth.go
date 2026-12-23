@@ -28,8 +28,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/config"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/config"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
 // ErrUnknownProvider is returned for a provider this server does not offer.

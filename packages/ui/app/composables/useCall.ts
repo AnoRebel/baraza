@@ -10,8 +10,8 @@ import type {
   CallRing,
   CallSignal,
   IceConfiguration,
-} from "@tdc/types";
-import { isApiError } from "@tdc/types";
+} from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { createGlobalState } from "@vueuse/core";
 
 import {

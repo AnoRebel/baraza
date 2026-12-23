@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nameAt } from "#layers/ui/app/lib/names";
-import type { IssueOrigin } from "@tdc/types";
+import type { IssueOrigin } from "@baraza/types";
 import { fully, whenBriefly } from "#layers/ui/app/lib/dates";
 import { plainText } from "#layers/ui/app/lib/formatting";
 

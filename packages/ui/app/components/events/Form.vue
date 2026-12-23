@@ -10,7 +10,7 @@ import {
   type EventInput,
   type EventKind,
   type Room,
-} from "@tdc/types";
+} from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Field } from "#layers/ui/app/components/ui/field";
 import { Input } from "#layers/ui/app/components/ui/input";

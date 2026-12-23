@@ -7,9 +7,9 @@ import (
 	"testing"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/events"
-	"github.com/AnoRebel/tdc/server/internal/rooms"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
 
 // Archiving preserves history and refuses new messages, and is reversible.

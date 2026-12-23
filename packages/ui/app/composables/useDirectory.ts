@@ -18,8 +18,8 @@ import type {
   ProposalVersion,
   QueuedSkill,
   Skill,
-} from "@tdc/types";
-import { isApiError } from "@tdc/types";
+} from "@baraza/types";
+import { isApiError } from "@baraza/types";
 
 /**
  * A profile nobody has written yet, in the shape the server saves.

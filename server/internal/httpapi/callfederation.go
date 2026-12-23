@@ -15,13 +15,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/authz"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/federation"
-	"github.com/AnoRebel/tdc/server/internal/identity"
-	"github.com/AnoRebel/tdc/server/internal/realtime"
-	"github.com/AnoRebel/tdc/server/internal/rooms"
-	"github.com/AnoRebel/tdc/server/internal/settings"
+	"github.com/AnoRebel/baraza/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/federation"
+	"github.com/AnoRebel/baraza/server/internal/identity"
+	"github.com/AnoRebel/baraza/server/internal/realtime"
+	"github.com/AnoRebel/baraza/server/internal/rooms"
+	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
 /*

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AnoRebel/tdc/server/internal/openapigen"
+	"github.com/AnoRebel/baraza/server/internal/openapigen"
 )
 
 /*

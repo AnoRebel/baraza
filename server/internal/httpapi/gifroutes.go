@@ -7,7 +7,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/gifs"
+	"github.com/AnoRebel/baraza/server/internal/gifs"
 )
 
 // gifSearchResponse is what a picker needs to show and send a result.

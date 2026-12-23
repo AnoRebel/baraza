@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nameAt } from "#layers/ui/app/lib/names";
-import type { IssueHistoryEntry } from "@tdc/types";
+import type { IssueHistoryEntry } from "@baraza/types";
 import { fully, whenBriefly } from "#layers/ui/app/lib/dates";
 
 const { $ts } = useI18n();

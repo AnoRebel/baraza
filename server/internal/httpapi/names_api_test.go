@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/db"
-	"github.com/AnoRebel/tdc/server/internal/dbtest"
+	"github.com/AnoRebel/baraza/server/internal/db"
+	"github.com/AnoRebel/baraza/server/internal/dbtest"
 )
 
 /*

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/cache"
-	"github.com/AnoRebel/tdc/server/internal/config"
+	"github.com/AnoRebel/baraza/server/internal/cache"
+	"github.com/AnoRebel/baraza/server/internal/config"
 )
 
 /*

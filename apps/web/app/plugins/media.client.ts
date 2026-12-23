@@ -1,4 +1,4 @@
-import { ApiError, type ErrorCode } from "@tdc/types";
+import { ApiError, type ErrorCode } from "@baraza/types";
 
 import { downloadKey } from "#layers/ui/app/composables/useDownload";
 import { mediaBaseKey } from "#layers/ui/app/composables/useMediaBase";

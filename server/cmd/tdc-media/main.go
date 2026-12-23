@@ -32,7 +32,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/attachments"
+	"github.com/AnoRebel/baraza/server/internal/attachments"
 )
 
 func main() {

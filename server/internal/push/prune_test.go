@@ -9,11 +9,11 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/db"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/dbtest"
-	"github.com/AnoRebel/tdc/server/internal/notify"
-	"github.com/AnoRebel/tdc/server/internal/push"
+	"github.com/AnoRebel/baraza/server/internal/db"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/dbtest"
+	"github.com/AnoRebel/baraza/server/internal/notify"
+	"github.com/AnoRebel/baraza/server/internal/push"
 )
 
 /*

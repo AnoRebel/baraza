@@ -12,11 +12,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/audit"
-	"github.com/AnoRebel/tdc/server/internal/backup"
-	"github.com/AnoRebel/tdc/server/internal/buildinfo"
-	"github.com/AnoRebel/tdc/server/internal/config"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/audit"
+	"github.com/AnoRebel/baraza/server/internal/backup"
+	"github.com/AnoRebel/baraza/server/internal/buildinfo"
+	"github.com/AnoRebel/baraza/server/internal/config"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
 /*

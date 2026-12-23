@@ -11,8 +11,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/backup"
-	"github.com/AnoRebel/tdc/server/internal/httpapi"
+	"github.com/AnoRebel/baraza/server/internal/backup"
+	"github.com/AnoRebel/baraza/server/internal/httpapi"
 )
 
 const archivePassphrase = "a passphrase long enough"

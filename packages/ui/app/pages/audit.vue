@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError } from "@tdc/types";
+import { isApiError } from "@baraza/types";
 import { ArrowLeft, Download, ShieldAlert } from "lucide-vue-next";
 import { fully } from "#layers/ui/app/lib/dates";
 

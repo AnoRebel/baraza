@@ -29,7 +29,7 @@ export function useMediaFetch(): MediaFetch {
   const provided = inject(mediaFetchKey, null);
   if (!provided) {
     throw new Error(
-      "No media fetcher has been provided. An application extending @tdc/ui " +
+      "No media fetcher has been provided. An application extending @baraza/ui " +
         "must provide one under mediaFetchKey — see the web client's media plugin.",
     );
   }

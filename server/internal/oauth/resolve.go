@@ -8,8 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	identitypkg "github.com/AnoRebel/tdc/server/internal/identity"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	identitypkg "github.com/AnoRebel/baraza/server/internal/identity"
 )
 
 // Accounts is the account surface resolving an identity needs. It is the

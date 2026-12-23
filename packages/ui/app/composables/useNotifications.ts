@@ -1,4 +1,4 @@
-import type { Notification } from "@tdc/types";
+import type { Notification } from "@baraza/types";
 import { nameAt } from "#layers/ui/app/lib/names";
 
 /**

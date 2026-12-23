@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/attachments"
+	"github.com/AnoRebel/baraza/server/internal/attachments"
 )
 
 // fakeClamd answers INSTREAM requests with a fixed reply, so the protocol and

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { ConnectedServer, Room, UnreadCounts } from "@tdc/types";
+import type { ConnectedServer, Room, UnreadCounts } from "@baraza/types";
 import { useForm } from "@tanstack/vue-form";
 import { useIntervalFn, useLocalStorage, useMediaQuery, useWindowFocus } from "@vueuse/core";
 import type { AnyFieldApi } from "@tanstack/vue-form";
 import * as v from "valibot";
 
-import { isApiError } from "@tdc/types";
+import { isApiError } from "@baraza/types";
 
 import { chatTour } from "#layers/ui/app/lib/chattour";
 import { readFailure } from "#layers/ui/app/lib/reachability";

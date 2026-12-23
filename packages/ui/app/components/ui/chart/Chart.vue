@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ChartHandle, ChartSpec } from "@tdc/types";
+import type { ChartHandle, ChartSpec } from "@baraza/types";
 
 /**
  * A chart, drawn by whichever adapter this application provided.

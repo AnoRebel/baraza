@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { ApiClient } from "@tdc/types";
+import type { ApiClient } from "@baraza/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LOCATION_REFRESH_MS, refreshLocation } from "./locationrefresh";

@@ -1,4 +1,4 @@
-import type { Capability, ServerInfo } from "@tdc/types";
+import type { Capability, ServerInfo } from "@baraza/types";
 
 /**
  * What this server is and what it offers.

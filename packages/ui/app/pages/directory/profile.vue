@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { CompanyAssociation, OwnProfile, ProfileDocument } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { CompanyAssociation, OwnProfile, ProfileDocument } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { ArrowLeft, Building2, Download, Eye, Plus, Trash2 } from "lucide-vue-next";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { onDate } from "#layers/ui/app/lib/dates";

@@ -1,5 +1,5 @@
 {
-  "name": "@tdc/web",
+  "name": "@baraza/web",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -25,7 +25,7 @@
     "@date-fns/tz": "^1.5.0",
     "@nuxt/icon": "^2.6.1",
     "@tanstack/vue-form": "^1.33.5",
-    "@tdc/types": "workspace:*",
+    "@baraza/types": "workspace:*",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",

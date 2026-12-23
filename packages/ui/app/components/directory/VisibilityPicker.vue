@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DirectoryVisibility } from "@tdc/types";
+import type { DirectoryVisibility } from "@baraza/types";
 import { EyeOff, Globe, Users } from "lucide-vue-next";
 
 const { $t } = useI18n();

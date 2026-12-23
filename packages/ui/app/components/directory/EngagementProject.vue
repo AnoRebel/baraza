@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { Engagement, Project } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { Engagement, Project } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { Kanban, Link2Off } from "lucide-vue-next";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Select } from "#layers/ui/app/components/ui/select";

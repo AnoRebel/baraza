@@ -1,4 +1,4 @@
-module github.com/AnoRebel/tdc/server
+module github.com/AnoRebel/baraza/server
 
 go 1.27.5
 

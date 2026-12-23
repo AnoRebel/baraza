@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError, type CalendarEvent, type EventDetail, type Room } from "@tdc/types";
+import { isApiError, type CalendarEvent, type EventDetail, type Room } from "@baraza/types";
 import { addDays, format } from "date-fns";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Select } from "#layers/ui/app/components/ui/select";

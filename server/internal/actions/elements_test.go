@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AnoRebel/tdc/server/internal/actions"
+	"github.com/AnoRebel/baraza/server/internal/actions"
 )
 
 func options(count int) []actions.Option {

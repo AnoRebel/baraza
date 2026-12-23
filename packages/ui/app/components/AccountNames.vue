@@ -5,8 +5,8 @@ import { watchDebounced } from "@vueuse/core";
 import * as v from "valibot";
 import { AtSign, CircleAlert, CircleCheck, IdCard } from "lucide-vue-next";
 
-import { isApiError } from "@tdc/types";
-import type { UsernameAvailability, UsernamePolicy } from "@tdc/types";
+import { isApiError } from "@baraza/types";
+import type { UsernameAvailability, UsernamePolicy } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Field } from "#layers/ui/app/components/ui/field";
 import { Input } from "#layers/ui/app/components/ui/input";

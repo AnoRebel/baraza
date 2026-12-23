@@ -3,7 +3,7 @@ package push
 import (
 	"strings"
 
-	"github.com/AnoRebel/tdc/server/internal/markup"
+	"github.com/AnoRebel/baraza/server/internal/markup"
 )
 
 /*

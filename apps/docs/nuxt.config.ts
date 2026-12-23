@@ -16,9 +16,9 @@ import { prepareGuide, remarkGuideLinks, siteCatalogue, type ParsedBody } from "
  * into the repository are resolved then and point at that branch's files.
  */
 const version = process.env.DOCS_VERSION || "dev";
-const [owner = "AnoRebel", repo = "tdc"] = (process.env.DOCS_REPOSITORY || "AnoRebel/tdc").split(
-  "/",
-);
+const [owner = "AnoRebel", repo = "baraza"] = (
+  process.env.DOCS_REPOSITORY || "AnoRebel/baraza"
+).split("/");
 
 /** Where each version is published. NUXT_PUBLIC_DOCS_VERSIONS replaces it at runtime, as JSON. */
 const versions = [

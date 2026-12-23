@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError } from "@tdc/types";
+import { isApiError } from "@baraza/types";
 import { ArrowLeft, ShieldAlert, TriangleAlert } from "lucide-vue-next";
 import { Switch } from "#layers/ui/app/components/ui/switch";
 import { Select } from "#layers/ui/app/components/ui/select";

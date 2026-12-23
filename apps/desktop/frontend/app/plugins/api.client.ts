@@ -1,5 +1,5 @@
 import { apiClientKey } from "#layers/ui/app/composables/useApi";
-import { createApiClient } from "@tdc/types";
+import { createApiClient } from "@baraza/types";
 import * as Api from "#bindings/api";
 
 import { createWailsTransport } from "~/lib/transport";

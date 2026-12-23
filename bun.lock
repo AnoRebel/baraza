@@ -19,13 +19,13 @@
       },
     },
     "apps/desktop/frontend": {
-      "name": "@tdc/desktop-frontend",
+      "name": "@baraza/desktop-frontend",
       "version": "0.1.0",
       "dependencies": {
+        "@baraza/types": "workspace:*",
+        "@baraza/ui": "workspace:*",
         "@date-fns/tz": "^1.5.0",
         "@tanstack/vue-form": "^1.33.5",
-        "@tdc/types": "workspace:*",
-        "@tdc/ui": "workspace:*",
         "@wailsio/runtime": "3.1.0",
         "date-fns": "^4.4.0",
         "lucide-vue-next": "^1.0.0",
@@ -44,7 +44,7 @@
       },
     },
     "apps/docs": {
-      "name": "@tdc/docs",
+      "name": "@baraza/docs",
       "version": "0.1.0",
       "dependencies": {
         "@nuxt/content": "^3.16.2",
@@ -58,13 +58,13 @@
       },
     },
     "apps/web": {
-      "name": "@tdc/web",
+      "name": "@baraza/web",
       "version": "0.1.0",
       "dependencies": {
+        "@baraza/types": "workspace:*",
         "@date-fns/tz": "^1.5.0",
         "@nuxt/icon": "^2.6.1",
         "@tanstack/vue-form": "^1.33.5",
-        "@tdc/types": "workspace:*",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
         "date-fns": "^4.4.0",
@@ -96,7 +96,7 @@
       },
     },
     "packages/types": {
-      "name": "@tdc/types",
+      "name": "@baraza/types",
       "version": "0.1.0",
       "devDependencies": {
         "@eslint/js": "catalog:tooling",
@@ -108,9 +108,10 @@
       },
     },
     "packages/ui": {
-      "name": "@tdc/ui",
+      "name": "@baraza/ui",
       "version": "0.1.0",
       "dependencies": {
+        "@baraza/types": "workspace:*",
         "@date-fns/tz": "^1.5.0",
         "@fontsource-variable/bricolage-grotesque": "^5.3.0",
         "@fontsource-variable/figtree": "^5.3.0",
@@ -121,7 +122,6 @@
         "@speed-highlight/core": "^2.1.0",
         "@tanstack/vue-form": "^1.33.5",
         "@tanstack/vue-table": "^9.3.1",
-        "@tdc/types": "workspace:*",
         "@videojs/html": "10.3.0",
         "@vuepic/vue-datepicker": "^14.0.0",
         "class-variance-authority": "^0.7.1",
@@ -150,8 +150,8 @@
     "lefthook",
   ],
   "catalog": {
-    "@tdc/types": "workspace:*",
-    "@tdc/ui": "workspace:*",
+    "@baraza/types": "workspace:*",
+    "@baraza/ui": "workspace:*",
   },
   "catalogs": {
     "testing": {
@@ -398,6 +398,16 @@
     "@babel/traverse": ["@babel/traverse@7.29.10", "", { "dependencies": { "@babel/code-frame": "^7.29.7", "@babel/generator": "^7.29.8", "@babel/helper-globals": "^7.29.7", "@babel/parser": "^7.29.9", "@babel/template": "^7.29.7", "@babel/types": "^7.29.8", "debug": "^4.3.1" } }, "sha512-B3lYAs2nkKskbgQ1nfy8Ma9ao9Q1rntTAQHrzzyDuj+TSO+X3le6PfWwqDvodsb+OumE10eMFfuMCTQSQ5iuIQ=="],
 
     "@babel/types": ["@babel/types@8.0.8", "", { "dependencies": { "@babel/helper-string-parser": "^8.0.8", "@babel/helper-validator-identifier": "^8.0.6" } }, "sha512-iXSSZAKQWmaeAwGtFw10v9fg5hUiUs0L+w+Z2K11kym3pDNK+SF0VcAQPsEFvWcTSZ7LMgClMXDBvTbH0IlICg=="],
+
+    "@baraza/desktop-frontend": ["@baraza/desktop-frontend@workspace:apps/desktop/frontend"],
+
+    "@baraza/docs": ["@baraza/docs@workspace:apps/docs"],
+
+    "@baraza/types": ["@baraza/types@workspace:packages/types"],
+
+    "@baraza/ui": ["@baraza/ui@workspace:packages/ui"],
+
+    "@baraza/web": ["@baraza/web@workspace:apps/web"],
 
     "@bramus/specificity": ["@bramus/specificity@2.4.3", "", { "dependencies": { "css-tree": "^3.2.1" }, "bin": { "specificity": "bin/cli.js" } }, "sha512-0GEz8qJWokkUVYQYRukmkSHIFNoBH8QTreeHrAFbvz1XFYc3Y+puhMs8PQ5x8GNugiC2l5jvDBXKLbBIByeSBw=="],
 
@@ -1052,16 +1062,6 @@
     "@tanstack/vue-table": ["@tanstack/vue-table@9.3.1", "", { "dependencies": { "@tanstack/store": "^0.11.2", "@tanstack/table-core": "9.3.1" }, "peerDependencies": { "vue": ">=3.2" } }, "sha512-7z7nS4UP91rLZ01suGxQBT611ogfBrs7/E+lsKeYS9XdHSRUAzclFvQ4B10F0bC/Q8BrzgXiNH3QzumK7b0Tow=="],
 
     "@tanstack/vue-virtual": ["@tanstack/vue-virtual@3.13.49", "", { "dependencies": { "@tanstack/virtual-core": "3.19.8" }, "peerDependencies": { "vue": "^2.7.0 || ^3.0.0" } }, "sha512-+hh0M+apciv9RYYVGnaEmcTncH6dpo3e2MTexNlOaTo7WXdLvQ6JSvtmiZCMbcBacZxibXGvVzp7sa1WsmZRHA=="],
-
-    "@tdc/desktop-frontend": ["@tdc/desktop-frontend@workspace:apps/desktop/frontend"],
-
-    "@tdc/docs": ["@tdc/docs@workspace:apps/docs"],
-
-    "@tdc/types": ["@tdc/types@workspace:packages/types"],
-
-    "@tdc/ui": ["@tdc/ui@workspace:packages/ui"],
-
-    "@tdc/web": ["@tdc/web@workspace:apps/web"],
 
     "@tiptap/core": ["@tiptap/core@3.32.0", "", { "peerDependencies": { "@tiptap/pm": "3.32.0" } }, "sha512-Ghh2h02GKSqzytQGcLV4espYOG4EHxjj0MsrUB2Vnr47xmlZYRf6r7k2J09H+JpBdaGrWwrTkyBEi5i3c3yy2Q=="],
 

@@ -10,8 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/AnoRebel/tdc/server/internal/dbtest"
-	"github.com/AnoRebel/tdc/server/internal/storage"
+	"github.com/AnoRebel/baraza/server/internal/dbtest"
+	"github.com/AnoRebel/baraza/server/internal/storage"
 )
 
 const passphrase = "correct horse battery staple"

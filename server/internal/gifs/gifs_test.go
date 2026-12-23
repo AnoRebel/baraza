@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/AnoRebel/tdc/server/internal/gifs"
+	"github.com/AnoRebel/baraza/server/internal/gifs"
 )
 
 // quiet is a logger that keeps test output readable.

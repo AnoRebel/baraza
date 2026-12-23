@@ -1,4 +1,4 @@
-import type { ApiClient, OwnLocation } from "@tdc/types";
+import type { ApiClient, OwnLocation } from "@baraza/types";
 
 /*
  * Keeping a detected location current, quietly.

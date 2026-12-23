@@ -64,8 +64,8 @@ COPY server/ ./
 RUN CGO_ENABLED=0 go build \
     -trimpath \
     -ldflags="-s -w -buildid= \
-      -X github.com/AnoRebel/tdc/server/internal/buildinfo.Commit=${COMMIT} \
-      -X github.com/AnoRebel/tdc/server/internal/buildinfo.BuildTime=${BUILD_TIME}" \
+      -X github.com/AnoRebel/baraza/server/internal/buildinfo.Commit=${COMMIT} \
+      -X github.com/AnoRebel/baraza/server/internal/buildinfo.BuildTime=${BUILD_TIME}" \
     -o /out/tdc-server ./cmd/tdc-server
 
 # Run the server.

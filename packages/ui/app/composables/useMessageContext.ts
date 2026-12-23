@@ -1,4 +1,4 @@
-import type { IssueFromMessage, PrivateReply, ThreadSummary } from "@tdc/types";
+import type { IssueFromMessage, PrivateReply, ThreadSummary } from "@baraza/types";
 import { inject, provide, type ComputedRef, type InjectionKey, type Ref } from "vue";
 
 import type { MenuItem } from "#layers/ui/app/components/ContextMenu.vue";

@@ -370,7 +370,7 @@ text in the `sw` entry rather than guessing or running it through a machine. A
 reviewer who speaks it can correct one string easily; a plausible-looking wrong
 translation is harder to spot than an obviously untranslated one.
 
-`bun run --filter=@tdc/web translations` counts what is still written inline. It
+`bun run --filter=@baraza/web translations` counts what is still written inline. It
 reports rather than fails — the number going down is the point.
 
 ## The documentation site

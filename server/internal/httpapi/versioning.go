@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/AnoRebel/tdc/server/internal/buildinfo"
+	"github.com/AnoRebel/baraza/server/internal/buildinfo"
 )
 
 /*

@@ -21,7 +21,7 @@ and so does the canonical address.
 ## Getting it running
 
 ```sh
-git clone https://github.com/AnoRebel/tdc
+git clone https://github.com/AnoRebel/baraza
 cd tdc
 docker compose up -d
 ```

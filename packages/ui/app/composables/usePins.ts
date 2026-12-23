@@ -1,4 +1,4 @@
-import type { PinnedMessage } from "@tdc/types";
+import type { PinnedMessage } from "@baraza/types";
 
 /**
  * Pinned messages, which are the room speaking rather than a bookmark.

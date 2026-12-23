@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nameOf } from "#layers/ui/app/lib/names";
-import type { CallRing } from "@tdc/types";
+import type { CallRing } from "@baraza/types";
 import {
   BellOff,
   GripVertical,

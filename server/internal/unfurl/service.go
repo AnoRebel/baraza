@@ -8,7 +8,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/cache"
+	"github.com/AnoRebel/baraza/server/internal/cache"
 )
 
 // Cached previews live this long.

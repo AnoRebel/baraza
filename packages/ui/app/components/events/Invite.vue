@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nameOf } from "#layers/ui/app/lib/names";
-import { isApiError, type EventDetail, type EventInvite } from "@tdc/types";
+import { isApiError, type EventDetail, type EventInvite } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import type { Picked } from "#layers/ui/app/lib/events";
 

@@ -4,7 +4,7 @@ import (
 	"context"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/notify"
+	"github.com/AnoRebel/baraza/server/internal/notify"
 )
 
 /*

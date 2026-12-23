@@ -1,4 +1,4 @@
-import { isApiError } from "@tdc/types";
+import { isApiError } from "@baraza/types";
 
 /** One archive kept on the server. */
 export interface Backup {

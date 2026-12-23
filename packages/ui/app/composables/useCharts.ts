@@ -1,4 +1,4 @@
-import type { ChartAdapter } from "@tdc/types";
+import type { ChartAdapter } from "@baraza/types";
 
 // Relative, not the layer alias: that alias is how an extending application
 // reaches in here, and a file already inside resolves its own neighbours.

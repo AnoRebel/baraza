@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { ProfileSkill, Skill } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { ProfileSkill, Skill } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { watchDebounced } from "@vueuse/core";
 import { Clock, Plus, X } from "lucide-vue-next";
 import { Button } from "#layers/ui/app/components/ui/button";

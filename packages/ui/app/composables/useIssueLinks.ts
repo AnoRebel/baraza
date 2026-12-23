@@ -1,4 +1,4 @@
-import type { IssueFromMessage } from "@tdc/types";
+import type { IssueFromMessage } from "@baraza/types";
 import { ClipboardPlus } from "lucide-vue-next";
 
 import type { MenuItem } from "#layers/ui/app/components/ContextMenu.vue";

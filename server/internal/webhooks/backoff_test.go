@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/settings"
+	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
 // fixedSettings answers every key from a map.

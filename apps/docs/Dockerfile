@@ -29,16 +29,16 @@ COPY packages/types/package.json packages/types/
 COPY packages/ui/package.json packages/ui/
 # --ignore-scripts: the root postinstall installs git hooks, which needs git
 # and means nothing in an image.
-# @tdc/ui as well: the site reads the help centre's catalogue from it, and that
+# @baraza/ui as well: the site reads the help centre's catalogue from it, and that
 # module imports its icons.
-RUN bun install --frozen-lockfile --ignore-scripts --filter @tdc/docs --filter @tdc/ui
+RUN bun install --frozen-lockfile --ignore-scripts --filter @baraza/docs --filter @baraza/ui
 
 COPY docs/ docs/
 COPY packages/ui/ packages/ui/
 COPY apps/docs/ apps/docs/
 
 ARG DOCS_VERSION=main
-ARG DOCS_REPOSITORY=AnoRebel/tdc
+ARG DOCS_REPOSITORY=AnoRebel/baraza
 ENV DOCS_VERSION=$DOCS_VERSION \
     DOCS_REPOSITORY=$DOCS_REPOSITORY
 

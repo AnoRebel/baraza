@@ -26,7 +26,7 @@ export function useDownload(): Download {
   const provided = inject(downloadKey, null);
   if (!provided) {
     throw new Error(
-      "No download has been provided. An application extending @tdc/ui must " +
+      "No download has been provided. An application extending @baraza/ui must " +
         "provide one under downloadKey — see the web client's media plugin.",
     );
   }

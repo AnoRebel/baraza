@@ -25,7 +25,7 @@ import type {
   Project,
   ProjectMember,
   RelationKind,
-} from "@tdc/types";
+} from "@baraza/types";
 
 /**
  * Projects and their issues, through whichever transport this client has.

@@ -1,4 +1,4 @@
-import type { OwnStatus, PrivacySettings, ServerStatus } from "@tdc/types";
+import type { OwnStatus, PrivacySettings, ServerStatus } from "@baraza/types";
 
 /**
  * The signed-in person's own status, and how they appear to others.

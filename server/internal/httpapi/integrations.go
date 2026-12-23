@@ -7,14 +7,14 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/applications"
-	"github.com/AnoRebel/tdc/server/internal/authz"
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
-	"github.com/AnoRebel/tdc/server/internal/delivery"
-	"github.com/AnoRebel/tdc/server/internal/notify"
-	"github.com/AnoRebel/tdc/server/internal/projects"
-	"github.com/AnoRebel/tdc/server/internal/settings"
-	"github.com/AnoRebel/tdc/server/internal/webhooks"
+	"github.com/AnoRebel/baraza/server/internal/applications"
+	"github.com/AnoRebel/baraza/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/delivery"
+	"github.com/AnoRebel/baraza/server/internal/notify"
+	"github.com/AnoRebel/baraza/server/internal/projects"
+	"github.com/AnoRebel/baraza/server/internal/settings"
+	"github.com/AnoRebel/baraza/server/internal/webhooks"
 )
 
 /*

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/delivery"
-	"github.com/AnoRebel/tdc/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/delivery"
+	"github.com/AnoRebel/baraza/server/internal/events"
 )
 
 func fetchDeliveryKeys(t *testing.T, server *Server) (*httptest.ResponseRecorder, deliveryKeys) {

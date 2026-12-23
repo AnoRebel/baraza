@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { Enquiry } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { Enquiry } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { ArrowLeft, Handshake, Inbox, MessagesSquare } from "lucide-vue-next";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { whenBriefly } from "#layers/ui/app/lib/dates";

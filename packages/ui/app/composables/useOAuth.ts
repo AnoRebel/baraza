@@ -1,4 +1,4 @@
-import type { OAuthResult, OAuthStart, SignInProvider } from "@tdc/types";
+import type { OAuthResult, OAuthStart, SignInProvider } from "@baraza/types";
 
 /*
  * The handle the callback left, and where it leaves it.

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CalendarEvent } from "@tdc/types";
+import type { CalendarEvent } from "@baraza/types";
 import { tz } from "@date-fns/tz";
 import { format, parseISO } from "date-fns";
 import { viewerZone } from "#layers/ui/app/lib/events";

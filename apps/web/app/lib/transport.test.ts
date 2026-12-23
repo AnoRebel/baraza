@@ -1,4 +1,4 @@
-import { createApiClient, ApiError, type ApiClient } from "@tdc/types";
+import { createApiClient, ApiError, type ApiClient } from "@baraza/types";
 import { describe, expect, it } from "vitest";
 
 import { createHttpTransport } from "./transport";

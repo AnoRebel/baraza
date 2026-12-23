@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError } from "@tdc/types";
+import { isApiError } from "@baraza/types";
 import { ArrowLeft, Download, ShieldAlert, Trash2, TriangleAlert, Upload } from "lucide-vue-next";
 import type { Backup, Operation } from "#layers/ui/app/composables/useOperations";
 import { Button } from "#layers/ui/app/components/ui/button";

@@ -66,7 +66,7 @@ export default defineNuxtConfig({
    * extending, and this one is extending rather than extended.
    */
   alias: {
-    "#bindings": `${here}bindings/github.com/AnoRebel/tdc/apps/desktop/internal`,
+    "#bindings": `${here}bindings/github.com/AnoRebel/baraza/apps/desktop/internal`,
   },
 
   vite: {

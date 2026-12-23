@@ -8,8 +8,8 @@ import { Field } from "#layers/ui/app/components/ui/field";
 import { Input } from "#layers/ui/app/components/ui/input";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";
 
-import { isApiError } from "@tdc/types";
-import type { SecondFactorStatus } from "@tdc/types";
+import { isApiError } from "@baraza/types";
+import type { SecondFactorStatus } from "@baraza/types";
 
 const { $t, $ts } = useI18n();
 

@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/events"
-	"github.com/AnoRebel/tdc/server/internal/unfurl"
+	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/unfurl"
 )
 
 /*

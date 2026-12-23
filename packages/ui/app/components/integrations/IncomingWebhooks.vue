@@ -3,8 +3,8 @@ import { useForm, type AnyFieldApi } from "@tanstack/vue-form";
 import * as v from "valibot";
 import { ArrowDownToLine, Copy, Trash2 } from "lucide-vue-next";
 
-import type { CreatedIncomingWebhook, IncomingWebhook, Room } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { CreatedIncomingWebhook, IncomingWebhook, Room } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Field } from "#layers/ui/app/components/ui/field";
 import { Input } from "#layers/ui/app/components/ui/input";

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/notify"
+	"github.com/AnoRebel/baraza/server/internal/notify"
 )
 
 // watching is a stand-in for the live connections.

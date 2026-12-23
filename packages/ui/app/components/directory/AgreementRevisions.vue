@@ -7,8 +7,8 @@ import type {
   Engagement,
   Negotiation,
   ProposalVersion,
-} from "@tdc/types";
-import { isApiError } from "@tdc/types";
+} from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { fully } from "#layers/ui/app/lib/dates";
 import ChangeRequestForm from "#layers/ui/app/components/directory/ChangeRequestForm.vue";

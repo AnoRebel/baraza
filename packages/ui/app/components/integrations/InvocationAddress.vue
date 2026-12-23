@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { Copy } from "lucide-vue-next";
 
-import type { Invocation } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { Invocation } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Input } from "#layers/ui/app/components/ui/input";
 import { howLongAgo } from "#layers/ui/app/lib/dates";

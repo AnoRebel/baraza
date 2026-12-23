@@ -1,4 +1,4 @@
-import type { EmailState, RecoveryRedeemed, RecoveryRequested } from "@tdc/types";
+import type { EmailState, RecoveryRedeemed, RecoveryRequested } from "@baraza/types";
 
 /**
  * Getting back into an account whose password is gone.

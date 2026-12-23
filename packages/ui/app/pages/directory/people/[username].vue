@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nameOf } from "#layers/ui/app/lib/names";
-import type { ProfileView } from "@tdc/types";
-import { isApiError } from "@tdc/types";
+import type { ProfileView } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { ArrowLeft, SearchX } from "lucide-vue-next";
 
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();

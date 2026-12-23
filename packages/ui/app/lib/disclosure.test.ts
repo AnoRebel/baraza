@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { lastSeenOf, presenceOf, statusOf, withheldFrom } from "./disclosure";
 
-import type { RoomMember } from "@tdc/types";
+import type { RoomMember } from "@baraza/types";
 
 function member(extra: Partial<RoomMember> = {}): RoomMember {
   return {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Check, Languages } from "lucide-vue-next";
 
-import { isApiError, type TranslationProvider, type TranslationProviderState } from "@tdc/types";
+import { isApiError, type TranslationProvider, type TranslationProviderState } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Select } from "#layers/ui/app/components/ui/select";
 import { Switch } from "#layers/ui/app/components/ui/switch";

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nameOf } from "#layers/ui/app/lib/names";
-import { isApiError } from "@tdc/types";
-import type { AutomaticReply, AutomaticReplyInput } from "@tdc/types";
+import { isApiError } from "@baraza/types";
+import type { AutomaticReply, AutomaticReplyInput } from "@baraza/types";
 import { useForm } from "@tanstack/vue-form";
 import { MessageSquareReply, Pencil, Plus, Trash2 } from "lucide-vue-next";
 import * as v from "valibot";

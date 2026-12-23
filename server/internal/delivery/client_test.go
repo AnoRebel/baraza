@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/delivery"
+	"github.com/AnoRebel/baraza/server/internal/delivery"
 )
 
 func always(allowed bool) func() bool { return func() bool { return allowed } }

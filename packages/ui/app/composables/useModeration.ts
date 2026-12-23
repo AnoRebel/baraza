@@ -5,7 +5,7 @@ import type {
   DisclosureSettings,
   PrivacySettings,
   Report,
-} from "@tdc/types";
+} from "@baraza/types";
 
 /**
  * Blocking and privacy, which belong to the person rather than to a moderator.

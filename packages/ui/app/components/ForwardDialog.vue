@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Room } from "@tdc/types";
+import type { Room } from "@baraza/types";
 import { Forward, Hash, Lock, Search } from "lucide-vue-next";
 import { Button } from "#layers/ui/app/components/ui/button";
 

@@ -23,7 +23,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/db"
+	"github.com/AnoRebel/baraza/server/internal/db"
 )
 
 // Logger returns a logger that discards output, so test runs stay readable.

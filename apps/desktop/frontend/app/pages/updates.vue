@@ -23,7 +23,7 @@ useHead({ title: $ts("desktop.settings.updates") });
  * Needed whenever this build cannot install one for them, which is every build
  * until there is a signed release — so it is not an edge case to tuck away.
  */
-const releasesURL = "https://github.com/AnoRebel/tdc/releases";
+const releasesURL = "https://github.com/AnoRebel/baraza/releases";
 
 const { state, settings, busy, step, progress, refresh, check, download, install, discard, save } =
   useUpdates();

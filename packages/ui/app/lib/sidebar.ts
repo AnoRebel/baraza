@@ -1,4 +1,4 @@
-import type { NotificationPreferences, NotificationSetting, Room } from "@tdc/types";
+import type { NotificationPreferences, NotificationSetting, Room } from "@baraza/types";
 
 /**
  * How the sidebar arranges conversations.

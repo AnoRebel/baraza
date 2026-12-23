@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { WebhookAttempt, WebhookDelivery } from "@tdc/types";
+import type { WebhookAttempt, WebhookDelivery } from "@baraza/types";
 import { CircleCheck, CircleX, Clock, Hourglass } from "lucide-vue-next";
 
 import { onDayAtTime } from "#layers/ui/app/lib/dates";

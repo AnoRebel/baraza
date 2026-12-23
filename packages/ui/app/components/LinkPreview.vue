@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { LinkPreview } from "@tdc/types";
+import type { LinkPreview } from "@baraza/types";
 import { ExternalLink } from "lucide-vue-next";
 
 /**

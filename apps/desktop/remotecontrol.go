@@ -3,7 +3,7 @@ package main
 import (
 	"html"
 
-	"github.com/AnoRebel/tdc/apps/desktop/internal/remotecontrol"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/remotecontrol"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 

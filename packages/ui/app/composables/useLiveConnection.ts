@@ -11,7 +11,7 @@ import type {
   LiveEventPayload,
   LiveFrame,
   PrivateReply,
-} from "@tdc/types";
+} from "@baraza/types";
 
 /**
  * The live connection to a TDC server.

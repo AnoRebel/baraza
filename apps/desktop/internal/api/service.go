@@ -28,7 +28,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AnoRebel/tdc/apps/desktop/internal/credentials"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/credentials"
 )
 
 /*

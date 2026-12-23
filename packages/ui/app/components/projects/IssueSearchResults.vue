@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nameAt } from "#layers/ui/app/lib/names";
-import type { IssueSearch } from "@tdc/types";
+import type { IssueSearch } from "@baraza/types";
 import SearchExcerpt from "#layers/ui/app/components/SearchExcerpt.vue";
 import { whenBriefly } from "#layers/ui/app/lib/dates";
 

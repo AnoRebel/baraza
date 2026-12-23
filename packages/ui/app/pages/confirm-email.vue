@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { AtSign, LinkIcon } from "lucide-vue-next";
 
-import { isApiError } from "@tdc/types";
+import { isApiError } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";
 

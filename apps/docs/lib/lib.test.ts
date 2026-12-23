@@ -13,10 +13,10 @@ describe("links in a guide, on the site", () => {
 
   it("open other repository files on the branch the site was built from", () => {
     expect(siteHref("../SECURITY.md", "beta")).toBe(
-      "https://github.com/AnoRebel/tdc/blob/beta/SECURITY.md",
+      "https://github.com/AnoRebel/baraza/blob/beta/SECURITY.md",
     );
     expect(siteHref("README.md", "main")).toBe(
-      "https://github.com/AnoRebel/tdc/blob/main/docs/README.md",
+      "https://github.com/AnoRebel/baraza/blob/main/docs/README.md",
     );
   });
 
@@ -84,8 +84,8 @@ describe("a guide's page", () => {
 });
 
 describe("Studio's requests", () => {
-  const repo = "AnoRebel/tdc";
-  const api = "https://api.github.com/repos/AnoRebel/tdc";
+  const repo = "AnoRebel/baraza";
+  const api = "https://api.github.com/repos/AnoRebel/baraza";
 
   it("read a guide from docs/ rather than from the app's content/", () => {
     expect(

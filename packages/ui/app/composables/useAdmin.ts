@@ -1,4 +1,4 @@
-import type { FeatureToggle } from "@tdc/types";
+import type { FeatureToggle } from "@baraza/types";
 
 /** One server setting as an administrator sees it. */
 export interface ServerSetting {

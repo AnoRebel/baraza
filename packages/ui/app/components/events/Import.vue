@@ -2,7 +2,7 @@
 import { useForm } from "@tanstack/vue-form";
 import * as v from "valibot";
 
-import { isApiError, type EventKind, type ImportPlan, type Room } from "@tdc/types";
+import { isApiError, type EventKind, type ImportPlan, type Room } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Checkbox } from "#layers/ui/app/components/ui/checkbox";
 import { Field } from "#layers/ui/app/components/ui/field";

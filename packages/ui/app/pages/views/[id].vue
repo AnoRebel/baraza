@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { isApiError, type OpenedView, type Project } from "@tdc/types";
+import { isApiError, type OpenedView, type Project } from "@baraza/types";
 
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();
 

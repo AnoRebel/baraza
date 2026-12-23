@@ -1,4 +1,4 @@
-import type { ApiRequest, ApiResponse } from "@tdc/types";
+import type { ApiRequest, ApiResponse } from "@baraza/types";
 
 /**
  * How the desktop client reaches the server: over Wails bindings, not HTTP.

@@ -1,4 +1,4 @@
-import type { AutomaticReply, AutomaticReplyInput } from "@tdc/types";
+import type { AutomaticReply, AutomaticReplyInput } from "@baraza/types";
 
 /**
  * The signed-in person's automatic replies: what the server says on their

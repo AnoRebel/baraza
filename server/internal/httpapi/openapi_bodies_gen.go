@@ -3,10 +3,10 @@
 package httpapi
 
 import (
-	"github.com/AnoRebel/tdc/server/internal/buildinfo"
-	"github.com/AnoRebel/tdc/server/internal/directory"
-	"github.com/AnoRebel/tdc/server/internal/events"
-	"github.com/AnoRebel/tdc/server/internal/projects"
+	"github.com/AnoRebel/baraza/server/internal/buildinfo"
+	"github.com/AnoRebel/baraza/server/internal/directory"
+	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/projects"
 	"github.com/go-webauthn/webauthn/protocol"
 	"reflect"
 	"uuid"

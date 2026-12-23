@@ -6,8 +6,8 @@ import type {
   GrantablePermission,
   IssuedApplicationCredential,
   Room,
-} from "@tdc/types";
-import { isApiError } from "@tdc/types";
+} from "@baraza/types";
+import { isApiError } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Checkbox } from "#layers/ui/app/components/ui/checkbox";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";

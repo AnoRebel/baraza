@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Progress } from "@tdc/types";
+import type { Progress } from "@baraza/types";
 
 import { percentDone, progressFigures } from "./progress";
 

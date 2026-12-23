@@ -9,7 +9,7 @@ import {
   startOfMonth,
   startOfWeek,
 } from "date-fns";
-import type { CalendarEvent } from "@tdc/types";
+import type { CalendarEvent } from "@baraza/types";
 
 /**
  * Times, repeats and calendars for events.

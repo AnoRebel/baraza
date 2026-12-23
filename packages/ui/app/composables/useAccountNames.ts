@@ -1,4 +1,4 @@
-import type { User, UsernameAvailability, UsernamePolicy } from "@tdc/types";
+import type { User, UsernameAvailability, UsernamePolicy } from "@baraza/types";
 
 /**
  * Changing what somebody is called: their display name freely, their username

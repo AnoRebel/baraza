@@ -15,10 +15,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/AnoRebel/tdc/apps/desktop/internal/api"
-	"github.com/AnoRebel/tdc/apps/desktop/internal/notify"
-	"github.com/AnoRebel/tdc/apps/desktop/internal/shell"
-	"github.com/AnoRebel/tdc/apps/desktop/internal/updater"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/api"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/notify"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/shell"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/updater"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
@@ -64,13 +64,13 @@ var trayIconTheme embed.FS
 updateManifest is the signed list of what the newest release offers each
 platform. GitHub's /latest/ skips drafts and pre-releases.
 */
-const updateManifest = "https://github.com/AnoRebel/tdc/releases/latest/download/update-manifest.json"
+const updateManifest = "https://github.com/AnoRebel/baraza/releases/latest/download/update-manifest.json"
 
 /*
 updateKey is the public half of the key every update is signed with. Built
 in, so somebody able to change a release still cannot sign one.
 */
-//go:embed build/tdc.key.pub
+//go:embed build/baraza.key.pub
 var updateKey []byte
 
 /*

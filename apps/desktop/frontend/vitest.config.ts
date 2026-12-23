@@ -23,7 +23,7 @@ export default defineConfig({
       // The same names nuxt.config.ts gives them, since a test importing what
       // the application imports is the only version worth running.
       "~": `${here}app`,
-      "#bindings": `${here}bindings/github.com/AnoRebel/tdc/apps/desktop/internal`,
+      "#bindings": `${here}bindings/github.com/AnoRebel/baraza/apps/desktop/internal`,
     },
   },
 });

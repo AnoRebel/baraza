@@ -3,7 +3,7 @@ package shell
 import (
 	"runtime"
 
-	"github.com/AnoRebel/tdc/apps/desktop/internal/buildinfo"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/buildinfo"
 )
 
 /*
@@ -48,6 +48,6 @@ func (s *AboutService) About() About {
 		Platform:    runtime.GOOS + "/" + runtime.GOARCH,
 		Description: "Chat, project tracking, and a directory connecting developers with the people who need them.",
 		Licence:     "Apache-2.0",
-		Homepage:    "https://github.com/AnoRebel/tdc",
+		Homepage:    "https://github.com/AnoRebel/baraza",
 	}
 }

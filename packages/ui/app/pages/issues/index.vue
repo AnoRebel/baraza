@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { h, resolveComponent } from "vue";
 
-import { isApiError, type MyIssue } from "@tdc/types";
+import { isApiError, type MyIssue } from "@baraza/types";
 import { whenBriefly } from "#layers/ui/app/lib/dates";
 
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();

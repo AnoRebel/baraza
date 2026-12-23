@@ -9,7 +9,7 @@ import (
 	"unicode"
 	"uuid"
 
-	"github.com/AnoRebel/tdc/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
 // MaxDisplayNameLength bounds a display name, in characters. Long enough for

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { IssueFromMessage } from "@tdc/types";
+import type { IssueFromMessage } from "@baraza/types";
 
 const { $ts, $localeRoute: localeRoute } = useI18n();
 

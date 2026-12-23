@@ -3,8 +3,8 @@ import { Fingerprint } from "lucide-vue-next";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";
 
-import { isApiError } from "@tdc/types";
-import type { SignInResult } from "@tdc/types";
+import { isApiError } from "@baraza/types";
+import type { SignInResult } from "@baraza/types";
 
 const { $t, $ts } = useI18n();
 

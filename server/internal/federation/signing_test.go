@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/AnoRebel/tdc/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/events"
 )
 
 func signingKeyring(t *testing.T, id string) *events.Keyring {

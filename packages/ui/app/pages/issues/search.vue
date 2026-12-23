@@ -2,7 +2,7 @@
 import { useForm } from "@tanstack/vue-form";
 import * as v from "valibot";
 
-import { isApiError, type IssueSearch, type SavedView, type ViewFilter } from "@tdc/types";
+import { isApiError, type IssueSearch, type SavedView, type ViewFilter } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Field } from "#layers/ui/app/components/ui/field";
 import { Input } from "#layers/ui/app/components/ui/input";

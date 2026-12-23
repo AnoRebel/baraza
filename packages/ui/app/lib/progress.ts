@@ -1,4 +1,4 @@
-import type { ChartSpec, Progress } from "@tdc/types";
+import type { ChartSpec, Progress } from "@baraza/types";
 
 import { onCalendarWeekday } from "./dates";
 

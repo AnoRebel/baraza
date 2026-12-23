@@ -168,7 +168,7 @@ export default defineNuxtConfig({
      * Source rather than a build artefact: there is no build step for this
      * package, and a stale dist would be worse than none.
      */
-    "@tdc/types": fileURLToPath(new URL("../types/src", import.meta.url)),
+    "@baraza/types": fileURLToPath(new URL("../types/src", import.meta.url)),
   },
 
   /*

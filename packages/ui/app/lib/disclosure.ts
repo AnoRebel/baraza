@@ -1,4 +1,4 @@
-import type { RoomMember } from "@tdc/types";
+import type { RoomMember } from "@baraza/types";
 
 /**
  * Reading a member list without filling in what somebody withheld.

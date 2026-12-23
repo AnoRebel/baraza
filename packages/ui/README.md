@@ -1,4 +1,4 @@
-# @tdc/ui
+# @baraza/ui
 
 The interface both TDC clients share.
 
@@ -38,7 +38,7 @@ before anything calls the server:
 ```ts
 // app/plugins/api.client.ts
 import { apiClientKey } from "#layers/ui/app/composables/useApi";
-import { createApiClient } from "@tdc/types";
+import { createApiClient } from "@baraza/types";
 
 export default defineNuxtPlugin({
   name: "tdc:api",
@@ -54,7 +54,7 @@ export default defineNuxtPlugin({
 });
 ```
 
-`createApiClient` in `@tdc/types` does everything that is the same regardless
+`createApiClient` in `@baraza/types` does everything that is the same regardless
 of transport: which code a refusal carries, what to tell somebody, which
 permission they would have needed, how long to wait. An adapter supplies only
 the sending. Its contract tests run with no framework at all — no Nuxt, no
@@ -117,7 +117,7 @@ consumer and a misleading name.
 
 Including the parts that do not look like code. The theme
 (`app/assets/css/main.css`), the Tailwind plugin that compiles it, the
-`@tdc/types` alias and the pre-paint theme script are all configured in this
+`@baraza/types` alias and the pre-paint theme script are all configured in this
 layer's `nuxt.config.ts` rather than in an application, so extending is enough
 to get a working interface.
 

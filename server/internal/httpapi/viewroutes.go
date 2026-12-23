@@ -8,9 +8,9 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/tdc/server/internal/identity"
-	"github.com/AnoRebel/tdc/server/internal/projects"
-	"github.com/AnoRebel/tdc/server/internal/search"
+	"github.com/AnoRebel/baraza/server/internal/identity"
+	"github.com/AnoRebel/baraza/server/internal/projects"
+	"github.com/AnoRebel/baraza/server/internal/search"
 )
 
 /*

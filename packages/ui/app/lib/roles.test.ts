@@ -1,4 +1,4 @@
-import { ApiError } from "@tdc/types";
+import { ApiError } from "@baraza/types";
 import { describe, expect, it } from "vitest";
 
 import {

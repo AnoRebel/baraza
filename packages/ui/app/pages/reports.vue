@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nameAt } from "#layers/ui/app/lib/names";
-import type { Report } from "@tdc/types";
+import type { Report } from "@baraza/types";
 import { ArrowLeft, Check, Flag, ShieldAlert, X } from "lucide-vue-next";
 import { Avatar } from "#layers/ui/app/components/ui/avatar";
 import { reportReasonLabel } from "#layers/ui/app/lib/reports";

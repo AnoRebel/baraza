@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { EventReminderFrame } from "@tdc/types";
+import type { EventReminderFrame } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 
 /**

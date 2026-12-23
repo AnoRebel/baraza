@@ -1,4 +1,4 @@
-import { createApiClient } from "@tdc/types";
+import { createApiClient } from "@baraza/types";
 
 import { downloadKey } from "#layers/ui/app/composables/useDownload";
 import { mediaBaseKey } from "#layers/ui/app/composables/useMediaBase";

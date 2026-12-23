@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/AnoRebel/tdc/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/events"
 )
 
 // receivingPeer is another server that accepts every delivery and remembers

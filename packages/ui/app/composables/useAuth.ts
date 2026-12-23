@@ -8,8 +8,8 @@ import type {
   SignInRequest,
   SignInResult,
   User,
-} from "@tdc/types";
-import { needsSecondFactor } from "@tdc/types";
+} from "@baraza/types";
+import { needsSecondFactor } from "@baraza/types";
 
 import { readFailure } from "#layers/ui/app/lib/reachability";
 
