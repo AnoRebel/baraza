@@ -1,6 +1,6 @@
 module github.com/AnoRebel/tdc/apps/desktop
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/99designs/keyring v1.2.2
