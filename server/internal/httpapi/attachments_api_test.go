@@ -63,7 +63,7 @@ func uploadFile(
 	request := httptest.NewRequest(http.MethodPost, "/api/rooms/"+roomID+"/attachments", &body)
 	request.Header.Set("Content-Type", form.FormDataContentType())
 	if token != "" {
-		request.AddCookie(&http.Cookie{Name: "tdc_session", Value: token})
+		request.AddCookie(&http.Cookie{Name: "baraza_session", Value: token})
 	}
 
 	recorder := httptest.NewRecorder()
@@ -554,7 +554,7 @@ func TestMediaIsSeekableAndPlaysInline(t *testing.T) {
 	// And a range request must actually be honoured.
 	request := httptest.NewRequest(http.MethodGet, uploaded.URL, nil)
 	request.Header.Set("Range", "bytes=0-99")
-	request.AddCookie(&http.Cookie{Name: "tdc_session", Value: token})
+	request.AddCookie(&http.Cookie{Name: "baraza_session", Value: token})
 
 	ranged := httptest.NewRecorder()
 	handler.ServeHTTP(ranged, request)

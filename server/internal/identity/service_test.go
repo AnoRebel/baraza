@@ -165,7 +165,7 @@ func TestReservedUsernamesAreRefused(t *testing.T) {
 	service, _ := newTestService(t)
 	ctx := context.Background()
 
-	for _, name := range []string{"admin", "system", "everyone"} {
+	for _, name := range []string{"admin", "system", "everyone", "baraza", "tdc"} {
 		if _, err := service.CreateUser(ctx, identity.NewUser{
 			Username: name, Password: goodPassword,
 		}); !errors.Is(err, identity.ErrInvalidUsername) {

@@ -143,7 +143,7 @@ func (s *Service) Wait() { s.jobs.Wait() }
 // Scheduled reports whether scheduled backups can run at all.
 func (s *Service) Scheduled() bool { return s.config.SchedulePassphrase != "" }
 
-func storageKey(id uuid.UUID) string { return "backups/" + id.String() + ".tdcbackup" }
+func storageKey(id uuid.UUID) string { return "backups/" + id.String() + ".barazabackup" }
 
 func pieceKey(id uuid.UUID, piece int32) string {
 	return fmt.Sprintf("backups/uploads/%s/%06d", id, piece)
@@ -361,7 +361,7 @@ func (s *Service) runBackup(ctx context.Context, op dbgen.Operation, backupID uu
 		return nil, err
 	}
 
-	spool, err := os.CreateTemp(s.config.WorkDirectory, "tdc-backup-*.tdcbackup")
+	spool, err := os.CreateTemp(s.config.WorkDirectory, "baraza-backup-*.barazabackup")
 	if err != nil {
 		return fail(fmt.Errorf("backup: preparing the archive: %w", err))
 	}

@@ -22,7 +22,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
 
-const testServerName = "tdc.test"
+const testServerName = "baraza.test"
 
 // fixture is a projects service over a real, cleaned database.
 type fixture struct {

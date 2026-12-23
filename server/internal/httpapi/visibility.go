@@ -109,7 +109,7 @@ func (s *Server) mayDiscover(c *echo.Context) bool {
 			return s.listsPeer(ctx, verified)
 		}
 
-		asking := strings.TrimSpace(c.Request().Header.Get("TDC-Peer-Server"))
+		asking := strings.TrimSpace(c.Request().Header.Get("Baraza-Peer-Server"))
 		if asking == "" {
 			return false
 		}

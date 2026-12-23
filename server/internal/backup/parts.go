@@ -7,7 +7,7 @@ image carries no pg_dump, a dump is tied to the Postgres major version, it
 cannot be cut by channel, and a data-only dump only restores across foreign
 keys for a superuser. What this writes is a tar stream — a manifest, one
 newline-delimited JSON file per table, the attachments' bytes — compressed and
-then encrypted with age, so the standard age tool opens it without TDC. See
+then encrypted with age, so the standard age tool opens it without Baraza. See
 docs/hosting.md for the format as an operator reads it.
 
 Everything about tables is read from Postgres's catalogue at run time —

@@ -221,7 +221,7 @@ func (s *Service) searchTenor(ctx context.Context, query string, limit int) ([]G
 		"contentfilter": {filter},
 		// Identifies this integration to the provider, which their terms ask
 		// for and which keeps one server's usage distinguishable.
-		"client_key": {"tdc"},
+		"client_key": {"baraza"},
 	}
 	if query != "" {
 		parameters.Set("q", query)

@@ -94,7 +94,7 @@ func TestServerFitsItsMemoryTarget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewKeyPair: %v", err)
 	}
-	conversation := rooms.NewService(queries, events.NewKeyring(signingKey), "tdc.test", quiet)
+	conversation := rooms.NewService(queries, events.NewKeyring(signingKey), "baraza.test", quiet)
 
 	/*
 		A baseline taken after everything is wired but before any load, so the

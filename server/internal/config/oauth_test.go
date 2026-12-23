@@ -11,7 +11,7 @@ import (
 // below is about oauth and nothing else.
 func withDatabase(t *testing.T) {
 	t.Helper()
-	t.Setenv("TDC_DATABASE_URL", "postgres://tdc@localhost/tdc")
+	t.Setenv("BARAZA_DATABASE_URL", "postgres://baraza@localhost/baraza")
 }
 
 // TestNoProvidersIsTheDefault covers the case almost every server runs in:
@@ -37,14 +37,14 @@ named, or ignores the settings of one somebody did.
 */
 func TestAProviderIsReadFromItsOwnNamespace(t *testing.T) {
 	withDatabase(t)
-	t.Setenv("TDC_OAUTH_PROVIDERS", "github")
-	t.Setenv("TDC_OAUTH_GITHUB_LABEL", "GitHub")
-	t.Setenv("TDC_OAUTH_GITHUB_CLIENT_ID", "abc")
-	t.Setenv("TDC_OAUTH_GITHUB_CLIENT_SECRET", "shhh")
-	t.Setenv("TDC_OAUTH_GITHUB_AUTH_URL", "https://github.com/login/oauth/authorize")
-	t.Setenv("TDC_OAUTH_GITHUB_TOKEN_URL", "https://github.com/login/oauth/access_token")
-	t.Setenv("TDC_OAUTH_GITHUB_USER_URL", "https://api.github.com/user")
-	t.Setenv("TDC_OAUTH_GITHUB_SCOPES", "read:user, user:email")
+	t.Setenv("BARAZA_OAUTH_PROVIDERS", "github")
+	t.Setenv("BARAZA_OAUTH_GITHUB_LABEL", "GitHub")
+	t.Setenv("BARAZA_OAUTH_GITHUB_CLIENT_ID", "abc")
+	t.Setenv("BARAZA_OAUTH_GITHUB_CLIENT_SECRET", "shhh")
+	t.Setenv("BARAZA_OAUTH_GITHUB_AUTH_URL", "https://github.com/login/oauth/authorize")
+	t.Setenv("BARAZA_OAUTH_GITHUB_TOKEN_URL", "https://github.com/login/oauth/access_token")
+	t.Setenv("BARAZA_OAUTH_GITHUB_USER_URL", "https://api.github.com/user")
+	t.Setenv("BARAZA_OAUTH_GITHUB_SCOPES", "read:user, user:email")
 
 	cfg, err := config.Load("")
 	if err != nil {
@@ -108,7 +108,7 @@ func TestAnIncompleteProviderIsRefusedAtStartup(t *testing.T) {
 		t.Run("without "+missing, func(t *testing.T) {
 			withDatabase(t)
 			completeProvider(t, "gitlab")
-			t.Setenv("TDC_OAUTH_GITLAB_"+missing, "")
+			t.Setenv("BARAZA_OAUTH_GITLAB_"+missing, "")
 
 			_, err := config.Load("")
 			if err == nil {
@@ -131,7 +131,7 @@ would be ignored, so this is a refusal.
 func TestPlainHTTPEndpointsAreRefused(t *testing.T) {
 	withDatabase(t)
 	completeProvider(t, "keycloak")
-	t.Setenv("TDC_OAUTH_KEYCLOAK_TOKEN_URL", "http://keycloak.internal/token")
+	t.Setenv("BARAZA_OAUTH_KEYCLOAK_TOKEN_URL", "http://keycloak.internal/token")
 
 	_, err := config.Load("")
 	if err == nil {
@@ -148,7 +148,7 @@ func TestAnUnusableProviderNameIsRefused(t *testing.T) {
 	for _, name := range []string{"git hub", "git.hub", "../etc", ""} {
 		t.Run("named "+name, func(t *testing.T) {
 			withDatabase(t)
-			t.Setenv("TDC_OAUTH_PROVIDERS", name)
+			t.Setenv("BARAZA_OAUTH_PROVIDERS", name)
 
 			cfg, err := config.Load("")
 			if name == "" {
@@ -177,7 +177,7 @@ func TestAnUnusableProviderNameIsRefused(t *testing.T) {
 func TestTheSameProviderTwiceIsRefused(t *testing.T) {
 	withDatabase(t)
 	completeProvider(t, "github")
-	t.Setenv("TDC_OAUTH_PROVIDERS", "github,GitHub")
+	t.Setenv("BARAZA_OAUTH_PROVIDERS", "github,GitHub")
 
 	_, err := config.Load("")
 	if err == nil {
@@ -235,10 +235,10 @@ func TestTheClientSecretIsRedacted(t *testing.T) {
 func completeProvider(t *testing.T, name string) {
 	t.Helper()
 	upper := strings.ToUpper(name)
-	t.Setenv("TDC_OAUTH_PROVIDERS", name)
-	t.Setenv("TDC_OAUTH_"+upper+"_CLIENT_ID", "abc")
-	t.Setenv("TDC_OAUTH_"+upper+"_CLIENT_SECRET", "shhh")
-	t.Setenv("TDC_OAUTH_"+upper+"_AUTH_URL", "https://example.test/authorize")
-	t.Setenv("TDC_OAUTH_"+upper+"_TOKEN_URL", "https://example.test/token")
-	t.Setenv("TDC_OAUTH_"+upper+"_USER_URL", "https://example.test/user")
+	t.Setenv("BARAZA_OAUTH_PROVIDERS", name)
+	t.Setenv("BARAZA_OAUTH_"+upper+"_CLIENT_ID", "abc")
+	t.Setenv("BARAZA_OAUTH_"+upper+"_CLIENT_SECRET", "shhh")
+	t.Setenv("BARAZA_OAUTH_"+upper+"_AUTH_URL", "https://example.test/authorize")
+	t.Setenv("BARAZA_OAUTH_"+upper+"_TOKEN_URL", "https://example.test/token")
+	t.Setenv("BARAZA_OAUTH_"+upper+"_USER_URL", "https://example.test/user")
 }

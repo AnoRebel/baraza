@@ -35,7 +35,7 @@ var reservedUsernames = map[string]bool{
 	"admin": true, "administrator": true, "root": true, "system": true,
 	"support": true, "help": true, "security": true, "abuse": true,
 	"postmaster": true, "webmaster": true, "hostmaster": true,
-	"tdc": true, "server": true, "api": true, "www": true,
+	"tdc": true, "baraza": true, "server": true, "api": true, "www": true,
 	"everyone": true, "here": true, "channel": true, "all": true,
 	"me": true, "self": true, "anonymous": true, "deleted": true,
 	"bot": true, "moderator": true, "mod": true, "staff": true,

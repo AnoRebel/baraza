@@ -53,7 +53,7 @@ type LinkOptions struct {
 
 // LinkSecretPrefix starts every call link's secret, so one is recognisable in
 // a log or a leak report for what it is.
-const LinkSecretPrefix = "tdcl_"
+const LinkSecretPrefix = "baraza_link_"
 
 // CreateCallLink makes a link to a conversation's call and returns it with its
 // secret, which is not kept and cannot be shown again.

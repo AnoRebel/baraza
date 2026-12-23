@@ -28,13 +28,13 @@ func TestAProjectOfferIsAcceptedOnlyForSomebodyHere(t *testing.T) {
 
 	project := uuid.New()
 	nobody := home.signed(t, handler, http.MethodPost, "/api/federation/projects/offer",
-		map[string]any{"project": project, "name": "Website", "visibility": "private", "members": []string{"ghost@tdc.test"}})
+		map[string]any{"project": project, "name": "Website", "visibility": "private", "members": []string{"ghost@baraza.test"}})
 	if nobody.Code != http.StatusNotFound {
 		t.Fatalf("an offer naming nobody here was answered %d", nobody.Code)
 	}
 
 	accepted := home.signed(t, handler, http.MethodPost, "/api/federation/projects/offer",
-		map[string]any{"project": project, "name": "Website", "visibility": "private", "members": []string{"dalila@tdc.test"}})
+		map[string]any{"project": project, "name": "Website", "visibility": "private", "members": []string{"dalila@baraza.test"}})
 	if accepted.Code != http.StatusOK {
 		t.Fatalf("an offer for a member here was answered %d: %s", accepted.Code, accepted.Body)
 	}
@@ -48,7 +48,7 @@ func TestAProjectOfferIsAcceptedOnlyForSomebodyHere(t *testing.T) {
 
 	room := makeRoom(t, handler, owner, "general", "public")
 	takeover := home.signed(t, handler, http.MethodPost, "/api/federation/projects/offer",
-		map[string]any{"project": room, "name": "Mine now", "visibility": "public", "members": []string{"dalila@tdc.test"}})
+		map[string]any{"project": room, "name": "Mine now", "visibility": "public", "members": []string{"dalila@baraza.test"}})
 	if takeover.Code == http.StatusOK {
 		t.Error("an offer naming a room of this server's own was accepted")
 	}
@@ -122,7 +122,7 @@ func TestAReplicaSaysWhenItsHomeStoppedAnswering(t *testing.T) {
 	server := serverBehind(t, handler)
 	project := uuid.New()
 	offered := home.signed(t, handler, http.MethodPost, "/api/federation/projects/offer",
-		map[string]any{"project": project, "name": "Website", "visibility": "private", "members": []string{"dalila@tdc.test"}})
+		map[string]any{"project": project, "name": "Website", "visibility": "private", "members": []string{"dalila@baraza.test"}})
 	if offered.Code != http.StatusOK {
 		t.Fatalf("the offer was answered %d: %s", offered.Code, offered.Body)
 	}
@@ -181,7 +181,7 @@ func TestAReplicaFarBehindCatchesUpInOneGo(t *testing.T) {
 	home := newFakePeer(t, "home-key")
 	project := uuid.New()
 	if offered := home.signed(t, handler, http.MethodPost, "/api/federation/projects/offer",
-		map[string]any{"project": project, "name": "Website", "visibility": "private", "members": []string{"dalila@tdc.test"}}); offered.Code != http.StatusOK {
+		map[string]any{"project": project, "name": "Website", "visibility": "private", "members": []string{"dalila@baraza.test"}}); offered.Code != http.StatusOK {
 		t.Fatalf("the offer was answered %d: %s", offered.Code, offered.Body)
 	}
 

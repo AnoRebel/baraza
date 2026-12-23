@@ -464,5 +464,5 @@ func (s *Server) serverDisplayName(ctx context.Context) string {
 	if s.config.ServerName != "" {
 		return s.config.ServerName
 	}
-	return "TDC"
+	return "Baraza"
 }

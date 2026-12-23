@@ -717,7 +717,7 @@ func TestReportingIsRateLimited(t *testing.T) {
 	for range 30 {
 		recorder := call(t, handler, http.MethodPost, "/api/reports", map[string]any{
 			"room":    roomID,
-			"subject": "founder@tdc.test",
+			"subject": "founder@baraza.test",
 			"reason":  "spam",
 		}, reporter)
 
@@ -751,7 +751,7 @@ func TestResolvingRecordsTheOutcome(t *testing.T) {
 
 	call(t, handler, http.MethodPost, "/api/reports", map[string]any{
 		"room":    roomID,
-		"subject": "founder@tdc.test",
+		"subject": "founder@baraza.test",
 		"reason":  "spam",
 	}, reporter)
 

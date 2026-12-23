@@ -52,7 +52,7 @@ in order, and only while the room is federated. A replica's peer — the server
 it receives from — is never sent that server's own events back.
 */
 func TestAFederatedRoomDeliversByItself(t *testing.T) {
-	handler := newTestAPIWithAddress(t, "https://tdc.test")
+	handler := newTestAPIWithAddress(t, "https://baraza.test")
 	owner := enableFederation(t, handler)
 	setSetting(t, handler, owner, "federation.allow_private_addresses", "true")
 	peer := newReceivingPeer(t)
@@ -65,7 +65,7 @@ func TestAFederatedRoomDeliversByItself(t *testing.T) {
 		map[string]any{"body": "Habari"}, owner, http.StatusCreated)
 
 	server.DeliverDueForTest(t.Context())
-	delivered := peer.received("shared@tdc.test")
+	delivered := peer.received("shared@baraza.test")
 	if len(delivered) == 0 {
 		t.Fatal("nothing was delivered without being asked")
 	}
@@ -80,7 +80,7 @@ func TestAFederatedRoomDeliversByItself(t *testing.T) {
 	}
 
 	server.DeliverDueForTest(t.Context())
-	if again := peer.received("shared@tdc.test"); len(again) != len(delivered) {
+	if again := peer.received("shared@baraza.test"); len(again) != len(delivered) {
 		t.Errorf("a second pass sent %d more events, though nothing new was written", len(again)-len(delivered))
 	}
 
@@ -89,7 +89,7 @@ func TestAFederatedRoomDeliversByItself(t *testing.T) {
 	mustCall(t, handler, http.MethodPost, "/api/rooms/"+room+"/messages",
 		map[string]any{"body": "Kwa heri"}, owner, http.StatusCreated)
 	server.DeliverDueForTest(t.Context())
-	if closed := peer.received("shared@tdc.test"); len(closed) != len(delivered) {
+	if closed := peer.received("shared@baraza.test"); len(closed) != len(delivered) {
 		t.Error("a room closed to federation was still delivered")
 	}
 
@@ -104,7 +104,7 @@ func TestAFederatedRoomDeliversByItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	server.DeliverDueForTest(t.Context())
-	if replica := peer.received("shared@tdc.test"); len(replica) != len(delivered) {
+	if replica := peer.received("shared@baraza.test"); len(replica) != len(delivered) {
 		t.Error("a replica pushed its home server's events back to it")
 	}
 }

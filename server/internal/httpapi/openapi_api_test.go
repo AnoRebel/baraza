@@ -44,7 +44,7 @@ func TestTheOpenAPIDocumentDescribesTheAPI(t *testing.T) {
 		}
 	}
 	rename, _ := json.Marshal(document.Paths["/api/v1/rooms/{id}"]["patch"])
-	if !strings.Contains(string(rename), `"x-tdc-permission":"channel.rename"`) {
+	if !strings.Contains(string(rename), `"x-baraza-permission":"channel.rename"`) {
 		t.Errorf("renaming a channel does not name its permission: %s", rename)
 	}
 	if !strings.Contains(recorder.Body.String(), `"clientToken"`) {

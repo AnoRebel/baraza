@@ -43,12 +43,12 @@ const (
 	// HeaderDelivery names one delivery. It stays the same across retries of
 	// that delivery, which is what lets a receiver notice it has already
 	// handled one whose acknowledgement was lost.
-	HeaderDelivery = "TDC-Delivery"
+	HeaderDelivery = "Baraza-Delivery"
 	// HeaderEvent says what kind of delivery this is, so a receiver can route
 	// it before parsing the body.
-	HeaderEvent = "TDC-Event"
+	HeaderEvent = "Baraza-Event"
 	// HeaderHMAC carries the shared-secret signature: t=<unix seconds>,v1=<hex>.
-	HeaderHMAC = "TDC-Signature-HMAC"
+	HeaderHMAC = "Baraza-Signature-HMAC"
 	// HeaderDigest is RFC 9530's digest of the body, which the Ed25519
 	// signature covers.
 	HeaderDigest = "Content-Digest"
@@ -65,7 +65,7 @@ Five minutes. Long enough that an ordinary delivery arriving over a slow
 network, or checked by a receiver whose clock is a little wrong, is accepted;
 short enough that a delivery somebody captured is useless to replay by the time
 anybody could do anything with it. A receiver wanting to refuse a replay inside
-the window remembers the TDC-Delivery identifiers it has seen for that long.
+the window remembers the Baraza-Delivery identifiers it has seen for that long.
 
 A retry is signed afresh, so a delivery retried hours later still arrives
 inside its own window.
@@ -73,10 +73,10 @@ inside its own window.
 const ReplayWindow = 5 * time.Minute
 
 // signatureLabel names the signature within the RFC 9421 headers.
-const signatureLabel = "tdc"
+const signatureLabel = "baraza"
 
 // coveredComponents are what the Ed25519 signature covers, in order.
-var coveredComponents = []string{"content-digest", "tdc-delivery"}
+var coveredComponents = []string{"content-digest", "baraza-delivery"}
 
 var (
 	// ErrUnsigned means a delivery carried no signature to check.
@@ -152,7 +152,7 @@ signature cannot be moved onto a different delivery.
 func signatureBase(digest, id string, created int64, keyID string) string {
 	var builder strings.Builder
 	builder.WriteString(`"content-digest": ` + digest + "\n")
-	builder.WriteString(`"tdc-delivery": ` + id + "\n")
+	builder.WriteString(`"baraza-delivery": ` + id + "\n")
 	builder.WriteString(`"@signature-params": ` + signatureParams(created, keyID))
 	return builder.String()
 }

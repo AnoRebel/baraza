@@ -16,12 +16,12 @@ import (
 // Unexported so that only this package can set them: a handler must not be
 // able to fabricate an identity by writing to the context itself.
 const (
-	contextKeyUser        = "tdc.user"
-	contextKeySession     = "tdc.session"
-	contextKeyPermissions = "tdc.permissions"
+	contextKeyUser        = "baraza.user"
+	contextKeySession     = "baraza.session"
+	contextKeyPermissions = "baraza.permissions"
 	// contextKeyAPIToken marks a request made by a program rather than a
 	// person, and names which token. Absent for a session.
-	contextKeyAPIToken = "tdc.apiToken"
+	contextKeyAPIToken = "baraza.apiToken"
 )
 
 /*

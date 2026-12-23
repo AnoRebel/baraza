@@ -84,7 +84,7 @@ func (s *Sender) Send(ctx context.Context, peer, path string, payload any) (*htt
 		return nil, fmt.Errorf("build the request: %w", err)
 	}
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("TDC-Origin-Server", s.origin)
+	request.Header.Set("Baraza-Origin-Server", s.origin)
 
 	if err := Sign(request, body, s.keyring, s.now()); err != nil {
 		return nil, fmt.Errorf("sign the request: %w", err)
@@ -230,7 +230,7 @@ func (s *Sender) FetchEvents(
 	if err != nil {
 		return nil, fmt.Errorf("build the request: %w", err)
 	}
-	request.Header.Set("TDC-Origin-Server", s.origin)
+	request.Header.Set("Baraza-Origin-Server", s.origin)
 	if err := Sign(request, nil, s.keyring, s.now()); err != nil {
 		return nil, fmt.Errorf("sign the request: %w", err)
 	}
@@ -276,7 +276,7 @@ func (s *Sender) FetchFile(ctx context.Context, peer, slug, digest string) (io.R
 	if err != nil {
 		return nil, fmt.Errorf("build the request: %w", err)
 	}
-	request.Header.Set("TDC-Origin-Server", s.origin)
+	request.Header.Set("Baraza-Origin-Server", s.origin)
 	if err := Sign(request, nil, s.keyring, s.now()); err != nil {
 		return nil, fmt.Errorf("sign the request: %w", err)
 	}
@@ -435,7 +435,7 @@ func (s *Sender) BrowseRooms(ctx context.Context, peer string) ([]PublishedRoom,
 	if err != nil {
 		return nil, fmt.Errorf("build the request: %w", err)
 	}
-	request.Header.Set("TDC-Origin-Server", s.origin)
+	request.Header.Set("Baraza-Origin-Server", s.origin)
 	if err := Sign(request, nil, s.keyring, s.now()); err != nil {
 		return nil, fmt.Errorf("sign the request: %w", err)
 	}
@@ -475,7 +475,7 @@ func (s *Sender) Get(ctx context.Context, peer, path string, into any) error {
 	if err != nil {
 		return fmt.Errorf("build the request: %w", err)
 	}
-	request.Header.Set("TDC-Origin-Server", s.origin)
+	request.Header.Set("Baraza-Origin-Server", s.origin)
 	if err := Sign(request, nil, s.keyring, s.now()); err != nil {
 		return fmt.Errorf("sign the request: %w", err)
 	}

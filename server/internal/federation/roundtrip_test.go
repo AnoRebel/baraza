@@ -65,7 +65,7 @@ func newPeerServer(t *testing.T, id string) *peerServer {
 	mux.HandleFunc("/api/federation/ping", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 
-		origin := r.Header.Get("TDC-Origin-Server")
+		origin := r.Header.Get("Baraza-Origin-Server")
 
 		// Before the keys are fetched or the signature examined.
 		if allowed, why := peer.trust.Allows(origin); !allowed {
@@ -120,7 +120,7 @@ func (p *peerServer) ping(t *testing.T, target *peerServer, at time.Time) *http.
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
-	request.Header.Set("TDC-Origin-Server", p.http.URL)
+	request.Header.Set("Baraza-Origin-Server", p.http.URL)
 
 	if err := federation.Sign(request, body, p.keyring, at); err != nil {
 		t.Fatalf("Sign: %v", err)
@@ -205,7 +205,7 @@ func TestAPingSignedForOneServerIsRefusedByAnother(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
-	request.Header.Set("TDC-Origin-Server", a.http.URL)
+	request.Header.Set("Baraza-Origin-Server", a.http.URL)
 	if err := federation.Sign(request, body, a.keyring, time.Now()); err != nil {
 		t.Fatalf("Sign: %v", err)
 	}
@@ -250,7 +250,7 @@ func TestTheSamePingTwiceIsRefusedTheSecondTime(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
-	request.Header.Set("TDC-Origin-Server", a.http.URL)
+	request.Header.Set("Baraza-Origin-Server", a.http.URL)
 	if err := federation.Sign(request, body, a.keyring, time.Now()); err != nil {
 		t.Fatalf("Sign: %v", err)
 	}
@@ -291,7 +291,7 @@ func TestAnUnsignedPingIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
-	request.Header.Set("TDC-Origin-Server", a.http.URL)
+	request.Header.Set("Baraza-Origin-Server", a.http.URL)
 
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
@@ -571,7 +571,7 @@ func TestTheCycleCatchesABrokenDestinationBinding(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
-	signed.Header.Set("TDC-Origin-Server", a.http.URL)
+	signed.Header.Set("Baraza-Origin-Server", a.http.URL)
 	if err := federation.Sign(signed, body, a.keyring, time.Now()); err != nil {
 		t.Fatalf("Sign: %v", err)
 	}

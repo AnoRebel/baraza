@@ -1,4 +1,4 @@
-// Command tdc-server runs a TDC server.
+// Command baraza-server runs a Baraza server.
 package main
 
 import (
@@ -57,13 +57,13 @@ func main() {
 	if err != nil {
 		// Configuration problems are reported in full, one per line, so an
 		// operator can fix every one before restarting.
-		fmt.Fprintf(os.Stderr, "tdc-server: %v\n", err)
+		fmt.Fprintf(os.Stderr, "baraza-server: %v\n", err)
 		os.Exit(1)
 	}
 	// Shut down cleanly to come back: everything run held is closed by now.
 	if restart.operation != uuid.Nil() {
 		if err := comeBack(restart.method, restart.operation); err != nil {
-			fmt.Fprintf(os.Stderr, "tdc-server: %v\n", err)
+			fmt.Fprintf(os.Stderr, "baraza-server: %v\n", err)
 			os.Exit(1)
 		}
 	}
@@ -94,7 +94,7 @@ func run() (restartRequest, error) {
 		if err := check(*configPath); err != nil {
 			return restartRequest{}, err
 		}
-		fmt.Println("tdc-server: the configuration and database are ready")
+		fmt.Println("baraza-server: the configuration and database are ready")
 		return restartRequest{}, nil
 	}
 
@@ -115,10 +115,10 @@ func run() (restartRequest, error) {
 		fmt.Println("# Notifications to closed browsers. Keep the private key secret:")
 		fmt.Println("# anybody holding it can send as this server to every device")
 		fmt.Println("# that has subscribed.")
-		fmt.Printf("TDC_PUSH_VAPID_PUBLIC=%s\n", keys.Public)
-		fmt.Printf("TDC_PUSH_VAPID_PRIVATE=%s\n", keys.Private)
+		fmt.Printf("BARAZA_PUSH_VAPID_PUBLIC=%s\n", keys.Public)
+		fmt.Printf("BARAZA_PUSH_VAPID_PRIVATE=%s\n", keys.Private)
 		fmt.Println("# A way for a push service to reach you about a problem:")
-		fmt.Println("TDC_PUSH_SUBJECT=mailto:you@example.org")
+		fmt.Println("BARAZA_PUSH_SUBJECT=mailto:you@example.org")
 		return restartRequest{}, nil
 	}
 
@@ -131,13 +131,13 @@ func run() (restartRequest, error) {
 		}
 		fmt.Println("# Encrypts the keys members connect translation providers with.")
 		fmt.Println("# Keep it secret, and keep it: without it saved keys cannot be read.")
-		fmt.Printf("TDC_TRANSLATION_SECRET_KEY=%s\n", key)
+		fmt.Printf("BARAZA_TRANSLATION_SECRET_KEY=%s\n", key)
 		return restartRequest{}, nil
 	}
 
 	if *showVersion {
 		info := buildinfo.Current()
-		fmt.Printf("tdc-server %s (protocol %s)\n", info.Version, info.ProtocolVersion)
+		fmt.Printf("baraza-server %s (protocol %s)\n", info.Version, info.ProtocolVersion)
 		if info.Commit != "" {
 			fmt.Printf("commit %s built %s\n", info.Commit, info.BuildTime)
 		}
@@ -485,7 +485,7 @@ func run() (restartRequest, error) {
 		if err != nil {
 			return restartRequest{}, fmt.Errorf("rebuild %s: %w", *rebuildReplica, err)
 		}
-		fmt.Printf("tdc-server: %s rebuilt: %s\n", *rebuildReplica, summary)
+		fmt.Printf("baraza-server: %s rebuilt: %s\n", *rebuildReplica, summary)
 		return restartRequest{}, nil
 	}
 
@@ -567,8 +567,8 @@ func parseLevel(level string) slog.Level {
 serverName is what this server calls itself inside addresses.
 
 A host, not a URL. Addresses are room@server and user@server, and an operator
-who configured "https://tdc.example.org" would otherwise get
-"general@https://tdc.example.org" — which is wrong everywhere it appears and
+who configured "https://baraza.example.org" would otherwise get
+"general@https://baraza.example.org" — which is wrong everywhere it appears and
 catastrophic in federation, where two servers computing an address for the same
 room must reach the same string or neither will accept the other's events.
 

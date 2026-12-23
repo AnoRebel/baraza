@@ -426,7 +426,7 @@ func (s *Server) handleDownloadBackup(c *echo.Context) error {
 		return err
 	}
 
-	name := "tdc-" + archive.CreatedAt.UTC().Format("2006-01-02-150405") + ".tdcbackup"
+	name := "baraza-" + archive.CreatedAt.UTC().Format("2006-01-02-150405") + ".barazabackup"
 	store := s.backups.Store()
 	if link, err := store.PresignGet(ctx, archive.StorageKey, 10*time.Minute, name); err == nil && link != "" {
 		return c.Redirect(http.StatusFound, link)

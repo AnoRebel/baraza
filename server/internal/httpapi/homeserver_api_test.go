@@ -15,7 +15,7 @@ room was reported as somebody else's, and the client sent every message
 through federation, which refused it. Nothing could be said anywhere.
 */
 func TestRoomsMadeHereAreNotReportedAsElsewhere(t *testing.T) {
-	for _, address := range []string{"", "https://tdc.test"} {
+	for _, address := range []string{"", "https://baraza.test"} {
 		t.Run("canonical address "+address, func(t *testing.T) {
 			handler := newTestAPIWithAddress(t, address)
 			token := completeSetup(t, handler)

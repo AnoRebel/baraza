@@ -193,7 +193,7 @@ func (s *Server) requireSignature(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		request := c.Request()
 
-		origin := strings.TrimSpace(request.Header.Get("TDC-Origin-Server"))
+		origin := strings.TrimSpace(request.Header.Get("Baraza-Origin-Server"))
 		if origin == "" {
 			return s.refuseFederated(c, "no origin server named", federation.ErrNotSigned)
 		}
@@ -284,7 +284,7 @@ func (s *Server) refuseFederated(c *echo.Context, reason string, err error) erro
 		"reason", reason,
 		"error", err,
 		"path", c.Request().URL.Path,
-		"origin", c.Request().Header.Get("TDC-Origin-Server"),
+		"origin", c.Request().Header.Get("Baraza-Origin-Server"),
 		"from", c.RealIP())
 	return echo.NewHTTPError(http.StatusUnauthorized, reason)
 }

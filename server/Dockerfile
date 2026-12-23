@@ -66,7 +66,7 @@ RUN CGO_ENABLED=0 go build \
     -ldflags="-s -w -buildid= \
       -X github.com/AnoRebel/baraza/server/internal/buildinfo.Commit=${COMMIT} \
       -X github.com/AnoRebel/baraza/server/internal/buildinfo.BuildTime=${BUILD_TIME}" \
-    -o /out/tdc-server ./cmd/tdc-server
+    -o /out/baraza-server ./cmd/baraza-server
 
 # Run the server.
 FROM alpine:3.21 AS runtime
@@ -74,26 +74,26 @@ FROM alpine:3.21 AS runtime
 # ca-certificates is needed for outbound TLS (federation, link previews,
 # webhooks). tzdata so timestamps render in the operator's zone.
 RUN apk add --no-cache ca-certificates tzdata \
-    && adduser -D -u 10001 -h /home/tdc tdc \
+    && adduser -D -u 10001 -h /home/baraza baraza \
     # Created here, owned by the unprivileged user, because Docker copies the
     # ownership of an image directory onto a fresh named volume mounted over
     # it. Without this the volume arrives owned by root and the server — which
     # deliberately does not run as root — cannot write an attachment to it.
-    && mkdir -p /var/lib/tdc/attachments \
-    && chown -R tdc:tdc /var/lib/tdc
+    && mkdir -p /var/lib/baraza/attachments \
+    && chown -R baraza:baraza /var/lib/baraza
 
-COPY --from=build /out/tdc-server /usr/local/bin/tdc-server
+COPY --from=build /out/baraza-server /usr/local/bin/baraza-server
 
 # The web application, served by the server from this same origin. Same origin
 # is what keeps the session cookie first-party: served from another host, a
 # browser treats it as third-party and, under SameSite=Lax, declines to send it
 # back.
-COPY --from=web /src/apps/web/.output/public /usr/share/tdc/web
+COPY --from=web /src/apps/web/.output/public /usr/share/baraza/web
 
 # Runs unprivileged: the server needs no root capability, and an unprivileged
 # container limits what a compromise reaches.
-USER tdc
-WORKDIR /home/tdc
+USER baraza
+WORKDIR /home/baraza
 
 EXPOSE 8080
 
@@ -102,4 +102,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD wget --quiet --tries=1 --spider http://127.0.0.1:8080/api/health || exit 1
 
-ENTRYPOINT ["tdc-server"]
+ENTRYPOINT ["baraza-server"]

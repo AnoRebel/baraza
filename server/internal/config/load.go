@@ -68,7 +68,7 @@ func (l *loader) raw(key string) (string, bool) {
 }
 
 // envName maps a setting key to its environment variable, so "database.url"
-// becomes "TDC_DATABASE_URL".
+// becomes "BARAZA_DATABASE_URL".
 func envName(key string) string {
 	return EnvPrefix + strings.ToUpper(strings.NewReplacer(".", "_", "-", "_").Replace(key))
 }
@@ -311,7 +311,7 @@ func (c Config) validate() []Problem {
 	}
 
 	if strings.TrimSpace(c.Database.URL) == "" {
-		add("database.url", "is required (for example postgres://user:password@host:5432/tdc)")
+		add("database.url", "is required: set %s, for example postgres://user:password@host:5432/baraza", envName("database.url"))
 	} else if !strings.HasPrefix(c.Database.URL, "postgres://") &&
 		!strings.HasPrefix(c.Database.URL, "postgresql://") {
 		add("database.url", "must be a postgres:// or postgresql:// URL")
@@ -383,7 +383,7 @@ func (c Config) validate() []Problem {
 			continue
 		}
 		if decoded, err := base64.StdEncoding.DecodeString(key); err != nil || len(decoded) != 32 {
-			add(name, "must be base64 of 32 bytes; generate one with tdc-server -translation-key")
+			add(name, "must be base64 of 32 bytes; generate one with baraza-server -translation-key")
 		}
 	}
 	if strings.TrimSpace(c.Translation.PreviousSecretKey) != "" && strings.TrimSpace(c.Translation.SecretKey) == "" {
@@ -457,7 +457,7 @@ func IsMissingFile(err error) bool { return errors.Is(err, errMissingFile) }
  *
  * The names come first, from oauth.providers, and each name opens a namespace
  * of its own: a provider called "github" is configured under oauth.github.*,
- * which is TDC_OAUTH_GITHUB_CLIENT_SECRET in the environment. Nothing is
+ * which is BARAZA_OAUTH_GITHUB_CLIENT_SECRET in the environment. Nothing is
  * discovered over the network — the endpoints are stated — so a self-hosted
  * Forgejo or Keycloak is configured exactly like a commercial provider, and an
  * offline server starts as readily as a connected one.

@@ -10,7 +10,7 @@ import (
 A server's name inside an address is a host, never a URL.
 
 Addresses are room@server and user@server. An operator who configured
-"https://tdc.example.org" and got "general@https://tdc.example.org" would see
+"https://baraza.example.org" and got "general@https://baraza.example.org" would see
 it in every address the server produces, and in federation it is worse than
 cosmetic: two servers computing an address for the same room must reach the
 same string, or each rejects the other's events as belonging to a room it has
@@ -18,11 +18,11 @@ never heard of. That is how this was found.
 */
 func TestTheServerNamesItselfByHost(t *testing.T) {
 	cases := map[string]string{
-		"https://tdc.example.org":      "tdc.example.org",
-		"https://tdc.example.org/":     "tdc.example.org",
-		"http://a.localhost:8111":      "a.localhost",
-		"tdc.example.org":              "tdc.example.org",
-		"https://TDC.Example.ORG:8443": "tdc.example.org",
+		"https://baraza.example.org":      "baraza.example.org",
+		"https://baraza.example.org/":     "baraza.example.org",
+		"http://a.localhost:8111":         "a.localhost",
+		"baraza.example.org":              "baraza.example.org",
+		"https://Baraza.Example.ORG:8443": "baraza.example.org",
 	}
 
 	for configured, want := range cases {

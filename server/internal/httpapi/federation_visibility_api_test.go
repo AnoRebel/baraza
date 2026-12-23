@@ -157,8 +157,8 @@ func TestTheForgeableHeaderBuysNothingOnASignedRoute(t *testing.T) {
 
 	// Claiming to be the one listed peer, with no signature to show for it.
 	request := httptest.NewRequest(http.MethodGet, "/api/federation/rooms", nil)
-	request.Header.Set("TDC-Peer-Server", "a.example.org")
-	request.Header.Set("TDC-Origin-Server", "https://a.example.org")
+	request.Header.Set("Baraza-Peer-Server", "a.example.org")
+	request.Header.Set("Baraza-Origin-Server", "https://a.example.org")
 
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)

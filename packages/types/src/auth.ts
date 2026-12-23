@@ -1,5 +1,5 @@
 /**
- * Authentication and account shapes exchanged with a TDC server.
+ * Authentication and account shapes exchanged with a Baraza server.
  */
 
 /** A person on a server, as seen by anyone permitted to see them. */

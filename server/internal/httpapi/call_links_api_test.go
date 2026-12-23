@@ -40,7 +40,7 @@ func makeLink(t *testing.T, handler http.Handler, admin, room string, options ma
 	t.Helper()
 	link := decode(t, mustCall(t, handler, http.MethodPost, "/api/rooms/"+room+"/call/links", options, admin, http.StatusCreated))
 	secret, _ := link["secret"].(string)
-	if !strings.HasPrefix(secret, "tdcl_") {
+	if !strings.HasPrefix(secret, "baraza_link_") {
 		t.Fatalf("making a link answered %v", link)
 	}
 	return secret
@@ -107,7 +107,7 @@ func TestAnUnusableLinkRefuses(t *testing.T) {
 	}
 	mustCall(t, handler, http.MethodDelete, "/api/rooms/"+room+"/call/links/"+id, nil, admin, http.StatusNoContent)
 	revoked := call(t, handler, http.MethodPost, "/api/call-links/"+revocable+"/join", map[string]any{}, second)
-	invented := call(t, handler, http.MethodGet, "/api/call-links/tdcl_invented", nil, "")
+	invented := call(t, handler, http.MethodGet, "/api/call-links/baraza_link_invented", nil, "")
 
 	for name, recorder := range map[string]*httptest.ResponseRecorder{"used up": usedUp, "revoked": revoked, "invented": invented} {
 		if recorder.Code != http.StatusNotFound || !strings.Contains(recorder.Body.String(), "expired, been used up or been withdrawn") {

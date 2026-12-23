@@ -1,6 +1,6 @@
 package httpapi
 
-//go:generate go run ../../cmd/tdc-openapi-gen
+//go:generate go run ../../cmd/baraza-openapi-gen
 
 import "reflect"
 

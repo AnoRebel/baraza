@@ -152,7 +152,7 @@ func TestPrefixSearchFindsWhatFullTextCannot(t *testing.T) {
 
 	token := completeSetup(t, handler)
 	roomID := makeRoom(t, handler, token, "general", "public")
-	sendMessage(t, handler, token, roomID, "Mkutano wa TDC utafanyika kesho")
+	sendMessage(t, handler, token, roomID, "Mkutano wa Baraza utafanyika kesho")
 
 	// A partial word finds nothing through full text.
 	if hits := searchFor(t, handler, token, "mkut"); len(hits) != 0 {

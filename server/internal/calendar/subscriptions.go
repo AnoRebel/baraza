@@ -116,7 +116,7 @@ func (f *Fetcher) Fetch(ctx context.Context, address, etag, lastModified string)
 		return Fetched{}, ErrAddress
 	}
 	request.Header.Set("Accept", "text/calendar")
-	request.Header.Set("User-Agent", "TDC-Calendar/1")
+	request.Header.Set("User-Agent", "Baraza-Calendar/1")
 	if etag != "" {
 		request.Header.Set("If-None-Match", etag)
 	}

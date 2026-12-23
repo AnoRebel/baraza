@@ -15,14 +15,14 @@ COPY server/ ./
 # CGO disabled, so the result is a static binary with no C image library in it
 # — which is why the server can safely do this work itself when no sidecar is
 # configured, and why this container needs nothing from a base image.
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/tdc-media ./cmd/tdc-media
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/baraza-media ./cmd/baraza-media
 
 # scratch rather than alpine: this process opens no files, resolves no names,
 # and runs no shell. Giving it a userland would only give an exploit somewhere
 # to stand.
 FROM scratch
 
-COPY --from=build /out/tdc-media /tdc-media
+COPY --from=build /out/baraza-media /baraza-media
 
 # An unprivileged, nonexistent user. There is no /etc/passwd here to name one,
 # so the numeric id is the whole of it — which is enough, since nothing on the
@@ -31,4 +31,4 @@ USER 10001:10001
 
 EXPOSE 8081
 
-ENTRYPOINT ["/tdc-media"]
+ENTRYPOINT ["/baraza-media"]

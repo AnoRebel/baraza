@@ -25,7 +25,7 @@ are, and a delivery it can point its check at to see that it works.
 */
 
 // DeliveryKeysPath is where the keys verifying a delivery are published.
-const DeliveryKeysPath = "/.well-known/tdc-delivery-keys"
+const DeliveryKeysPath = "/.well-known/baraza-delivery-keys"
 
 func init() {
 	registerRoutes(func(s *Server) {

@@ -38,10 +38,10 @@ it can post, and everything it posts says it came from the webhook rather than
 from anybody.
 */
 
-// incomingPrefix marks an incoming webhook's credential, the way tdc_ marks an
+// incomingPrefix marks an incoming webhook's credential, the way baraza_ marks an
 // API token, so a secret scanner finding one in a public repository knows what
 // it has found.
-const incomingPrefix = "tdc_hook_"
+const incomingPrefix = "baraza_hook_"
 
 func init() {
 	registerRoutes(func(s *Server) {

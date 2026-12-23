@@ -399,7 +399,7 @@ func makeRoom(t *testing.T, queries *dbgen.Queries, creator uuid.UUID) uuid.UUID
 		Name:       slug,
 		Kind:       "channel",
 		Visibility: "public",
-		HomeServer: "tdc.test",
+		HomeServer: "baraza.test",
 		CreatedBy:  &creator,
 	})
 	if err != nil {

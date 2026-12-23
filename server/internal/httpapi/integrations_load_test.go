@@ -57,8 +57,8 @@ func TestDeliveryLoadLeavesChatUnaffected(t *testing.T) {
 		reasons that have nothing to do with webhooks. CI runs it by itself,
 		in the job that measures memory.
 	*/
-	if os.Getenv("TDC_LOAD_TESTS") == "" {
-		t.Skip("a load measurement: set TDC_LOAD_TESTS=1 and run it on its own")
+	if os.Getenv("BARAZA_LOAD_TESTS") == "" {
+		t.Skip("a load measurement: set BARAZA_LOAD_TESTS=1 and run it on its own")
 	}
 
 	settled := newTestAPI(t)

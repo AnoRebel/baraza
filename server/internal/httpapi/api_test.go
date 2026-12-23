@@ -348,7 +348,7 @@ func newTestAPIConfigured(
 		Audit:     audit.NewRecorder(queries, logger),
 		Limiter:   cache.NewLimiter(memory),
 		APITokens: apitokens.NewService(queries),
-		Rooms:     rooms.NewService(queries, events.NewKeyring(signingKey), "tdc.test", logger),
+		Rooms:     rooms.NewService(queries, events.NewKeyring(signingKey), "baraza.test", logger),
 		// The local store, in a directory the test framework removes: the
 		// object-store backends have their own tests, and what matters here is
 		// the behaviour above the interface.
@@ -384,7 +384,7 @@ func newTestAPIConfigured(
 		Mail:     postboxForTest,
 		Recovery: recoveryForTest(queries, logger),
 		Backups: backup.NewService(pool.Pool, testStore(t), backup.Config{
-			Node: "test-node", Host: "test-host", ServerName: "tdc.test", ServerVersion: "test",
+			Node: "test-node", Host: "test-host", ServerName: "baraza.test", ServerVersion: "test",
 		}, logger),
 		Translation: translationForTest(t, logger),
 	}, logger)
@@ -784,7 +784,7 @@ func TestSessionCookieIsHttpOnly(t *testing.T) {
 	cookies := recorder.Result().Cookies()
 	var session *http.Cookie
 	for _, cookie := range cookies {
-		if cookie.Name == "tdc_session" {
+		if cookie.Name == "baraza_session" {
 			session = cookie
 		}
 	}
@@ -846,8 +846,8 @@ func (h settledHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // including a secret that must never appear in what the server serves.
 func configurationForTest() []config.Setting {
 	cfg := config.Default()
-	cfg.Database.URL = "postgres://tdc:" + secretInTestConfig +
-		"@db.example.test:5432/tdc?sslmode=require"
+	cfg.Database.URL = "postgres://baraza:" + secretInTestConfig +
+		"@db.example.test:5432/baraza?sslmode=require"
 	return cfg.Describe("")
 }
 

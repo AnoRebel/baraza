@@ -180,7 +180,7 @@ func submit(
 		return 0, "", err
 	}
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("TDC-Origin-Server", origin)
+	request.Header.Set("Baraza-Origin-Server", origin)
 
 	// The request itself is signed correctly. Only the event inside is forged,
 	// so a refusal is content verification rather than transport.

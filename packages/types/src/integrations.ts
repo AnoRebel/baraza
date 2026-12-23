@@ -1,5 +1,5 @@
 /**
- * Programs that act on a TDC server: the controls their messages carry,
+ * Programs that act on a Baraza server: the controls their messages carry,
  * webhooks in both directions, and applications.
  *
  * Kept apart from the room types because these describe what a program sends

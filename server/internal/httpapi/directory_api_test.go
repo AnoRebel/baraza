@@ -519,7 +519,7 @@ func TestAnExportedProfileRoundTrips(t *testing.T) {
 	}
 
 	first := exportOnce()
-	if first["format"] != "tdc.directory.profile/1" {
+	if first["format"] != "baraza.directory.profile/1" {
 		t.Errorf("the export does not name its format: %v", first["format"])
 	}
 	// The export holds what was written — without this, a save that dropped

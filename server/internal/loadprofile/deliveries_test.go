@@ -73,7 +73,7 @@ func TestDeliveryPoolFitsItsMemoryTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	keyring := events.NewKeyring(key)
-	conversation := rooms.NewService(queries, keyring, "tdc.test", quiet)
+	conversation := rooms.NewService(queries, keyring, "baraza.test", quiet)
 
 	owner, err := identity.NewService(queries, quiet).CreateUser(ctx, identity.NewUser{
 		Username: "owner", Password: "correct horse battery staple",
@@ -109,7 +109,7 @@ func TestDeliveryPoolFitsItsMemoryTarget(t *testing.T) {
 	signer := delivery.NewSigner(keyring)
 	client := delivery.NewClient(time.Second, func() bool { return true })
 	service := webhooks.New(queries, webhooks.Config{
-		Server:       "tdc.test",
+		Server:       "baraza.test",
 		CanRead:      func(context.Context, uuid.UUID, uuid.UUID) bool { return true },
 		AllowPrivate: func(context.Context) bool { return true },
 		Send: func(ctx context.Context, endpoint, id, kind string, body, secret []byte) delivery.Outcome {

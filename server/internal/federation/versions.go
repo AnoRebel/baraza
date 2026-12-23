@@ -22,7 +22,7 @@ than failing somewhere deeper with a parse error.
 */
 
 // Version1 is the protocol this server speaks today.
-const Version1 = "tdc/1"
+const Version1 = "baraza/1"
 
 // SupportedVersions are the versions this server accepts, newest first.
 func SupportedVersions() []string { return []string{Version1} }

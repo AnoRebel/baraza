@@ -15,8 +15,8 @@ start with, and names what is wrong, so the restart is refused rather than
 taking the server down.
 */
 func TestCheckRefusesAnInvalidConfiguration(t *testing.T) {
-	t.Setenv("TDC_DATABASE_URL", "postgres://nobody@127.0.0.1:1/none")
-	path := filepath.Join(t.TempDir(), "tdc.conf")
+	t.Setenv("BARAZA_DATABASE_URL", "postgres://nobody@127.0.0.1:1/none")
+	path := filepath.Join(t.TempDir(), "baraza.conf")
 	if err := os.WriteFile(path, []byte("storage.backend = floppy\nlog.level = loud\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -34,8 +34,8 @@ func TestCheckRefusesAnInvalidConfiguration(t *testing.T) {
 
 // A database the next process cannot reach refuses the restart too.
 func TestCheckRefusesAnUnreachableDatabase(t *testing.T) {
-	t.Setenv("TDC_DATABASE_URL", "postgres://nobody@127.0.0.1:1/none?connect_timeout=1")
-	t.Setenv("TDC_DATABASE_CONNECT_TIMEOUT", "1s")
+	t.Setenv("BARAZA_DATABASE_URL", "postgres://nobody@127.0.0.1:1/none?connect_timeout=1")
+	t.Setenv("BARAZA_DATABASE_CONNECT_TIMEOUT", "1s")
 	if err := check(""); err == nil || !strings.Contains(err.Error(), "database") {
 		t.Errorf("an unreachable database: %v", err)
 	}

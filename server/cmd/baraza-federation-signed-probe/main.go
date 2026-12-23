@@ -133,7 +133,7 @@ func expect(
 		return err
 	}
 	signed.Header.Set("Content-Type", "application/json")
-	signed.Header.Set("TDC-Origin-Server", origin)
+	signed.Header.Set("Baraza-Origin-Server", origin)
 	if err := federation.Sign(signed, body, keyring, at); err != nil {
 		return err
 	}
@@ -175,7 +175,7 @@ func expectUnsigned(ctx context.Context, origin, peer string) error {
 		return err
 	}
 	request.Header.Set("Content-Type", "application/json")
-	request.Header.Set("TDC-Origin-Server", origin)
+	request.Header.Set("Baraza-Origin-Server", origin)
 
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {

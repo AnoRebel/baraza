@@ -33,7 +33,7 @@ approved it.
 */
 
 // contextKeyApplication marks a request made by an application.
-const contextKeyApplication = "tdc.application"
+const contextKeyApplication = "baraza.application"
 
 func init() {
 	registerRoutes(func(s *Server) {

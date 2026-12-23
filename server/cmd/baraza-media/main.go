@@ -1,5 +1,5 @@
 /*
-Command tdc-media generates image previews in a container of its own.
+Command baraza-media generates image previews in a container of its own.
 
 Optional. The server does this work itself by default, and that is safe: image
 decoding is pure Go, the binary builds with CGO disabled, and a decompression
@@ -37,7 +37,7 @@ import (
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "tdc-media:", err)
+		fmt.Fprintln(os.Stderr, "baraza-media:", err)
 		os.Exit(1)
 	}
 }

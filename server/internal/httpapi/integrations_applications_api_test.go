@@ -36,7 +36,7 @@ func approveApp(t *testing.T, handler http.Handler, token, id string, permission
 	}
 	credential, _ := decode(t, recorder)["credential"].(map[string]any)
 	secret, _ := credential["token"].(string)
-	if !strings.HasPrefix(secret, "tdc_") {
+	if !strings.HasPrefix(secret, "baraza_") {
 		t.Fatalf("approval returned no credential: %v", credential)
 	}
 	return secret
@@ -361,7 +361,7 @@ func TestApplicationsAreAudited(t *testing.T) {
 			t.Errorf("%s recorded with actor %q", action, seen[action])
 		}
 	}
-	if strings.Contains(call(t, handler, http.MethodGet, "/api/admin/audit", nil, admin).Body.String(), "tdc_") {
+	if strings.Contains(call(t, handler, http.MethodGet, "/api/admin/audit", nil, admin).Body.String(), "baraza_") {
 		t.Error("the audit log holds a credential")
 	}
 }

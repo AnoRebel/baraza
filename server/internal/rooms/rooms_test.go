@@ -20,7 +20,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
 
-const testServerName = "tdc.test"
+const testServerName = "baraza.test"
 
 func newTestService(t *testing.T) (*rooms.Service, *dbgen.Queries, *pgxpool.Pool) {
 	t.Helper()

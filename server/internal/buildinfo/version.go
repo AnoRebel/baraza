@@ -14,7 +14,7 @@ const Version = "0.1.0"
 // newest first where it speaks several (see federation.SupportedVersions). It
 // moves independently of Version: the software can be released many times
 // without the protocol changing.
-const ProtocolVersion = "tdc/1"
+const ProtocolVersion = "baraza/1"
 
 // APIVersion is the version of the client API under /api/v1, which /api also
 // serves. It changes only when something a client relies on stops working.

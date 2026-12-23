@@ -23,7 +23,7 @@ bare "not found", so the mismatch is legible to whoever hits it.
 */
 
 // apiVersionHeader tells a caller which API version answered.
-const apiVersionHeader = "TDC-API-Version"
+const apiVersionHeader = "Baraza-API-Version"
 
 var versionedPath = regexp.MustCompile(`^/api/v([0-9]+)(/.*)?$`)
 

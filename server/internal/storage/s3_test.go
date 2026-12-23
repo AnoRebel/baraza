@@ -26,17 +26,17 @@ against a store an operator would really run — that a missing object surfaces 
 ErrNotFound from each, that presigned URLs are followable, that a declared size
 is honoured. None of that can be established without a server on the other end.
 
-Point TDC_TEST_S3_ENDPOINT at one to run these; they skip otherwise, so a
+Point BARAZA_TEST_S3_ENDPOINT at one to run these; they skip otherwise, so a
 contributor without Docker is not blocked. See the storage documentation for the
 one-line command to start one.
 */
 
 const (
-	testS3EndpointVar = "TDC_TEST_S3_ENDPOINT"
+	testS3EndpointVar = "BARAZA_TEST_S3_ENDPOINT"
 	// SeaweedFS's S3 gateway accepts any credentials when none are configured,
 	// which is what makes it convenient for tests.
-	testS3AccessKey = "tdc-test-access-key"
-	testS3SecretKey = "tdc-test-secret-key"
+	testS3AccessKey = "baraza-test-access-key"
+	testS3SecretKey = "baraza-test-secret-key"
 )
 
 // s3TestConfig returns the configuration for the test store, or skips.
@@ -50,7 +50,7 @@ func s3TestConfig(t *testing.T) storage.S3Config {
 
 	// A bucket per test run, so repeated runs and parallel packages do not
 	// inherit each other's objects.
-	bucket := fmt.Sprintf("tdc-test-%d", time.Now().UnixNano())
+	bucket := fmt.Sprintf("baraza-test-%d", time.Now().UnixNano())
 
 	config := storage.S3Config{
 		Endpoint:  endpoint,

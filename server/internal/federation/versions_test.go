@@ -9,15 +9,15 @@ import (
 // Two servers speak the newest version they share, so a server that has
 // learned a new version does not lose the ability to talk to one that has not.
 func TestNegotiationPrefersTheNewestSharedVersion(t *testing.T) {
-	ours := []string{"tdc/3", "tdc/2", "tdc/1"}
-	theirs := []string{"tdc/2", "tdc/1"}
+	ours := []string{"baraza/3", "baraza/2", "baraza/1"}
+	theirs := []string{"baraza/2", "baraza/1"}
 
 	agreed, err := Negotiate(ours, theirs)
 	if err != nil {
 		t.Fatalf("Negotiate: %v", err)
 	}
-	if agreed != "tdc/2" {
-		t.Fatalf("agreed = %q, want tdc/2", agreed)
+	if agreed != "baraza/2" {
+		t.Fatalf("agreed = %q, want baraza/2", agreed)
 	}
 }
 
@@ -30,8 +30,8 @@ run in each direction could settle on two different versions, and the two
 servers would each believe the other was speaking something else.
 */
 func TestNegotiationDoesNotDependOnWhoAsked(t *testing.T) {
-	a := []string{"tdc/3", "tdc/2"}
-	b := []string{"tdc/2", "tdc/3"}
+	a := []string{"baraza/3", "baraza/2"}
+	b := []string{"baraza/2", "baraza/3"}
 
 	first, err := Negotiate(a, b)
 	if err != nil {
@@ -54,14 +54,14 @@ new server and a very old one — but that it fails legibly instead of somewhere
 deeper as a parse error nobody can trace back to a version mismatch.
 */
 func TestNoSharedVersionRefusesWithBothLists(t *testing.T) {
-	_, err := Negotiate([]string{"tdc/5"}, []string{"tdc/1"})
+	_, err := Negotiate([]string{"baraza/5"}, []string{"baraza/1"})
 	if !errors.Is(err, ErrNoCommonVersion) {
 		t.Fatalf("Negotiate = %v, want ErrNoCommonVersion", err)
 	}
 
 	// The message has to name what each side speaks, or an operator reading
 	// the log learns only that something failed.
-	if !strings.Contains(err.Error(), "tdc/5") || !strings.Contains(err.Error(), "tdc/1") {
+	if !strings.Contains(err.Error(), "baraza/5") || !strings.Contains(err.Error(), "baraza/1") {
 		t.Fatalf("the refusal must say what each server speaks, got %q", err)
 	}
 }
@@ -79,7 +79,7 @@ func TestNegotiateWithADocument(t *testing.T) {
 		t.Fatalf("agreed = %q, want %q", agreed, Version1)
 	}
 
-	if _, err := (Document{Versions: []string{"tdc/99"}}).NegotiateWith(); !errors.Is(err, ErrNoCommonVersion) {
+	if _, err := (Document{Versions: []string{"baraza/99"}}).NegotiateWith(); !errors.Is(err, ErrNoCommonVersion) {
 		t.Fatalf("a peer speaking nothing we speak must be refused, got %v", err)
 	}
 }

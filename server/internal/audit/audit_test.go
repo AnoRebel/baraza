@@ -77,7 +77,7 @@ func TestEntryRecordsWhoDidWhatAndWhen(t *testing.T) {
 		TargetID:   "server.name",
 		SourceIP:   netip.MustParseAddr("203.0.113.7"),
 		UserAgent:  "TestClient/1.0",
-		Detail:     map[string]any{"from": "TDC", "to": "TDC Tanzania"},
+		Detail:     map[string]any{"from": "Baraza", "to": "TDC Tanzania"},
 	}); err != nil {
 		t.Fatalf("Record: %v", err)
 	}

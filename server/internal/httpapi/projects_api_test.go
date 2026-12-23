@@ -312,7 +312,7 @@ func TestAnIssuesHistoryIsOrderedAndReadOnly(t *testing.T) {
 		} else {
 			previousSequence = sequence
 		}
-		if entry["actor"] != "founder@tdc.test" {
+		if entry["actor"] != "founder@baraza.test" {
 			t.Errorf("entry %d names %v as its actor", i, entry["actor"])
 		}
 		if wantNames[i] != "" {
@@ -387,7 +387,7 @@ func TestAProjectsOwnHistoryIsRecorded(t *testing.T) {
 		if entry["type"] != want[i] {
 			t.Errorf("entry %d is %v, want %s", i, entry["type"], want[i])
 		}
-		if entry["actor"] != "founder@tdc.test" {
+		if entry["actor"] != "founder@baraza.test" {
 			t.Errorf("entry %d names %v as its actor", i, entry["actor"])
 		}
 	}

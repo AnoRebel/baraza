@@ -3,8 +3,8 @@ root = "."
 tmp_dir = "tmp"
 
 [build]
-  cmd = "go build -o ./tmp/tdc-server ./cmd/tdc-server"
-  bin = "./tmp/tdc-server"
+  cmd = "go build -o ./tmp/baraza-server ./cmd/baraza-server"
+  bin = "./tmp/baraza-server"
   include_ext = ["go", "sql", "yaml"]
   exclude_dir = ["tmp", "internal/db/dbgen"]
   # Generated code changes only when sqlc runs, and rebuilding on it would

@@ -18,7 +18,7 @@ func TestTheAPIIsServedUnderItsVersion(t *testing.T) {
 		if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"apiVersion":"1"`) {
 			t.Errorf("%s answered %d: %s", path, recorder.Code, recorder.Body)
 		}
-		if recorder.Header().Get("TDC-API-Version") != "1" {
+		if recorder.Header().Get("Baraza-API-Version") != "1" {
 			t.Errorf("%s did not say which API version answered", path)
 		}
 	}

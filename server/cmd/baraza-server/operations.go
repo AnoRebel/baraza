@@ -37,7 +37,7 @@ const restartExitCode = 75
 
 // restartOperationVariable tells a replacement process which restart it
 // completes.
-const restartOperationVariable = "TDC_RESTART_OPERATION"
+const restartOperationVariable = "BARAZA_RESTART_OPERATION"
 
 // hotKeys are the settings a reload applies in place.
 var hotKeys = []string{"log.level", "calls.turn_secret"}
@@ -226,7 +226,7 @@ but its arguments and environment.
 */
 func comeBack(method string, operation uuid.UUID) error {
 	if method == "supervisor" {
-		fmt.Fprintf(os.Stderr, "tdc-server: restarting (operation %s); exiting for the supervisor\n", operation)
+		fmt.Fprintf(os.Stderr, "baraza-server: restarting (operation %s); exiting for the supervisor\n", operation)
 		os.Exit(restartExitCode)
 	}
 
@@ -241,7 +241,7 @@ func comeBack(method string, operation uuid.UUID) error {
 		}
 	}
 	environment = append(environment, restartOperationVariable+"="+operation.String())
-	fmt.Fprintf(os.Stderr, "tdc-server: restarting (operation %s) in place\n", operation)
+	fmt.Fprintf(os.Stderr, "baraza-server: restarting (operation %s) in place\n", operation)
 	return syscall.Exec(executable, os.Args, environment)
 }
 

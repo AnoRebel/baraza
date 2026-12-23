@@ -309,7 +309,7 @@ func (s *Service) ingest(
 // costs disk rather than the server's working set, and many concurrent uploads
 // cannot exhaust memory between them.
 func (s *Service) spool(body io.Reader) (*os.File, int64, error) {
-	file, err := os.CreateTemp(s.spoolDir, "tdc-upload-*")
+	file, err := os.CreateTemp(s.spoolDir, "baraza-upload-*")
 	if err != nil {
 		return nil, 0, fmt.Errorf("attachments: creating a temporary file: %w", err)
 	}

@@ -374,15 +374,15 @@ func TestTranslationKeepsCodeMentionsAndLinksAndCaches(t *testing.T) {
 	token := completeSetup(t, handler)
 	roomID := makeRoom(t, handler, token, "general", "public")
 
-	id := sendMessage(t, handler, token, roomID, "run `make test` @amina https://tdc.example now")
+	id := sendMessage(t, handler, token, roomID, "run `make test` @amina https://baraza.example now")
 	recorder, answer := translate(t, handler, token, roomID, "libretranslate", id)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("translating returned %d: %s", recorder.Code, recorder.Body.String())
 	}
-	if got := answer.Translations[0].Body; got != "sw<run> `make test` @amina https://tdc.example sw<now>" {
+	if got := answer.Translations[0].Body; got != "sw<run> `make test` @amina https://baraza.example sw<now>" {
 		t.Errorf("translated body = %q", got)
 	}
-	for _, kept := range []string{"make test", "@amina", "tdc.example"} {
+	for _, kept := range []string{"make test", "@amina", "baraza.example"} {
 		if strings.Contains(fake.sent(), kept) {
 			t.Errorf("%q was sent to the provider", kept)
 		}

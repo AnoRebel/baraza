@@ -542,7 +542,7 @@ func (s *Service) recordAccessLost(ctx context.Context, id uuid.UUID) {
 	}
 }
 
-// secretPrefix marks a webhook secret, as tdc_ marks a token.
+// secretPrefix marks a webhook secret, as baraza_ marks a token.
 const secretPrefix = "whsec_"
 
 func newSecret() (string, error) {

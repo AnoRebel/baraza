@@ -98,7 +98,7 @@ func (s *Server) operation(endpoint Endpoint, reflector *schemaReflector) map[st
 		"tags":        []string{tagOf(endpoint.Path)},
 	}
 	if endpoint.Permission != "" {
-		operation["x-tdc-permission"] = endpoint.Permission
+		operation["x-baraza-permission"] = endpoint.Permission
 		operation["description"] = "Requires the `" + endpoint.Permission + "` permission."
 	}
 	switch endpoint.Authentication {

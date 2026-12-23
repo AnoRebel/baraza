@@ -138,7 +138,7 @@ func TestARingFromAnotherServerReachesOnlyWhomItMay(t *testing.T) {
 	ring := func(from string) (string, int) {
 		callID := uuid.New().String()
 		answer := home.signed(t, handler, http.MethodPost, "/api/federation/calls/ring", map[string]any{
-			"call": callID, "roomId": uuid.New().String(), "to": "baraka@tdc.test",
+			"call": callID, "roomId": uuid.New().String(), "to": "baraka@baraza.test",
 			"from": map[string]string{"address": from, "displayName": "Amina"},
 		})
 		return callID, answer.Code
@@ -200,14 +200,14 @@ func TestOnlyACallsHomeDeliversToThePeopleInIt(t *testing.T) {
 
 	callID := uuid.New().String()
 	if code := home.signed(t, handler, http.MethodPost, "/api/federation/calls/ring", map[string]any{
-		"call": callID, "roomId": uuid.New().String(), "to": "baraka@tdc.test",
+		"call": callID, "roomId": uuid.New().String(), "to": "baraka@baraza.test",
 		"from": map[string]string{"address": "amina@" + home.host(t)},
 	}).Code; code != http.StatusAccepted {
 		t.Fatalf("ring: %d", code)
 	}
 	deliver := func(peer *callPeer, body string) int {
 		return peer.signed(t, handler, http.MethodPost, "/api/federation/calls/deliver", map[string]any{
-			"call": callID, "to": "baraka@tdc.test", "type": "call.signal",
+			"call": callID, "to": "baraka@baraza.test", "type": "call.signal",
 			"payload": map[string]any{"call": callID, "from": uuid.New().String(), "signal": map[string]string{"sdp": body}},
 		}).Code
 	}
@@ -346,7 +346,7 @@ func TestSomebodyHereJoinsACallAnotherServerHolds(t *testing.T) {
 	mustCall(t, handler, http.MethodPost, "/api/calls/"+callID, map[string]any{"audio": true}, baraka, http.StatusNotFound)
 
 	if code := home.signed(t, handler, http.MethodPost, "/api/federation/calls/ring", map[string]any{
-		"call": callID, "roomId": roomID, "to": "baraka@tdc.test",
+		"call": callID, "roomId": roomID, "to": "baraka@baraza.test",
 		"from": map[string]string{"address": "amina@" + home.host(t)},
 	}).Code; code != http.StatusAccepted {
 		t.Fatalf("ring: %d", code)
@@ -363,7 +363,7 @@ func TestSomebodyHereJoinsACallAnotherServerHolds(t *testing.T) {
 		t.Errorf("joining answered %v", joined)
 	}
 	asked := home.awaitRequest(t, "join", nil)
-	if asked["member"] != "baraka@tdc.test" || asked["id"] != barakaID || asked["call"] != callID || asked["signed"] != true {
+	if asked["member"] != "baraka@baraza.test" || asked["id"] != barakaID || asked["call"] != callID || asked["signed"] != true {
 		t.Errorf("the join sent to the call's home: %v", asked)
 	}
 
@@ -393,7 +393,7 @@ func TestSomebodyHereJoinsACallAnotherServerHolds(t *testing.T) {
 	}
 
 	serverOf(handler).SweepCalls(ctx)
-	home.awaitRequest(t, "present", func(request map[string]any) bool { return request["member"] == "baraka@tdc.test" })
+	home.awaitRequest(t, "present", func(request map[string]any) bool { return request["member"] == "baraka@baraza.test" })
 
 	mustCall(t, handler, http.MethodDelete, "/api/calls/"+callID, nil, baraka, http.StatusNoContent)
 	home.awaitRequest(t, "leave", nil)

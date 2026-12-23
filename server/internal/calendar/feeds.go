@@ -28,7 +28,7 @@ its owner.
 
 // FeedSecretPrefix starts every feed secret, so one is recognisable in a log
 // or a leak report for what it is.
-const FeedSecretPrefix = "tdcf_"
+const FeedSecretPrefix = "baraza_feed_"
 
 // feedHistory is how far back a feed reaches: recent events stay, so an
 // application does not drop last week's meetup the moment it ends.

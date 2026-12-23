@@ -132,7 +132,7 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string) (*Preview, error) {
 
 	// Identified honestly, so an operator who does not want their site
 	// unfurled can refuse by user agent rather than having to guess.
-	request.Header.Set("User-Agent", "TDC-LinkPreview/1.0 (+https://github.com/AnoRebel/baraza)")
+	request.Header.Set("User-Agent", "Baraza-LinkPreview/1.0 (+https://github.com/AnoRebel/baraza)")
 	request.Header.Set("Accept", "text/html,application/xhtml+xml")
 	// Asking for the language the server runs in, so a preview reads in the
 	// same language as the conversation where it appears.

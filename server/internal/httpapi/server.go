@@ -1,4 +1,4 @@
-// Package httpapi exposes the TDC server over HTTP.
+// Package httpapi exposes the Baraza server over HTTP.
 package httpapi
 
 import (

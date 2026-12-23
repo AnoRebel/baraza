@@ -14,7 +14,7 @@ import (
 )
 
 // sessionCookieName is where a browser client keeps its session token.
-const sessionCookieName = "tdc_session"
+const sessionCookieName = "baraza_session"
 
 // bearerPrefix is how a non-browser client presents the same token.
 const bearerPrefix = "Bearer "

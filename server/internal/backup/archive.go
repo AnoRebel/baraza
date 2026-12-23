@@ -31,7 +31,7 @@ from a table's references to itself.
 */
 const (
 	// FormatName identifies an archive as this package's.
-	FormatName = "tdc-backup"
+	FormatName = "baraza-backup"
 	// FormatVersion changes when a reader of an older version could no longer
 	// read what is written. A reader refuses a version it does not know.
 	FormatVersion = 1
@@ -49,7 +49,7 @@ var (
 	// a fault that is not there.
 	ErrWrongPassphrase = errors.New("that passphrase does not open this archive")
 	// ErrNotAnArchive is something that is not one of these archives.
-	ErrNotAnArchive = errors.New("this is not a TDC backup archive")
+	ErrNotAnArchive = errors.New("this is not a Baraza backup archive")
 	// ErrInvalid is a request that cannot be carried out as asked.
 	ErrInvalid = errors.New("invalid request")
 	// ErrTooLarge is an archive past backup.max_bytes.

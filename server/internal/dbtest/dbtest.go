@@ -38,7 +38,7 @@ func Logger() *slog.Logger {
 func URL(t *testing.T, suite string) string {
 	t.Helper()
 
-	base := os.Getenv("TDC_TEST_DATABASE_URL")
+	base := os.Getenv("BARAZA_TEST_DATABASE_URL")
 	if base == "" {
 		/*
 			A skipped test passes, so in CI a missing database would turn
@@ -47,9 +47,9 @@ func URL(t *testing.T, suite string) string {
 			type without a projection from being merged.
 		*/
 		if os.Getenv("CI") != "" {
-			t.Fatal("TDC_TEST_DATABASE_URL is not set, and in CI a database test must run rather than skip")
+			t.Fatal("BARAZA_TEST_DATABASE_URL is not set, and in CI a database test must run rather than skip")
 		}
-		t.Skip("set TDC_TEST_DATABASE_URL to run database tests")
+		t.Skip("set BARAZA_TEST_DATABASE_URL to run database tests")
 	}
 
 	/*
@@ -57,15 +57,15 @@ func URL(t *testing.T, suite string) string {
 
 		Two runs of the same package share its database, so a second run
 		started while the first is going deletes the first's fixtures and each
-		fails in ways that look like real bugs. TDC_TEST_DATABASE_PREFIX gives
+		fails in ways that look like real bugs. BARAZA_TEST_DATABASE_PREFIX gives
 		a run a namespace of its own — which is what lets several checkouts of
 		this repository, each on a different branch with different migrations,
 		test at once against one Postgres without migrating each other's
 		databases out from under them.
 	*/
-	prefix := os.Getenv("TDC_TEST_DATABASE_PREFIX")
+	prefix := os.Getenv("BARAZA_TEST_DATABASE_PREFIX")
 	if prefix == "" {
-		prefix = "tdc_test_"
+		prefix = "baraza_test_"
 	}
 	name := prefix + suite
 	target, err := databaseURL(base, name)

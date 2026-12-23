@@ -83,7 +83,7 @@
     "build": "bun run --filter=@baraza/web build",
     "build:web": "bun run --filter=@baraza/web build",
     "build:docs": "bun run --filter=@baraza/docs build",
-    "build:server": "cd server && go build -o ../bin/tdc-server ./cmd/tdc-server",
+    "build:server": "cd server && go build -o ../bin/baraza-server ./cmd/baraza-server",
     "build:desktop": "cd apps/desktop && wails3 task build",
     "typecheck": "bun run --filter=@baraza/web --filter=@baraza/types --filter=@baraza/desktop-frontend --filter=@baraza/docs typecheck",
     "lint": "bun run --filter=@baraza/web --filter=@baraza/types --filter=@baraza/desktop-frontend --filter=@baraza/ui lint",

@@ -298,7 +298,7 @@ func TestBothPartiesExportTheSameAgreement(t *testing.T) {
 
 	export := exports["client"]
 	terms := export["terms"].(map[string]any)
-	if export["format"] != "tdc.directory.agreement/1" || terms["totalMinor"] != float64(450000_00) ||
+	if export["format"] != "baraza.directory.agreement/1" || terms["totalMinor"] != float64(450000_00) ||
 		terms["currency"] != "TZS" || len(terms["lineItems"].([]any)) != 2 ||
 		export["client"].(map[string]any)["acceptedAt"] == "" || export["developer"].(map[string]any)["acceptedAt"] == "" {
 		t.Errorf("the export is not the full agreement: %v", export)

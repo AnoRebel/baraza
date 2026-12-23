@@ -35,7 +35,7 @@ import (
 const (
 	// maxSourcePixels is the largest image that will be decoded at all.
 	//
-	// Roughly a 36-megapixel photograph, which is beyond any phone camera a TDC
+	// Roughly a 36-megapixel photograph, which is beyond any phone camera a Baraza
 	// member is likely to be using, and about 144MB decoded as RGBA.
 	maxSourcePixels = 36_000_000
 
