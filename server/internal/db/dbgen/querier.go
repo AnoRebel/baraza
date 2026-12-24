@@ -781,6 +781,10 @@ type Querier interface {
 	ListBackups(ctx context.Context) ([]Backup, error)
 	// Who somebody has blocked, which only they can see.
 	ListBlocked(ctx context.Context, blockerID uuid.UUID) ([]ListBlockedRow, error)
+	// The members of a channel who have blocked one person, so a message can be
+	// kept from them as it arrives. Nobody in a direct conversation, which keeps
+	// what is said in it.
+	ListBlockersInRoom(ctx context.Context, arg ListBlockersInRoomParams) ([]uuid.UUID, error)
 	// A project's board: its states as columns, each a page of small cards.
 	// One page of one column, most urgent first and newest first within a level.
 	//
@@ -917,7 +921,10 @@ type Querier interface {
 	// sqlc.embed keeps the event as a whole struct rather than flattening its
 	// columns alongside the pin's. Flattened, adding a column to events would
 	// silently stop it reaching this query's callers.
-	ListPinnedMessages(ctx context.Context, roomID uuid.UUID) ([]ListPinnedMessagesRow, error)
+	//
+	// Messages of people the reader has blocked are left out when asked, whoever
+	// pinned them.
+	ListPinnedMessages(ctx context.Context, arg ListPinnedMessagesParams) ([]ListPinnedMessagesRow, error)
 	ListPinnedRooms(ctx context.Context, userID uuid.UUID) ([]ListPinnedRoomsRow, error)
 	// The owner's own portfolio.
 	ListPortfolioItems(ctx context.Context, userID uuid.UUID) ([]PortfolioItem, error)
@@ -961,12 +968,6 @@ type Querier interface {
 	ListProposalVersions(ctx context.Context, engagementID uuid.UUID) ([]ProposalVersion, error)
 	ListPublicCalendarEvents(ctx context.Context, since time.Time) ([]ListPublicCalendarEventsRow, error)
 	ListPushSubscriptions(ctx context.Context, userID uuid.UUID) ([]PushSubscription, error)
-	// Every reaction on a set of messages, for drawing a timeline.
-	//
-	// Returned as rows rather than counts so a client can show who reacted and
-	// whether the reader is among them, which is what makes a reaction button
-	// reflect its own state.
-	ListReactionsForEvents(ctx context.Context, eventIds []string) ([]ListReactionsForEventsRow, error)
 	ListReceivedEnquiries(ctx context.Context, recipientID uuid.UUID) ([]ListReceivedEnquiriesRow, error)
 	// The most recent events, for opening a room.
 	ListRecentRoomEvents(ctx context.Context, arg ListRecentRoomEventsParams) ([]Event, error)
@@ -987,6 +988,7 @@ type Querier interface {
 	// chooses from.
 	ListRolesWithMemberCounts(ctx context.Context) ([]ListRolesWithMemberCountsRow, error)
 	// A page of a room's timeline, oldest first within the page.
+	// Messages of people the reader has blocked are left out when asked.
 	ListRoomEvents(ctx context.Context, arg ListRoomEventsParams) ([]Event, error)
 	// Just the identifiers, for deciding who a live event should reach.
 	ListRoomMemberIDs(ctx context.Context, roomID uuid.UUID) ([]uuid.UUID, error)
@@ -1015,14 +1017,22 @@ type Querier interface {
 	// member list entirely. The same is true of user_privacy.
 	ListRoomMembersWithDisclosure(ctx context.Context, arg ListRoomMembersWithDisclosureParams) ([]ListRoomMembersWithDisclosureRow, error)
 	// The channel's messages after a position, oldest first, for reading forward.
+	// Blocked people's messages are left out as in ListRoomMessagesUpTo.
 	ListRoomMessagesAfter(ctx context.Context, arg ListRoomMessagesAfterParams) ([]Event, error)
 	// The channel's messages at or before a position, newest first, for reading
 	// back from it. Edits, updates and deletions are not messages: they are
 	// fetched alongside, by what they refer to, so a page is not spent on them.
 	// Replies stay in their thread.
+	//
+	// Messages of people the reader has blocked are left out when asked, before
+	// the limit, so a page is as full as it would be without them.
 	ListRoomMessagesUpTo(ctx context.Context, arg ListRoomMessagesUpToParams) ([]Event, error)
 	// Reactions on a set of messages, only those in the room asked about, so naming
 	// another room's message gets nothing back.
+	//
+	// Returned as rows rather than counts so a client can show who reacted and
+	// whether the reader is among them, which is what makes a reaction button
+	// reflect its own state.
 	ListRoomReactionsForEvents(ctx context.Context, arg ListRoomReactionsForEventsParams) ([]ListRoomReactionsForEventsRow, error)
 	// Reply counts for every thread in a room, in one query.
 	//
@@ -1033,9 +1043,13 @@ type Querier interface {
 	//
 	// Unread is counted only in threads the reader follows: every thread in a busy
 	// channel showing a badge would be a badge nobody reads.
+	//
+	// Replies by people the reader has blocked are not counted when they are
+	// hidden, or the count would promise replies the thread does not show.
 	ListRoomThreadSummaries(ctx context.Context, arg ListRoomThreadSummariesParams) ([]ListRoomThreadSummariesRow, error)
 	// The main timeline: replies live in their thread, not in the channel, unless
-	// explicitly surfaced.
+	// explicitly surfaced. Messages of people the reader has blocked are left out
+	// when asked, before the limit, so they do not use it up.
 	ListRoomTimelineExcludingReplies(ctx context.Context, arg ListRoomTimelineExcludingRepliesParams) ([]Event, error)
 	// Rooms the user is a member of, plus public rooms they could join. A private
 	// room they are not in never appears, which is what keeps its existence
@@ -1062,7 +1076,9 @@ type Querier interface {
 	ListStorageDeletions(ctx context.Context, limit int32) ([]string, error)
 	ListSubscriptionEventUIDs(ctx context.Context, subscriptionID *uuid.UUID) ([]ListSubscriptionEventUIDsRow, error)
 	ListThreadFollowers(ctx context.Context, rootEventID string) ([]uuid.UUID, error)
-	ListThreadReplies(ctx context.Context, threadRootID *string) ([]Event, error)
+	// Without the messages of people the reader has blocked, when asked to hide
+	// them. Only their messages: an edit or a deletion they made still applies.
+	ListThreadReplies(ctx context.Context, arg ListThreadRepliesParams) ([]Event, error)
 	// How many replies each of a set of messages has, and when the latest arrived,
 	// so a timeline can show "3 replies" without fetching them.
 	ListThreadSummaries(ctx context.Context, dollar_1 []string) ([]ListThreadSummariesRow, error)
@@ -1074,7 +1090,12 @@ type Querier interface {
 	ListUnfinishedIssuesInCycle(ctx context.Context, cycleID uuid.UUID) ([]Issue, error)
 	// Unread counts for every room a person is in, in one query rather than one
 	// per room.
-	ListUnreadCounts(ctx context.Context, userID uuid.UUID) ([]ListUnreadCountsRow, error)
+	//
+	// Messages of people the reader has blocked are not counted, except in direct
+	// conversations and where the reader moderates. That differs by channel, so it
+	// arrives as one answer for most channels and the channels it is the other way
+	// round in.
+	ListUnreadCounts(ctx context.Context, arg ListUnreadCountsParams) ([]ListUnreadCountsRow, error)
 	// The actor comes from the notification rather than the event.
 	//
 	// For a message the two are the same, but for a reaction the event is the
@@ -1393,6 +1414,9 @@ type Querier interface {
 	// them, which for a discussion is whoever may see its issue — so that is what
 	// is joined, rather than the room's membership, which only records who has
 	// taken part.
+	//
+	// Messages of people the searcher has blocked are left out except where the
+	// searcher moderates, as in SearchMessages.
 	SearchIssueDiscussions(ctx context.Context, arg SearchIssueDiscussionsParams) ([]SearchIssueDiscussionsRow, error)
 	// Search-as-you-type over titles: a prefix or a near miss, which a tsquery
 	// cannot find. The same visibility join as above.
@@ -1416,6 +1440,11 @@ type Querier interface {
 	//
 	// websearch_to_tsquery never raises a syntax error, whatever is typed at it,
 	// which is why hostile input needs no sanitising here.
+	//
+	// Messages of people the searcher has blocked are left out here for the same
+	// reason, and so that they do not use up the limit: everywhere but in direct
+	// conversations and where the searcher moderates. moderates is the answer for
+	// most channels, and moderates_except the channels it is the other way round in.
 	SearchMessages(ctx context.Context, arg SearchMessagesParams) ([]SearchMessagesRow, error)
 	// Prefix and fuzzy matching, for search-as-you-type.
 	//
@@ -1684,6 +1713,9 @@ type Querier interface {
 	// otherwise: a setting of their own for this discussion is left alone, and so
 	// is somebody who has asked to hear nothing anywhere.
 	WatchDiscussion(ctx context.Context, arg WatchDiscussionParams) error
+	// Dismisses what somebody has not read yet about one person's messages in
+	// channels, which they have just blocked: each one quotes the message.
+	WithdrawNotificationsFrom(ctx context.Context, arg WithdrawNotificationsFromParams) error
 }
 
 var _ Querier = (*Queries)(nil)

@@ -252,6 +252,42 @@ func (q *Queries) ListBlocked(ctx context.Context, blockerID uuid.UUID) ([]ListB
 	return items, nil
 }
 
+const listBlockersInRoom = `-- name: ListBlockersInRoom :many
+SELECT b.blocker_id
+FROM user_blocks b
+JOIN room_members m ON m.user_id = b.blocker_id
+JOIN rooms r ON r.id = m.room_id
+WHERE b.blocked_id = $1 AND m.room_id = $2 AND r.kind <> 'direct'
+`
+
+type ListBlockersInRoomParams struct {
+	SenderID uuid.UUID
+	RoomID   uuid.UUID
+}
+
+// The members of a channel who have blocked one person, so a message can be
+// kept from them as it arrives. Nobody in a direct conversation, which keeps
+// what is said in it.
+func (q *Queries) ListBlockersInRoom(ctx context.Context, arg ListBlockersInRoomParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listBlockersInRoom, arg.SenderID, arg.RoomID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var blocker_id uuid.UUID
+		if err := rows.Scan(&blocker_id); err != nil {
+			return nil, err
+		}
+		items = append(items, blocker_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listChannelBans = `-- name: ListChannelBans :many
 SELECT b.room_id, b.user_id, b.banned_by_address, b.reason, b.expires_at, b.created_at,
        u.username, u.display_name

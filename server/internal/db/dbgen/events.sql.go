@@ -292,18 +292,31 @@ func (q *Queries) ListRecentRoomEvents(ctx context.Context, arg ListRecentRoomEv
 const listRoomEvents = `-- name: ListRoomEvents :many
 SELECT id, room_id, sequence, sender_id, sender_address, room_address, origin_server, type, content, created_at, signature, key_id, redacted_at, redacted_by, nonce, thread_root_id, content_hash FROM events
 WHERE room_id = $1 AND sequence > $2 AND sequence <= $3
+  AND (type <> 'message.sent' OR NOT EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE $4::boolean AND b.blocker_id = $5 AND b.blocked_id = events.sender_id
+  ))
 ORDER BY sequence
 `
 
 type ListRoomEventsParams struct {
-	RoomID     uuid.UUID
-	Sequence   int64
-	Sequence_2 int64
+	RoomID      uuid.UUID
+	After       int64
+	UpTo        int64
+	HideBlocked bool
+	ReaderID    uuid.UUID
 }
 
 // A page of a room's timeline, oldest first within the page.
+// Messages of people the reader has blocked are left out when asked.
 func (q *Queries) ListRoomEvents(ctx context.Context, arg ListRoomEventsParams) ([]Event, error) {
-	rows, err := q.db.Query(ctx, listRoomEvents, arg.RoomID, arg.Sequence, arg.Sequence_2)
+	rows, err := q.db.Query(ctx, listRoomEvents,
+		arg.RoomID,
+		arg.After,
+		arg.UpTo,
+		arg.HideBlocked,
+		arg.ReaderID,
+	)
 	if err != nil {
 		return nil, err
 	}

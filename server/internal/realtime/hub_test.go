@@ -340,3 +340,35 @@ func TestCloseAllEndsEveryConnection(t *testing.T) {
 		}
 	}
 }
+
+// Somebody left out of one delivery is a member all the same: the next event
+// reaches them, and nobody else loses this one.
+func TestPublishSkipsOnlyThePeopleLeftOut(t *testing.T) {
+	membership := newStubMembership()
+	hub := NewHub(membership, discardLogger())
+
+	reader, leftOut := uuid.New(), uuid.New()
+	room := uuid.New()
+	membership.set(room, reader, leftOut)
+
+	connect := func(userID uuid.UUID) *Connection {
+		conn := NewConnection(userID)
+		conn.Subscribe(room)
+		hub.Add(conn)
+		return conn
+	}
+	readerConn := connect(reader)
+	phone, laptop := connect(leftOut), connect(leftOut)
+
+	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, Sequence: 1}, leftOut)
+	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, Sequence: 2})
+
+	if frame, ok := receive(readerConn); !ok || frame.Sequence != 1 {
+		t.Errorf("the reader received %v first, want the first event", frame.Sequence)
+	}
+	for _, conn := range []*Connection{phone, laptop} {
+		if frame, ok := receive(conn); !ok || frame.Sequence != 2 {
+			t.Errorf("the person left out received %v first, want only the second event", frame.Sequence)
+		}
+	}
+}

@@ -125,10 +125,15 @@ func (s *Service) ReplyInThreadWithFiles(
 }
 
 // Thread returns a thread's root and its replies.
+//
+// With hideBlocked, replies by people the reader has blocked are left out, and
+// a thread one of them started is reported as missing: there is no message for
+// it to hang from.
 func (s *Service) Thread(
 	ctx context.Context,
 	roomID, userID uuid.UUID,
 	rootEventID string,
+	hideBlocked bool,
 ) (dbgen.Event, []dbgen.Event, error) {
 	if _, err := s.Visible(ctx, roomID, userID); err != nil {
 		return dbgen.Event{}, nil, err
@@ -154,7 +159,19 @@ func (s *Service) Thread(
 		}
 	}
 
-	replies, err := s.store.ListThreadReplies(ctx, &root.ID)
+	if hideBlocked && root.SenderID != nil && root.Type == string(events.TypeMessageSent) {
+		blocked, err := s.store.HasBlocked(ctx, dbgen.HasBlockedParams{BlockerID: userID, BlockedID: *root.SenderID})
+		if err != nil {
+			return dbgen.Event{}, nil, fmt.Errorf("check block: %w", err)
+		}
+		if blocked {
+			return dbgen.Event{}, nil, ErrRoomNotFound
+		}
+	}
+
+	replies, err := s.store.ListThreadReplies(ctx, dbgen.ListThreadRepliesParams{
+		ThreadRootID: &root.ID, HideBlocked: hideBlocked, ReaderID: userID,
+	})
 	if err != nil {
 		return dbgen.Event{}, nil, fmt.Errorf("read thread replies: %w", err)
 	}
@@ -205,13 +222,17 @@ RoomThreadSummaries returns reply counts for every thread in a room.
 By room rather than by a list of identifiers, because that is what a timeline
 actually needs: one call to draw the whole view, instead of one per message.
 Authorisation is the caller's to make — it has the room and the person.
+
+With hideBlocked, replies by people the reader has blocked are not counted, as
+Thread does not return them.
 */
 func (s *Service) RoomThreadSummaries(
 	ctx context.Context,
 	roomID, readerID uuid.UUID,
+	hideBlocked bool,
 ) (map[string]ThreadSummary, error) {
 	rows, err := s.store.ListRoomThreadSummaries(ctx, dbgen.ListRoomThreadSummariesParams{
-		RoomID: roomID, UserID: readerID,
+		RoomID: roomID, UserID: readerID, HideBlocked: hideBlocked,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("read room thread summaries: %w", err)
@@ -431,9 +452,22 @@ func (s *Service) MarkRead(ctx context.Context, roomID, userID uuid.UUID, sequen
 	return nil
 }
 
-// UnreadCounts returns how many unread messages each of a person's rooms holds.
-func (s *Service) UnreadCounts(ctx context.Context, userID uuid.UUID) (map[uuid.UUID]int64, error) {
-	rows, err := s.store.ListUnreadCounts(ctx, userID)
+/*
+UnreadCounts returns how many unread messages each of a person's rooms holds.
+
+Messages of people they have blocked are not counted where they are hidden,
+which is not where the person moderates: moderates says whether that is most
+channels, and moderatesExcept names those where it is the other way round.
+*/
+func (s *Service) UnreadCounts(
+	ctx context.Context,
+	userID uuid.UUID,
+	moderates bool,
+	moderatesExcept []uuid.UUID,
+) (map[uuid.UUID]int64, error) {
+	rows, err := s.store.ListUnreadCounts(ctx, dbgen.ListUnreadCountsParams{
+		UserID: userID, Moderates: moderates, ModeratesExcept: moderatesExcept,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("read unread counts: %w", err)
 	}

@@ -57,16 +57,23 @@ WHERE (p.visibility = 'public' OR pm.user_id IS NOT NULL)
   AND m.search_vector @@ websearch_to_tsquery('english', $1::text)
   AND ($3::uuid IS NULL OR i.id = $3::uuid)
   AND ($4::uuid IS NULL OR i.project_id = $4::uuid)
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE b.blocker_id = $2 AND b.blocked_id = m.sender_id
+        AND COALESCE(m.room_id = ANY($5::uuid[]), false) = $6::boolean
+  )
 ORDER BY m.sent_at DESC
-LIMIT $5
+LIMIT $7
 `
 
 type SearchIssueDiscussionsParams struct {
-	Query       string
-	UserID      uuid.UUID
-	IssueID     *uuid.UUID
-	ProjectID   *uuid.UUID
-	ResultLimit int32
+	Query           string
+	UserID          uuid.UUID
+	IssueID         *uuid.UUID
+	ProjectID       *uuid.UUID
+	ModeratesExcept []uuid.UUID
+	Moderates       bool
+	ResultLimit     int32
 }
 
 type SearchIssueDiscussionsRow struct {
@@ -87,12 +94,17 @@ type SearchIssueDiscussionsRow struct {
 // them, which for a discussion is whoever may see its issue — so that is what
 // is joined, rather than the room's membership, which only records who has
 // taken part.
+//
+// Messages of people the searcher has blocked are left out except where the
+// searcher moderates, as in SearchMessages.
 func (q *Queries) SearchIssueDiscussions(ctx context.Context, arg SearchIssueDiscussionsParams) ([]SearchIssueDiscussionsRow, error) {
 	rows, err := q.db.Query(ctx, searchIssueDiscussions,
 		arg.Query,
 		arg.UserID,
 		arg.IssueID,
 		arg.ProjectID,
+		arg.ModeratesExcept,
+		arg.Moderates,
 		arg.ResultLimit,
 	)
 	if err != nil {

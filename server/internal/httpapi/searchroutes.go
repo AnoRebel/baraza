@@ -9,6 +9,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/search"
 )
 
@@ -66,6 +67,8 @@ func (s *Server) handleSearch(c *echo.Context) error {
 			query.Limit = limit
 		}
 	}
+
+	query.Moderates, query.ModeratesExcept = currentPermissions(c).Channels(authz.PermMessageDeleteAny)
 
 	// No membership check here, deliberately. The query joins on membership,
 	// so a room the caller is not in contributes nothing — checking again
@@ -200,10 +203,13 @@ func (s *Server) handleSearchEverything(c *echo.Context) error {
 	// skipped where a caller has said it only wants names — which is what a
 	// jump-to box needs, and what runs on every keystroke.
 	if c.QueryParam("messages") != "false" {
+		moderates, except := currentPermissions(c).Channels(authz.PermMessageDeleteAny)
 		messages, err := s.search.Search(ctx, user.ID, search.Query{
-			Text:   text,
-			Prefix: c.QueryParam("prefix") == "true",
-			Limit:  limit,
+			Text:            text,
+			Prefix:          c.QueryParam("prefix") == "true",
+			Limit:           limit,
+			Moderates:       moderates,
+			ModeratesExcept: except,
 		})
 		if err != nil {
 			return err

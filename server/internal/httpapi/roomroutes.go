@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 	"uuid"
 
@@ -388,7 +389,11 @@ func (s *Server) handleRoomTimeline(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "no such room")
 	}
 
-	timeline, err := s.rooms.Timeline(ctx, roomID, user.ID, 100)
+	room, err := s.rooms.Visible(ctx, roomID, user.ID)
+	if err != nil {
+		return roomError(err)
+	}
+	timeline, err := s.rooms.Timeline(ctx, roomID, user.ID, 100, s.hideFrom(c, room))
 	if err != nil {
 		return roomError(err)
 	}
@@ -1016,6 +1021,12 @@ func (s *Server) notifyRecipients(
 		return
 	}
 
+	// Nobody hears about a message that is hidden from them.
+	hidden := s.hiddenFrom(ctx, event)
+	members = slices.DeleteFunc(members, func(member dbgen.ListRoomMembersRow) bool {
+		return slices.Contains(hidden, member.ID)
+	})
+
 	room, err := s.queries.GetRoomByID(ctx, roomID)
 	if err != nil {
 		s.log.Error("cannot read a room to notify its members",
@@ -1079,7 +1090,7 @@ func (s *Server) notifyOfJoin(ctx context.Context, roomID uuid.UUID, user dbgen.
 	// message arriving in the same instant would make this point at the wrong
 	// event, which costs a notification that names the right person and links
 	// to a neighbouring message — not worth a transaction to prevent.
-	timeline, err := s.rooms.Timeline(ctx, roomID, user.ID, 1)
+	timeline, err := s.rooms.Timeline(ctx, roomID, user.ID, 1, false)
 	if err != nil || len(timeline) == 0 {
 		return
 	}

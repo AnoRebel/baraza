@@ -126,7 +126,7 @@ func TestCreateRoomRecordsItAndJoinsTheCreator(t *testing.T) {
 	}
 
 	// Creation is itself an event, so the log is complete from the start.
-	timeline, err := service.Timeline(ctx, room.ID, creator.ID, 10)
+	timeline, err := service.Timeline(ctx, room.ID, creator.ID, 10, false)
 	if err != nil {
 		t.Fatalf("Timeline: %v", err)
 	}
@@ -213,7 +213,7 @@ func TestConcurrentSendersGetDistinctSequences(t *testing.T) {
 		t.Fatalf("SendMessage under concurrency: %v", err)
 	}
 
-	timeline, err := service.Timeline(ctx, room.ID, creator.ID, 200)
+	timeline, err := service.Timeline(ctx, room.ID, creator.ID, 200, false)
 	if err != nil {
 		t.Fatalf("Timeline: %v", err)
 	}
@@ -247,11 +247,11 @@ func TestOrderIsStableAcrossReaders(t *testing.T) {
 		}
 	}
 
-	first, err := service.Timeline(ctx, room.ID, creator.ID, 100)
+	first, err := service.Timeline(ctx, room.ID, creator.ID, 100, false)
 	if err != nil {
 		t.Fatalf("Timeline: %v", err)
 	}
-	second, err := service.Timeline(ctx, room.ID, creator.ID, 100)
+	second, err := service.Timeline(ctx, room.ID, creator.ID, 100, false)
 	if err != nil {
 		t.Fatalf("Timeline: %v", err)
 	}
@@ -301,7 +301,7 @@ func TestRetryWithSameTokenYieldsOneEvent(t *testing.T) {
 		t.Error("a retry allocated a second position")
 	}
 
-	timeline, err := service.Timeline(ctx, room.ID, sender.ID, 100)
+	timeline, err := service.Timeline(ctx, room.ID, sender.ID, 100, false)
 	if err != nil {
 		t.Fatalf("Timeline: %v", err)
 	}

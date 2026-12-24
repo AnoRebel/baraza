@@ -81,6 +81,10 @@ type DiscussionQuery struct {
 	// Project narrows it to one project's issues.
 	Project *uuid.UUID
 	Limit   int
+	// Moderates and ModeratesExcept are where the searcher moderates, as in
+	// Query.
+	Moderates       bool
+	ModeratesExcept []uuid.UUID
 }
 
 // DiscussionResult is one message that matched, and the issue it is about.
@@ -165,6 +169,7 @@ func (s *Service) SearchDiscussions(ctx context.Context, userID uuid.UUID, query
 	}
 	rows, err := s.queries.SearchIssueDiscussions(ctx, dbgen.SearchIssueDiscussionsParams{
 		Query: text, UserID: userID, IssueID: query.Issue, ProjectID: query.Project, ResultLimit: int32(limit),
+		Moderates: query.Moderates, ModeratesExcept: query.ModeratesExcept,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("search discussions: %w", err)

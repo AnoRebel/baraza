@@ -95,6 +95,16 @@ SELECT EXISTS (
     SELECT 1 FROM user_blocks WHERE blocker_id = $1 AND blocked_id = $2
 );
 
+-- name: ListBlockersInRoom :many
+-- The members of a channel who have blocked one person, so a message can be
+-- kept from them as it arrives. Nobody in a direct conversation, which keeps
+-- what is said in it.
+SELECT b.blocker_id
+FROM user_blocks b
+JOIN room_members m ON m.user_id = b.blocker_id
+JOIN rooms r ON r.id = m.room_id
+WHERE b.blocked_id = @sender_id AND m.room_id = @room_id AND r.kind <> 'direct';
+
 -- name: ListBlocked :many
 -- Who somebody has blocked, which only they can see.
 SELECT u.id, u.username, u.display_name, b.created_at

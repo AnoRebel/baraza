@@ -1,6 +1,12 @@
 -- name: ListThreadReplies :many
+-- Without the messages of people the reader has blocked, when asked to hide
+-- them. Only their messages: an edit or a deletion they made still applies.
 SELECT * FROM events
-WHERE thread_root_id = $1
+WHERE thread_root_id = @thread_root_id
+  AND (type <> 'message.sent' OR NOT EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE @hide_blocked::boolean AND b.blocker_id = @reader_id AND b.blocked_id = events.sender_id
+  ))
 ORDER BY sequence;
 
 -- name: CountThreadReplies :one
@@ -16,11 +22,16 @@ GROUP BY thread_root_id;
 
 -- name: ListRoomTimelineExcludingReplies :many
 -- The main timeline: replies live in their thread, not in the channel, unless
--- explicitly surfaced.
+-- explicitly surfaced. Messages of people the reader has blocked are left out
+-- when asked, before the limit, so they do not use it up.
 SELECT * FROM events
-WHERE room_id = $1 AND thread_root_id IS NULL
+WHERE room_id = @room_id AND thread_root_id IS NULL
+  AND (type <> 'message.sent' OR NOT EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE @hide_blocked::boolean AND b.blocker_id = @reader_id AND b.blocked_id = events.sender_id
+  ))
 ORDER BY sequence DESC
-LIMIT $2;
+LIMIT @max_rows;
 
 -- name: FindDirectRoom :one
 SELECT * FROM rooms WHERE participant_key = $1;
@@ -54,15 +65,27 @@ WHERE events.room_id = $1
 -- name: ListUnreadCounts :many
 -- Unread counts for every room a person is in, in one query rather than one
 -- per room.
+--
+-- Messages of people the reader has blocked are not counted, except in direct
+-- conversations and where the reader moderates. That differs by channel, so it
+-- arrives as one answer for most channels and the channels it is the other way
+-- round in.
 SELECT room_members.room_id,
        COUNT(events.id)::bigint AS unread
 FROM room_members
+JOIN rooms ON rooms.id = room_members.room_id
 LEFT JOIN events ON events.room_id = room_members.room_id
     AND events.sequence > COALESCE(room_members.read_sequence, 0)
     AND events.type = 'message.sent'
     AND events.thread_root_id IS NULL
     AND (events.sender_id IS NULL OR events.sender_id <> room_members.user_id)
-WHERE room_members.user_id = $1
+    AND NOT EXISTS (
+        SELECT 1 FROM user_blocks b
+        WHERE b.blocker_id = room_members.user_id AND b.blocked_id = events.sender_id
+          AND rooms.kind <> 'direct'
+          AND COALESCE(rooms.id = ANY(@moderates_except::uuid[]), false) = @moderates::boolean
+    )
+WHERE room_members.user_id = @user_id
 GROUP BY room_members.room_id;
 
 -- name: ListRoomThreadSummaries :many
@@ -75,6 +98,9 @@ GROUP BY room_members.room_id;
 --
 -- Unread is counted only in threads the reader follows: every thread in a busy
 -- channel showing a badge would be a badge nobody reads.
+--
+-- Replies by people the reader has blocked are not counted when they are
+-- hidden, or the count would promise replies the thread does not show.
 SELECT e.thread_root_id,
        COUNT(*)::bigint AS reply_count,
        MAX(e.created_at)::bigint AS last_reply_at,
@@ -86,6 +112,10 @@ SELECT e.thread_root_id,
 FROM events e
 LEFT JOIN thread_reads r ON r.root_event_id = e.thread_root_id AND r.user_id = @user_id::uuid
 WHERE e.room_id = @room_id::uuid AND e.thread_root_id IS NOT NULL AND e.type = 'message.sent'
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE @hide_blocked::boolean AND b.blocker_id = @user_id::uuid AND b.blocked_id = e.sender_id
+  )
 GROUP BY e.thread_root_id;
 
 -- name: GetThreadRead :one
@@ -120,19 +150,31 @@ SELECT user_id FROM thread_reads WHERE root_event_id = $1 AND following;
 -- back from it. Edits, updates and deletions are not messages: they are
 -- fetched alongside, by what they refer to, so a page is not spent on them.
 -- Replies stay in their thread.
+--
+-- Messages of people the reader has blocked are left out when asked, before
+-- the limit, so a page is as full as it would be without them.
 SELECT * FROM events
 WHERE room_id = @room_id AND thread_root_id IS NULL
   AND type NOT IN ('message.edited', 'message.updated', 'message.deleted')
   AND sequence <= @up_to
+  AND (type <> 'message.sent' OR NOT EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE @hide_blocked::boolean AND b.blocker_id = @reader_id AND b.blocked_id = events.sender_id
+  ))
 ORDER BY sequence DESC
 LIMIT @max_rows;
 
 -- name: ListRoomMessagesAfter :many
 -- The channel's messages after a position, oldest first, for reading forward.
+-- Blocked people's messages are left out as in ListRoomMessagesUpTo.
 SELECT * FROM events
 WHERE room_id = @room_id AND thread_root_id IS NULL
   AND type NOT IN ('message.edited', 'message.updated', 'message.deleted')
   AND sequence > @after
+  AND (type <> 'message.sent' OR NOT EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE @hide_blocked::boolean AND b.blocker_id = @reader_id AND b.blocked_id = events.sender_id
+  ))
 ORDER BY sequence
 LIMIT @max_rows;
 

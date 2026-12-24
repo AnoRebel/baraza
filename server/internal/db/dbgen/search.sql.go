@@ -48,16 +48,24 @@ FROM message_search s
 JOIN room_members m ON m.room_id = s.room_id AND m.user_id = $2
 WHERE s.search_vector @@ websearch_to_tsquery('english', $1::text)
   AND ($3::boolean OR s.room_id = $4::uuid)
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks b JOIN rooms r ON r.id = s.room_id
+      WHERE b.blocker_id = $2 AND b.blocked_id = s.sender_id
+        AND r.kind <> 'direct'
+        AND COALESCE(r.id = ANY($5::uuid[]), false) = $6::boolean
+  )
 ORDER BY s.sent_at DESC
-LIMIT $5
+LIMIT $7
 `
 
 type SearchMessagesParams struct {
-	Query       string
-	UserID      uuid.UUID
-	AllRooms    bool
-	RoomID      uuid.UUID
-	ResultLimit int32
+	Query           string
+	UserID          uuid.UUID
+	AllRooms        bool
+	RoomID          uuid.UUID
+	ModeratesExcept []uuid.UUID
+	Moderates       bool
+	ResultLimit     int32
 }
 
 type SearchMessagesRow struct {
@@ -77,12 +85,19 @@ type SearchMessagesRow struct {
 //
 // websearch_to_tsquery never raises a syntax error, whatever is typed at it,
 // which is why hostile input needs no sanitising here.
+//
+// Messages of people the searcher has blocked are left out here for the same
+// reason, and so that they do not use up the limit: everywhere but in direct
+// conversations and where the searcher moderates. moderates is the answer for
+// most channels, and moderates_except the channels it is the other way round in.
 func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) ([]SearchMessagesRow, error) {
 	rows, err := q.db.Query(ctx, searchMessages,
 		arg.Query,
 		arg.UserID,
 		arg.AllRooms,
 		arg.RoomID,
+		arg.ModeratesExcept,
+		arg.Moderates,
 		arg.ResultLimit,
 	)
 	if err != nil {
@@ -120,16 +135,24 @@ WHERE (
         OR similarity(s.body, $1::text) > 0.2
       )
   AND ($3::boolean OR s.room_id = $4::uuid)
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks b JOIN rooms r ON r.id = s.room_id
+      WHERE b.blocker_id = $2 AND b.blocked_id = s.sender_id
+        AND r.kind <> 'direct'
+        AND COALESCE(r.id = ANY($5::uuid[]), false) = $6::boolean
+  )
 ORDER BY s.sent_at DESC
-LIMIT $5
+LIMIT $7
 `
 
 type SearchMessagesFuzzyParams struct {
-	Query       string
-	UserID      uuid.UUID
-	AllRooms    bool
-	RoomID      uuid.UUID
-	ResultLimit int32
+	Query           string
+	UserID          uuid.UUID
+	AllRooms        bool
+	RoomID          uuid.UUID
+	ModeratesExcept []uuid.UUID
+	Moderates       bool
+	ResultLimit     int32
 }
 
 type SearchMessagesFuzzyRow struct {
@@ -151,6 +174,8 @@ func (q *Queries) SearchMessagesFuzzy(ctx context.Context, arg SearchMessagesFuz
 		arg.UserID,
 		arg.AllRooms,
 		arg.RoomID,
+		arg.ModeratesExcept,
+		arg.Moderates,
 		arg.ResultLimit,
 	)
 	if err != nil {

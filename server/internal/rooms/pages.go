@@ -23,6 +23,8 @@ type PageRequest struct {
 	Before, After int64  // sequences
 	Around        string // an event ID
 	Limit         int32  // 1 to MaxPage, MaxPage when unset
+	// HideBlocked leaves out the messages of people the reader has blocked.
+	HideBlocked bool
 }
 
 // Page is some of a channel's messages, and what has happened to them since.
@@ -67,6 +69,7 @@ func (s *Service) Messages(ctx context.Context, roomID, readerID uuid.UUID, ask 
 	case ask.After > 0:
 		rows, err := s.store.ListRoomMessagesAfter(ctx, dbgen.ListRoomMessagesAfterParams{
 			RoomID: roomID, After: ask.After, MaxRows: limit + 1,
+			HideBlocked: ask.HideBlocked, ReaderID: readerID,
 		})
 		if err != nil {
 			return Page{}, fmt.Errorf("read messages: %w", err)
@@ -96,12 +99,19 @@ func (s *Service) Messages(ctx context.Context, roomID, readerID uuid.UUID, ask 
 		newer := limit - 1 - older
 		before, err := s.store.ListRoomMessagesUpTo(ctx, dbgen.ListRoomMessagesUpToParams{
 			RoomID: roomID, UpTo: anchor.Sequence, MaxRows: older + 2,
+			HideBlocked: ask.HideBlocked, ReaderID: readerID,
 		})
 		if err != nil {
 			return Page{}, fmt.Errorf("read messages: %w", err)
 		}
+		// The anchor is the first of them unless it is hidden from this
+		// reader, for whom there is then no such message.
+		if len(before) == 0 || before[0].ID != anchor.ID {
+			return Page{}, ErrRoomNotFound
+		}
 		after, err := s.store.ListRoomMessagesAfter(ctx, dbgen.ListRoomMessagesAfterParams{
 			RoomID: roomID, After: anchor.Sequence, MaxRows: newer + 1,
+			HideBlocked: ask.HideBlocked, ReaderID: readerID,
 		})
 		if err != nil {
 			return Page{}, fmt.Errorf("read messages: %w", err)
@@ -122,6 +132,7 @@ func (s *Service) Messages(ctx context.Context, roomID, readerID uuid.UUID, ask 
 		}
 		rows, err := s.store.ListRoomMessagesUpTo(ctx, dbgen.ListRoomMessagesUpToParams{
 			RoomID: roomID, UpTo: upTo, MaxRows: limit + 1,
+			HideBlocked: ask.HideBlocked, ReaderID: readerID,
 		})
 		if err != nil {
 			return Page{}, fmt.Errorf("read messages: %w", err)

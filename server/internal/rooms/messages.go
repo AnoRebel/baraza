@@ -429,8 +429,14 @@ func (s *Service) DeleteMessage(
 	return s.appendIn(ctx, room, actor, events.TypeMessageDeleted, content, "", target.ThreadRootID)
 }
 
-// Timeline returns a room's most recent events.
-func (s *Service) Timeline(ctx context.Context, roomID, userID uuid.UUID, limit int32) ([]dbgen.Event, error) {
+// Timeline returns a room's most recent events, without the messages of people
+// the reader has blocked when hideBlocked is set.
+func (s *Service) Timeline(
+	ctx context.Context,
+	roomID, userID uuid.UUID,
+	limit int32,
+	hideBlocked bool,
+) ([]dbgen.Event, error) {
 	if _, err := s.Visible(ctx, roomID, userID); err != nil {
 		return nil, err
 	}
@@ -442,8 +448,10 @@ func (s *Service) Timeline(ctx context.Context, roomID, userID uuid.UUID, limit 
 	// Replies are excluded: they live in their thread, not the channel, unless
 	// a client explicitly asks for the thread.
 	timeline, err := s.store.ListRoomTimelineExcludingReplies(ctx, dbgen.ListRoomTimelineExcludingRepliesParams{
-		RoomID: roomID,
-		Limit:  limit,
+		RoomID:      roomID,
+		HideBlocked: hideBlocked,
+		ReaderID:    userID,
+		MaxRows:     limit,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("read timeline: %w", err)
@@ -459,11 +467,13 @@ func (s *Service) Timeline(ctx context.Context, roomID, userID uuid.UUID, limit 
 }
 
 // EventsSince returns everything a client missed, for replay after a
-// reconnection.
+// reconnection. What live delivery would have kept from them stays out:
+// hideBlocked leaves out the messages of people they have blocked.
 func (s *Service) EventsSince(
 	ctx context.Context,
 	roomID, userID uuid.UUID,
 	afterSequence int64,
+	hideBlocked bool,
 ) ([]dbgen.Event, error) {
 	if _, err := s.Visible(ctx, roomID, userID); err != nil {
 		return nil, err
@@ -475,9 +485,11 @@ func (s *Service) EventsSince(
 	}
 
 	missed, err := s.store.ListRoomEvents(ctx, dbgen.ListRoomEventsParams{
-		RoomID:     roomID,
-		Sequence:   afterSequence,
-		Sequence_2: latest,
+		RoomID:      roomID,
+		After:       afterSequence,
+		UpTo:        latest,
+		HideBlocked: hideBlocked,
+		ReaderID:    userID,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("read missed events: %w", err)

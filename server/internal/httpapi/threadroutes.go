@@ -7,6 +7,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/identity"
 )
@@ -34,7 +35,11 @@ func (s *Server) handleThread(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "no such room")
 	}
 
-	root, replies, err := s.rooms.Thread(ctx, roomID, user.ID, c.Param("eventId"))
+	room, err := s.rooms.Visible(ctx, roomID, user.ID)
+	if err != nil {
+		return roomError(err)
+	}
+	root, replies, err := s.rooms.Thread(ctx, roomID, user.ID, c.Param("eventId"), s.hideFrom(c, room))
 	if err != nil {
 		return roomError(err)
 	}
@@ -243,7 +248,8 @@ func (s *Server) handleMarkRead(c *echo.Context) error {
 func (s *Server) handleUnreadCounts(c *echo.Context) error {
 	user, _ := currentUser(c)
 
-	counts, err := s.rooms.UnreadCounts(c.Request().Context(), user.ID)
+	moderates, except := currentPermissions(c).Channels(authz.PermMessageDeleteAny)
+	counts, err := s.rooms.UnreadCounts(c.Request().Context(), user.ID, moderates, except)
 	if err != nil {
 		return err
 	}
@@ -540,11 +546,12 @@ func (s *Server) handleThreadSummaries(c *echo.Context) error {
 
 	// The same check the single-thread endpoint makes. Counts disclose that a
 	// conversation is active, so they are not more public than its messages.
-	if _, err := s.rooms.Visible(ctx, roomID, user.ID); err != nil {
+	room, err := s.rooms.Visible(ctx, roomID, user.ID)
+	if err != nil {
 		return roomError(err)
 	}
 
-	summaries, err := s.rooms.RoomThreadSummaries(ctx, roomID, user.ID)
+	summaries, err := s.rooms.RoomThreadSummaries(ctx, roomID, user.ID, s.hideFrom(c, room))
 	if err != nil {
 		return err
 	}

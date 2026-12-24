@@ -29,8 +29,13 @@ SELECT * FROM events WHERE id = $1;
 
 -- name: ListRoomEvents :many
 -- A page of a room's timeline, oldest first within the page.
+-- Messages of people the reader has blocked are left out when asked.
 SELECT * FROM events
-WHERE room_id = $1 AND sequence > $2 AND sequence <= $3
+WHERE room_id = @room_id AND sequence > @after AND sequence <= @up_to
+  AND (type <> 'message.sent' OR NOT EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE @hide_blocked::boolean AND b.blocker_id = @reader_id AND b.blocked_id = events.sender_id
+  ))
 ORDER BY sequence;
 
 -- name: ListRecentRoomEvents :many

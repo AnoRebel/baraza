@@ -67,16 +67,20 @@ func (s *Service) UnpinMessage(
 // PinnedMessages lists what a room has pinned, most recent first.
 //
 // Visibility rather than membership: a public room can be read without
-// joining, and its pinned messages are part of reading it.
+// joining, and its pinned messages are part of reading it. hideBlocked leaves
+// out the messages of people the reader has blocked.
 func (s *Service) PinnedMessages(
 	ctx context.Context,
 	roomID, userID uuid.UUID,
+	hideBlocked bool,
 ) ([]PinnedMessage, error) {
 	if _, err := s.Visible(ctx, roomID, userID); err != nil {
 		return nil, err
 	}
 
-	rows, err := s.store.ListPinnedMessages(ctx, roomID)
+	rows, err := s.store.ListPinnedMessages(ctx, dbgen.ListPinnedMessagesParams{
+		RoomID: roomID, HideBlocked: hideBlocked, ReaderID: userID,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("read pinned messages: %w", err)
 	}

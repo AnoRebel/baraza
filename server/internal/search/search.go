@@ -59,6 +59,16 @@ type Query struct {
 	// there however many messages contain "mkutano".
 	Prefix bool
 	Limit  int
+
+	/*
+		Where the searcher moderates, which is where messages of people they
+		have blocked are found like any other: Moderates says whether that is
+		most channels, and ModeratesExcept names those where it is the other
+		way round. Left unset, blocked people's messages are found only in
+		direct conversations.
+	*/
+	Moderates       bool
+	ModeratesExcept []uuid.UUID
 }
 
 // Service searches messages in Postgres.
@@ -91,35 +101,30 @@ func (s *Service) Search(ctx context.Context, userID uuid.UUID, query Query) ([]
 		limit = maxResults
 	}
 
+	params := dbgen.SearchMessagesParams{
+		Query:           text,
+		UserID:          userID,
+		AllRooms:        query.Room == nil,
+		ModeratesExcept: query.ModeratesExcept,
+		Moderates:       query.Moderates,
+		ResultLimit:     int32(limit),
+	}
 	// A plain UUID cannot express "no room", so the two are passed separately
 	// rather than relying on a zero value to mean something.
-	var room uuid.UUID
 	if query.Room != nil {
-		room = *query.Room
+		params.RoomID = *query.Room
 	}
-	allRooms := query.Room == nil
 
 	if query.Prefix {
-		return s.searchFuzzy(ctx, userID, text, room, allRooms, int32(limit))
+		// The two queries take the same parameters, and the compiler refuses
+		// this if they ever stop.
+		return s.searchFuzzy(ctx, dbgen.SearchMessagesFuzzyParams(params))
 	}
-	return s.searchFullText(ctx, userID, text, room, allRooms, int32(limit))
+	return s.searchFullText(ctx, params)
 }
 
-func (s *Service) searchFullText(
-	ctx context.Context,
-	userID uuid.UUID,
-	text string,
-	room uuid.UUID,
-	allRooms bool,
-	limit int32,
-) ([]Result, error) {
-	rows, err := s.queries.SearchMessages(ctx, dbgen.SearchMessagesParams{
-		Query:       text,
-		UserID:      userID,
-		RoomID:      room,
-		AllRooms:    allRooms,
-		ResultLimit: limit,
-	})
+func (s *Service) searchFullText(ctx context.Context, params dbgen.SearchMessagesParams) ([]Result, error) {
+	rows, err := s.queries.SearchMessages(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("search: %w", err)
 	}
@@ -139,21 +144,8 @@ func (s *Service) searchFullText(
 	return results, nil
 }
 
-func (s *Service) searchFuzzy(
-	ctx context.Context,
-	userID uuid.UUID,
-	text string,
-	room uuid.UUID,
-	allRooms bool,
-	limit int32,
-) ([]Result, error) {
-	rows, err := s.queries.SearchMessagesFuzzy(ctx, dbgen.SearchMessagesFuzzyParams{
-		Query:       text,
-		UserID:      userID,
-		RoomID:      room,
-		AllRooms:    allRooms,
-		ResultLimit: limit,
-	})
+func (s *Service) searchFuzzy(ctx context.Context, params dbgen.SearchMessagesFuzzyParams) ([]Result, error) {
+	rows, err := s.queries.SearchMessagesFuzzy(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("search: %w", err)
 	}

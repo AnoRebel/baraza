@@ -68,6 +68,11 @@ func (s *Server) handleRoomMessages(c *echo.Context) error {
 		ask.Limit = int32(limit)
 	}
 
+	room, err := s.rooms.Visible(ctx, roomID, user.ID)
+	if err != nil {
+		return roomError(err)
+	}
+	ask.HideBlocked = s.hideFrom(c, room)
 	page, err := s.rooms.Messages(ctx, roomID, user.ID, ask)
 	if err != nil {
 		return roomError(err)

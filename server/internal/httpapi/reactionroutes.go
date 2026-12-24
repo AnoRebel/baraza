@@ -109,7 +109,8 @@ func (s *Server) handleRoomReactions(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "no such room")
 	}
 
-	if _, err := s.rooms.Visible(ctx, roomID, user.ID); err != nil {
+	room, err := s.rooms.Visible(ctx, roomID, user.ID)
+	if err != nil {
 		return roomError(err)
 	}
 
@@ -125,13 +126,13 @@ func (s *Server) handleRoomReactions(c *echo.Context) error {
 			events[i].ID = id
 		}
 	} else if thread := c.QueryParam("thread"); thread != "" {
-		root, replies, err := s.rooms.Thread(ctx, roomID, user.ID, thread)
+		root, replies, err := s.rooms.Thread(ctx, roomID, user.ID, thread, s.hideFrom(c, room))
 		if err != nil {
 			return roomError(err)
 		}
 		events = append([]dbgen.Event{root}, replies...)
 	} else {
-		events, err = s.rooms.Timeline(ctx, roomID, user.ID, 0)
+		events, err = s.rooms.Timeline(ctx, roomID, user.ID, 0, s.hideFrom(c, room))
 		if err != nil {
 			return roomError(err)
 		}

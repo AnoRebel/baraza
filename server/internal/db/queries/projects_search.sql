@@ -80,6 +80,9 @@ LIMIT @result_limit;
 -- them, which for a discussion is whoever may see its issue — so that is what
 -- is joined, rather than the room's membership, which only records who has
 -- taken part.
+--
+-- Messages of people the searcher has blocked are left out except where the
+-- searcher moderates, as in SearchMessages.
 SELECT
     m.event_id, m.sender_address, m.sent_at,
     i.id AS issue_id, i.number, i.title,
@@ -96,5 +99,10 @@ WHERE (p.visibility = 'public' OR pm.user_id IS NOT NULL)
   AND m.search_vector @@ websearch_to_tsquery('english', @query::text)
   AND (sqlc.narg('issue_id')::uuid IS NULL OR i.id = sqlc.narg('issue_id')::uuid)
   AND (sqlc.narg('project_id')::uuid IS NULL OR i.project_id = sqlc.narg('project_id')::uuid)
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE b.blocker_id = @user_id AND b.blocked_id = m.sender_id
+        AND COALESCE(m.room_id = ANY(@moderates_except::uuid[]), false) = @moderates::boolean
+  )
 ORDER BY m.sent_at DESC
 LIMIT @result_limit;

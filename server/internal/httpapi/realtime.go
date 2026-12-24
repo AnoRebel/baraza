@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"uuid"
 
 	"github.com/labstack/echo/v5"
@@ -12,6 +13,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/attachments"
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/events"
 	"github.com/AnoRebel/baraza/server/internal/realtime"
 	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
@@ -72,7 +74,18 @@ func (r roomReplayer) EventsSince(
 	roomID, userID uuid.UUID,
 	afterSequence int64,
 ) ([]realtime.Frame, bool, error) {
-	missed, err := r.rooms.EventsSince(ctx, roomID, userID, afterSequence)
+	room, err := r.rooms.Visible(ctx, roomID, userID)
+	if err != nil {
+		return nil, false, err
+	}
+	var permissions authz.Permissions
+	if r.authz != nil {
+		if permissions, err = r.authz.PermissionsFor(ctx, userID); err != nil {
+			return nil, false, err
+		}
+	}
+
+	missed, err := r.rooms.EventsSince(ctx, roomID, userID, afterSequence, blocksApply(room, permissions))
 	if err != nil {
 		return nil, false, err
 	}
@@ -156,6 +169,63 @@ func (s *Server) handleWebSocket(c *echo.Context) error {
 	return s.realtime.Handle(c.Response(), c.Request(), user.ID, origins)
 }
 
+/*
+blocksApply is whether somebody with these permissions is kept from seeing, in
+a room, the messages of people they have blocked.
+
+Not where they moderate: a moderator who could not see part of a conversation
+could not moderate it. And not in a direct conversation, which keeps its
+history; a block already stops new messages there.
+*/
+func blocksApply(room dbgen.Room, permissions authz.Permissions) bool {
+	return room.Kind != "direct" &&
+		!permissions.AllowsChannel(authz.PermMessageDeleteAny, room.ID).Allowed
+}
+
+// hideFrom reports whether the caller's blocks apply in a room; see blocksApply.
+func (s *Server) hideFrom(c *echo.Context, room dbgen.Room) bool {
+	return blocksApply(room, currentPermissions(c))
+}
+
+/*
+hiddenFrom is who a new event is kept from: the room's members who have blocked
+whoever sent it, less those who moderate there.
+
+Only a message is ever hidden. An edit or a deletion goes to everybody, or
+blocking a moderator would keep what they removed on screen.
+
+A failure hides nothing and is logged. Not being able to read who has blocked
+whom must not stop a conversation for everybody in it.
+*/
+func (s *Server) hiddenFrom(ctx context.Context, event dbgen.Event) []uuid.UUID {
+	if event.SenderID == nil || events.Type(event.Type) != events.TypeMessageSent {
+		return nil
+	}
+
+	blockers, err := s.queries.ListBlockersInRoom(ctx, dbgen.ListBlockersInRoomParams{
+		SenderID: *event.SenderID, RoomID: event.RoomID,
+	})
+	if err != nil {
+		s.log.Error("cannot read who has blocked a message's sender",
+			"eventId", event.ID, "error", err)
+		return nil
+	}
+
+	// Usually nobody, so permissions are resolved for few people if any.
+	return slices.DeleteFunc(blockers, func(blocker uuid.UUID) bool {
+		if s.authz == nil {
+			return false
+		}
+		permissions, err := s.authz.PermissionsFor(ctx, blocker)
+		if err != nil {
+			s.log.Error("cannot tell whether somebody moderates a channel",
+				"userId", blocker, "roomId", event.RoomID, "error", err)
+			return true
+		}
+		return permissions.AllowsChannel(authz.PermMessageDeleteAny, event.RoomID).Allowed
+	})
+}
+
 // publishEvent delivers a stored event to everyone entitled to see it.
 //
 // Failure to deliver live is logged rather than returned: the event is already
@@ -168,7 +238,7 @@ func (s *Server) publishEvent(ctx context.Context, event dbgen.Event) {
 			"eventId", event.ID, "error", err)
 		return
 	}
-	s.hub.Publish(ctx, event.RoomID, frame)
+	s.hub.Publish(ctx, event.RoomID, frame, s.hiddenFrom(ctx, event)...)
 
 	// Webhooks are not queued here but where the event was stored, which
 	// every event passes and not every event is published from: see
@@ -236,7 +306,7 @@ func (s *Server) deliverAnnounced(ctx context.Context, announcement realtime.Ann
 		return
 	}
 
-	s.hub.Publish(ctx, event.RoomID, frame)
+	s.hub.Publish(ctx, event.RoomID, frame, s.hiddenFrom(ctx, event)...)
 }
 
 // attachmentsFor collects a message's attachments for a live frame.

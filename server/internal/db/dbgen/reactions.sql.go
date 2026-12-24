@@ -53,50 +53,6 @@ func (q *Queries) CountReactionsForEvent(ctx context.Context, eventID string) (i
 	return count, err
 }
 
-const listReactionsForEvents = `-- name: ListReactionsForEvents :many
-SELECT event_id, emoji, user_id, user_address
-FROM reactions
-WHERE event_id = ANY($1::text[])
-ORDER BY created_at
-`
-
-type ListReactionsForEventsRow struct {
-	EventID     string
-	Emoji       string
-	UserID      uuid.UUID
-	UserAddress string
-}
-
-// Every reaction on a set of messages, for drawing a timeline.
-//
-// Returned as rows rather than counts so a client can show who reacted and
-// whether the reader is among them, which is what makes a reaction button
-// reflect its own state.
-func (q *Queries) ListReactionsForEvents(ctx context.Context, eventIds []string) ([]ListReactionsForEventsRow, error) {
-	rows, err := q.db.Query(ctx, listReactionsForEvents, eventIds)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListReactionsForEventsRow{}
-	for rows.Next() {
-		var i ListReactionsForEventsRow
-		if err := rows.Scan(
-			&i.EventID,
-			&i.Emoji,
-			&i.UserID,
-			&i.UserAddress,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listRoomReactionsForEvents = `-- name: ListRoomReactionsForEvents :many
 SELECT event_id, emoji, user_id, user_address
 FROM reactions
@@ -118,6 +74,10 @@ type ListRoomReactionsForEventsRow struct {
 
 // Reactions on a set of messages, only those in the room asked about, so naming
 // another room's message gets nothing back.
+//
+// Returned as rows rather than counts so a client can show who reacted and
+// whether the reader is among them, which is what makes a reaction button
+// reflect its own state.
 func (q *Queries) ListRoomReactionsForEvents(ctx context.Context, arg ListRoomReactionsForEventsParams) ([]ListRoomReactionsForEventsRow, error) {
 	rows, err := q.db.Query(ctx, listRoomReactionsForEvents, arg.RoomID, arg.EventIds)
 	if err != nil {

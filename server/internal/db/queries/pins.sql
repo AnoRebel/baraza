@@ -18,10 +18,17 @@ DELETE FROM pinned_messages WHERE room_id = $1 AND event_id = $2;
 -- sqlc.embed keeps the event as a whole struct rather than flattening its
 -- columns alongside the pin's. Flattened, adding a column to events would
 -- silently stop it reaching this query's callers.
+--
+-- Messages of people the reader has blocked are left out when asked, whoever
+-- pinned them.
 SELECT sqlc.embed(e), p.pinned_by_address, p.pinned_at
 FROM pinned_messages p
 JOIN events e ON e.id = p.event_id
-WHERE p.room_id = $1
+WHERE p.room_id = @room_id
+  AND (e.type <> 'message.sent' OR NOT EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE @hide_blocked::boolean AND b.blocker_id = @reader_id AND b.blocked_id = e.sender_id
+  ))
 ORDER BY p.pinned_at DESC;
 
 -- name: ListPinnedEventIDs :many
