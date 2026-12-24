@@ -9,3 +9,6 @@ export const attachmentCache = "baraza-attachments-2";
  * holds cannot be told.
  */
 export const formerAttachmentCaches = ["tdc-attachments", "baraza-attachments"];
+
+/** What a page tells the service worker when the person they were kept for has gone. */
+export const forgetAttachments = "FORGET_ATTACHMENTS";

@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 
 import { CacheableResponsePlugin } from "workbox-cacheable-response";
+import type { WorkboxPlugin } from "workbox-core/types.js";
 import { ExpirationPlugin } from "workbox-expiration";
 import {
   cleanupOutdatedCaches,
@@ -10,7 +11,7 @@ import {
 import { NavigationRoute, registerRoute } from "workbox-routing";
 import { CacheFirst } from "workbox-strategies";
 
-import { attachmentCache, formerAttachmentCaches } from "../lib/attachmentCache";
+import { attachmentCache, forgetAttachments, formerAttachmentCaches } from "../lib/attachmentCache";
 
 /*
  * The service worker.
@@ -106,6 +107,27 @@ function isAsAddressed(address: string, response: Response): boolean {
 }
 
 /*
+ * How many times the person files were being kept for has gone.
+ *
+ * A file asked for before that and answered after it would otherwise be kept
+ * for whoever comes next. A worker that is stopped forgets the count, but one
+ * with an answer still to come is not stopped.
+ */
+let departures = 0;
+
+const onlyWhileTheyAreHere: WorkboxPlugin = {
+  handlerWillStart: async ({ state }) => {
+    if (state) state.departures = departures;
+  },
+  cacheWillUpdate: async ({ request, response, state }) =>
+    state?.departures === departures && isAsAddressed(request.url, response) ? response : null,
+  // They may have gone while it was being written.
+  cacheDidUpdate: async ({ cacheName, state }) => {
+    if (state?.departures !== departures) await caches.delete(cacheName);
+  },
+};
+
+/*
  * Attachments, kept once they have been fetched.
  *
  * Cache first rather than network first, and deliberately: an attachment is
@@ -138,10 +160,7 @@ registerRoute(
     matchOptions: { ignoreVary: true },
     plugins: [
       { cacheKeyWillBeUsed: async ({ request }) => keptAs(request.url) },
-      {
-        cacheWillUpdate: async ({ request, response }) =>
-          isAsAddressed(request.url, response) ? response : null,
-      },
+      onlyWhileTheyAreHere,
       /*
        * Only successful responses.
        *
@@ -174,6 +193,10 @@ registerRoute(
  */
 self.addEventListener("message", (event) => {
   if (event.data?.type === "SKIP_WAITING") void self.skipWaiting();
+  if (event.data?.type === forgetAttachments) {
+    departures += 1;
+    event.waitUntil(caches.delete(attachmentCache));
+  }
 });
 
 /** What the server sends. */

@@ -1,3 +1,6 @@
+import { createServer, request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
+
 import AxeBuilder from "@axe-core/playwright";
 import {
   type APIRequestContext,
@@ -696,5 +699,114 @@ test.describe("with what is kept to read offline", () => {
     await page.getByRole("button", { name: "Sign out", exact: true }).first().click();
     await page.waitForURL(/signin/);
     await expect.poll(attachments).toEqual([]);
+  });
+
+  /** Keeps a photo, as looking at it does, and says what is kept from then on. */
+  async function keepOne(page: Page) {
+    await controlled(page);
+    await page.evaluate(
+      (url) => fetch(url).then((response) => response.arrayBuffer().then(() => {})),
+      `/api/attachments/${channel.files["photo.png"]}`,
+    );
+    const files = () =>
+      page.evaluate(async () => {
+        const names = (await caches.keys()).filter((name) => /attachment/.test(name));
+        const all = await Promise.all(names.map(async (name) => (await caches.open(name)).keys()));
+        return all.flat().map(({ url }) => new URL(url).pathname);
+      });
+    await expect.poll(files).toContain(`/api/attachments/${channel.files["photo.png"]}`);
+    return files;
+  }
+
+  const neighbour = { username: "mwanaidi-makame", password };
+
+  test("somebody else signing in does not find what was kept", async ({ page }) => {
+    if (!(await outside.post("/api/auth/signin", { data: neighbour })).ok()) {
+      await outside.post("/api/auth/register", { data: neighbour });
+    }
+    await page.goto("/");
+    const files = await keepOne(page);
+
+    // Back to the sign-in page, after a session that ended while nobody looked.
+    await page.context().clearCookies();
+    await page.goto("/signin");
+    await page.getByLabel("Username or email").fill(neighbour.username);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.waitForURL((url) => !url.pathname.startsWith("/signin"));
+    expect(await files()).not.toContain(`/api/attachments/${channel.files["photo.png"]}`);
+  });
+
+  test("changing places without signing out leaves nothing either", async ({ page }) => {
+    await page.goto("/");
+    const files = await keepOne(page);
+    // The same person coming back keeps theirs.
+    await page.reload();
+    await page.locator("nav").first().waitFor();
+    expect(await files()).toContain(`/api/attachments/${channel.files["photo.png"]}`);
+
+    const changed = await page.evaluate(
+      (body) =>
+        fetch("/api/auth/signin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }).then(({ status }) => status),
+      neighbour,
+    );
+    expect(changed).toBe(200);
+    await page.goto("/");
+    await page.locator("nav").first().waitFor();
+    expect(await files()).not.toContain(`/api/attachments/${channel.files["photo.png"]}`);
+  });
+
+  test("a file still on its way at sign-out is not kept", async ({ page, baseURL }) => {
+    // In between, so that one answer can be held back from the worker too.
+    const server = new URL(baseURL!);
+    let release = () => {};
+    let held = false;
+    const between = createServer((incoming, outgoing) => {
+      const onward = httpRequest(
+        {
+          host: server.hostname,
+          port: server.port,
+          path: incoming.url,
+          method: incoming.method,
+          headers: incoming.headers,
+        },
+        (answer) => {
+          const pass = () => {
+            outgoing.writeHead(answer.statusCode!, answer.headers);
+            answer.pipe(outgoing);
+          };
+          if (!incoming.url!.endsWith("?late")) return pass();
+          held = true;
+          release = pass;
+        },
+      );
+      onward.on("error", () => outgoing.destroy());
+      incoming.pipe(onward);
+    });
+    await new Promise<void>((ready) => between.listen(0, server.hostname, ready));
+    const at = `http://${server.hostname}:${(between.address() as AddressInfo).port}`;
+    try {
+      await page.route("**/api/auth/signout", (route) => route.fulfill({ status: 204 }));
+      await page.goto(`${at}/settings`);
+      const files = await keepOne(page);
+      await page.evaluate(
+        (url) => void fetch(url).catch(() => {}),
+        `/api/attachments/${channel.files["dance.gif"]}?late`,
+      );
+      await expect.poll(() => held).toBe(true);
+      await page.getByRole("button", { name: "Sign out", exact: true }).first().click();
+      await page.waitForURL(/signin/);
+      await expect.poll(files).toEqual([]);
+      release();
+      await settle(page);
+      expect(await files()).toEqual([]);
+    } finally {
+      between.closeAllConnections();
+      between.close();
+    }
   });
 });
