@@ -644,3 +644,29 @@ for (const [size, viewport] of [
     expect(await violations(page), "empty").toEqual([]);
   });
 }
+
+test("in a message, the arrows pass over what is still covered", async ({ page }) => {
+  const room = await newChannel("together");
+  const { attachmentIds } = await share(room, "three of them", [
+    ["left.png", png([150, 40, 40])],
+    ["middle.png", png([40, 150, 40])],
+    ["right.png", png([40, 40, 150])],
+  ]);
+  await send("put", `/api/attachments/${attachmentIds[1]}/sensitive`, { sensitive: true });
+  await visit(page, room);
+  await page.getByRole("button", { name: "left.png" }).click();
+  const title = viewer(page).locator("header").first();
+  await expect(title).toContainText("1 of 2");
+  await page.keyboard.press("ArrowRight");
+  await expect(title).toContainText("right.png");
+  await page.keyboard.press("ArrowRight");
+  await expect(title).toContainText("left.png");
+  await page.keyboard.press("Escape");
+
+  // Shown by choice, it takes its place among them.
+  await page.getByRole("button", { name: /Marked sensitive/ }).click();
+  await page.getByRole("button", { name: "left.png" }).click();
+  await expect(title).toContainText("1 of 3");
+  await page.keyboard.press("ArrowRight");
+  await expect(title).toContainText("middle.png");
+});

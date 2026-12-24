@@ -24,8 +24,13 @@ const { covered, reveal } = useSensitiveMedia();
 
 const viewing = ref<number | null>(null);
 
-/** Attachments the viewer can display, so arrows move between those only. */
-const viewable = computed(() => props.attachments.filter((attachment) => attachment.renderable));
+/**
+ * Attachments the viewer can display, so arrows move between those only. Not
+ * those still covered, which only choosing to see them uncovers.
+ */
+const viewable = computed(() =>
+  props.attachments.filter((attachment) => attachment.renderable && !covered(attachment)),
+);
 
 function open(attachment: Attachment) {
   const position = viewable.value.indexOf(attachment);
