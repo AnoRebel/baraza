@@ -16,6 +16,7 @@ import type {
 import { isApiError } from "@baraza/types";
 import { readFailure } from "#layers/ui/app/lib/reachability";
 import type { MenuItem } from "#layers/ui/app/components/ContextMenu.vue";
+import type { HeaderActions } from "#layers/ui/app/lib/conversationmenu";
 import {
   ArrowDown,
   Check,
@@ -122,8 +123,34 @@ const title = computed(() => {
 async function openConversationMenu(event: MouseEvent) {
   const opener = event.currentTarget as Element;
   if (!room.value) return;
-  contextMenu.showFrom(opener, await conversationMenu.itemsFor(room.value));
+  contextMenu.showFrom(
+    opener,
+    await conversationMenu.itemsFor(room.value, narrow.value ? headerActions() : {}),
+  );
 }
+
+/** What a wide header has a button for, for the menu on a phone. */
+function headerActions(): HeaderActions {
+  const { offered, available, on, toggle } = roomTranslation;
+  return {
+    files: room.value?.member ? toggleFiles : undefined,
+    translation: offered.value
+      ? {
+          label: available.value
+            ? $ts("translation.translateConversation")
+            : $ts("translation.setUp"),
+          on: available.value ? on.value : undefined,
+          toggle,
+        }
+      : undefined,
+    settings: channelSettings.value?.offered ? channelSettings.value.show : undefined,
+    bans: can("moderation.restrict")
+      ? { shown: showBans.value, toggle: () => (showBans.value = !showBans.value) }
+      : undefined,
+  };
+}
+const roomTranslation = useRoomTranslation(roomId);
+const channelSettings = ref<{ offered: boolean; show: () => void } | null>(null);
 const refreshRooms = inject<() => Promise<void>>("refreshRooms", async () => {});
 
 const room = ref<Room | null>(null);
@@ -203,6 +230,9 @@ const filesPanel = ref<{ receive: (event: Message) => void; reload: () => Promis
   null,
 );
 const filesButton = ref<{ $el?: HTMLElement } | null>(null);
+const menuButton = ref<{ $el?: HTMLElement } | null>(null);
+/** Under the header on a phone, for what the header says about the conversation. */
+const statusLine = ref<HTMLElement | null>(null);
 /** Where a panel fills the screen, over the conversation. */
 const narrow = useMediaQuery("(max-width: 767.98px)");
 
@@ -214,7 +244,12 @@ function toggleFiles() {
 
 function closeFiles() {
   filesOpen.value = false;
-  void nextTick(() => filesButton.value?.$el?.focus());
+  returnFocus(filesButton.value);
+}
+
+/** The keyboard goes back to the button that opened something, or on a phone to the menu it was in. */
+function returnFocus(button: { $el?: HTMLElement } | null = null) {
+  void nextTick(() => (narrow.value ? menuButton.value : button)?.$el?.focus());
 }
 
 function goToFile(eventId: string) {
@@ -1628,14 +1663,14 @@ defineExpose({ jumpTo });
       class="relative flex min-w-0 flex-1 flex-col"
       :inert="filesOpen && narrow"
     >
-      <header class="flex h-12 shrink-0 items-center gap-3 border-b px-3 md:px-4">
+      <header class="flex h-12 shrink-0 items-center gap-2 border-b px-3 md:gap-3 md:px-4">
         <!-- Only where the sidebar is a drawer. On a wide screen the channel
              list is already visible and a button to reveal it would do
              nothing. -->
         <Button
           variant="ghost"
           size="icon"
-          class="shrink-0 md:hidden"
+          class="relative shrink-0 before:absolute before:-inset-1.5 md:hidden"
           :label="$ts('nav.channels')"
           @click="navigationOpen = true"
         >
@@ -1669,31 +1704,35 @@ defineExpose({ jumpTo });
              unavailable when that server is down, even though this one is
              running perfectly, and somebody meeting that for the first time
              deserves to have been told where the room actually lives. -->
-        <span
-          v-if="room?.homeServer"
-          class="flex shrink-0 items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
-          :title="$ts('room.hostedElsewhereHint', { server: room.homeServer })"
-        >
-          <Globe class="size-3" aria-hidden="true" />
-          {{ room.homeServer }}
-        </span>
+        <Teleport :to="statusLine" :disabled="!narrow || !statusLine">
+          <span
+            v-if="room?.homeServer"
+            class="flex shrink-0 items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+            :title="$ts('room.hostedElsewhereHint', { server: room.homeServer })"
+          >
+            <Globe class="size-3" aria-hidden="true" />
+            {{ room.homeServer }}
+          </span>
+        </Teleport>
 
         <div class="ml-auto flex shrink-0 items-center gap-3 text-xs">
           <!-- The retention policy, said where somebody about to type can see
                it. A conversation that quietly deletes itself is one people say
                things in they would not have said knowing. -->
-          <span
-            v-if="retentionLabel"
-            class="flex items-center gap-1.5 text-muted-foreground"
-            :title="
-              room?.retentionFromChannel
-                ? $ts('room.channelRetention')
-                : $ts('room.serverRetention')
-            "
-          >
-            <Clock class="size-3.5" />
-            <span>{{ retentionLabel }}</span>
-          </span>
+          <Teleport :to="statusLine" :disabled="!narrow || !statusLine">
+            <span
+              v-if="retentionLabel"
+              class="flex items-center gap-1.5 text-muted-foreground"
+              :title="
+                room?.retentionFromChannel
+                  ? $ts('room.channelRetention')
+                  : $ts('room.serverRetention')
+              "
+            >
+              <Clock class="size-3.5" />
+              <span>{{ retentionLabel }}</span>
+            </span>
+          </Teleport>
 
           <!-- Gives its place to the name of the conversation on a phone. -->
           <span
@@ -1706,19 +1745,24 @@ defineExpose({ jumpTo });
           </span>
 
           <!-- Only worth a person's attention when it is not working. -->
-          <span
-            v-if="live.state.value !== 'connected'"
-            class="flex items-center gap-1.5 text-warning"
-          >
-            <Spinner v-if="live.state.value === 'reconnecting'" size="sm" />
-            <span v-else class="size-1.5 rounded-full bg-warning" />
-            {{ live.state.value === "reconnecting" ? $t("room.reconnecting") : $t("room.offline") }}
-          </span>
+          <Teleport :to="statusLine" :disabled="!narrow || !statusLine">
+            <span
+              v-if="live.state.value !== 'connected'"
+              class="flex items-center gap-1.5 text-warning"
+            >
+              <Spinner v-if="live.state.value === 'reconnecting'" size="sm" />
+              <span v-else class="size-1.5 rounded-full bg-warning" />
+              {{
+                live.state.value === "reconnecting" ? $t("room.reconnecting") : $t("room.offline")
+              }}
+            </span>
+          </Teleport>
 
           <Button
             v-if="callable && !roomCall && !inThisCall"
             variant="ghost"
             size="icon"
+            class="relative before:absolute before:-inset-1.5"
             :label="$ts('calls.start')"
             :title="$ts('calls.start')"
             :disabled="calling.joining.value"
@@ -1730,6 +1774,7 @@ defineExpose({ jumpTo });
             v-if="callable && !roomCall && !inThisCall"
             variant="ghost"
             size="icon"
+            class="relative before:absolute before:-inset-1.5"
             :label="$ts('calls.startVideo')"
             :title="$ts('calls.startVideo')"
             :disabled="calling.joining.value"
@@ -1744,7 +1789,7 @@ defineExpose({ jumpTo });
 
           <!-- Drawn as its neighbours are, and answering a finger all round. -->
           <Button
-            v-if="room?.member"
+            v-if="room?.member && !narrow"
             ref="filesButton"
             variant="ghost"
             size="icon"
@@ -1756,16 +1801,27 @@ defineExpose({ jumpTo });
             <Folder class="size-3.5" />
           </Button>
 
-          <TranslationRoomToggle :room-id="roomId" />
+          <TranslationRoomToggle v-if="!narrow" :room-id="roomId" />
 
-          <ChannelSettings :room="room" :events="messages" @changed="room = $event" />
+          <Teleport :to="statusLine" :disabled="!narrow || !statusLine">
+            <ChannelSettings
+              ref="channelSettings"
+              :room="room"
+              :events="messages"
+              :hide-button="narrow"
+              @changed="room = $event"
+              @closed="narrow && returnFocus()"
+            />
+          </Teleport>
 
           <!-- The reader's own choices about this conversation: pinning it,
                how much to hear from it, and what is waiting to be sent. -->
           <Button
             v-if="room"
+            ref="menuButton"
             variant="ghost"
             size="icon"
+            class="relative before:absolute before:-inset-1.5"
             aria-haspopup="menu"
             data-conversation-menu
             :label="$ts('conversation.optionsFor', { name: title })"
@@ -1780,7 +1836,7 @@ defineExpose({ jumpTo });
           <Button
             variant="ghost"
             size="icon"
-            v-if="can('moderation.restrict')"
+            v-if="can('moderation.restrict') && !narrow"
             :label="showBans ? $ts('room.hideBans') : $ts('room.showBans')"
             :title="showBans ? $ts('room.hideBans') : $ts('room.showBans')"
             @click="showBans = !showBans"
@@ -1789,6 +1845,13 @@ defineExpose({ jumpTo });
           </Button>
         </div>
       </header>
+
+      <!-- On a phone the header has room for the name and little else, so what
+           it says about the conversation goes under it, when there is any. -->
+      <div
+        ref="statusLine"
+        class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 text-xs empty:hidden md:hidden"
+      />
 
       <div v-if="showBans" class="shrink-0 border-b bg-muted/10 px-4 py-3">
         <ChannelBans :room-id="roomId" />

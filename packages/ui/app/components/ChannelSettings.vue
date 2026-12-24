@@ -38,11 +38,15 @@ const props = defineProps<{
   room: Room | null;
   /** The conversation's events, as the room shows them. */
   events: Message[];
+  /** Whether the way in is somewhere else, for a header with no room for it. */
+  hideButton?: boolean;
 }>();
 
 const emit = defineEmits<{
   /** The channel as it now is, after a change here or elsewhere. */
   changed: [room: Room];
+  /** Somebody closed the settings, for whatever opened them to have the keyboard. */
+  closed: [];
 }>();
 
 const roomId = computed(() => props.room?.id ?? "");
@@ -152,9 +156,21 @@ function show() {
   void loadMembers();
 }
 
+function close() {
+  open.value = false;
+  emit("closed");
+}
+
 onKeyStroke("Escape", () => {
-  if (open.value && !confirmingPublic.value && !removing.value) open.value = false;
+  if (open.value && !confirmingPublic.value && !removing.value) close();
 });
+
+/** Whether there is anything here this person may change. */
+const offered = computed(
+  () => admin.anything.value || (admin.allowed.value.administrable && can("role.manage")),
+);
+
+defineExpose({ offered, show });
 
 /** Runs a change, reporting the server's refusal in its own words. */
 async function attempt(change: () => Promise<Room | void>) {
@@ -248,7 +264,7 @@ const others = computed(() => members.value.filter((member) => member.id !== use
   </Button>
 
   <Button
-    v-if="admin.anything.value || (admin.allowed.value.administrable && can('role.manage'))"
+    v-if="offered && !hideButton"
     variant="ghost"
     size="icon"
     :label="$ts('channelAdmin.open')"
@@ -265,7 +281,7 @@ const others = computed(() => members.value.filter((member) => member.id !== use
       role="dialog"
       aria-modal="true"
       :aria-label="$ts('channelAdmin.title', { name: room.name })"
-      @click.self="open = false"
+      @click.self="close"
     >
       <div
         class="max-h-[90vh] w-[min(30rem,100%)] overflow-y-auto rounded-xl border border-border bg-card p-4 shadow-2xl"
@@ -275,7 +291,7 @@ const others = computed(() => members.value.filter((member) => member.id !== use
           <h2 class="min-w-0 flex-1 truncate text-sm font-semibold">
             {{ $t("channelAdmin.title", { name: room.name }) }}
           </h2>
-          <Button variant="ghost" size="icon" :label="$ts('action.close')" @click="open = false">
+          <Button variant="ghost" size="icon" :label="$ts('action.close')" @click="close">
             <X class="size-4" />
           </Button>
         </header>

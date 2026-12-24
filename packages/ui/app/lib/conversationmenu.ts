@@ -10,10 +10,14 @@ import {
   ArrowUp,
   BellOff,
   Clock,
+  Folder,
+  Languages,
   MessageSquareText,
   Pin,
   PinOff,
   Settings,
+  Settings2,
+  ShieldOff,
   UserPlus,
   X,
 } from "lucide-vue-next";
@@ -48,6 +52,42 @@ export interface ConversationMenuNeeds {
   addPeople: () => void;
   showScheduled: () => void;
   say: (text: string) => void;
+}
+
+/** What a conversation's header offers beside its menu, and there is no room for on a phone. */
+export interface HeaderActions {
+  files?: () => void;
+  /** The words for it, and whether it is on where it is a matter of on or off. */
+  translation?: { label: string; on?: boolean; toggle: () => void };
+  settings?: () => void;
+  bans?: { shown: boolean; toggle: () => void };
+}
+
+/** The header's own actions as lines of its menu, in the order the buttons have. */
+export function headerMenuItems($ts: Translate, header: HeaderActions): MenuItem[] {
+  const { files, translation, settings, bans } = header;
+  const items: MenuItem[] = [];
+  if (files) items.push({ label: $ts("files.title"), icon: Folder, action: files });
+  if (translation) {
+    items.push({
+      label: translation.label,
+      icon: Languages,
+      choice: translation.on === undefined ? undefined : "check",
+      checked: translation.on,
+      action: translation.toggle,
+    });
+  }
+  if (settings) items.push({ label: $ts("channelAdmin.open"), icon: Settings2, action: settings });
+  if (bans) {
+    items.push({
+      label: $ts("room.showBans"),
+      icon: ShieldOff,
+      choice: "check",
+      checked: bans.shown,
+      action: bans.toggle,
+    });
+  }
+  return items;
 }
 
 /**

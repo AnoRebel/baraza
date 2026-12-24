@@ -102,6 +102,14 @@ onMounted(async () => {
 
 const enabled = computed(() => props.items.filter((item) => !item.disabled));
 
+// A menu taller than the window scrolls, and the keyboard goes through all of it.
+watch(
+  focused,
+  () =>
+    menu.value?.querySelector(`#menu-item-${focused.value}`)?.scrollIntoView({ block: "nearest" }),
+  { flush: "post" },
+);
+
 function choose(item: MenuItem) {
   emit("close");
   item.action();

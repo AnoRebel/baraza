@@ -14,42 +14,24 @@ import { Button } from "#layers/ui/app/components/ui/button";
 
 const props = defineProps<{ roomId: string }>();
 
-const { $ts, $localeRoute: localeRoute } = useI18n();
-const translation = useTranslation();
-
-const on = computed(() => translation.autoFor(props.roomId));
-const busy = ref(false);
-
-async function toggle() {
-  if (!translation.available.value) {
-    await navigateTo({ ...localeRoute({ name: "settings" }), hash: "#translation" });
-    return;
-  }
-  busy.value = true;
-  try {
-    await translation.setRoomAuto(props.roomId, !on.value);
-  } catch {
-    // Left as it was; the pressed state still tells the truth.
-  } finally {
-    busy.value = false;
-  }
-}
+const { $ts } = useI18n();
+const { offered, available, on, busy, toggle } = useRoomTranslation(() => props.roomId);
 </script>
 
 <template>
   <Button
-    v-if="translation.offered.value && translation.overview.value"
+    v-if="offered"
     variant="ghost"
     size="icon"
     :class="on ? 'bg-accent text-accent-foreground' : ''"
     :label="
-      !translation.available.value
+      !available
         ? $ts('translation.setUp')
         : on
           ? $ts('translation.stopTranslatingConversation')
           : $ts('translation.translateConversation')
     "
-    :aria-pressed="translation.available.value ? on : undefined"
+    :aria-pressed="available ? on : undefined"
     :disabled="busy"
     @click="toggle"
   >

@@ -3062,7 +3062,7 @@
     "automatic": "Automatic",
     "automaticIs": "Automatic ({provider})",
     "autoServer": "Translate everything on this baraza automatically",
-    "autoServerHint": "Your own messages are never translated. Each conversation's header can turn this on or off for that conversation.",
+    "autoServerHint": "Your own messages are never translated. You can turn this on or off for one conversation, in the conversation itself.",
     "nothingUsable": "No provider is ready yet. Connect one below to start translating.",
     "providers": "Providers",
     "inUse": "In use",

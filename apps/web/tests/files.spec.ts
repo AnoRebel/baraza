@@ -127,7 +127,13 @@ async function visit(page: Page, room = channel) {
 
 async function openPanel(page: Page, room = channel) {
   await visit(page, room);
-  await opener(page).click();
+  // On a phone it is in the conversation's menu.
+  if ((page.viewportSize()?.width ?? 1280) < 768) {
+    await page.locator("[data-conversation-menu]").click();
+    await page.getByRole("menuitem", { name: "Media and files" }).click();
+  } else {
+    await opener(page).click();
+  }
   await expect(panel(page)).toBeFocused();
 }
 
@@ -629,6 +635,8 @@ for (const [size, viewport] of [
   ["a desktop", { width: 1280, height: 800 }],
 ] as const) {
   test(`the panel has no accessibility violations on ${size}`, async ({ page }) => {
+    // Two full audits, which take their time on a busy machine.
+    test.setTimeout(90_000);
     await page.setViewportSize(viewport);
     await openPanel(page);
     await expect(file(page, "poster.png")).toBeVisible();

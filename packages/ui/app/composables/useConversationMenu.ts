@@ -1,6 +1,7 @@
 import type { PersonHit, Room } from "@baraza/types";
 
 import type { MenuItem } from "#layers/ui/app/components/ContextMenu.vue";
+import type { HeaderActions } from "#layers/ui/app/lib/conversationmenu";
 
 /**
  * What somebody can do to a conversation for themselves.
@@ -19,10 +20,15 @@ export function useConversationMenu() {
   const newMessage = useNewMessage();
   const { say } = useNotice();
 
-  /** The menu's items, built by code fetched the first time a menu opens. */
-  async function itemsFor(room: Room): Promise<MenuItem[]> {
-    const { conversationMenuItems } = await import("#layers/ui/app/lib/conversationmenu");
-    return conversationMenuItems(room, {
+  /**
+   * The menu's items, built by code fetched the first time a menu opens, after
+   * whatever the header has no room to offer itself.
+   */
+  async function itemsFor(room: Room, header: HeaderActions = {}): Promise<MenuItem[]> {
+    const { conversationMenuItems, headerMenuItems } =
+      await import("#layers/ui/app/lib/conversationmenu");
+    const first = headerMenuItems($ts, header);
+    const own = conversationMenuItems(room, {
       $ts,
       pinnedIds: pins.ids.value,
       setting: notifications.of(room.id),
@@ -38,6 +44,8 @@ export function useConversationMenu() {
       showScheduled: () => scheduled.open(room.id),
       say,
     });
+    if (first.length && own[0]) own[0].separated = true;
+    return [...first, ...own];
   }
 
   return { itemsFor };

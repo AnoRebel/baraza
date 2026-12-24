@@ -1895,6 +1895,10 @@ Nothing is pointer-only. Every action that appears on hover is reachable by
 touch, and the whole application works at phone width without sideways
 scrolling.
 
+The top of a conversation keeps its name, the call buttons and **⋯**. What a
+wider screen has buttons for beside them — media and files, translation, the
+channel's settings, who is banned — is in that menu.
+
 ## On the desktop
 
 The desktop client is optional. On a phone or tablet the installed web app is

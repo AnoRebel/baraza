@@ -3062,7 +3062,7 @@
     "automatic": "Kiotomatiki",
     "automaticIs": "Kiotomatiki ({provider})",
     "autoServer": "Tafsiri kila kitu kwenye baraza hili kiotomatiki",
-    "autoServerHint": "Ujumbe wako mwenyewe hautafsiriwi kamwe. Kichwa cha kila mazungumzo kinaweza kuwasha au kuzima hili kwa mazungumzo hayo.",
+    "autoServerHint": "Ujumbe wako mwenyewe hautafsiriwi kamwe. Unaweza kuwasha au kuzima hili kwa mazungumzo moja, ndani ya mazungumzo hayo.",
     "nothingUsable": "Hakuna mtoa huduma aliye tayari bado. Unganisha mmoja hapa chini ili uanze kutafsiri.",
     "providers": "Watoa huduma",
     "inUse": "Kinatumika",
