@@ -24,3 +24,11 @@ ORDER BY created_at;
 
 -- name: CountReactionsForEvent :one
 SELECT COUNT(*) FROM reactions WHERE event_id = $1;
+
+-- name: ListRoomReactionsForEvents :many
+-- Reactions on a set of messages, only those in the room asked about, so naming
+-- another room's message gets nothing back.
+SELECT event_id, emoji, user_id, user_address
+FROM reactions
+WHERE room_id = @room_id AND event_id = ANY(@event_ids::text[])
+ORDER BY created_at;

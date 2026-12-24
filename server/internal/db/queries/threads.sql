@@ -114,3 +114,33 @@ DO UPDATE SET following = true WHERE NOT thread_reads.chosen;
 
 -- name: ListThreadFollowers :many
 SELECT user_id FROM thread_reads WHERE root_event_id = $1 AND following;
+
+-- name: ListRoomMessagesUpTo :many
+-- The channel's messages at or before a position, newest first, for reading
+-- back from it. Edits, updates and deletions are not messages: they are
+-- fetched alongside, by what they refer to, so a page is not spent on them.
+-- Replies stay in their thread.
+SELECT * FROM events
+WHERE room_id = @room_id AND thread_root_id IS NULL
+  AND type NOT IN ('message.edited', 'message.updated', 'message.deleted')
+  AND sequence <= @up_to
+ORDER BY sequence DESC
+LIMIT @max_rows;
+
+-- name: ListRoomMessagesAfter :many
+-- The channel's messages after a position, oldest first, for reading forward.
+SELECT * FROM events
+WHERE room_id = @room_id AND thread_root_id IS NULL
+  AND type NOT IN ('message.edited', 'message.updated', 'message.deleted')
+  AND sequence > @after
+ORDER BY sequence
+LIMIT @max_rows;
+
+-- name: ListChangesToMessages :many
+-- The edits, updates and deletions that apply to a set of messages, in the
+-- order they happened. Matches the expression of events_refers_to_idx.
+SELECT * FROM events
+WHERE room_id = @room_id
+  AND type IN ('message.edited', 'message.updated', 'message.deleted')
+  AND COALESCE(content->>'replaces', content->>'updates', content->>'redacts') = ANY(@message_ids::text[])
+ORDER BY sequence;

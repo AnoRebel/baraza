@@ -814,6 +814,9 @@ type Querier interface {
 	ListCalendarSessions(ctx context.Context, eventID uuid.UUID) ([]CalendarSession, error)
 	ListCalendarSubscriptions(ctx context.Context) ([]CalendarSubscription, error)
 	ListCallParticipants(ctx context.Context, callID uuid.UUID) ([]ListCallParticipantsRow, error)
+	// The edits, updates and deletions that apply to a set of messages, in the
+	// order they happened. Matches the expression of events_refers_to_idx.
+	ListChangesToMessages(ctx context.Context, arg ListChangesToMessagesParams) ([]Event, error)
 	ListChannelBans(ctx context.Context, roomID uuid.UUID) ([]ListChannelBansRow, error)
 	ListCredentialsForUser(ctx context.Context, userID uuid.UUID) ([]Credential, error)
 	ListCyclesForIssues(ctx context.Context, issueIds []uuid.UUID) ([]ListCyclesForIssuesRow, error)
@@ -1011,6 +1014,16 @@ type Querier interface {
 	// never connected has no row, and an inner join would drop them from the
 	// member list entirely. The same is true of user_privacy.
 	ListRoomMembersWithDisclosure(ctx context.Context, arg ListRoomMembersWithDisclosureParams) ([]ListRoomMembersWithDisclosureRow, error)
+	// The channel's messages after a position, oldest first, for reading forward.
+	ListRoomMessagesAfter(ctx context.Context, arg ListRoomMessagesAfterParams) ([]Event, error)
+	// The channel's messages at or before a position, newest first, for reading
+	// back from it. Edits, updates and deletions are not messages: they are
+	// fetched alongside, by what they refer to, so a page is not spent on them.
+	// Replies stay in their thread.
+	ListRoomMessagesUpTo(ctx context.Context, arg ListRoomMessagesUpToParams) ([]Event, error)
+	// Reactions on a set of messages, only those in the room asked about, so naming
+	// another room's message gets nothing back.
+	ListRoomReactionsForEvents(ctx context.Context, arg ListRoomReactionsForEventsParams) ([]ListRoomReactionsForEventsRow, error)
 	// Reply counts for every thread in a room, in one query.
 	//
 	// By room rather than by a list of message identifiers: a timeline wants the

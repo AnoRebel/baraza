@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"uuid"
 
 	"github.com/labstack/echo/v5"
@@ -89,6 +90,9 @@ func (s *Server) handleUnreact(c *echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
+// maxReactionEvents is how many messages one request may name.
+const maxReactionEvents = 100
+
 /*
 handleRoomReactions returns every reaction in a room's timeline at once.
 
@@ -109,10 +113,18 @@ func (s *Server) handleRoomReactions(c *echo.Context) error {
 		return roomError(err)
 	}
 
-	// One thread's, when asked: replies are not in the channel's timeline,
-	// so the thread a reader has open asks for its own.
+	// Named messages, when asked: a reader paging through a channel has the
+	// ones on screen, not the whole timeline.
 	var events []dbgen.Event
-	if thread := c.QueryParam("thread"); thread != "" {
+	if named := c.QueryParams()["event"]; len(named) > 0 {
+		if len(named) > maxReactionEvents {
+			return echo.NewHTTPError(http.StatusBadRequest, "ask about at most "+strconv.Itoa(maxReactionEvents)+" messages at once")
+		}
+		events = make([]dbgen.Event, len(named))
+		for i, id := range named {
+			events[i].ID = id
+		}
+	} else if thread := c.QueryParam("thread"); thread != "" {
 		root, replies, err := s.rooms.Thread(ctx, roomID, user.ID, thread)
 		if err != nil {
 			return roomError(err)
@@ -130,7 +142,7 @@ func (s *Server) handleRoomReactions(c *echo.Context) error {
 		ids = append(ids, event.ID)
 	}
 
-	byEvent, err := s.rooms.ReactionsFor(ctx, ids, user.ID)
+	byEvent, err := s.rooms.ReactionsFor(ctx, roomID, ids, user.ID)
 	if err != nil {
 		return err
 	}

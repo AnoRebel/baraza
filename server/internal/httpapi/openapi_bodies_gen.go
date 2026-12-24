@@ -1082,6 +1082,12 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 200, Type: reflect.TypeFor[[]memberResponse]()},
 		},
 	},
+	"GET /api/rooms/:id/messages": {
+		Query: []string{"after", "around", "before", "limit"},
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[messagePageResponse]()},
+		},
+	},
 	"GET /api/rooms/:id/pins": {
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[[]pinnedResponse]()},

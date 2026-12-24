@@ -271,6 +271,7 @@ func (s *Server) routes() {
 	rooms.POST("/:id/remote/messages", s.handleSendToRemoteRoom, s.requirePosting())
 	rooms.GET("/:id/members", s.handleRoomMembers, requireChannelPermission(authz.PermChannelRead))
 	rooms.GET("/:id/timeline", s.handleRoomTimeline, requireChannelPermission(authz.PermChannelRead))
+	rooms.GET("/:id/messages", s.handleRoomMessages, requireChannelPermission(authz.PermChannelRead))
 	rooms.POST("/:id/messages", s.handleSendMessage, s.requirePosting())
 	rooms.PATCH("/:id/messages/:eventId", s.handleEditMessage, s.requirePosting())
 	// When a message expires. Its sender's to set, or a moderator's, and only

@@ -215,6 +215,7 @@ var documentation = map[string]entry{
 	"PUT /api/rooms/:id/threads/:eventId/follow":            {Summary: "Follow a thread", Authentication: "session or token"},
 	"DELETE /api/rooms/:id/threads/:eventId/follow":         {Summary: "Stop following a thread", Authentication: "session or token"},
 	"GET /api/rooms/:id/timeline":                           {Summary: "Room timeline", Authentication: "session or token"},
+	"GET /api/rooms/:id/messages":                           {Summary: "Room messages, a page at a time", Authentication: "session or token"},
 	"GET /api/rooms/:id/typing":                             {Summary: "List typing", Authentication: "session or token"},
 	"POST /api/rooms/:id/typing":                            {Summary: "Start typing", Authentication: "session or token"},
 	"GET /api/search":                                       {Summary: "Search", Authentication: "session or token"},

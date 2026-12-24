@@ -97,6 +97,52 @@ func (q *Queries) ListReactionsForEvents(ctx context.Context, eventIds []string)
 	return items, nil
 }
 
+const listRoomReactionsForEvents = `-- name: ListRoomReactionsForEvents :many
+SELECT event_id, emoji, user_id, user_address
+FROM reactions
+WHERE room_id = $1 AND event_id = ANY($2::text[])
+ORDER BY created_at
+`
+
+type ListRoomReactionsForEventsParams struct {
+	RoomID   uuid.UUID
+	EventIds []string
+}
+
+type ListRoomReactionsForEventsRow struct {
+	EventID     string
+	Emoji       string
+	UserID      uuid.UUID
+	UserAddress string
+}
+
+// Reactions on a set of messages, only those in the room asked about, so naming
+// another room's message gets nothing back.
+func (q *Queries) ListRoomReactionsForEvents(ctx context.Context, arg ListRoomReactionsForEventsParams) ([]ListRoomReactionsForEventsRow, error) {
+	rows, err := q.db.Query(ctx, listRoomReactionsForEvents, arg.RoomID, arg.EventIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRoomReactionsForEventsRow{}
+	for rows.Next() {
+		var i ListRoomReactionsForEventsRow
+		if err := rows.Scan(
+			&i.EventID,
+			&i.Emoji,
+			&i.UserID,
+			&i.UserAddress,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const removeReaction = `-- name: RemoveReaction :exec
 DELETE FROM reactions
 WHERE event_id = $1 AND user_id = $2 AND emoji = $3

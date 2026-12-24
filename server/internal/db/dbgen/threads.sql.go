@@ -180,6 +180,59 @@ func (q *Queries) GetThreadRead(ctx context.Context, arg GetThreadReadParams) (T
 	return i, err
 }
 
+const listChangesToMessages = `-- name: ListChangesToMessages :many
+SELECT id, room_id, sequence, sender_id, sender_address, room_address, origin_server, type, content, created_at, signature, key_id, redacted_at, redacted_by, nonce, thread_root_id, content_hash FROM events
+WHERE room_id = $1
+  AND type IN ('message.edited', 'message.updated', 'message.deleted')
+  AND COALESCE(content->>'replaces', content->>'updates', content->>'redacts') = ANY($2::text[])
+ORDER BY sequence
+`
+
+type ListChangesToMessagesParams struct {
+	RoomID     uuid.UUID
+	MessageIds []string
+}
+
+// The edits, updates and deletions that apply to a set of messages, in the
+// order they happened. Matches the expression of events_refers_to_idx.
+func (q *Queries) ListChangesToMessages(ctx context.Context, arg ListChangesToMessagesParams) ([]Event, error) {
+	rows, err := q.db.Query(ctx, listChangesToMessages, arg.RoomID, arg.MessageIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Event{}
+	for rows.Next() {
+		var i Event
+		if err := rows.Scan(
+			&i.ID,
+			&i.RoomID,
+			&i.Sequence,
+			&i.SenderID,
+			&i.SenderAddress,
+			&i.RoomAddress,
+			&i.OriginServer,
+			&i.Type,
+			&i.Content,
+			&i.CreatedAt,
+			&i.Signature,
+			&i.KeyID,
+			&i.RedactedAt,
+			&i.RedactedBy,
+			&i.Nonce,
+			&i.ThreadRootID,
+			&i.ContentHash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDirectRoomsForUser = `-- name: ListDirectRoomsForUser :many
 SELECT rooms.id, rooms.slug, rooms.slug_folded, rooms.name, rooms.topic, rooms.kind, rooms.visibility, rooms.home_server, rooms.created_by, rooms.created_at, rooms.updated_at, rooms.archived_at, rooms.archived_by, rooms.message_ttl_seconds, rooms.participant_key, rooms.federated
 FROM rooms
@@ -214,6 +267,117 @@ func (q *Queries) ListDirectRoomsForUser(ctx context.Context, userID uuid.UUID) 
 			&i.MessageTtlSeconds,
 			&i.ParticipantKey,
 			&i.Federated,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRoomMessagesAfter = `-- name: ListRoomMessagesAfter :many
+SELECT id, room_id, sequence, sender_id, sender_address, room_address, origin_server, type, content, created_at, signature, key_id, redacted_at, redacted_by, nonce, thread_root_id, content_hash FROM events
+WHERE room_id = $1 AND thread_root_id IS NULL
+  AND type NOT IN ('message.edited', 'message.updated', 'message.deleted')
+  AND sequence > $2
+ORDER BY sequence
+LIMIT $3
+`
+
+type ListRoomMessagesAfterParams struct {
+	RoomID  uuid.UUID
+	After   int64
+	MaxRows int32
+}
+
+// The channel's messages after a position, oldest first, for reading forward.
+func (q *Queries) ListRoomMessagesAfter(ctx context.Context, arg ListRoomMessagesAfterParams) ([]Event, error) {
+	rows, err := q.db.Query(ctx, listRoomMessagesAfter, arg.RoomID, arg.After, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Event{}
+	for rows.Next() {
+		var i Event
+		if err := rows.Scan(
+			&i.ID,
+			&i.RoomID,
+			&i.Sequence,
+			&i.SenderID,
+			&i.SenderAddress,
+			&i.RoomAddress,
+			&i.OriginServer,
+			&i.Type,
+			&i.Content,
+			&i.CreatedAt,
+			&i.Signature,
+			&i.KeyID,
+			&i.RedactedAt,
+			&i.RedactedBy,
+			&i.Nonce,
+			&i.ThreadRootID,
+			&i.ContentHash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRoomMessagesUpTo = `-- name: ListRoomMessagesUpTo :many
+SELECT id, room_id, sequence, sender_id, sender_address, room_address, origin_server, type, content, created_at, signature, key_id, redacted_at, redacted_by, nonce, thread_root_id, content_hash FROM events
+WHERE room_id = $1 AND thread_root_id IS NULL
+  AND type NOT IN ('message.edited', 'message.updated', 'message.deleted')
+  AND sequence <= $2
+ORDER BY sequence DESC
+LIMIT $3
+`
+
+type ListRoomMessagesUpToParams struct {
+	RoomID  uuid.UUID
+	UpTo    int64
+	MaxRows int32
+}
+
+// The channel's messages at or before a position, newest first, for reading
+// back from it. Edits, updates and deletions are not messages: they are
+// fetched alongside, by what they refer to, so a page is not spent on them.
+// Replies stay in their thread.
+func (q *Queries) ListRoomMessagesUpTo(ctx context.Context, arg ListRoomMessagesUpToParams) ([]Event, error) {
+	rows, err := q.db.Query(ctx, listRoomMessagesUpTo, arg.RoomID, arg.UpTo, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Event{}
+	for rows.Next() {
+		var i Event
+		if err := rows.Scan(
+			&i.ID,
+			&i.RoomID,
+			&i.Sequence,
+			&i.SenderID,
+			&i.SenderAddress,
+			&i.RoomAddress,
+			&i.OriginServer,
+			&i.Type,
+			&i.Content,
+			&i.CreatedAt,
+			&i.Signature,
+			&i.KeyID,
+			&i.RedactedAt,
+			&i.RedactedBy,
+			&i.Nonce,
+			&i.ThreadRootID,
+			&i.ContentHash,
 		); err != nil {
 			return nil, err
 		}
