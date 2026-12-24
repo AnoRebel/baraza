@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useElementSize } from "@vueuse/core";
 import { nameOf } from "#layers/ui/app/lib/names";
 import type { RoomMember } from "@baraza/types";
 import { isApiError } from "@baraza/types";
@@ -99,6 +100,9 @@ function fitComposer() {
   element.style.height = "auto";
   element.style.height = `${Math.min(element.scrollHeight, 160)}px`;
 }
+// Again once it has a width: it is made before the page it is on is laid out,
+// when text takes up no room. And whenever that changes, as the text wraps.
+watch(useElementSize(composer).width, fitComposer);
 
 // Photographs are reduced before they leave the device, unless the sender
 // asks for the original: on metered data the original costs them money for

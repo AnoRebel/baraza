@@ -117,3 +117,37 @@ test("an edit and a deletion reach the other client too", async ({ browser }, te
     await second.close();
   }
 });
+
+/*
+ * The box sizes itself to its text, and has to have been laid out to do it.
+ * Opened straight at a conversation, it is made before that.
+ */
+test("the message box is a full line high however the page is reached", async ({ page }) => {
+  const composer = await openChannel(page);
+  const address = page.url();
+
+  const lines = () =>
+    composer.evaluate((box) => {
+      const { lineHeight, paddingTop, paddingBottom } = getComputedStyle(box);
+      const room = box.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom);
+      return room / parseFloat(lineHeight);
+    });
+
+  for (let visit = 0; visit < 3; visit += 1) {
+    await page.goto(address);
+    await composer.waitFor();
+    await expect.poll(lines, { message: "on its own" }).toBeGreaterThanOrEqual(1);
+    await page
+      .locator("header")
+      .getByRole("button", { name: "Media and files", exact: true })
+      .click();
+    await expect(page.getByRole("complementary", { name: "Media and files" })).toBeVisible();
+    await expect.poll(lines, { message: "beside the files" }).toBeGreaterThanOrEqual(1);
+  }
+
+  // Narrower, the same text needs more lines, and is given them.
+  await composer.fill("a sentence that fits on one line of a wide window ".repeat(3));
+  const before = await lines();
+  await page.setViewportSize({ width: 800, height: 720 });
+  await expect.poll(lines).toBeGreaterThan(before);
+});
