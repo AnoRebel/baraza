@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 /*
@@ -31,6 +33,29 @@ func TestOpacityStaysReadable(t *testing.T) {
 		if got := test.given.Clamp(); got != test.want {
 			t.Errorf("%s: Opacity(%d).Clamp() = %d, want %d",
 				test.why, test.given, got, test.want)
+		}
+	}
+}
+
+/*
+A solid window is created solid on Linux.
+
+One created able to be translucent has no background behind its menu bar, so
+somebody who chose nothing would read File and Edit against their wallpaper.
+*/
+func TestASolidLinuxWindowIsCreatedSolid(t *testing.T) {
+	for _, test := range []struct {
+		goos    string
+		opacity Opacity
+		want    application.BackgroundType
+	}{
+		{"linux", Solid, application.BackgroundTypeSolid},
+		{"linux", 80, application.BackgroundTypeTranslucent},
+		{"darwin", Solid, application.BackgroundTypeTranslucent},
+		{"windows", Solid, application.BackgroundTypeTranslucent},
+	} {
+		if got := test.opacity.BackgroundType(test.goos); got != test.want {
+			t.Errorf("%s at %d%%: background type %v, want %v", test.goos, test.opacity, got, test.want)
 		}
 	}
 }

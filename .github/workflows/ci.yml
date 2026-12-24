@@ -381,7 +381,7 @@ jobs:
       - name: Install the webview's dependencies
         # What Wails links against on Linux. Named rather than pulled in by a
         # setup action so an upgrade is somebody's decision.
-        # GTK 4 and WebKitGTK 6, as Wails 3.1 builds by default and the release
+        # GTK 4 and WebKitGTK 6, as Wails 3 builds by default and the release
         # does; the GTK 3 build has its own job below.
         run: |
           sudo apt-get update

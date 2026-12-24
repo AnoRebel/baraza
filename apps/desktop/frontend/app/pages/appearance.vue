@@ -38,19 +38,6 @@ const startup = useStartup();
 const running = ref(100);
 const pending = computed(() => running.value !== opacity.value);
 
-/*
- * Whether this platform does anything with it.
- *
- * Linux does not today: Wails leaves its GTK4 transparency function empty, so
- * the window is never given a background to composite against. Saying so is
- * the only honest thing — a slider that quietly does nothing is a bug report
- * waiting to be written.
- */
-const ignoredHere = ref(false);
-onMounted(() => {
-  ignoredHere.value = navigator.userAgent.includes("Linux");
-});
-
 onMounted(async () => {
   await refresh();
   running.value = opacity.value;
@@ -101,10 +88,7 @@ onMounted(async () => {
         <span class="tabular w-12 shrink-0 text-right text-xs">{{ opacity }}%</span>
       </div>
 
-      <p v-if="ignoredHere" class="mt-2 text-xs text-warning">
-        {{ $t("desktop.appearance.ignoredOnLinux") }}
-      </p>
-      <p v-else-if="pending" class="mt-2 text-xs text-warning">
+      <p v-if="pending" class="mt-2 text-xs text-warning">
         {{ $t("desktop.appearance.reopenToSee", { percent: running }) }}
       </p>
       <p class="mt-2 text-xs text-muted-foreground">

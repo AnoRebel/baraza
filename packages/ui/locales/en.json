@@ -1916,7 +1916,6 @@
       "windowHint": "How much of what is behind Baraza shows through. Only the empty space becomes see-through — messages and menus stay on something solid.",
       "opacity": "Window opacity",
       "perCentSolid": "{value} per cent solid",
-      "ignoredOnLinux": "Your desktop ignores this at the moment. The toolkit Baraza is built on has not implemented window transparency on Linux yet, so the window stays solid whatever this says. The setting is kept because it will work as soon as that lands.",
       "reopenToSee": "Reopen Baraza to see this. A window's transparency is fixed when it opens, so this one stays at {percent}% until then.",
       "sliderStops": "The slider stops at half, because below that text on any background becomes a struggle.",
       "starting": "Starting",

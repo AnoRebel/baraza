@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 /*
@@ -17,25 +18,12 @@ some find that unreadable. Neither is wrong, so it is a setting — off by
 default, because a chat window somebody cannot read is worse than a plain one
 they can.
 
-# It does nothing on Linux today
+# On Linux
 
-Wails' setTransparent() is an empty function on its GTK4 path
-(pkg/application/linux_cgo.go, "GTK4: Transparency via CSS - different from
-GTK3"), so the window is never given a transparent background to composite
-against. A minimal Wails application asking for alpha 128 is solid too, which
-is how this was told apart from a fault here.
-
-What is missing upstream is two things that have to happen together: a GTK4
-style provider setting the window's own background to rgba(0,0,0,0), and
-WebKitGTK's background set transparent on a window that actually has an alpha
-channel — the WebKitGTK documentation is explicit that its background colour
-is ignored unless the parent window is set up for it, and that a page
-specifying its own background wins regardless.
-
-The setting is kept rather than removed: it is correct, it works wherever the
-platform honours it, and the alternative is deleting code that will be right
-again the moment Wails fills that function in. What the interface must not do
-is pretend — it says the platform ignores this.
+A window on Linux is either able to be translucent or it is not, decided when it
+is created, and one that is able loses the background GTK paints behind its menu
+bar. So a solid window is created solid — see BackgroundType — and the menu bar
+is given the theme's own colours either way.
 */
 
 // EventSetTranslucency is the interface asking for a different opacity.
@@ -70,12 +58,8 @@ func (o Opacity) Clamp() Opacity {
 }
 
 /*
-SavedOpacity reads what was chosen, for use before the window exists.
-
-WebKitGTK latches its clear colour at the first composite and does not refresh
-it from a later call, so the alpha a window is created with is the alpha it
-keeps. That makes this a launch-time value rather than a live one — and the
-reason the setting appeared to do nothing when it was applied afterwards.
+SavedOpacity reads what was chosen, for use before the window exists: whether
+the window can be translucent at all is settled when it is created.
 */
 func SavedOpacity(path string) Opacity {
 	opacity, _ := readOpacity(path)
@@ -103,15 +87,25 @@ type Translucency struct {
 NewTranslucency tracks the choice for a window already created with it.
 
 The window is built with the saved alpha by whoever calls this — see
-SavedOpacity — because the alpha cannot be changed afterwards. What this adds
-is remembering a new choice for next time, and applying what can be applied
-now.
+SavedOpacity. What this adds is remembering a new choice for next time, and
+applying what can be applied now.
+
+It is applied again once the page has loaded, because WebKitGTK replaces the
+colour a window was created with by its own opaque one while loading: without
+this a dark page is tinted over grey rather than over the desktop. Solid first,
+because it ignores being given the colour it was last given, replaced or not.
 */
 func NewTranslucency(window application.Window, path string, red, green, blue uint8) *Translucency {
-	return &Translucency{
+	t := &Translucency{
 		window: window, path: path, opacity: SavedOpacity(path),
 		red: red, green: green, blue: blue,
 	}
+	window.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
+		t.paint(Solid)
+		t.apply()
+		application.InvokeSync(styleWindow)
+	})
+	return t
 }
 
 // Opacity reports how solid the window currently is.
@@ -124,10 +118,9 @@ func (t *Translucency) Opacity() int {
 /*
 SetOpacity records a new choice.
 
-Applied to the window too, which helps on platforms that honour it — but the
-value that matters is the one saved, because WebKitGTK on Linux keeps whatever
-alpha the window was created with. So the interface says this takes effect when
-Baraza is reopened rather than pretending otherwise.
+Applied to the window too, but the value that matters is the one saved: a window
+created solid stays solid, and the page keeps the tint it opened with. So the
+interface says this takes effect when Baraza is reopened.
 */
 func (t *Translucency) SetOpacity(percent int) {
 	t.mu.Lock()
@@ -148,14 +141,33 @@ func (o Opacity) Alpha() uint8 {
 	return uint8(int(o.Clamp()) * 255 / 100)
 }
 
+/*
+BackgroundType is the kind of window to create for this opacity.
+
+On Linux a solid window has to be created solid, or its menu bar shows the
+desktop through it. Elsewhere the menu bar is not the window's to draw, and the
+window is always able to be translucent.
+*/
+func (o Opacity) BackgroundType(goos string) application.BackgroundType {
+	if goos == "linux" && o.Clamp() == Solid {
+		return application.BackgroundTypeSolid
+	}
+	return application.BackgroundTypeTranslucent
+}
+
 // apply paints the window at the current opacity.
 func (t *Translucency) apply() {
 	t.mu.RLock()
-	opacity, red, green, blue := t.opacity, t.red, t.green, t.blue
+	opacity := t.opacity
 	t.mu.RUnlock()
 
+	t.paint(opacity)
+}
+
+// paint gives the window the theme's ground at an opacity.
+func (t *Translucency) paint(opacity Opacity) {
 	t.window.SetBackgroundColour(application.RGBA{
-		Red: red, Green: green, Blue: blue,
+		Red: t.red, Green: t.green, Blue: t.blue,
 		Alpha: opacity.Alpha(),
 	})
 }

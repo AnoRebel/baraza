@@ -137,14 +137,17 @@ func TestTheFrontendKnowsEveryTrayEvent(t *testing.T) {
 /*
 On Linux the tray is named, always, including with nothing waiting.
 
-The label there is the StatusNotifierItem's Title, and what panels show on
-hover, because Wails leaves the tooltip unimplemented on Linux. An empty label
-hovered as nothing, and one never set before Run hovered as "Wails" — which is
-what shipped.
+The label there is the StatusNotifierItem's Title and the heading panels show on
+hover. An empty label hovered as nothing, and one never set before Run hovered
+as "Wails" — which is what shipped. The tooltip is a second line beneath it, so
+repeating the name there showed it twice.
 */
 func TestTheLinuxTrayAlwaysCarriesItsName(t *testing.T) {
 	for _, count := range []int{0, 1, 7, 250} {
-		label, _ := trayText("linux", count)
+		label, tooltip := trayText("linux", count)
+		if tooltip != "" {
+			t.Errorf("with %d waiting the Linux tooltip repeats the label: %q", count, tooltip)
+		}
 		if !strings.HasPrefix(label, TrayName) {
 			t.Errorf("with %d waiting the Linux label is %q, which does not name the application", count, label)
 		}
@@ -167,9 +170,9 @@ func TestTheMacTrayLabelIsTheCountAlone(t *testing.T) {
 	}
 }
 
-// Every platform's tooltip names the application, whatever the count.
+// Where the tooltip is all the hover text there is, it names the application.
 func TestEveryTooltipNamesTheApplication(t *testing.T) {
-	for _, goos := range []string{"linux", "darwin", "windows"} {
+	for _, goos := range []string{"darwin", "windows"} {
 		for _, count := range []int{0, 2} {
 			if _, tooltip := trayText(goos, count); !strings.HasPrefix(tooltip, TrayName) {
 				t.Errorf("%s with %d waiting: tooltip %q does not name the application", goos, count, tooltip)

@@ -1916,7 +1916,6 @@
       "windowHint": "Kiasi cha kilicho nyuma ya Baraza kinachoonekana. Nafasi tupu pekee ndiyo huonyesha kupitia — ujumbe na menyu hubaki juu ya kitu kisichopenyeza.",
       "opacity": "Ukolezi wa dirisha",
       "perCentSolid": "asilimia {value} isiyopenyeza",
-      "ignoredOnLinux": "Kompyuta yako hupuuza hili kwa sasa. Zana ambazo Baraza limejengwa juu yake bado hazijaweka uangavu wa dirisha kwenye Linux, kwa hiyo dirisha hubaki bila kupenyeza bila kujali hili linasema nini. Mpangilio unahifadhiwa kwa sababu utafanya kazi mara tu hilo litakapowezekana.",
       "reopenToSee": "Fungua Baraza upya ili uone hili. Uangavu wa dirisha huwekwa linapofunguliwa, kwa hiyo hili litabaki {percent}% hadi wakati huo.",
       "sliderStops": "Kitelezi kinaishia nusu, kwa sababu chini ya hapo maandishi juu ya mandharinyuma yoyote huwa magumu kusoma.",
       "starting": "Kuanza",

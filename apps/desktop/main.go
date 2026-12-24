@@ -14,6 +14,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/AnoRebel/baraza/apps/desktop/internal/api"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/notify"
@@ -304,19 +305,11 @@ func main() {
 		*/
 		BackgroundColour: application.RGBA{
 			Red: 20, Green: 22, Blue: 28,
-			// The alpha somebody chose, applied at creation because it cannot
-			// be applied afterwards.
+			// The alpha somebody chose.
 			Alpha: opacity.Alpha(),
 		},
-		/*
-			Able to be translucent, whether or not it currently is.
-
-			The type is fixed when the window is created, so a window made
-			solid could only become translucent after a restart — and a
-			preference that needs a restart is one people set once and never
-			revisit. What the setting changes is the alpha of the colour above.
-		*/
-		BackgroundType: application.BackgroundTypeTranslucent,
+		// Whether it can be translucent is fixed when the window is created.
+		BackgroundType: opacity.BackgroundType(runtime.GOOS),
 		// Created hidden where that was chosen, rather than shown and then
 		// hidden, which flashes.
 		Hidden: openHidden,

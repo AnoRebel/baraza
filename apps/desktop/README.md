@@ -160,9 +160,9 @@ becomes the StatusNotifierItem's `Id`, `Title` and `ToolTip` together, and
 Wails fills an empty one with the literal `Wails` — which is what panels showed
 on hover until it was set. The `Id` cannot change afterwards.
 
-On Linux the label is also the only hover text: Wails leaves `SetTooltip`
-unimplemented there. So it always carries the name, `Baraza`, with the unread count
-beside it, and is never emptied. macOS draws the label beside the icon, so it
+On Linux the label is also the heading of the hover text, with the tooltip as a
+line beneath it. So the label always carries the name, `Baraza`, with the unread
+count beside it, and the tooltip is left empty rather than repeating it. macOS draws the label beside the icon, so it
 gets the bare count; Windows has no label and uses the tooltip.
 `shell.trayText` holds the rule for all three.
 
@@ -236,25 +236,25 @@ so settings arriving from the webview cannot claim a check that never was.
 
 ## Translucency
 
-The window can show a little of what is behind it — where the platform allows
-it. **Linux does not, today**, and the setting says so rather than appearing
-broken.
+The window can show a little of what is behind it. The choice takes effect when
+Baraza is reopened, because whether a window can be translucent is settled when
+it is created. Linux needs four things for it, all in
+`internal/shell/appearance.go` and `windowstyle_linux.go`:
 
-Wails' `setTransparent()` is an empty function on its GTK4 path
-(`pkg/application/linux_cgo.go`, commented "GTK4: Transparency via CSS -
-different from GTK3"), so the window is never given a transparent background to
-composite against. A minimal Wails application asking for alpha 128 is solid
-too, which is how this was told apart from a fault here.
+- a solid window is created solid, since one able to be translucent loses the
+  background GTK paints behind its menu bar
+- the menu bar is given the theme's own colours, so a translucent window's is
+  still readable
+- the window is kept clear above a person's own `gtk.css`, which would
+  otherwise paint it solid
+- the alpha is applied again once the page has loaded, because WebKitGTK
+  replaces it with an opaque colour of its own while loading a dark page
 
-Everything on this side is in place for when that lands. The alpha is applied
-when the window is created rather than afterwards, because WebKitGTK latches
-its clear colour at the first composite and ignores later calls — which is why
-the setting says it takes effect on reopening. The page paints the theme colour
-_at_ that alpha rather than painting nothing: the shared stylesheet draws the
-body with `var(--app-ground, var(--background))` and this client sets
-`--app-ground` to a `color-mix` of the theme colour. Painting nothing was the
-first attempt and it broke light mode, showing dark text on whatever WebKitGTK
-clears to.
+The page paints the theme colour _at_ that alpha rather than painting nothing:
+the shared stylesheet draws the body with `var(--app-ground, var(--background))`
+and this client sets `--app-ground` to a `color-mix` of the theme colour.
+Painting nothing was the first attempt and it broke light mode, showing dark
+text on whatever WebKitGTK clears to.
 
 Only the body is tinted. Cards, dialogs and the sidebar keep their own opaque
 surfaces, so text always sits on something solid.
