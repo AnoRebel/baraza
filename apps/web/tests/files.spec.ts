@@ -353,7 +353,8 @@ test("a file whose message went without a word does not open", async ({ page }) 
   for (const [name, colour] of [
     ["opened.png", [90, 90, 10]],
     ["answered.png", [10, 90, 90]],
-    ["sought.png", [90, 10, 90]],
+    ["saved.png", [90, 10, 90]],
+    ["sought.png", [40, 40, 40]],
   ] as const) {
     shared[name] = (await share(room, name, [[name, png([...colour])]])).id;
   }
@@ -371,6 +372,18 @@ test("a file whose message went without a word does not open", async ({ page }) 
   await choose(page, "answered.png", "Reply");
   await expect(file(page, "answered.png")).toHaveCount(0);
   await expect(page.getByRole("complementary", { name: "Thread" })).toHaveCount(0);
+
+  let saved = false;
+  page.on("download", () => (saved = true));
+  await choose(page, "saved.png", "Download");
+  await expect(file(page, "saved.png")).toHaveCount(0);
+  expect(saved).toBe(false);
+
+  // Said afresh, not left over from the last.
+  await expect(gone(page)).toHaveCount(0, { timeout: 15_000 });
+  await choose(page, "sought.png", "Go to message");
+  await expect(gone(page)).toBeVisible();
+  await expect(file(page, "sought.png")).toHaveCount(0);
 });
 
 test("a file marked sensitive stays covered until somebody asks", async ({ page }) => {

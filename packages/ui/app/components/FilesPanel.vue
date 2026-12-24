@@ -19,7 +19,8 @@ import { isTyping } from "#layers/ui/app/lib/shortcuts";
  * What is listed is the server's to say. The conversation passes on what it
  * hears: a message with files has the newest page read again, and a deleted
  * one takes its files with it. A message whose time runs out says nothing, so
- * whether a file's message is still there is asked before the file is shown.
+ * whether a file's message is still there is asked before anything is done
+ * with the file.
  */
 const props = defineProps<{ roomId: string }>();
 
@@ -120,15 +121,19 @@ function check(attachment: Attachment) {
   return stillThere(shown.value);
 }
 
-function go(file: SharedFile) {
+async function go(file: SharedFile) {
   closeViewer();
-  emit("go", file.eventId);
+  if (await stillThere(file)) emit("go", file.eventId);
 }
 
 async function reply(file: SharedFile) {
   closeViewer();
   // A thread that cannot be opened is no place to be left with a reply.
   if (await stillThere(file)) emit("reply", file.threadRoot ?? file.eventId);
+}
+
+async function save(file: SharedFile) {
+  if (await stillThere(file)) void download(file.url, file.filename);
 }
 
 /** Something that has just happened in the conversation. */
@@ -203,7 +208,7 @@ useShortcutAction("escape", (event) => {
               @open="open(file)"
               @go="go(file)"
               @reply="reply(file)"
-              @download="download(file.url, file.filename)"
+              @download="save(file)"
             />
           </li>
         </ul>
@@ -249,7 +254,7 @@ useShortcutAction("escape", (event) => {
           class="text-white/80 hover:not-disabled:bg-white/10 hover:not-disabled:text-white"
           @go="go(attachment as SharedFile)"
           @reply="reply(attachment as SharedFile)"
-          @download="download(attachment.url, attachment.filename)"
+          @download="save(attachment as SharedFile)"
         />
       </template>
     </AttachmentViewer>
