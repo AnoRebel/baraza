@@ -167,7 +167,7 @@ type Translucency struct {
 
 	mu     sync.RWMutex
 	chosen Look
-	// Whether this desktop can blur, known once the window is up.
+	// Whether this desktop can blur, known once the application has started.
 	canBlur bool
 }
 
@@ -179,25 +179,29 @@ WebKitGTK replaces it with its own opaque one while loading: without this a dark
 page is tinted over grey rather than over the desktop. Solid first, because it
 ignores being given the colour it was last given, replaced or not.
 */
-func NewTranslucency(window application.Window, path string, opened Look, ground application.RGBA) *Translucency {
+func NewTranslucency(app *application.App, window application.Window, path string, opened Look, ground application.RGBA) *Translucency {
 	t := &Translucency{path: path, opened: opened, chosen: opened, canBlur: runtime.GOOS != "linux"}
 	if runtime.GOOS != "linux" {
 		return t
 	}
 
-	window.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
-		if opened.Opacity < Solid {
-			for _, alpha := range []uint8{255, 0} {
-				ground.Alpha = alpha
-				window.SetBackgroundColour(ground)
-			}
-		}
-
+	// Before the first frame: a window a themed desktop has painted solid once
+	// tells the compositor so, and one on a hidden workspace never corrects it.
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		canBlur := application.InvokeSyncWithResult(func() bool { return styleWindow(opened.Blur) })
 		t.mu.Lock()
 		t.canBlur = canBlur
 		t.mu.Unlock()
 	})
+
+	if opened.Opacity < Solid {
+		window.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
+			for _, alpha := range []uint8{255, 0} {
+				ground.Alpha = alpha
+				window.SetBackgroundColour(ground)
+			}
+		})
+	}
 	return t
 }
 

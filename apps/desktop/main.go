@@ -390,7 +390,7 @@ func main() {
 		before any JavaScript runs, and one that flashed solid before turning
 		translucent would be worse than one that never moved.
 	*/
-	translucency := shell.NewTranslucency(window, windowSettings, look, windowOptions.BackgroundColour)
+	translucency := shell.NewTranslucency(app, window, windowSettings, look, windowOptions.BackgroundColour)
 	/*
 		Registered after the window exists, because it acts on one. The
 		services above are declared with the application; this one cannot be.
