@@ -474,32 +474,32 @@
     "quotaUsed": "Faili zako zinatumia {used} kati ya {quota}"
   },
   "files": {
-    "title": "Picha, video na faili",
-    "close": "Funga picha, video na faili",
+    "title": "Picha, video na mafaili",
+    "close": "Funga picha, video na mafaili",
     "about": "Kuhusu orodha hii",
-    "notListed": "Faili za ujumbe unaotoweka baada ya kusomwa hazionyeshwi hapa.",
+    "notListed": "Mafaili ya ujumbe unaotoweka baada ya kusomwa hayaonyeshwi hapa.",
     "typeLabel": "Aina ya faili",
     "type": {
-      "all": "Zote",
+      "all": "Yote",
       "photos": "Picha",
       "videos": "Video",
       "audio": "Sauti",
-      "documents": "Hati",
-      "other": "Nyingine"
+      "documents": "Nyaraka",
+      "other": "Mengine"
     },
     "empty": {
       "all": "Bado hakuna kilichotumwa hapa",
       "photos": "Bado hakuna picha hapa",
       "videos": "Bado hakuna video hapa",
       "audio": "Bado hakuna sauti hapa",
-      "documents": "Bado hakuna hati hapa",
-      "other": "Bado hakuna faili nyingine hapa"
+      "documents": "Bado hakuna nyaraka hapa",
+      "other": "Bado hakuna mafaili mengine hapa"
     },
-    "shown": "{type}: {count} zinaonyeshwa",
+    "shown": "{type}: {count}",
     "optionsForSensitive": "Chaguo za faili yenye alama ya uangalifu",
     "goToMessage": "Nenda kwenye ujumbe",
     "notMember": "Haupo tena kwenye mazungumzo haya",
-    "couldNotLoad": "Tumeshindwa kupakia faili hizi. Angalia muunganisho wako kisha ujaribu tena.",
+    "couldNotLoad": "Tumeshindwa kupakia mafaili haya. Angalia muunganisho wako kisha ujaribu tena.",
     "couldNotCheck": "Tumeshindwa kuangalia faili hii. Jaribu tena baadaye kidogo."
   },
   "notification": {
