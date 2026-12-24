@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"testing"
+	"time"
 )
 
 const smallestPiece = 256 << 10
@@ -244,6 +245,89 @@ func TestTheSweepReleasesWhatWasLeftBehind(t *testing.T) {
 	var pieces int
 	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM file_uploads`).Scan(&pieces); err != nil || pieces != 0 {
 		t.Errorf("%d uploads remain after the sweep (%v)", pieces, fmt.Sprint(err))
+	}
+}
+
+/*
+A file waiting on a scheduled message is not one nobody sent.
+
+The sweep used to remove it once it was a day old, and the message then failed
+when its time came. It is kept until the message goes, and no longer: a message
+that was cancelled or could not be sent cannot be sent again.
+*/
+func TestTheSweepKeepsWhatAScheduledMessageCarries(t *testing.T) {
+	handler := newTestAPI(t)
+	admin := completeSetup(t, handler)
+	room := makeRoom(t, handler, admin, "files", "public")
+	other := registerAndSignIn(t, handler, "amina")
+	mustCall(t, handler, http.MethodPost, "/api/rooms/"+room+"/join", nil, other, http.StatusOK)
+	pool := scheduledDatabase(t)
+	ctx := context.Background()
+
+	scheduleFile := func(token, file string) string {
+		t.Helper()
+		scheduled := decode(t, mustCall(t, handler, http.MethodPost, "/api/rooms/"+room+"/scheduled",
+			map[string]any{"body": "for later", "attachments": []string{file},
+				"sendAt": time.Now().Add(72 * time.Hour).Format(time.RFC3339)}, token, http.StatusCreated))
+		id, _ := scheduled["id"].(string)
+		return id
+	}
+	change := func(statement, id string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, statement, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	waiting := uploadedID(t, handler, admin, room, "waiting.png")
+	message := scheduleFile(admin, waiting)
+	beingSent := uploadedID(t, handler, admin, room, "being-sent.png")
+	change(`UPDATE scheduled_messages SET send_at = now(), claimed_until = now() + interval '5 minutes' WHERE id = $1`,
+		scheduleFile(admin, beingSent))
+	cancelled := uploadedID(t, handler, admin, room, "cancelled.png")
+	mustCall(t, handler, http.MethodDelete, "/api/me/scheduled/"+scheduleFile(admin, cancelled), nil, admin, http.StatusNoContent)
+	failed := uploadedID(t, handler, admin, room, "failed.png")
+	change(`UPDATE scheduled_messages SET failed_reason = 'you are banned from this channel' WHERE id = $1`,
+		scheduleFile(admin, failed))
+	// Named by somebody whose file it is not, so their message cannot carry it.
+	notTheirs := uploadedID(t, handler, admin, room, "not-theirs.png")
+	scheduleFile(other, notTheirs)
+	unscheduled := uploadedID(t, handler, admin, room, "unscheduled.png")
+
+	if _, err := pool.Exec(ctx, `UPDATE attachments SET created_at = now() - interval '2 days'`); err != nil {
+		t.Fatal(err)
+	}
+	serverOf(handler).SweepFiles(ctx)
+
+	for name, file := range map[string]struct {
+		id   string
+		want int
+	}{
+		"waiting to be sent":       {waiting, http.StatusOK},
+		"being sent":               {beingSent, http.StatusOK},
+		"on a cancelled message":   {cancelled, http.StatusNotFound},
+		"on a message that failed": {failed, http.StatusNotFound},
+		"on somebody else's":       {notTheirs, http.StatusNotFound},
+		"on no message":            {unscheduled, http.StatusNotFound},
+	} {
+		if got := call(t, handler, http.MethodGet, "/api/attachments/"+file.id, nil, admin).Code; got != file.want {
+			t.Errorf("after the sweep a file %s answers %d, want %d", name, got, file.want)
+		}
+	}
+
+	change(`UPDATE scheduled_messages SET send_at = now() - interval '1 second' WHERE id = $1`, message)
+	if sent := serverOf(handler).DeliverScheduled(ctx); sent != 1 {
+		t.Errorf("the pass sent %d messages, want the one that is due", sent)
+	}
+	serverOf(handler).WaitForBackground()
+	var carried int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM attachments a JOIN scheduled_messages s ON s.sent_event_id = a.event_id
+		WHERE s.id = $1 AND a.id = $2`, message, waiting).Scan(&carried); err != nil {
+		t.Fatal(err)
+	}
+	if carried != 1 {
+		t.Error("the scheduled message went out without its file")
 	}
 }
 

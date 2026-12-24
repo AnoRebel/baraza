@@ -560,6 +560,15 @@ SELECT id, storage_key, uploader_id, uploader_address, room_id, event_id, filena
 WHERE attachments.event_id IS NULL AND attachments.created_at < $1
   -- An event's cover is held by the event rather than by a message.
   AND NOT EXISTS (SELECT 1 FROM calendar_events covers WHERE covers.cover_attachment_id = attachments.id)
+  -- And a file on its uploader's scheduled message is waiting to be sent,
+  -- however long that is. A message being sent has neither gone nor failed yet,
+  -- so it counts; one that failed cannot be sent again, so it does not.
+  AND NOT EXISTS (
+      SELECT 1 FROM scheduled_messages waiting
+      WHERE attachments.id = ANY(waiting.attachment_ids)
+        AND waiting.sender_id = attachments.uploader_id
+        AND waiting.sent_event_id IS NULL AND waiting.failed_reason = ''
+  )
 ORDER BY attachments.created_at
 LIMIT $2
 `

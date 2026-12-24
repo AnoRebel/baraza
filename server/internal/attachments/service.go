@@ -746,6 +746,8 @@ func (s *Service) reclaimIfUnreferenced(ctx context.Context, attachment *Attachm
 
 // ReclaimOrphans removes uploads that never became part of a message.
 //
+// One on a message scheduled for later is kept until that message has gone.
+//
 // An attachment is uploaded before the message that carries it, so one that is
 // never sent leaves a row and an object behind. Someone who picks a file and
 // then changes their mind is the ordinary case, not an attack, and this is the
