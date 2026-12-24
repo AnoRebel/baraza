@@ -183,8 +183,10 @@ func TestEachStateAFileCanBeIn(t *testing.T) {
 		s.exec(`INSERT INTO message_lifetimes (event_id, room_id, sender_id, kind, seconds, expires_at)
 			VALUES ($1, $2, $3, $4, $5, $6)`, eventID, s.room, s.asha, kind, seconds, expires)
 	}
-	// An event is identified by its own conversation.
-	cover := func(conversation, file uuid.UUID) {
+	cover := func(file uuid.UUID) {
+		// An event is identified by a conversation of its own.
+		conversation := uuid.New()
+		s.exec("INSERT INTO rooms (id, slug, name, visibility, kind, home_server) VALUES ($1, $2, $2, 'public', 'channel', 'here')", conversation, conversation.String())
 		s.exec(`INSERT INTO calendar_events (id, kind, title, starts_at, ends_at, time_zone, visibility, uid, cover_attachment_id)
 			VALUES ($1, 'meetup', 'Mkutano', now(), now(), 'UTC', 'public', $2, $3)`, conversation, conversation.String(), file)
 	}
@@ -212,10 +214,15 @@ func TestEachStateAFileCanBeIn(t *testing.T) {
 	loose("unsent", attachments.FileUnsent)
 	schedule(loose("scheduled", attachments.FileScheduled), nil, "")
 	schedule(loose("could not be sent", attachments.FileUnsent), nil, "you are banned from this channel")
-	cover(s.room, loose("cover", attachments.FileCover))
+	cover(loose("cover", attachments.FileCover))
 	both := s.file("sent and a cover", "both", s.room, s.asha, s.message(s.room, s.asha), 1)
 	want["sent and a cover"] = attachments.FileCover
-	cover(s.other, both)
+	cover(both)
+	// The timer decides, or a page would show what the message keeps back.
+	timed := s.message(s.room, s.asha)
+	cover(s.file("once seen and a cover", "timed", s.room, s.asha, timed, 1))
+	timer(timed, "once_seen", nil, nil)
+	want["once seen and a cover"] = attachments.FileDisappearing
 
 	for scope, ask := range map[string]attachments.Listing{
 		"a conversation": {RoomID: &s.room}, "a person": {UploaderID: &s.asha}, "everything": {},
@@ -325,7 +332,7 @@ func TestCopiesCountsTheUploadersOwn(t *testing.T) {
 
 func TestACursorThisServerDidNotGive(t *testing.T) {
 	s := newShelf(t)
-	encoded := func(text string) string { return base64.RawURLEncoding.EncodeToString([]byte(text)) }
+	encoded := func(text string) string { return base64.RawURLEncoding.EncodeToString([]byte("date " + text)) }
 	id := uuid.New().String()
 
 	for _, cursor := range []string{
@@ -335,6 +342,47 @@ func TestACursorThisServerDidNotGive(t *testing.T) {
 		if _, _, err := s.files.List(t.Context(), attachments.Listing{After: cursor}); !errors.Is(err, attachments.ErrBadCursor) {
 			t.Errorf("the cursor %q answered %v, want ErrBadCursor", cursor, err)
 		}
+	}
+}
+
+// Sizes and moments are both numbers, so a cursor taken from one order and used
+// in the other would otherwise be read as a place in it.
+func TestACursorBelongsToItsOrder(t *testing.T) {
+	s := newShelf(t)
+	for range 3 {
+		s.file("a", "k", s.room, s.asha, "", 5)
+	}
+
+	for _, bySize := range []bool{true, false} {
+		_, next, err := s.files.List(t.Context(), attachments.Listing{BySize: bySize, Limit: 1})
+		if err != nil || next == "" {
+			t.Fatalf("the first page gave next %q and %v", next, err)
+		}
+		if _, _, err := s.files.List(t.Context(), attachments.Listing{BySize: !bySize, After: next}); !errors.Is(err, attachments.ErrBadCursor) {
+			t.Errorf("a cursor with BySize %v used in the other order answered %v, want ErrBadCursor", bySize, err)
+		}
+		if files, _, err := s.files.List(t.Context(), attachments.Listing{BySize: bySize, After: next}); err != nil || len(files) != 2 {
+			t.Errorf("a cursor with BySize %v used in its own order gave %d files and %v, want the other two", bySize, len(files), err)
+		}
+	}
+}
+
+// A statement kept prepared is, after a few runs, planned once for every scope
+// and order, and that plan reads the whole table.
+func TestAListIsPlannedForWhatItAsks(t *testing.T) {
+	s := newShelf(t)
+	for range 8 {
+		s.list(attachments.Listing{RoomID: &s.room})
+	}
+
+	// One connection at a time is in use, so the pool hands back the same one.
+	var kept int
+	if err := s.pool.QueryRow(t.Context(),
+		"SELECT count(*) FROM pg_prepared_statements WHERE statement LIKE '%ListFiles%' AND statement NOT LIKE '%pg_prepared%'").Scan(&kept); err != nil {
+		t.Fatal(err)
+	}
+	if kept != 0 {
+		t.Error("the list's statement is kept prepared")
 	}
 }
 

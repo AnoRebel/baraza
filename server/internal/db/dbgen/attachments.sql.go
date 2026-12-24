@@ -365,11 +365,13 @@ The files in a conversation, of one uploader, or all of them, a page at a time.
 One query for all three, so what may be shown is decided in one place. Its
 conditions on parameters alone are settled when it is planned, which leaves a
 plain walk along the index for the scope and order asked for; ORDER BY too,
-where the order not asked for becomes a constant.
+where the order not asked for becomes a constant. That needs it planned with
+its parameters each time, which attachments.List sees to.
 
 state is the first of these that is true:
-  cover         an event's cover, wherever else it is, since the event needs it
-  disappearing  on a message whose timer starts when it is read
+  disappearing  on a message whose timer starts when it is read, before all
+                else, so nothing shows what the message keeps back
+  cover         an event's cover, whether or not it was also sent
   sent          on any other message
   scheduled     held by a message its uploader has still to send
   unsent        none of these
@@ -379,6 +381,9 @@ or expired, as ExpireMessagesByLifetime decides it but without waiting for the
 sweep, and not on a timer that starts when it is read, which listing the file
 would get round.
 
+Hiding blocked people hides the files in a thread one of them started too,
+whoever posted them: rooms.Thread does not open that thread for the reader.
+
 The type is decided in the order attachments.Kind decides it, from lists it
 supplies. Names and types are lowered as Go lowers them, whatever the
 database's own locale would do: ASCII, and the two other letters whose lower
@@ -387,11 +392,11 @@ case is ASCII.
 SELECT a.id, a.storage_key, a.uploader_id, a.uploader_address, a.room_id, a.event_id, a.filename, a.content_type, a.size_bytes, a.created_at, a.preview_key, a.preview_type, a.preview_width, a.preview_height, a.width, a.height, a.caption, a.animated, a.sensitive_by, a.sensitive_source, a.origin_server, a.fetched_at,
        e.thread_root_id,
        (CASE
-           WHEN EXISTS (SELECT 1 FROM calendar_events c WHERE c.cover_attachment_id = a.id) THEN 'cover'
            WHEN EXISTS (
                SELECT 1 FROM message_lifetimes l
                WHERE l.event_id = a.event_id AND l.kind IN ('once_seen', 'after_seeing')
            ) THEN 'disappearing'
+           WHEN EXISTS (SELECT 1 FROM calendar_events c WHERE c.cover_attachment_id = a.id) THEN 'cover'
            WHEN a.event_id IS NOT NULL THEN 'sent'
            WHEN EXISTS (
                SELECT 1 FROM scheduled_messages s
@@ -429,7 +434,11 @@ WHERE ($1::uuid IS NULL OR a.room_id = $1::uuid)
   ))
   AND NOT ($8::boolean AND EXISTS (
       SELECT 1 FROM user_blocks b
-      WHERE b.blocker_id = $9::uuid AND b.blocked_id = e.sender_id
+      WHERE b.blocker_id = $9::uuid
+        AND b.blocked_id IN (e.sender_id, (
+            SELECT root.sender_id FROM events root
+            WHERE root.id = e.thread_root_id AND root.type = 'message.sent'
+        ))
   ))
   AND ($10::text = '' OR $10::text = CASE
       WHEN lowered.content_type LIKE ANY($11::text[]) THEN 'other'

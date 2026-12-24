@@ -10,6 +10,9 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/jackc/pgx/v5"
+
+	"github.com/AnoRebel/baraza/server/internal/db"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
@@ -29,7 +32,7 @@ type Listing struct {
 	RoomID, UploaderID *uuid.UUID
 	ReaderID           uuid.UUID
 	// HideBlocked leaves out files on messages from people the reader has
-	// blocked.
+	// blocked, and those in threads such people started.
 	HideBlocked bool
 	// Panel leaves out files not on a readable message, and those on messages
 	// whose timer starts when read.
@@ -48,7 +51,8 @@ const (
 	// FileScheduled is held by a message its uploader has still to send.
 	FileScheduled = "scheduled"
 	// FileDisappearing is on a message whose timer starts when it is read, so
-	// neither its name nor its content may be shown outside that message.
+	// neither its name nor its content may be shown outside that message. It
+	// may also be an event's cover, which this says before.
 	FileDisappearing = "disappearing"
 	// FileCover is an event's cover, whether or not it was also sent.
 	FileCover = "cover"
@@ -102,7 +106,7 @@ func (s *Service) List(ctx context.Context, ask Listing) (files []Listed, next s
 		DocumentNames:   documents.namePatterns(),
 	}
 	if ask.After != "" {
-		value, id, err := parseCursor(ask.After)
+		value, id, err := parseCursor(ask.After, ask.BySize)
 		if err != nil {
 			return nil, "", err
 		}
@@ -118,7 +122,7 @@ func (s *Service) List(ctx context.Context, ask Listing) (files []Listed, next s
 		}
 	}
 
-	rows, err := s.queries.ListFiles(ctx, params)
+	rows, err := dbgen.New(plannedEachTime{s.pool}).ListFiles(ctx, params)
 	if err != nil {
 		return nil, "", fmt.Errorf("attachments: listing files: %w", err)
 	}
@@ -129,7 +133,7 @@ func (s *Service) List(ctx context.Context, ask Listing) (files []Listed, next s
 		if ask.BySize {
 			value = last.SizeBytes
 		}
-		next = formatCursor(value, last.ID)
+		next = formatCursor(value, last.ID, ask.BySize)
 	}
 
 	files = make([]Listed, 0, len(rows))
@@ -144,18 +148,46 @@ func (s *Service) List(ctx context.Context, ask Listing) (files []Listed, next s
 	return files, next, nil
 }
 
-// A cursor is where a page ended: what it was sorted by, in microseconds or
-// bytes, and the file's identifier, which orders files that share it.
-func formatCursor(value int64, id uuid.UUID) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(value, 10) + " " + id.String()))
+/*
+plannedEachTime runs queries without keeping them prepared.
+
+ListFiles answers for every scope, order and type, and finds the right index
+only when it is planned knowing which was asked for. Postgres gives a statement
+kept prepared one plan for all of them after a few runs, and that one reads
+every file there is.
+*/
+type plannedEachTime struct{ *db.Pool }
+
+func (p plannedEachTime) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	return p.Pool.Query(ctx, sql, append([]any{pgx.QueryExecModeCacheDescribe}, args...)...)
 }
 
-func parseCursor(cursor string) (int64, uuid.UUID, error) {
+// A cursor is where a page ended: the order it was in, what it was sorted by,
+// in microseconds or bytes, and the file's identifier, which orders files that
+// share it. The order is there because a moment read as a size, or a size as a
+// moment, is a place too, only the wrong one.
+func formatCursor(value int64, id uuid.UUID, bySize bool) string {
+	return base64.RawURLEncoding.EncodeToString(
+		[]byte(cursorOrder(bySize) + strconv.FormatInt(value, 10) + " " + id.String()))
+}
+
+func cursorOrder(bySize bool) string {
+	if bySize {
+		return "size "
+	}
+	return "date "
+}
+
+func parseCursor(cursor string, bySize bool) (int64, uuid.UUID, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(cursor)
 	if err != nil {
 		return 0, uuid.UUID{}, ErrBadCursor
 	}
-	number, identifier, _ := strings.Cut(string(raw), " ")
+	place, ours := strings.CutPrefix(string(raw), cursorOrder(bySize))
+	if !ours {
+		return 0, uuid.UUID{}, ErrBadCursor
+	}
+	number, identifier, _ := strings.Cut(place, " ")
 	value, err := strconv.ParseInt(number, 10, 64)
 	if err != nil || value < 0 {
 		return 0, uuid.UUID{}, ErrBadCursor

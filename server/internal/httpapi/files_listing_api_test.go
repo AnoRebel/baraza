@@ -161,6 +161,18 @@ func TestWhatTheConversationHidesTheListHides(t *testing.T) {
 	timed("after-sending.png", "after_sending", 3600)
 	expired := timed("expired.png", "after_sending", 3600)
 	deleted := send(b.neema, "deleted.png")
+	// In a thread Juma started, which nobody who has blocked him can open,
+	// whoever posted the file. And in one he only answered.
+	theirs := sendMessage(t, b.handler, b.juma, b.roomID, "photos here, please")
+	reply := func(token, rootID, name string) {
+		t.Helper()
+		replyIn(t, b.handler, token, b.roomID, rootID, map[string]any{
+			"attachmentIds": []string{uploadedID(t, b.handler, token, b.roomID, name)},
+		})
+	}
+	reply(b.neema, theirs, "their-thread.png")
+	reply(b.asha, theirs, "their-thread-mine.png")
+	reply(b.neema, sendMessage(t, b.handler, b.neema, b.roomID, "or here"), "thread.png")
 	block(t, b.handler, b.asha, b.juma)
 
 	// Both as they stand between the message going and its files following: a
@@ -181,15 +193,19 @@ func TestWhatTheConversationHidesTheListHides(t *testing.T) {
 		slices.Sort(got)
 		return strings.Join(got, " ")
 	}
-	if got := names(b.asha); got != "after-sending.png ordinary.png" {
-		t.Errorf("the reader's list is %q, want the ordinary one and the one timed from sending", got)
+	if got := names(b.asha); got != "after-sending.png ordinary.png thread.png" {
+		t.Errorf("the reader's list is %q, want only what they can open", got)
+	}
+	everything := "after-sending.png blocked.png ordinary.png their-thread-mine.png their-thread.png thread.png"
+	if got := names(b.juma); got != everything {
+		t.Errorf("the list of somebody who blocked nobody is %q, want %q", got, everything)
 	}
 
 	// Somebody who moderates the channel sees blocked people's messages, and so
 	// their files.
 	block(t, b.handler, b.neema, b.juma)
-	if got := names(b.neema); got != "after-sending.png blocked.png ordinary.png" {
-		t.Errorf("a moderator's list is %q, want the blocked person's file in it", got)
+	if got := names(b.neema); got != everything {
+		t.Errorf("a moderator's list is %q, want %q", got, everything)
 	}
 }
 
