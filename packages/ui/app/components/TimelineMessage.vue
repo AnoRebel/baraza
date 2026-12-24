@@ -311,6 +311,7 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
       <AttachmentList
         v-if="!message.removed && message.attachments.length"
         :attachments="message.attachments"
+        :room-id="context.roomId.value"
       />
 
       <ReactionBar
@@ -326,6 +327,7 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
         v-if="!message.removed && shows('previews') && firstLinkIn(message.body)"
         :key="firstLinkIn(message.body) ?? ''"
         :url="firstLinkIn(message.body)!"
+        :room-id="context.roomId.value"
       />
 
       <!-- The thread under this message, right beneath it, with what is new

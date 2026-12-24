@@ -544,6 +544,8 @@ function deviceName(userAgent: string): string {
           <AppearanceChooser class="mt-3" />
         </section>
 
+        <MediaLoadingSettings />
+
         <section class="space-y-3">
           <InterfacePreferences heading />
         </section>

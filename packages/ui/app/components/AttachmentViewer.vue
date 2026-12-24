@@ -2,7 +2,7 @@
 import type { Attachment } from "@baraza/types";
 import { ChevronLeft, ChevronRight, Download, FileQuestion, X } from "lucide-vue-next";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";
-import { readableSize } from "#layers/ui/app/lib/files";
+import { iconFor, readableSize } from "#layers/ui/app/lib/files";
 
 /**
  * An attachment, shown over the conversation.
@@ -20,6 +20,8 @@ const props = defineProps<{
   attachments: Attachment[];
   /** Which one is open, by index. */
   startAt?: number;
+  /** The conversation they are in, which may have its own say in what downloads. */
+  roomId?: string;
   /**
    * Whether an attachment is still there to be shown, asked before each is.
    * For a list that may have fallen behind the conversation; a message draws
@@ -72,6 +74,31 @@ watch(
   },
   { immediate: true },
 );
+
+const { mayLoad, allow } = useMediaLoading();
+// Opening one is asking for it; the arrows only pass by the others.
+if (shown.value) allow(shown.value);
+
+/** The kinds shown here from the file itself, rather than told about. */
+const fetched = ["image", "video", "audio", "text", "markdown", "pdf"];
+/** The one being shown, which stays if the connection or the setting changes. */
+const drawn = ref<string>();
+const waits = computed(() => fetched.includes(kind.value) && drawn.value !== shown.value);
+watch(
+  () => [shown.value, Boolean(shown.value) && mayLoad(props.roomId, shown.value!)] as const,
+  ([id, may]) => {
+    if (may) drawn.value = id;
+    else if (drawn.value !== id) drawn.value = undefined;
+  },
+  { immediate: true },
+);
+
+async function ask() {
+  allow(shown.value!);
+  await nextTick();
+  // What was pressed has gone.
+  dialog.value?.focus();
+}
 
 // Taken out of the list while it was open: it has gone, or is not to be shown.
 watch(current, (attachment) => {
@@ -193,6 +220,15 @@ onBeforeUnmount(() => {
 
         <Spinner v-if="checking" size="lg" class="text-white" />
 
+        <MediaPlaceholder
+          v-else-if="waits"
+          :name="current!.filename"
+          :size="current!.size"
+          :icon="iconFor(current!)"
+          class="w-64"
+          @click.stop="ask"
+        />
+
         <!-- Stopping propagation so clicking the content itself does not
              dismiss the viewer; only the backdrop does. -->
         <img
@@ -226,6 +262,7 @@ onBeforeUnmount(() => {
              inertly so nothing interprets them, and a frame would undo that. -->
         <TextViewer
           v-else-if="kind === 'text' || kind === 'markdown'"
+          :key="current!.id"
           :src="mediaUrl(current!.url)"
           :filename="current!.filename"
           :kind="kind"

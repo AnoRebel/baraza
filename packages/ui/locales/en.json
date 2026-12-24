@@ -575,6 +575,15 @@
       "saturday": "Saturday"
     }
   },
+  "mediaLoading": {
+    "title": "Download photos and media automatically",
+    "hint": "Kept on this device. You can choose differently for one conversation, in its menu.",
+    "always": "Always",
+    "not-mobile": "Not on mobile data",
+    "never": "Never",
+    "useMySetting": "Use my setting",
+    "cannotTell": "This device can't tell when it is on mobile data."
+  },
   "settings": {
     "title": "Settings",
     "status": "Status",

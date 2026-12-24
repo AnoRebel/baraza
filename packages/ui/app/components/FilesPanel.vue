@@ -197,6 +197,7 @@ useShortcutAction("escape", (event) => {
             <component
               :is="run.tiles ? FileTile : FileRow"
               :file="file"
+              :room-id="run.tiles ? roomId : undefined"
               :covered="covered(file)"
               @open="open(file)"
               @go="go(file)"
@@ -238,6 +239,7 @@ useShortcutAction("escape", (event) => {
       v-if="viewing"
       :attachments="viewable"
       :start-at="viewable.indexOf(viewing)"
+      :room-id="roomId"
       :partial="!done"
       :check="check"
       :save="save"

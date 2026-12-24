@@ -575,6 +575,15 @@
       "saturday": "Jumamosi"
     }
   },
+  "mediaLoading": {
+    "title": "Pakua picha, video na sauti kiotomatiki",
+    "hint": "Hii ni ya kifaa hiki tu. Unaweza kuchagua tofauti kwa mazungumzo moja, kwenye menyu yake.",
+    "always": "Kila wakati",
+    "not-mobile": "Si kwa data ya simu",
+    "never": "Kamwe",
+    "useMySetting": "Tumia mpangilio wangu",
+    "cannotTell": "Kifaa hiki hakiwezi kujua kinapotumia data ya simu."
+  },
   "settings": {
     "title": "Mipangilio",
     "status": "Hali",

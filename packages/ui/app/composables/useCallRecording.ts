@@ -25,6 +25,7 @@ export type RecordingPhase = "idle" | "starting" | "recording" | "saving" | "sav
 
 export const useCallRecording = createGlobalState(() => {
   const api = useApi();
+  const { allow } = useMediaLoading();
   const c = useCall();
   const { user } = useAuth();
   const { $ts } = useNuxtApp();
@@ -148,6 +149,7 @@ export const useCallRecording = createGlobalState(() => {
       {
         onProgress: (sent) => (saved.value = { sent, size: file.size }),
         onDone: (attachment: Attachment) => {
+          allow(attachment.id);
           void api
             .post(`/api/rooms/${target}/messages`, {
               body: "",

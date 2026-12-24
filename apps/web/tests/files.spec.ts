@@ -1,5 +1,3 @@
-import { deflateSync } from "node:zlib";
-
 import AxeBuilder from "@axe-core/playwright";
 import {
   type APIRequestContext,
@@ -8,6 +6,8 @@ import {
   request as playwrightRequest,
   test,
 } from "@playwright/test";
+
+import { png, wav } from "./media.helpers";
 
 /*
  * The media and files shared in a conversation, opened beside it.
@@ -41,54 +41,6 @@ async function send(
   const response = await outside[method](path, { headers, data });
   expect(response.ok(), `${path} was refused: ${await response.text()}`).toBeTruthy();
   return (await response.text()) ? response.json() : undefined;
-}
-
-/** A picture of one colour, which is enough to have a preview. */
-function png([red, green, blue]: [number, number, number], width = 160, height = 120): Buffer {
-  const chunk = (type: string, data: Buffer) => {
-    const body = Buffer.concat([Buffer.from(type), data]);
-    let crc = ~0;
-    for (const byte of body) {
-      crc ^= byte;
-      for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-    }
-    const framed = Buffer.alloc(body.length + 8);
-    framed.writeUInt32BE(data.length, 0);
-    body.copy(framed, 4);
-    framed.writeUInt32BE(~crc >>> 0, body.length + 4);
-    return framed;
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header.set([8, 2, 0, 0, 0], 8);
-  const line = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3)]);
-  for (let x = 0; x < width; x += 1) line.set([red, green, blue], 1 + x * 3);
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk("IHDR", header),
-    chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: height }, () => line)))),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
-}
-
-/** Half a second of silence. */
-function wav(): Buffer {
-  const samples = Buffer.alloc(4000, 128);
-  const header = Buffer.alloc(44);
-  header.write("RIFF", 0);
-  header.writeUInt32LE(36 + samples.length, 4);
-  header.write("WAVEfmt ", 8);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(1, 22);
-  header.writeUInt32LE(8000, 24);
-  header.writeUInt32LE(8000, 28);
-  header.writeUInt16LE(1, 32);
-  header.writeUInt16LE(8, 34);
-  header.write("data", 36);
-  header.writeUInt32LE(samples.length, 40);
-  return Buffer.concat([header, samples]);
 }
 
 const pdf = () => Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n");
@@ -699,6 +651,19 @@ for (const [size, viewport] of [
     expect(await violations(page), "empty").toEqual([]);
   });
 }
+
+test("in a message, each note in the viewer shows its own words", async ({ page }) => {
+  const room = await newChannel("notes");
+  await share(room, "two of them", [
+    ["one.txt", Buffer.from("Bring chairs")],
+    ["two.txt", Buffer.from("Bring tea")],
+  ]);
+  await visit(page, room);
+  await page.getByRole("button", { name: "one.txt" }).click();
+  await expect(viewer(page).getByText("Bring chairs")).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(viewer(page).getByText("Bring tea")).toBeVisible();
+});
 
 test("in a message, the arrows pass over what is still covered", async ({ page }) => {
   const room = await newChannel("together");

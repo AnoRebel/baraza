@@ -10,6 +10,7 @@ import type { Attachment } from "@baraza/types";
  */
 export function useSensitiveMedia() {
   const { obscureSensitiveMedia } = useServerInfo();
+  const { allow } = useMediaLoading();
   const revealed = ref(new Set<string>());
 
   /** Whether this attachment should currently be covered. */
@@ -22,6 +23,8 @@ export function useSensitiveMedia() {
     // A new Set rather than mutating: Vue does track Set mutations, but
     // replacing it keeps this obvious to read alongside the check above.
     revealed.value = new Set(revealed.value).add(attachment.id);
+    // Nobody uncovers a photo to be asked whether to download it.
+    allow(attachment.id);
   }
 
   return { covered, reveal };

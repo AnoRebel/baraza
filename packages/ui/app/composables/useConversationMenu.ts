@@ -14,6 +14,7 @@ export function useConversationMenu() {
   const { $ts } = useI18n();
   const pins = usePinnedRooms();
   const notifications = useNotificationPreferences();
+  const mediaLoading = useMediaLoading();
   const scheduled = useScheduled();
   const newMessage = useNewMessage();
   const { say } = useNotice();
@@ -31,6 +32,8 @@ export function useConversationMenu() {
       reorder: pins.reorder,
       setLevel: (level) => notifications.setLevel(room.id, level),
       setMuted: (muted) => notifications.setMuted(room.id, muted),
+      mediaLoading: mediaLoading.forRoom(room.id),
+      setMediaLoading: (choice) => mediaLoading.setForRoom(room.id, choice),
       addPeople: () => newMessage.open(room.id),
       showScheduled: () => scheduled.open(room.id),
       say,

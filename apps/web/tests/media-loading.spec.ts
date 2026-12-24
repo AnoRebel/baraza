@@ -1,0 +1,464 @@
+import AxeBuilder from "@axe-core/playwright";
+import {
+  type APIRequestContext,
+  expect,
+  type Page,
+  request as playwrightRequest,
+  test,
+} from "@playwright/test";
+
+import { gif, png, wav, webm } from "./media.helpers";
+
+/*
+ * Choosing whether photos and media download by themselves.
+ *
+ * What is checked is what the page asks the server for, since that is what
+ * somebody pays for. The service worker is left out: it would answer some of
+ * those requests from its own store.
+ */
+test.use({ serviceWorkers: "block" });
+
+const password = "correct horse battery staple";
+const run = Date.now().toString(36);
+const link = "https://pages.example/meetup";
+const card = "https://pages.example/card.png";
+
+let outside: APIRequestContext;
+let founder: Record<string, string>;
+
+interface Channel {
+  id: string;
+  /** Attachment IDs, by filename. */
+  files: Record<string, string>;
+}
+let channel: Channel;
+let another: Channel;
+
+async function send(method: "post" | "put", path: string, data?: unknown) {
+  const response = await outside[method](path, { headers: founder, data });
+  expect(response.ok(), `${path} was refused: ${await response.text()}`).toBeTruthy();
+  return (await response.text()) ? response.json() : undefined;
+}
+
+/** Shares a message, with a file if one is given, and answers its ID. */
+async function share(room: Channel, body: string, name?: string, buffer?: Buffer, root?: string) {
+  const attachmentIds: string[] = [];
+  if (name && buffer) {
+    const uploaded = await outside.post(`/api/rooms/${room.id}/attachments`, {
+      headers: founder,
+      multipart: { file: { name, mimeType: "application/octet-stream", buffer } },
+    });
+    expect(uploaded.ok(), `${name} was refused: ${await uploaded.text()}`).toBeTruthy();
+    room.files[name] = (await uploaded.json()).id;
+    attachmentIds.push(room.files[name]!);
+  }
+  const path = root ? `threads/${encodeURIComponent(root)}/replies` : "messages";
+  const sent = await send("post", `/api/rooms/${room.id}/${path}`, { body, attachmentIds });
+  return sent.id as string;
+}
+
+async function newChannel(name: string): Promise<Channel> {
+  const slug = `${name}-${test.info().project.name}-${Date.now().toString(36)}`;
+  const { id } = await send("post", "/api/rooms", { slug, name: slug, topic: "Things to see" });
+  return { id, files: {} };
+}
+
+/** One of everything that is drawn from something downloaded. */
+async function withEverything(name: string) {
+  const room = await newChannel(name);
+  await share(room, `${run} the link ${link}`);
+  await share(room, `${run} the photo`, "photo.png", png([200, 60, 40], 640, 480));
+  await share(room, `${run} the dance`, "dance.gif", gif());
+  await share(room, `${run} the clip`, "clip.webm", webm());
+  await share(room, `${run} the song`, "song.wav", wav());
+  return room;
+}
+
+test.beforeAll(async ({ baseURL }, testInfo) => {
+  testInfo.setTimeout(120_000);
+  outside = await playwrightRequest.newContext({ baseURL: baseURL! });
+  const signedIn = await outside.post("/api/auth/signin", {
+    data: { username: "founder", password },
+  });
+  expect(signedIn.ok(), "the founder could not sign in").toBeTruthy();
+  founder = { Authorization: `Bearer ${(await signedIn.json()).token}` };
+  channel = await withEverything("media");
+  another = await withEverything("elsewhere");
+});
+
+test.afterAll(() => outside?.dispose());
+
+type Choice = "always" | "not-mobile" | "never";
+
+/**
+ * A page with this choice made, and what it asks for from then on.
+ *
+ * Link previews are off on a server nobody has set up for them, so here the
+ * server says that it has them and the page linked to is made up.
+ */
+async function prepare(page: Page, choice?: Choice): Promise<string[]> {
+  if (choice) {
+    await page.addInitScript((value) => {
+      if (!sessionStorage.getItem("chosen")) {
+        localStorage.setItem("baraza.media.loading", value);
+        localStorage.removeItem("baraza.media.loading.rooms");
+        sessionStorage.setItem("chosen", "yes");
+      }
+    }, choice);
+  }
+  await page.route("**/api/server", async (route) => {
+    const response = await route.fetch();
+    const server = await response.json();
+    await route.fulfill({
+      response,
+      json: { ...server, capabilities: [...server.capabilities, "link-previews"] },
+    });
+  });
+  await page.route("**/api/previews", (route) =>
+    route.fulfill({ json: { url: link, title: "The December meetup", imageUrl: card } }),
+  );
+  await page.route(card, (route) =>
+    route.fulfill({ contentType: "image/png", body: png([40, 90, 200], 64, 64) }),
+  );
+
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (/^\/api\/attachments\/[0-9a-f]{8}-/.test(pathname)) asked.push(pathname);
+    if (pathname === "/api/previews" || request.url() === card) asked.push(pathname);
+  });
+  return asked;
+}
+
+async function visit(page: Page, room: Channel) {
+  await page.goto(`/rooms/${room.id}`);
+  await page.getByRole("textbox", { name: /message/i }).waitFor();
+}
+
+/** Long enough for anything that was going to be asked for. */
+const settle = (page: Page) => page.waitForTimeout(1000);
+
+const messages = (page: Page) => page.locator("section").filter({ has: page.locator("header") });
+const viewer = (page: Page) => page.getByRole("dialog");
+const panel = (page: Page) => page.getByRole("complementary", { name: "Media and files" });
+/** What stands in for something not downloaded, where messages are drawn. */
+const placeholder = (page: Page, name: string) =>
+  messages(page).getByRole("button", { name: new RegExp(`${name}.*Download`) });
+const everything = ["photo.png", "dance.gif", "clip.webm", "song.wav", "pages.example"];
+
+async function chooseHere(page: Page, choice: string) {
+  await page.locator("[data-conversation-menu]").click();
+  await page.getByRole("menuitemradio", { name: choice }).click();
+}
+
+async function violations(page: Page) {
+  await page.waitForTimeout(400);
+  const found = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  return found.violations.map(({ id, nodes }) => `${id}: ${nodes.map((n) => n.target).join(", ")}`);
+}
+
+test("with Never, nothing is requested until it is asked for", async ({ page }) => {
+  const asked = await prepare(page, "never");
+  await visit(page, channel);
+  for (const name of everything) await expect(placeholder(page, name)).toBeVisible();
+  await expect(placeholder(page, "photo.png")).toContainText(/\d+(\.\d+)? (B|KB)/);
+
+  await page.getByRole("button", { name: "Media and files", exact: true }).click();
+  for (const name of ["photo.png", "dance.gif", "clip.webm"]) {
+    await expect(
+      panel(page).getByRole("button", { name: new RegExp(`${name}.*Download`) }),
+    ).toBeVisible();
+  }
+  await expect(panel(page).getByRole("button", { name: /^song.wav/ })).toBeVisible();
+  await settle(page);
+  expect(asked).toEqual([]);
+  await panel(page).getByRole("button", { name: "Close media and files" }).click();
+
+  await placeholder(page, "photo.png").click();
+  await expect(messages(page).getByRole("img", { name: "photo.png" })).toBeVisible();
+  await settle(page);
+  expect(asked).toEqual([`/api/attachments/${channel.files["photo.png"]}/preview`]);
+});
+
+test("a conversation set to Always loads everything, and others still nothing", async ({
+  page,
+}) => {
+  const asked = await prepare(page, "never");
+  await visit(page, channel);
+  await expect(placeholder(page, "photo.png")).toBeVisible();
+  await chooseHere(page, "Always");
+
+  await expect(messages(page).getByRole("img", { name: "photo.png" })).toBeVisible();
+  await expect(messages(page).getByRole("button", { name: /Download/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /The December meetup/ })).toBeVisible();
+  await expect
+    .poll(() => new Set(asked).size, { message: "four files, the card and its picture" })
+    .toBe(6);
+
+  // Without loading the page again, which would forget what it was allowed.
+  asked.length = 0;
+  await page.locator(`a[href*="${another.id}"]`).first().click();
+  await expect(placeholder(page, "photo.png")).toBeVisible();
+  await settle(page);
+  expect(asked).toEqual([]);
+
+  // Back to the setting, which the menu says.
+  await visit(page, channel);
+  await page.locator("[data-conversation-menu]").click();
+  const own = (name: string) => page.getByRole("menuitemradio", { name });
+  await expect(own("Always")).toBeChecked();
+  await own("Use my setting").click();
+  await page.reload();
+  await expect(placeholder(page, "photo.png")).toBeVisible();
+});
+
+test("each one asked for takes its place, and the keyboard with it", async ({ page }) => {
+  const asked = await prepare(page, "never");
+  await visit(page, channel);
+  const focused = page.locator(":focus");
+
+  for (const [name, now] of [
+    ["photo.png", () => messages(page).getByRole("img", { name: "photo.png" })],
+    ["dance.gif", () => messages(page).getByRole("img", { name: "dance.gif" })],
+    ["clip.webm", () => messages(page).locator("video")],
+    ["song.wav", () => messages(page).getByRole("slider", { name: "Seek" }).last()],
+    ["pages.example", () => page.getByRole("link", { name: /The December meetup/ })],
+  ] as const) {
+    asked.length = 0;
+    await placeholder(page, name).focus();
+    await page.keyboard.press("Enter");
+    await expect(now()).toBeVisible();
+    await expect(placeholder(page, name)).toHaveCount(0);
+    await settle(page);
+    expect(await focused.count(), `the keyboard was lost after ${name}`).toBe(1);
+    const theirs = name in channel.files ? channel.files[name]! : /previews|card/;
+    for (const path of asked) expect(path).toMatch(theirs);
+    expect(asked, name).not.toEqual([]);
+  }
+});
+
+test("the viewer's arrows do not download what they reach", async ({ page }) => {
+  const asked = await prepare(page, "never");
+  await visit(page, channel);
+  await page.getByRole("button", { name: "Media and files", exact: true }).click();
+  const tile = panel(page).getByRole("button", { name: /^photo.png/ });
+  await tile.click();
+  await expect(tile.getByRole("img", { includeHidden: true })).toBeVisible();
+  await expect(tile).toBeFocused();
+  // A second press opens it, which is asking for the whole of it.
+  await tile.click();
+  await expect(viewer(page).getByRole("img", { name: "photo.png" })).toBeVisible();
+  await settle(page);
+
+  asked.length = 0;
+  await page.keyboard.press("ArrowLeft");
+  const waiting = viewer(page).getByRole("button", { name: /dance.gif.*Download/ });
+  await expect(waiting).toBeVisible();
+  await settle(page);
+  expect(asked).toEqual([]);
+
+  await waiting.focus();
+  await page.keyboard.press("Enter");
+  await expect(viewer(page).getByRole("img", { name: "dance.gif" })).toBeVisible();
+  await expect(viewer(page)).toBeFocused();
+  for (const path of asked) expect(path).toContain(channel.files["dance.gif"]);
+
+  // Text is read by the page itself, and is no different.
+  await page.keyboard.press("ArrowRight");
+  await expect(viewer(page).getByRole("img", { name: "photo.png" })).toBeVisible();
+});
+
+test("a thread, and a note reached in the viewer, wait as well", async ({ page }) => {
+  const room = await newChannel("threads");
+  const root = await share(room, "the venue", "venue.png", png([40, 90, 200]));
+  await share(room, "inside", "inside.png", png([90, 40, 200]), root);
+  await share(room, "notes", "notes.txt", Buffer.from("Bring chairs"));
+  await share(room, "the plan", "plan.png", png([10, 90, 20]));
+  const asked = await prepare(page, "never");
+  await visit(page, room);
+  await page.getByRole("button", { name: /1 reply/ }).click();
+  const thread = page.getByRole("complementary", { name: "Thread" });
+  for (const name of ["venue.png", "inside.png"]) {
+    await expect(
+      thread.getByRole("button", { name: new RegExp(`${name}.*Download`) }),
+    ).toBeVisible();
+  }
+  await settle(page);
+  expect(asked).toEqual([]);
+
+  await page.getByRole("button", { name: "Media and files", exact: true }).click();
+  await panel(page)
+    .getByRole("button", { name: /^plan.png/ })
+    .click();
+  await panel(page)
+    .getByRole("button", { name: /^plan.png/ })
+    .click();
+  await expect(viewer(page).getByRole("img", { name: "plan.png" })).toBeVisible();
+  asked.length = 0;
+  await page.keyboard.press("ArrowRight");
+  await expect(viewer(page).getByRole("button", { name: /notes.txt.*Download/ })).toBeVisible();
+  await settle(page);
+  expect(asked).toEqual([]);
+  await viewer(page)
+    .getByRole("button", { name: /notes.txt.*Download/ })
+    .click();
+  await expect(viewer(page).getByText("Bring chairs")).toBeVisible();
+});
+
+test("a sensitive photo stays covered, and uncovering it asks for it", async ({ page }) => {
+  const room = await newChannel("careful");
+  await share(room, "careful", "careful.png", png([120, 20, 20], 640, 480));
+  await send("put", `/api/attachments/${room.files["careful.png"]}/sensitive`, { sensitive: true });
+  const asked = await prepare(page, "never");
+  await visit(page, room);
+  const cover = messages(page).getByRole("button", { name: /Marked sensitive/ });
+  await expect(cover).toBeVisible();
+  const { width, height } = (await cover.boundingBox())!;
+  expect(Math.min(width, height), "no room for the cover's words").toBeGreaterThan(80);
+  await page.getByRole("button", { name: "Media and files", exact: true }).click();
+  await expect(panel(page).getByRole("button", { name: /Marked sensitive/ })).toBeVisible();
+  await settle(page);
+  expect(asked).toEqual([]);
+
+  await cover.click();
+  await expect(messages(page).getByRole("img", { name: "careful.png" })).toBeVisible();
+  expect(new Set(asked)).toEqual(
+    new Set([`/api/attachments/${room.files["careful.png"]}/preview`]),
+  );
+});
+
+test("a file sent from here was asked for by sending it", async ({ page }) => {
+  const room = await newChannel("sending");
+  await prepare(page, "never");
+  await visit(page, room);
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({ name: "mine.png", mimeType: "image/png", buffer: png([20, 90, 90]) });
+  const ready = page.getByRole("button", { name: "Send", exact: true });
+  await expect(ready).toBeEnabled();
+  await ready.click();
+  await expect(messages(page).getByRole("img", { name: "mine.png" })).toBeVisible();
+  await share(room, "theirs", "theirs.png", png([90, 20, 90]));
+  await expect(placeholder(page, "theirs.png")).toBeVisible();
+});
+
+test("leaving Wi-Fi takes nothing away, and stops what comes next", async ({ page }) => {
+  await page.addInitScript(() => {
+    const connection = Object.assign(new EventTarget(), { type: "wifi", saveData: false });
+    Object.defineProperty(navigator, "connection", { value: connection });
+    Object.assign(window, {
+      goMobile: () => {
+        connection.type = "cellular";
+        connection.dispatchEvent(new Event("change"));
+      },
+    });
+  });
+  const room = await newChannel("moving");
+  await share(room, "before", "before.png", png([20, 90, 20]));
+  await share(room, "a song", "song.wav", wav());
+  await share(room, "a clip", "clip.webm", webm());
+  await share(room, `see ${link}`);
+  const asked = await prepare(page);
+  await visit(page, room);
+  const before = messages(page).getByRole("img", { name: "before.png" });
+  await expect(before).toBeVisible();
+  await expect.poll(() => asked.length).toBeGreaterThan(3);
+  await settle(page);
+
+  asked.length = 0;
+  await page.evaluate(() => (window as unknown as { goMobile: () => void }).goMobile());
+  await share(room, "after", "after.png", png([20, 20, 90]));
+  await expect(placeholder(page, "after.png")).toBeVisible();
+  await expect(before).toBeVisible();
+  await expect(messages(page).locator("video")).toBeVisible();
+  await expect(messages(page).locator("audio")).toHaveCount(1);
+  await expect(page.getByRole("link", { name: /The December meetup/ })).toBeVisible();
+  await settle(page);
+  expect(asked).toEqual([]);
+});
+
+test("a photo still on another baraza has the same placeholder, and opens", async ({ page }) => {
+  const elsewhere = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(elsewhere);
+    if (!value || typeof value !== "object") return value;
+    const { previewUrl, ...rest } = value as Record<string, unknown>;
+    const copy = Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, elsewhere(v)]));
+    return previewUrl ? { ...copy, held: false, origin: "arusha.example" } : copy;
+  };
+  const room = await newChannel("faraway");
+  await share(room, "from Arusha", "faraway.png", png([20, 120, 120]));
+  const asked = await prepare(page, "always");
+  await page.route(/\/api\/rooms\/[^/]+\/(messages|files)/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: elsewhere(await response.json()) });
+  });
+  await visit(page, room);
+  await expect(placeholder(page, "faraway.png")).toBeVisible();
+  await page.getByRole("button", { name: "Media and files", exact: true }).click();
+  const tile = panel(page).getByRole("button", { name: /faraway.png.*Download/ });
+  await expect(tile).toBeVisible();
+  await settle(page);
+  expect(asked).toEqual([]);
+  await tile.click();
+  await expect(viewer(page).getByRole("img", { name: "faraway.png" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await placeholder(page, "faraway.png").click();
+  await expect(viewer(page).getByRole("img", { name: "faraway.png" })).toBeVisible();
+});
+
+test("a link with nothing to show says so once asked", async ({ page }) => {
+  await prepare(page, "never");
+  await page.route("**/api/previews", (route) => route.fulfill({ status: 204 }));
+  await visit(page, channel);
+  await placeholder(page, "pages.example").focus();
+  await page.keyboard.press("Enter");
+  await expect(messages(page).getByText("Nothing to show.")).toBeFocused();
+});
+
+for (const [size, viewport] of [
+  ["a phone", { width: 390, height: 844 }],
+  ["a desktop", { width: 1280, height: 800 }],
+] as const) {
+  test(`choosing works by keyboard, and can be read and pressed on ${size}`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize(viewport);
+    await prepare(page, "not-mobile");
+    await page.goto("/settings?tab=appearance");
+    const setting = page.getByRole("radiogroup", {
+      name: "Download photos and media automatically",
+    });
+    const option = (name: string) => setting.getByRole("radio", { name, exact: true });
+    await expect(option("Not on mobile data")).toBeChecked();
+    await expect(page.getByText("This device can't tell when it is on mobile data.")).toBeVisible();
+    await option("Not on mobile data").focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(option("Never")).toBeChecked();
+    expect(await violations(page), "the setting").toEqual([]);
+    const rows = await setting
+      .locator("label")
+      .evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
+    expect(Math.min(...rows)).toBeGreaterThanOrEqual(44);
+
+    await visit(page, channel);
+    await expect(placeholder(page, "photo.png")).toBeVisible();
+    expect(await violations(page), "the placeholders").toEqual([]);
+    for (const box of await messages(page)
+      .getByRole("button", { name: /Download/ })
+      .all()) {
+      const { x, width, height } = (await box.boundingBox())!;
+      expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
+      expect(x, "cut off at the side").toBeGreaterThanOrEqual(0);
+    }
+
+    await page.locator("[data-conversation-menu]").click();
+    await expect(
+      page.getByRole("menuitemradio", {
+        name: "Download photos and media automatically: Use my setting",
+      }),
+    ).toBeChecked();
+    expect(await violations(page), "the menu").toEqual([]);
+  });
+}

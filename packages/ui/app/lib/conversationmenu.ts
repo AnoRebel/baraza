@@ -19,6 +19,7 @@ import {
 } from "lucide-vue-next";
 
 import type { MenuItem } from "#layers/ui/app/components/ContextMenu.vue";
+import type { MediaLoading } from "#layers/ui/app/composables/useMediaLoading";
 import { movePinned } from "#layers/ui/app/lib/sidebar";
 
 /**
@@ -41,6 +42,9 @@ export interface ConversationMenuNeeds {
   reorder: (ids: string[]) => Promise<unknown>;
   setLevel: (level: NotificationLevel) => Promise<unknown>;
   setMuted: (muted: boolean) => Promise<unknown>;
+  /** What this conversation has of its own, or null where it uses the setting. */
+  mediaLoading: MediaLoading | null;
+  setMediaLoading: (choice: MediaLoading | null) => void;
   addPeople: () => void;
   showScheduled: () => void;
   say: (text: string) => void;
@@ -135,6 +139,20 @@ export function conversationMenuItems(room: Room, needs: ConversationMenuNeeds):
         ),
     });
   }
+
+  // For somebody only looking in as well: it is their data all the same.
+  const downloads = $ts("mediaLoading.title");
+  (["always", "not-mobile", "never", null] as const).forEach((choice, index) => {
+    const label = $ts(`mediaLoading.${choice ?? "useMySetting"}`);
+    items.push({
+      label,
+      spoken: `${downloads}: ${label}`,
+      choice: "radio",
+      checked: needs.mediaLoading === choice,
+      section: index === 0 ? downloads : undefined,
+      action: () => needs.setMediaLoading(choice),
+    });
+  });
 
   if (room.kind === "direct") {
     items.push({

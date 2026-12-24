@@ -12,7 +12,11 @@ import { iconFor, readableSize } from "#layers/ui/app/lib/files";
  * file is fetched only when someone asks to see it.
  */
 
-const props = defineProps<{ attachments: Attachment[] }>();
+const props = defineProps<{
+  attachments: Attachment[];
+  /** The conversation they are in, which may have its own say in what downloads. */
+  roomId: string;
+}>();
 
 const { $t } = useI18n();
 
@@ -21,6 +25,7 @@ const previewSource = usePreviewSource();
 // Saved through the client, which on the desktop is the only one holding the session.
 const download = useDownload();
 const { covered, reveal } = useSensitiveMedia();
+const { mayLoad, allow } = useMediaLoading();
 
 const viewing = ref<number | null>(null);
 
@@ -35,6 +40,66 @@ const viewable = computed(() =>
 function open(attachment: Attachment) {
   const position = viewable.value.indexOf(attachment);
   viewing.value = position >= 0 ? position : null;
+}
+
+/** What has arrived, which stays whatever becomes of the connection or the setting. */
+const loaded = reactive(new Set<string>());
+/** A covered preview is another picture from the one under it. */
+const loadedAs = (attachment: Attachment) =>
+  covered(attachment) ? `covered ${attachment.id}` : attachment.id;
+
+const mayDraw = (attachment: Attachment) =>
+  loaded.has(loadedAs(attachment)) || mayLoad(props.roomId, attachment.id);
+
+/** A photo still on another baraza has no preview here until somebody opens it. */
+const isElsewhere = (attachment: Attachment) =>
+  attachment.held === false &&
+  attachment.kind === "image" &&
+  attachment.renderable &&
+  !attachment.previewUrl;
+
+/** Whether a covered attachment has something to show under its cover. */
+const hasCover = (attachment: Attachment) => Boolean(attachment.previewUrl) && mayDraw(attachment);
+
+/** Whether an attachment is drawn from something downloaded, and that has to wait. */
+function waits(attachment: Attachment): boolean {
+  if (isElsewhere(attachment)) return true;
+  const drawn =
+    attachment.animated ||
+    attachment.previewUrl ||
+    attachment.kind === "audio" ||
+    attachment.kind === "video";
+  return Boolean(drawn) && !mayDraw(attachment);
+}
+
+/** Downloads one that waited, or opens it where opening is what fetches it. */
+async function ask(attachment: Attachment, event: MouseEvent) {
+  allow(attachment.id);
+  if (isElsewhere(attachment)) return open(attachment);
+  const place = (event.currentTarget as HTMLElement).parentElement;
+  await nextTick();
+  // What was pressed has gone, and what took its place has the keyboard next.
+  place?.querySelector<HTMLElement>("button, [tabindex]")?.focus();
+}
+
+/** The longest side of a preview, as the server makes them. */
+const previewSide = 512;
+
+/** The size an attachment will have, for drawing it before anything is known of it but this. */
+function placeholderStyle({ kind, animated, previewUrl, width, height }: Attachment) {
+  const known = Boolean(width && height);
+  if (previewUrl || animated || kind === "image") {
+    const reduced = known && !animated ? Math.min(1, previewSide / Math.max(width!, height!)) : 1;
+    return {
+      width: `min(${Math.round((width || 320) * reduced)}px, 20rem)`,
+      aspectRatio: known ? `${width} / ${height}` : "4 / 3",
+    };
+  }
+  // As the players are.
+  return {
+    width: "28rem",
+    aspectRatio: kind === "video" ? (known ? `${width} / ${height}` : "16 / 9") : undefined,
+  };
 }
 
 /**
@@ -52,7 +117,7 @@ function previewStyle(attachment: Attachment) {
 </script>
 
 <template>
-  <div v-if="attachments.length" class="mt-1.5 flex flex-wrap gap-2">
+  <div v-if="attachments.length" class="mt-1.5 flex max-w-full flex-wrap gap-2">
     <!-- Each attachment and its own caption travel together, so several sent
          at once each carry their own line rather than sharing the message
          body — which cannot say which line describes which picture. -->
@@ -60,6 +125,8 @@ function previewStyle(attachment: Attachment) {
       v-for="attachment in attachments"
       :key="attachment.id"
       class="flex max-w-full flex-col gap-1"
+      @load.capture="loaded.add(loadedAs(attachment))"
+      @loadedmetadata.capture="loaded.add(loadedAs(attachment))"
     >
       <!-- Media somebody marked sensitive, covered until this viewer asks for
            it. The file is still fetchable by anybody who may read the room:
@@ -68,8 +135,9 @@ function previewStyle(attachment: Attachment) {
       <button
         v-if="covered(attachment)"
         type="button"
-        class="group/cover relative overflow-hidden rounded-lg border border-dashed bg-surface-sunken transition hover:border-border-strong"
-        :style="previewStyle(attachment)"
+        class="group/cover relative max-w-full overflow-hidden rounded-lg border border-dashed bg-surface-sunken transition hover:border-border-strong"
+        :class="!hasCover(attachment) && 'min-h-28 min-w-44'"
+        :style="hasCover(attachment) ? previewStyle(attachment) : placeholderStyle(attachment)"
         @click="reveal(attachment)"
       >
         <!--
@@ -84,7 +152,7 @@ function previewStyle(attachment: Attachment) {
           its own element.
         -->
         <img
-          v-if="attachment.previewUrl"
+          v-if="hasCover(attachment)"
           :src="mediaUrl(attachment.previewUrl)"
           alt=""
           aria-hidden="true"
@@ -108,6 +176,15 @@ function previewStyle(attachment: Attachment) {
           </span>
         </span>
       </button>
+
+      <MediaPlaceholder
+        v-else-if="waits(attachment)"
+        :name="attachment.filename"
+        :size="attachment.size"
+        :icon="iconFor(attachment)"
+        :style="placeholderStyle(attachment)"
+        @click="ask(attachment, $event)"
+      />
 
       <template v-else>
         <!-- An animation, played where it sits. It has no still preview by
@@ -239,6 +316,7 @@ function previewStyle(attachment: Attachment) {
       v-if="viewing !== null"
       :attachments="viewable"
       :start-at="viewing"
+      :room-id="roomId"
       @close="viewing = null"
     />
   </div>

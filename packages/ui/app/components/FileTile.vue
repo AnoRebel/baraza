@@ -2,7 +2,7 @@
 import type { SharedFile } from "@baraza/types";
 import { EyeOff, MoreVertical, Play } from "lucide-vue-next";
 import { dayOfMonth } from "#layers/ui/app/lib/dates";
-import { iconFor, readableSize } from "#layers/ui/app/lib/files";
+import { iconFor } from "#layers/ui/app/lib/files";
 import { nameAt } from "#layers/ui/app/lib/names";
 
 /**
@@ -12,15 +12,23 @@ import { nameAt } from "#layers/ui/app/lib/names";
  * size, which is also what a file still on another baraza shows: asking for
  * any part of it would copy it here before anybody chose to open it.
  */
-const props = defineProps<{ file: SharedFile; covered: boolean }>();
+const props = defineProps<{
+  file: SharedFile;
+  covered: boolean;
+  /** The conversation it is in, which may have its own say in what downloads. */
+  roomId?: string;
+}>();
 
-defineEmits<{ open: []; go: []; reply: []; download: []; remove: [] }>();
+const emit = defineEmits<{ open: []; go: []; reply: []; download: []; remove: [] }>();
 
 const { $t, $getLocale } = useI18n();
 const mediaUrl = useMediaUrl();
 const previewSource = usePreviewSource();
 
-const picture = computed(() => {
+const { mayLoad, allow } = useMediaLoading();
+
+/** Where its picture is, if it has one here. */
+const source = computed(() => {
   const { file } = props;
   if (file.held === false) return "";
   // Covered, what the server sends is already obscured, and an animation has
@@ -29,6 +37,18 @@ const picture = computed(() => {
   // An animation has no still preview, so it plays here as in its message.
   return file.animated ? mediaUrl(file.url) : previewSource(file);
 });
+/** What has arrived, which stays whatever becomes of the connection or the setting. */
+const loaded = ref<string>();
+const mayDraw = computed(
+  () => loaded.value === source.value || mayLoad(props.roomId, props.file.id),
+);
+const picture = computed(() => (mayDraw.value ? source.value : ""));
+
+/** Downloads the picture first where that waits; what has none is fetched by opening it. */
+function press() {
+  if (props.covered || !source.value || mayDraw.value) emit("open");
+  else allow(props.file.id);
+}
 </script>
 
 <template>
@@ -37,7 +57,7 @@ const picture = computed(() => {
       type="button"
       class="absolute inset-0 overflow-hidden rounded-lg border bg-surface transition-colors hover:border-border-strong focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
       :title="covered ? undefined : file.filename"
-      @click="$emit('open')"
+      @click="press"
     >
       <template v-if="covered">
         <img
@@ -46,6 +66,7 @@ const picture = computed(() => {
           alt=""
           loading="lazy"
           decoding="async"
+          @load="loaded = picture"
           class="size-full scale-110 object-cover blur-md"
         />
         <span
@@ -60,17 +81,14 @@ const picture = computed(() => {
       </template>
 
       <template v-else>
-        <span class="absolute inset-0 flex flex-col items-center justify-center gap-1 px-2">
-          <component
-            :is="iconFor(file)"
-            class="size-5 shrink-0 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <span class="w-full truncate text-center text-[0.6875rem]" dir="auto">{{
-            file.filename
-          }}</span>
-          <span class="text-[0.6875rem] text-muted-foreground">{{ readableSize(file.size) }}</span>
-        </span>
+        <MediaPlaceholder
+          as="span"
+          class="absolute inset-0 px-2"
+          :name="file.filename"
+          :size="file.size"
+          :icon="iconFor(file)"
+          :offered="file.held === false || !mayDraw"
+        />
         <!-- Over the name, which shows while the picture loads, if it cannot,
              and in place of an animation for somebody who wants no motion. -->
         <img
@@ -79,6 +97,7 @@ const picture = computed(() => {
           alt=""
           loading="lazy"
           decoding="async"
+          @load="loaded = picture"
           class="absolute inset-0 size-full bg-surface object-cover"
           :class="file.animated && 'motion-reduce:hidden'"
         />

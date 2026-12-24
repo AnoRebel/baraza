@@ -211,18 +211,8 @@ export const useCall = createGlobalState(() => {
   let early: CallSignal[] = [];
   let iceServers: RTCIceServer[] = [];
 
-  /**
-   * Whether the platform says this connection is metered or asks to save data,
-   * so a person can be warned before video starts. Absent where the platform
-   * does not say.
-   */
-  const metered = computed(() => {
-    if (import.meta.server) return false;
-    const connection = (
-      navigator as Navigator & { connection?: { saveData?: boolean; type?: string } }
-    ).connection;
-    return Boolean(connection?.saveData || connection?.type === "cellular");
-  });
+  /** So a person can be warned before video starts, where the platform says. */
+  const { metered } = useConnection();
 
   /*
    * Why this device cannot take part, when it cannot: what the page can see
