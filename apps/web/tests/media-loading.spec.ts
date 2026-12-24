@@ -460,5 +460,95 @@ for (const [size, viewport] of [
       }),
     ).toBeChecked();
     expect(await violations(page), "the menu").toEqual([]);
+
+    // The players too, once they are there.
+    await page.keyboard.press("Escape");
+    await chooseHere(page, "Always");
+    const conversation = (await messages(page).boundingBox())!;
+    for (const kind of ["video", "audio"]) {
+      // The whole of what is drawn for it, in the box its message gives it.
+      const player = messages(page).locator(`div.flex-wrap > div:has(${kind}) > :first-child`);
+      await expect(player).toBeVisible();
+      const { x, width } = (await player.boundingBox())!;
+      expect(x, `the ${kind} is cut off at the left`).toBeGreaterThanOrEqual(conversation.x);
+      expect(x + width, `the ${kind} is cut off at the right`).toBeLessThanOrEqual(
+        conversation.x + conversation.width,
+      );
+    }
   });
 }
+
+test.describe("with what is kept to read offline", () => {
+  test.use({ serviceWorkers: "allow" });
+
+  const kept = (page: Page) => page.evaluate(() => caches.keys());
+
+  /** Under the control of the service worker, as every visit but the first is. */
+  async function controlled(page: Page) {
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
+    await page.reload();
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  }
+
+  for (const order of [
+    ["cover", "clear"],
+    ["clear", "cover"],
+  ] as const) {
+    test(`the ${order[0]} of a sensitive photo is not taken for the ${order[1]}`, async ({
+      page,
+    }) => {
+      const room = await newChannel("covered");
+      await share(room, "careful", "careful.png", png([120, 20, 20], 640, 480));
+      const path = `/api/attachments/${room.files["careful.png"]}/preview`;
+      await send("put", path.replace("preview", "sensitive"), { sensitive: true });
+      const address = { cover: path, clear: `${path}?reveal=1` };
+      const sent = {
+        cover: (await (await outside.get(address.cover, { headers: founder })).body()).length,
+        clear: (await (await outside.get(address.clear, { headers: founder })).body()).length,
+      };
+      expect(sent.cover).not.toBe(sent.clear);
+
+      await page.goto("/");
+      await controlled(page);
+      const read = (url: string) =>
+        page.evaluate(async (from) => (await (await fetch(from)).arrayBuffer()).byteLength, url);
+      for (const which of order) expect(await read(address[which]), which).toBe(sent[which]);
+      // And again, now that both are kept.
+      await page.context().setOffline(true);
+      for (const which of order) expect(await read(address[which]), which).toBe(sent[which]);
+      // Anything else added to an address still names the same picture.
+      expect(await read(`${address.clear}&size=2`)).toBe(sent.clear);
+      expect(await read(`${address.cover}?size=2`)).toBe(sent.cover);
+      await page.context().setOffline(false);
+    });
+  }
+
+  test("what was kept goes with an older version, and with signing out", async ({ page }) => {
+    // Without ending the session every other check here shares.
+    await page.route("**/api/auth/signout", (route) => route.fulfill({ status: 204 }));
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem("planted")) return;
+      sessionStorage.setItem("planted", "yes");
+      void caches.open("baraza-attachments").then((old) => old.put("/x", new Response("mixed")));
+    });
+    await page.goto("/");
+    await controlled(page);
+    await expect.poll(() => kept(page)).not.toContain("baraza-attachments");
+
+    await visit(page, channel);
+    await page.evaluate(
+      (url) =>
+        fetch(url)
+          .then((response) => response.arrayBuffer())
+          .then(() => {}),
+      `/api/attachments/${channel.files["photo.png"]}`,
+    );
+    const attachments = async () => (await kept(page)).filter((name) => /attachment/.test(name));
+    await expect.poll(attachments).toHaveLength(1);
+
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "Sign out", exact: true }).first().click();
+    await page.waitForURL(/signin/);
+    await expect.poll(attachments).toEqual([]);
+  });
+});

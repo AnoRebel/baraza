@@ -10,6 +10,8 @@ import {
 import { NavigationRoute, registerRoute } from "workbox-routing";
 import { CacheFirst } from "workbox-strategies";
 
+import { attachmentCache, formerAttachmentCaches } from "../lib/attachmentCache";
+
 /*
  * The service worker.
  *
@@ -36,9 +38,9 @@ declare const self: ServiceWorkerGlobalScope & {
 precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
 
-// Attachments cached before the rename to Baraza, which nothing reads now.
+// Attachments kept under names nothing reads now.
 self.addEventListener("activate", (event) => {
-  event.waitUntil(caches.delete("tdc-attachments"));
+  event.waitUntil(Promise.all(formerAttachmentCaches.map((name) => caches.delete(name))));
 });
 
 /*
@@ -64,6 +66,25 @@ const denylist = [
 registerRoute(new NavigationRoute(createHandlerBoundToURL("/"), { denylist }));
 
 /*
+ * The address an attachment is kept under.
+ *
+ * Without its query string, which is not part of what identifies one: a
+ * cache-buster, a tracking parameter, a resize hint a future version adds
+ * would otherwise store the file under a key nothing asks for again — an entry
+ * that fills the cache and is never served, so the attachment is missing
+ * offline while appearing to be kept.
+ *
+ * Except whether a preview was asked for revealed. A sensitive photo has two
+ * previews, one covered and one not, and that alone says which this is.
+ */
+function keptAs(address: string): string {
+  const url = new URL(address);
+  const revealed = url.pathname.endsWith("/preview") && url.searchParams.get("reveal");
+  url.search = revealed ? "?reveal=1" : "";
+  return url.href;
+}
+
+/*
  * Attachments, kept once they have been fetched.
  *
  * Cache first rather than network first, and deliberately: an attachment is
@@ -86,27 +107,16 @@ registerRoute(
    */
   ({ url }) => url.pathname.startsWith("/api/attachments/"),
   new CacheFirst({
-    cacheName: "baraza-attachments",
+    cacheName: attachmentCache,
     /*
-     * The query string is not part of what identifies an attachment.
-     *
-     * Anything appended — a cache-buster, a tracking parameter, a resize hint
-     * a future version adds — would otherwise store the file under a key
-     * nothing asks for again: an entry that fills the cache and is never
-     * served, so the attachment is missing offline while appearing to be
-     * kept.
+     * A Vary header would otherwise make a stored response unmatchable: the
+     * browser compares the named request headers, and one that differs by an
+     * Accept the browser chose this time is a miss against a file that is
+     * sitting right there.
      */
-    matchOptions: {
-      ignoreSearch: true,
-      /*
-       * A Vary header would otherwise make a stored response unmatchable for
-       * the same reason a query string does: the browser compares the named
-       * request headers, and one that differs by an Accept the browser chose
-       * this time is a miss against a file that is sitting right there.
-       */
-      ignoreVary: true,
-    },
+    matchOptions: { ignoreVary: true },
     plugins: [
+      { cacheKeyWillBeUsed: async ({ request }) => keptAs(request.url) },
       /*
        * Only successful responses.
        *

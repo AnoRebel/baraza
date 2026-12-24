@@ -37,12 +37,16 @@ export function useSensitiveMedia() {
  * otherwise, so revealing means fetching again with the parameter — not
  * removing a blur from something already downloaded. That is the whole point:
  * until this is asked for, the detail has not left the server.
+ *
+ * Asked the same way of every picture, marked or not, so that the address
+ * without the parameter only ever names a cover. A mark comes and goes, and
+ * whatever is kept under one address must not be the other's picture.
  */
 export function usePreviewSource() {
   const mediaUrl = useMediaUrl();
 
   return function previewSource(attachment: Attachment): string {
     const url = mediaUrl(attachment.previewUrl);
-    return attachment.sensitive ? `${url}${url.includes("?") ? "&" : "?"}reveal=1` : url;
+    return url && `${url}${url.includes("?") ? "&" : "?"}reveal=1`;
   };
 }
