@@ -46,7 +46,6 @@ is not being able to open what was shared in it.
 */
 func (s *Server) handleRoomFiles(c *echo.Context) error {
 	user, _ := currentUser(c)
-	ctx := c.Request().Context()
 
 	roomID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -69,23 +68,69 @@ func (s *Server) handleRoomFiles(c *echo.Context) error {
 		ask.Limit = int32(limit)
 	}
 
-	room, err := s.rooms.RequireMembership(ctx, roomID, user.ID)
-	if err != nil {
-		return roomError(err)
-	}
-	ask.HideBlocked = s.hideFrom(c, room)
-
-	files, next, err := s.attachments.List(ctx, ask)
+	files, next, err := s.listedFiles(c, roomID, ask)
 	if errors.Is(err, attachments.ErrBadCursor) {
 		return echo.NewHTTPError(http.StatusBadRequest, "after is the next of an earlier page")
 	}
 	if err != nil {
 		return err
 	}
+	return c.JSON(http.StatusOK, filePageResponse{Files: files, Next: next})
+}
+
+/*
+handleRoomFile answers for one file as the list would, and not at all where the
+list would leave it out.
+
+It is how somebody looking at a list from a while ago learns whether a file may
+still be shown. Reading its message would say so too, and would count as having
+seen that and every reply to it, some of which may go once they are seen.
+*/
+func (s *Server) handleRoomFile(c *echo.Context) error {
+	user, _ := currentUser(c)
+
+	roomID, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return echo.NewHTTPError(http.StatusNotFound, "no such room")
+	}
+	fileID, err := uuid.Parse(c.Param("fileId"))
+	if err != nil {
+		return echo.NewHTTPError(http.StatusNotFound, "no such file")
+	}
+
+	files, _, err := s.listedFiles(c, roomID, attachments.Listing{
+		RoomID: &roomID, ReaderID: user.ID, Panel: true, FileID: &fileID, Limit: 1,
+	})
+	if err != nil {
+		return err
+	}
+	if len(files) == 0 {
+		return echo.NewHTTPError(http.StatusNotFound, "no such file")
+	}
+	return c.JSON(http.StatusOK, files[0])
+}
+
+// listedFiles reads files shared in a conversation for one of its members.
+func (s *Server) listedFiles(
+	c *echo.Context, roomID uuid.UUID, ask attachments.Listing,
+) ([]listedFileResponse, string, error) {
+	user, _ := currentUser(c)
+	ctx := c.Request().Context()
+
+	room, err := s.rooms.RequireMembership(ctx, roomID, user.ID)
+	if err != nil {
+		return nil, "", roomError(err)
+	}
+	ask.HideBlocked = s.hideFrom(c, room)
+
+	files, next, err := s.attachments.List(ctx, ask)
+	if err != nil {
+		return nil, "", err
+	}
 
 	moderator := currentPermissions(c).AllowsChannel(authz.PermMessageDeleteAny, roomID).Allowed
 	names := newNameBook(s.rooms)
-	response := filePageResponse{Files: make([]listedFileResponse, 0, len(files)), Next: next}
+	response := make([]listedFileResponse, 0, len(files))
 	for _, file := range files {
 		// The uploader is the sender: only their own files go on a message.
 		listed := listedFileResponse{
@@ -99,7 +144,7 @@ func (s *Server) handleRoomFiles(c *echo.Context) error {
 		if file.UploaderID != uuid.Nil() {
 			listed.SenderName = names.sender(ctx, dbgen.Event{SenderID: &file.UploaderID})
 		}
-		response.Files = append(response.Files, listed)
+		response = append(response, listed)
 	}
-	return c.JSON(http.StatusOK, response)
+	return response, next, nil
 }

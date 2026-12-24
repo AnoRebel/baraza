@@ -273,6 +273,7 @@ func (s *Server) routes() {
 	rooms.GET("/:id/timeline", s.handleRoomTimeline, requireChannelPermission(authz.PermChannelRead))
 	rooms.GET("/:id/messages", s.handleRoomMessages, requireChannelPermission(authz.PermChannelRead))
 	rooms.GET("/:id/files", s.handleRoomFiles, requireChannelPermission(authz.PermChannelRead))
+	rooms.GET("/:id/files/:fileId", s.handleRoomFile, requireChannelPermission(authz.PermChannelRead))
 	rooms.POST("/:id/messages", s.handleSendMessage, s.requirePosting())
 	rooms.PATCH("/:id/messages/:eventId", s.handleEditMessage, s.requirePosting())
 	// When a message expires. Its sender's to set, or a moderator's, and only

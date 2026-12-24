@@ -209,6 +209,132 @@ func TestWhatTheConversationHidesTheListHides(t *testing.T) {
 	}
 }
 
+/*
+One file is answered as the list has it, and is not found where the list leaves
+it out: every way there is of leaving one out, asked of both.
+*/
+func TestOneFileIsAnsweredAsTheListWould(t *testing.T) {
+	b := newBlockingChannel(t)
+	pool := scheduledDatabase(t)
+	otherID := makeRoom(t, b.handler, b.admin, "elsewhere", "public")
+
+	files := map[string]string{}
+	send := func(token, roomID, name string) string {
+		t.Helper()
+		files[name] = uploadedIDOf(t, b.handler, token, roomID, name, fileOf(t, 600))
+		sent := decode(t, mustCall(t, b.handler, http.MethodPost, "/api/rooms/"+roomID+"/messages",
+			map[string]any{"attachmentIds": []string{files[name]}}, token, http.StatusCreated))
+		return sent["id"].(string)
+	}
+	timed := func(name, kind string, seconds int) string {
+		t.Helper()
+		eventID := send(b.neema, b.roomID, name)
+		if got := setLifetime(t, b.handler, b.neema, b.roomID, eventID, kind, seconds); got.Code != http.StatusOK {
+			t.Fatalf("setting a lifetime returned %d: %s", got.Code, got.Body)
+		}
+		return eventID
+	}
+
+	send(b.neema, b.roomID, "ordinary.png")
+	timed("after-sending.png", "after_sending", 3600)
+	timed("once-seen.png", "once_seen", 0)
+	timed("after-seeing.png", "after_seeing", 60)
+	expired := timed("expired.png", "after_sending", 3600)
+	deleted := send(b.neema, b.roomID, "deleted.png")
+	send(b.juma, b.roomID, "blocked.png")
+	send(b.admin, otherID, "elsewhere.png")
+	files["unsent.png"] = uploadedIDOf(t, b.handler, b.asha, b.roomID, "unsent.png", testPNG)
+	files["blocked-thread.png"] = uploadedIDOf(t, b.handler, b.neema, b.roomID, "blocked-thread.png", testPNG)
+	replyIn(t, b.handler, b.neema, b.roomID, sendMessage(t, b.handler, b.juma, b.roomID, "photos here"),
+		map[string]any{"attachmentIds": []string{files["blocked-thread.png"]}})
+	block(t, b.handler, b.asha, b.juma)
+	for _, change := range []struct{ statement, eventID string }{
+		{"UPDATE message_lifetimes SET expires_at = now() - interval '1 second' WHERE event_id = $1", expired},
+		{"UPDATE events SET content = '{}', redacted_at = now() WHERE id = $1", deleted},
+	} {
+		if _, err := pool.Exec(context.Background(), change.statement, change.eventID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	listed := map[string]listedFile{}
+	for _, file := range readFiles(t, b.handler, b.asha, b.roomID, "").Files {
+		listed[file.Filename] = file
+	}
+	if len(listed) != 2 {
+		t.Fatalf("the list holds %d files, want the ordinary one and the one with time left", len(listed))
+	}
+	for name, id := range files {
+		got := call(t, b.handler, http.MethodGet, "/api/rooms/"+b.roomID+"/files/"+id, nil, b.asha)
+		want, shown := listed[name]
+		if !shown {
+			if got.Code != http.StatusNotFound {
+				t.Errorf("%s is left out of the list, and asking for it gives %d", name, got.Code)
+			}
+			continue
+		}
+		if got.Code != http.StatusOK {
+			t.Errorf("%s is in the list, and asking for it gives %d", name, got.Code)
+			continue
+		}
+		var file listedFile
+		decodeInto(t, got, &file)
+		if file != want {
+			t.Errorf("%s is %+v by itself and %+v in the list", name, file, want)
+		}
+	}
+
+	for _, id := range []string{"nonsense", "00000000-0000-4000-8000-000000000000"} {
+		mustCall(t, b.handler, http.MethodGet, "/api/rooms/"+b.roomID+"/files/"+id, nil, b.asha, http.StatusNotFound)
+	}
+	// A stranger is refused as the list refuses them.
+	stranger := registerAndSignIn(t, b.handler, "stranger")
+	want := call(t, b.handler, http.MethodGet, "/api/rooms/"+b.roomID+"/files", nil, stranger).Code
+	if got := call(t, b.handler, http.MethodGet, "/api/rooms/"+b.roomID+"/files/"+files["ordinary.png"], nil, stranger).Code; got != want || got == http.StatusOK {
+		t.Errorf("a stranger is given %d for one file and %d for the list", got, want)
+	}
+}
+
+// Asking whether a file is there is not reading what was said around it: a
+// reply that goes once it is seen has not been seen.
+func TestAskingForAFileReadsNothing(t *testing.T) {
+	b := newBlockingChannel(t)
+	pool := scheduledDatabase(t)
+	fileID := uploadedID(t, b.handler, b.neema, b.roomID, "photo.png")
+	rootID, _ := decode(t, mustCall(t, b.handler, http.MethodPost, "/api/rooms/"+b.roomID+"/messages",
+		map[string]any{"attachmentIds": []string{fileID}}, b.neema, http.StatusCreated))["id"].(string)
+	replyID, _ := replyIn(t, b.handler, b.neema, b.roomID, rootID, map[string]any{"body": "not for long"})["id"].(string)
+	if got := setLifetime(t, b.handler, b.neema, b.roomID, replyID, "after_seeing", 60); got.Code != http.StatusOK {
+		t.Fatalf("setting a lifetime returned %d: %s", got.Code, got.Body)
+	}
+
+	// What the server holds of what anybody has read.
+	marks := func() string {
+		t.Helper()
+		var held string
+		if err := pool.QueryRow(context.Background(), `
+			SELECT concat_ws(' / ',
+				(SELECT string_agg(event_id || ' ' || viewer_id, ',' ORDER BY event_id, viewer_id) FROM message_views),
+				(SELECT string_agg(user_id || ' ' || coalesce(read_sequence, 0), ',' ORDER BY user_id, room_id) FROM room_members),
+				(SELECT string_agg(root_event_id || ' ' || user_id || ' ' || read_sequence, ',' ORDER BY root_event_id, user_id) FROM thread_reads),
+				(SELECT string_agg(event_id || ' ' || coalesce(expires_at::text, 'none'), ',') FROM message_lifetimes))`).Scan(&held); err != nil {
+			t.Fatal(err)
+		}
+		return held
+	}
+	before := marks()
+	b.read(t, b.asha, "/api/rooms/"+b.roomID+"/files/"+fileID)
+	if after := marks(); after != before {
+		t.Errorf("asking for a file changed what has been read from\n%s\nto\n%s", before, after)
+	}
+
+	// The thread itself does count, so what is compared is what would change.
+	b.read(t, b.asha, "/api/rooms/"+b.roomID+"/threads/"+rootID)
+	if marks() == before {
+		t.Error("opening the thread changed nothing, so this would not notice a view")
+	}
+}
+
 func TestAFileInAThreadNamesItsThread(t *testing.T) {
 	handler := newTestAPI(t)
 	token := completeSetup(t, handler)
@@ -329,9 +455,10 @@ func TestAFileFromElsewhereIsListedBeforeItIsCopied(t *testing.T) {
 	if file := page.Files[0]; file.Sender != "amina@"+peer.host(t) || file.SenderName != "" {
 		t.Errorf("the file is from %q called %q, want the peer's member by address", file.Sender, file.SenderName)
 	}
+	mustCall(t, handler, http.MethodGet, "/api/rooms/"+room+"/files/"+page.Files[0].ID, nil, founder, http.StatusOK)
 	peer.mu.Lock()
 	defer peer.mu.Unlock()
 	if peer.asked != 0 {
-		t.Errorf("listing asked the peer %d times, want never", peer.asked)
+		t.Errorf("listing and asking for the one file asked the peer %d times, want never", peer.asked)
 	}
 }

@@ -31,6 +31,8 @@ type Listing struct {
 	// RoomID and UploaderID are the scope; neither means everything.
 	RoomID, UploaderID *uuid.UUID
 	ReaderID           uuid.UUID
+	// FileID asks for that file alone, on the terms the rest is listed on.
+	FileID *uuid.UUID
 	// HideBlocked leaves out files on messages from people the reader has
 	// blocked, and those in threads such people started.
 	HideBlocked bool
@@ -88,7 +90,7 @@ func (s *Service) List(ctx context.Context, ask Listing) (files []Listed, next s
 	limit = min(limit, MaxListed)
 
 	params := dbgen.ListFilesParams{
-		RoomID: ask.RoomID, UploaderID: ask.UploaderID,
+		RoomID: ask.RoomID, UploaderID: ask.UploaderID, FileID: ask.FileID,
 		ReaderID: ask.ReaderID, HideBlocked: ask.HideBlocked, Panel: ask.Panel,
 		BySize: ask.BySize,
 		// One more than asked, which is how a page learns there is another.

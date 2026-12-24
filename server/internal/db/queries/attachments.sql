@@ -150,6 +150,7 @@ SELECT * FROM attachments WHERE event_id = ANY(@event_ids::text[]);
 -- name: ListFiles :many
 /*
 The files in a conversation, of one uploader, or all of them, a page at a time.
+Given one file, that file alone, where the list would have it.
 
 One query for all three, so what may be shown is decided in one place. Its
 conditions on parameters alone are settled when it is planned, which leaves a
@@ -208,6 +209,7 @@ CROSS JOIN LATERAL (
 LEFT JOIN events e ON e.id = a.event_id
 WHERE (sqlc.narg(room_id)::uuid IS NULL OR a.room_id = sqlc.narg(room_id)::uuid)
   AND (sqlc.narg(uploader_id)::uuid IS NULL OR a.uploader_id = sqlc.narg(uploader_id)::uuid)
+  AND (sqlc.narg(file_id)::uuid IS NULL OR a.id = sqlc.narg(file_id)::uuid)
   AND (sqlc.narg(after_id)::uuid IS NULL
        OR (@by_size::boolean
            AND (a.size_bytes, a.id) < (@after_size::bigint, sqlc.narg(after_id)::uuid))

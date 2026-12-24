@@ -361,6 +361,7 @@ func (q *Queries) ListAttachmentsForEvents(ctx context.Context, eventIds []strin
 const listFiles = `-- name: ListFiles :many
 /*
 The files in a conversation, of one uploader, or all of them, a page at a time.
+Given one file, that file alone, where the list would have it.
 
 One query for all three, so what may be shown is decided in one place. Its
 conditions on parameters alone are settled when it is planned, which leaves a
@@ -419,12 +420,13 @@ CROSS JOIN LATERAL (
 LEFT JOIN events e ON e.id = a.event_id
 WHERE ($1::uuid IS NULL OR a.room_id = $1::uuid)
   AND ($2::uuid IS NULL OR a.uploader_id = $2::uuid)
-  AND ($3::uuid IS NULL
-       OR ($4::boolean
-           AND (a.size_bytes, a.id) < ($5::bigint, $3::uuid))
-       OR (NOT $4::boolean
-           AND (a.created_at, a.id) < ($6::timestamptz, $3::uuid)))
-  AND (NOT $7::boolean OR (
+  AND ($3::uuid IS NULL OR a.id = $3::uuid)
+  AND ($4::uuid IS NULL
+       OR ($5::boolean
+           AND (a.size_bytes, a.id) < ($6::bigint, $4::uuid))
+       OR (NOT $5::boolean
+           AND (a.created_at, a.id) < ($7::timestamptz, $4::uuid)))
+  AND (NOT $8::boolean OR (
       e.id IS NOT NULL AND e.redacted_at IS NULL
       AND NOT EXISTS (
           SELECT 1 FROM message_lifetimes l
@@ -432,35 +434,36 @@ WHERE ($1::uuid IS NULL OR a.room_id = $1::uuid)
             AND (l.kind IN ('once_seen', 'after_seeing') OR l.expires_at <= now())
       )
   ))
-  AND NOT ($8::boolean AND EXISTS (
+  AND NOT ($9::boolean AND EXISTS (
       SELECT 1 FROM user_blocks b
-      WHERE b.blocker_id = $9::uuid
+      WHERE b.blocker_id = $10::uuid
         AND b.blocked_id IN (e.sender_id, (
             SELECT root.sender_id FROM events root
             WHERE root.id = e.thread_root_id AND root.type = 'message.sent'
         ))
   ))
-  AND ($10::text = '' OR $10::text = CASE
-      WHEN lowered.content_type LIKE ANY($11::text[]) THEN 'other'
-      WHEN lowered.content_type LIKE ANY($12::text[]) THEN 'photos'
-      WHEN lowered.content_type LIKE ANY($13::text[]) THEN 'videos'
-      WHEN lowered.content_type LIKE ANY($14::text[]) THEN 'audio'
-      WHEN lowered.content_type LIKE ANY($15::text[]) THEN 'documents'
-      WHEN lowered.content_type LIKE ANY($16::text[])
-        OR lowered.filename LIKE ANY($17::text[]) THEN 'other'
-      WHEN lowered.content_type LIKE ANY($18::text[])
-        OR lowered.filename LIKE ANY($19::text[]) THEN 'documents'
+  AND ($11::text = '' OR $11::text = CASE
+      WHEN lowered.content_type LIKE ANY($12::text[]) THEN 'other'
+      WHEN lowered.content_type LIKE ANY($13::text[]) THEN 'photos'
+      WHEN lowered.content_type LIKE ANY($14::text[]) THEN 'videos'
+      WHEN lowered.content_type LIKE ANY($15::text[]) THEN 'audio'
+      WHEN lowered.content_type LIKE ANY($16::text[]) THEN 'documents'
+      WHEN lowered.content_type LIKE ANY($17::text[])
+        OR lowered.filename LIKE ANY($18::text[]) THEN 'other'
+      WHEN lowered.content_type LIKE ANY($19::text[])
+        OR lowered.filename LIKE ANY($20::text[]) THEN 'documents'
       ELSE 'other'
   END)
-ORDER BY CASE WHEN $4::boolean THEN a.size_bytes END DESC,
-         CASE WHEN NOT $4::boolean THEN a.created_at END DESC,
+ORDER BY CASE WHEN $5::boolean THEN a.size_bytes END DESC,
+         CASE WHEN NOT $5::boolean THEN a.created_at END DESC,
          a.id DESC
-LIMIT $20::integer
+LIMIT $21::integer
 `
 
 type ListFilesParams struct {
 	RoomID          *uuid.UUID
 	UploaderID      *uuid.UUID
+	FileID          *uuid.UUID
 	AfterID         *uuid.UUID
 	BySize          bool
 	AfterSize       int64
@@ -492,6 +495,7 @@ func (q *Queries) ListFiles(ctx context.Context, arg ListFilesParams) ([]ListFil
 	rows, err := q.db.Query(ctx, listFiles,
 		arg.RoomID,
 		arg.UploaderID,
+		arg.FileID,
 		arg.AfterID,
 		arg.BySize,
 		arg.AfterSize,
