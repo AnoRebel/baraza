@@ -289,9 +289,9 @@ html[data-theme="folio"],
   --destructive: #a32626;
   --destructive-foreground: #ffffff;
   --ring: #0d6b62;
-  --shadow-xs: none;
-  --shadow-sm: none;
-  --shadow-md: none;
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow-md: 0 0 #0000;
   --shadow-lg: 0 0 0 1px #e0e4e3, 0 16px 40px -16px rgba(18, 22, 21, 0.12);
   --cn-glass: #ffffff;
   --cn-glass-strong: #ffffff;
@@ -299,7 +299,7 @@ html[data-theme="folio"],
   --cn-glass-highlight: transparent;
   --cn-ink: #838d8b;
   --cn-accent-2: #3d4fa8;
-  --cn-raised: none;
+  --cn-raised: 0 0 #0000;
   --cn-pressed: inset 0 0 0 1px #5e6866;
   --cn-overlay-shadow: 0 0 0 1px #e0e4e3, 0 16px 40px -16px rgba(18, 22, 21, 0.12);
 }
@@ -328,9 +328,9 @@ html[data-theme="folio"],
   --destructive: #ff8f8a;
   --destructive-foreground: #0b1312;
   --ring: #6fd0c3;
-  --shadow-xs: none;
-  --shadow-sm: none;
-  --shadow-md: none;
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow-md: 0 0 #0000;
   --shadow-lg: 0 0 0 1px #232a29, 0 16px 40px -16px rgba(0, 0, 0, 0.55);
   --cn-glass: #161b1a;
   --cn-glass-strong: #1a201f;
@@ -338,7 +338,7 @@ html[data-theme="folio"],
   --cn-glass-highlight: transparent;
   --cn-ink: #6e7a77;
   --cn-accent-2: #9aa8f2;
-  --cn-raised: none;
+  --cn-raised: 0 0 #0000;
   --cn-pressed: inset 0 0 0 1px #95a19e;
   --cn-overlay-shadow: 0 0 0 1px #232a29, 0 16px 40px -16px rgba(0, 0, 0, 0.55);
 }
@@ -533,18 +533,18 @@ html[data-theme="hybrid"],
   --destructive: #ff9c9c;
   --destructive-foreground: #000000;
   --ring: #ffd400;
-  --shadow-xs: none;
-  --shadow-sm: none;
-  --shadow-md: none;
-  --shadow-lg: none;
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow-md: 0 0 #0000;
+  --shadow-lg: 0 0 #0000;
   --cn-glass: #0a0a0a;
   --cn-glass-strong: #0a0a0a;
   --cn-glass-rim: #ffffff;
   --cn-glass-highlight: transparent;
   --cn-ink: #ffffff;
-  --cn-raised: none;
-  --cn-pressed: none;
-  --cn-overlay-shadow: none;
+  --cn-raised: 0 0 #0000;
+  --cn-pressed: 0 0 #0000;
+  --cn-overlay-shadow: 0 0 #0000;
   --cn-blur: 0px;
   --cn-blur-strong: 0px;
   --cn-saturation: 100%;
