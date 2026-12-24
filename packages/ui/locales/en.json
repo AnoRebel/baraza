@@ -499,7 +499,8 @@
     "optionsForSensitive": "Options for a file marked sensitive",
     "goToMessage": "Go to message",
     "notMember": "You are no longer in this conversation",
-    "couldNotLoad": "We couldn't load these files. Check your connection and try again."
+    "couldNotLoad": "We couldn't load these files. Check your connection and try again.",
+    "couldNotCheck": "We couldn't check this file. Try again soon."
   },
   "notification": {
     "title": "Notifications",

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useInfiniteScroll, useResizeObserver } from "@vueuse/core";
 import type { Attachment, Message, SharedFile } from "@baraza/types";
-import { Files, X } from "lucide-vue-next";
+import { Folder, X } from "lucide-vue-next";
 import FileRow from "#layers/ui/app/components/FileRow.vue";
 import FileTile from "#layers/ui/app/components/FileTile.vue";
 import { Button } from "#layers/ui/app/components/ui/button";
@@ -10,7 +10,6 @@ import { MoreDetails } from "#layers/ui/app/components/ui/details";
 import { Skeleton } from "#layers/ui/app/components/ui/skeleton";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";
 import { byMonth, inRuns } from "#layers/ui/app/lib/files";
-import { readFailure } from "#layers/ui/app/lib/reachability";
 import { isTyping } from "#layers/ui/app/lib/shortcuts";
 
 /**
@@ -27,7 +26,6 @@ const props = defineProps<{ roomId: string }>();
 const emit = defineEmits<{ close: []; go: [eventId: string]; reply: [rootId: string] }>();
 
 const { $t, $ts, $getLocale } = useI18n();
-const rooms = useRooms();
 const download = useDownload();
 const { say } = useNotice();
 const { covered, reveal } = useSensitiveMedia();
@@ -61,16 +59,29 @@ const announcement = computed(() => {
   });
 });
 
-/** What the viewer is going through, and where it was opened. */
-const viewing = ref<{ files: SharedFile[]; at: number } | null>(null);
-/** The file it is showing. */
+/** What the viewer goes through: nothing covered, or its arrows would uncover it. */
+const viewable = computed(() => files.value.filter((file) => !covered(file)));
+/** The file it was opened at. */
+const viewing = ref<SharedFile | null>(null);
+/** The one it is showing. */
 const shown = ref<SharedFile | null>(null);
 
 function open(file: SharedFile) {
   if (covered(file)) return reveal(file);
-  // Nothing covered, or the arrows would uncover it.
-  const uncovered = files.value.filter((one) => !covered(one));
-  viewing.value = { files: uncovered, at: uncovered.indexOf(file) };
+  viewing.value = file;
+}
+
+// Reads on for the viewer too, before its reader comes to the end.
+watch([shown, viewable, loading], () => {
+  if (!shown.value || loading.value || failure.value) return;
+  const at = viewable.value.findIndex(({ id }) => id === shown.value?.id);
+  if (viewable.value.length - at <= 5) void list.more();
+});
+
+/** Leaves the keyboard in the panel when what had it has gone. */
+async function keepFocus() {
+  await nextTick();
+  if (document.activeElement === document.body) panel.value?.focus();
 }
 
 function closeViewer() {
@@ -79,41 +90,23 @@ function closeViewer() {
   if (viewing.value && shown.value?.held === false) void list.refresh();
   viewing.value = null;
   shown.value = null;
+  void keepFocus();
 }
 
-function takeAway(eventId: string) {
-  list.forget(eventId);
+/** Drops a file, or all of a message's, and says why. */
+function takeAway(id: string) {
+  closeViewer();
+  list.forget(id);
   say($ts("room.messageGone"));
-  // What had focus may have gone with it.
-  void nextTick(() => {
-    if (document.activeElement === document.body) panel.value?.focus();
-  });
+  void keepFocus();
 }
 
-/** Whether a file's message can still be read; one that cannot leaves the list. */
+/** Whether a file can still be read; one that cannot leaves the list. */
 async function stillThere(file: SharedFile): Promise<boolean> {
-  try {
-    const { root, replies } = await rooms.thread(props.roomId, file.eventId);
-    const message = [root, ...replies].find(({ id }) => id === file.eventId);
-    if (message && !hasGone(message)) return true;
-  } catch (cause) {
-    if (readFailure(cause) === "unreachable") {
-      say($ts("error.couldNotReach"));
-      return false;
-    }
-  }
-  takeAway(file.eventId);
-  return false;
-}
-
-/** Deleted, out of time, or on a timer that starts when it is read. */
-function hasGone({ redacted, lifetime }: Message): boolean {
-  if (redacted) return true;
-  if (!lifetime) return false;
-  return (
-    lifetime.kind !== "after_sending" ||
-    Boolean(lifetime.expiresAt && Date.parse(lifetime.expiresAt) <= Date.now())
-  );
+  const there = await list.has(file);
+  if (there === false) takeAway(file.id);
+  if (there === undefined) say($ts("files.couldNotCheck"));
+  return there === true;
 }
 
 function check(attachment: Attachment) {
@@ -132,15 +125,14 @@ async function reply(file: SharedFile) {
   if (await stillThere(file)) emit("reply", file.threadRoot ?? file.eventId);
 }
 
-async function save(file: SharedFile) {
-  if (await stillThere(file)) void download(file.url, file.filename);
+async function save(file: Attachment) {
+  if (await stillThere(file as SharedFile)) void download(file.url, file.filename);
 }
 
 /** Something that has just happened in the conversation. */
 function receive(event: Message) {
   if (event.type === "message.deleted" && event.content.redacts) {
     if (shown.value?.eventId === event.content.redacts) {
-      closeViewer();
       takeAway(event.content.redacts);
     } else {
       list.forget(event.content.redacts);
@@ -153,7 +145,7 @@ function receive(event: Message) {
   }
 }
 
-defineExpose({ receive, reload: list.reload });
+defineExpose({ receive, reload: list.reread });
 
 onMounted(() => panel.value?.focus());
 
@@ -234,7 +226,7 @@ useShortcutAction("escape", (event) => {
       <div v-else-if="empty" class="grid h-full place-items-center text-center">
         <div>
           <span class="mx-auto grid size-10 place-items-center rounded-xl bg-muted">
-            <Files class="size-4 text-muted-foreground" aria-hidden="true" />
+            <Folder class="size-4 text-muted-foreground" aria-hidden="true" />
           </span>
           <p class="mt-3 text-sm font-medium">{{ $t(`files.empty.${group ?? "all"}`) }}</p>
         </div>
@@ -243,9 +235,11 @@ useShortcutAction("escape", (event) => {
 
     <AttachmentViewer
       v-if="viewing"
-      :attachments="viewing.files"
-      :start-at="viewing.at"
+      :attachments="viewable"
+      :start-at="viewable.indexOf(viewing)"
+      :partial="!done"
       :check="check"
+      :save="save"
       @close="closeViewer"
     >
       <template #actions="{ attachment }">
@@ -254,7 +248,7 @@ useShortcutAction("escape", (event) => {
           class="text-white/80 hover:not-disabled:bg-white/10 hover:not-disabled:text-white"
           @go="go(attachment as SharedFile)"
           @reply="reply(attachment as SharedFile)"
-          @download="save(attachment as SharedFile)"
+          @download="save(attachment)"
         />
       </template>
     </AttachmentViewer>

@@ -26,7 +26,7 @@ import {
   Copy,
   Eye,
   EyeOff,
-  Files,
+  Folder,
   Timer,
   Flag,
   Forward,
@@ -1753,7 +1753,7 @@ defineExpose({ jumpTo });
             :aria-expanded="filesOpen"
             @click="toggleFiles"
           >
-            <Files class="size-3.5" />
+            <Folder class="size-3.5" />
           </Button>
 
           <TranslationRoomToggle :room-id="roomId" />

@@ -342,6 +342,7 @@ test("the list follows the conversation", async ({ page }) => {
   await send("delete", `${messages}/${encodeURIComponent(first.id)}`);
   await expect(viewer(page)).toHaveCount(0);
   await expect(gone(page)).toBeVisible();
+  await expect(panel(page)).toBeFocused();
   await expect(panel(page).getByText("Nothing shared here yet")).toHaveCount(2);
 });
 
@@ -368,6 +369,8 @@ test("a file whose message went without a word does not open", async ({ page }) 
   await expect(gone(page)).toBeVisible();
   await expect(viewer(page)).toHaveCount(0);
   await expect(file(page, "opened.png")).toHaveCount(0);
+  // Its tile has gone, so the keyboard is given the list.
+  await expect(panel(page)).toBeFocused();
 
   await choose(page, "answered.png", "Reply");
   await expect(file(page, "answered.png")).toHaveCount(0);
@@ -384,6 +387,140 @@ test("a file whose message went without a word does not open", async ({ page }) 
   await choose(page, "sought.png", "Go to message");
   await expect(gone(page)).toBeVisible();
   await expect(file(page, "sought.png")).toHaveCount(0);
+});
+
+test("looking at a file reads nothing that was said around it", async ({ page }) => {
+  const room = await newChannel("unread");
+  const photo = await share(room, "the photo", [["photo.png", png([30, 60, 90])]]);
+  await share(room, "another", [["another.png", png([90, 60, 30])]]);
+  const reply = await share(room, "not for long", [], { root: photo.id, headers: somebodyElse });
+  await send(
+    "put",
+    `/api/rooms/${room.id}/messages/${encodeURIComponent(reply.id)}/lifetime`,
+    { kind: "after_seeing", seconds: 60 },
+    somebodyElse,
+  );
+  await openPanel(page, room);
+  await expect(file(page, "photo.png")).toBeVisible();
+
+  // Whatever answers with a message counts it as seen, which is what starts
+  // the clock on that reply.
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(new URL(request.url()).pathname));
+  await file(page, "another.png").click();
+  await expect(viewer(page).getByRole("img", { name: "another.png" })).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(viewer(page).getByRole("img", { name: "photo.png" })).toBeVisible();
+  const saved = page.waitForEvent("download");
+  await viewer(page).getByRole("link", { name: "Download" }).click();
+  await saved;
+  await page.keyboard.press("Escape");
+
+  // Who is typing is asked every few seconds, whatever is open.
+  const inRoom = asked.filter(
+    (path) => path.startsWith(`/api/rooms/${room.id}/`) && !path.endsWith("/typing"),
+  );
+  expect(inRoom).toHaveLength(3);
+  for (const path of inRoom) expect(path).toMatch(/\/files\/[0-9a-f-]+$/);
+});
+
+test("a file that could not be asked about stays", async ({ page }) => {
+  await openPanel(page);
+  const unsure = page.getByText("We couldn't check this file. Try again soon.");
+  for (const status of [401, 429]) {
+    await expect(unsure).toHaveCount(0, { timeout: 15_000 });
+    await page.route(/\/files\/[0-9a-f-]+$/, (route) =>
+      route.fulfill({ status, json: { message: "not now" } }),
+    );
+    await file(page, "poster.png").click();
+    await expect(unsure).toBeVisible();
+    await expect(viewer(page)).toHaveCount(0);
+    await expect(file(page, "poster.png")).toBeFocused();
+    await page.unroute(/\/files\/[0-9a-f-]+$/);
+  }
+  await expect(gone(page)).toHaveCount(0);
+});
+
+test("the viewer's own Download asks first as well", async ({ page }) => {
+  await page.routeWebSocket(/\/api\/live/, () => {});
+  const room = await newChannel("saving");
+  const { id } = await share(room, "the photo", [["photo.png", png([30, 60, 90])]]);
+  await openPanel(page, room);
+  await file(page, "photo.png").click();
+  await expect(viewer(page).getByRole("img", { name: "photo.png" })).toBeVisible();
+  await send("delete", `/api/rooms/${room.id}/messages/${encodeURIComponent(id)}`);
+
+  let saved = false;
+  page.on("download", () => (saved = true));
+  await viewer(page).getByRole("link", { name: "Download" }).click();
+  await expect(gone(page)).toBeVisible();
+  await expect(viewer(page)).toHaveCount(0);
+  await expect(panel(page)).toBeFocused();
+  expect(saved).toBe(false);
+});
+
+test("the viewer reads on, and counts only once it has everything", async ({ page }) => {
+  test.setTimeout(90_000);
+  const room = await newChannel("many");
+  const names = Array.from({ length: 40 }, (_, n) => `note-${40 - n}.txt`);
+  for (const name of [...names].reverse()) await share(room, name, [[name, Buffer.from(name)]]);
+  // A first page longer than the panel, so that only the viewer asks for more.
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await page.route(/\/api\/rooms\/[^/]+\/files\?/, (route) =>
+    route.continue({ url: `${route.request().url()}&limit=20` }),
+  );
+  await openPanel(page, room);
+  await expect(panel(page).getByRole("listitem")).toHaveCount(20);
+
+  await file(page, names[0]!).click();
+  const title = viewer(page).locator("header").first();
+  await expect(title).toContainText(names[0]!);
+  await expect(title).not.toContainText(" of ");
+  // Not round to the end of what happens to have been read.
+  await expect(viewer(page).getByRole("button", { name: "Previous attachment" })).toBeDisabled();
+  await page.keyboard.press("ArrowLeft");
+  await expect(title).toContainText(names[0]!);
+
+  for (const name of names.slice(1)) {
+    await expect(viewer(page).getByRole("button", { name: "Next attachment" })).toBeEnabled();
+    await page.keyboard.press("ArrowRight");
+    await expect(title).toContainText(name);
+  }
+  await expect(title).toContainText("40 of 40");
+  await page.keyboard.press("ArrowRight");
+  await expect(title).toContainText("1 of 40");
+});
+
+test("a file marked sensitive meanwhile leaves the viewer's round", async ({ page }) => {
+  const live: { send: (frame: string) => void }[] = [];
+  await page.routeWebSocket(/\/api\/live/, (socket) => {
+    socket.connectToServer();
+    live.push(socket);
+  });
+  const room = await newChannel("meanwhile");
+  const ids: Record<string, string> = {};
+  for (const name of ["one.png", "two.png", "three.png", "four.png"]) {
+    ids[name] = (await share(room, name, [[name, png([70, 70, 70])]])).attachmentIds[0]!;
+  }
+  await openPanel(page, room);
+  await file(page, "four.png").click();
+  const title = viewer(page).locator("header").first();
+  await expect(title).toContainText("1 of 4");
+
+  // Learnt when the conversation is read again, as it is by somebody told
+  // that they have fallen too far behind.
+  await send("put", `/api/attachments/${ids["three.png"]}/sensitive`, { sensitive: true });
+  for (const socket of live) socket.send(JSON.stringify({ type: "resync", roomId: room.id }));
+  await expect(title).toContainText("1 of 3", { timeout: 20_000 });
+  await page.keyboard.press("ArrowRight");
+  await expect(title).toContainText("two.png");
+
+  // And when it is reached, if nothing said so before.
+  await send("put", `/api/attachments/${ids["one.png"]}/sensitive`, { sensitive: true });
+  await page.keyboard.press("ArrowRight");
+  await expect(viewer(page).getByRole("img", { name: "one.png" })).toHaveCount(0);
+  await expect(viewer(page)).toHaveCount(0);
+  await expect(panel(page).getByRole("button", { name: /Marked sensitive/ })).toHaveCount(2);
 });
 
 test("a file marked sensitive stays covered until somebody asks", async ({ page }) => {
@@ -469,11 +606,14 @@ test("somebody removed from the channel is told so in place of its files", async
   if (await tour.count()) await page.keyboard.press("Escape");
 
   await openPanel(page, room);
-  await expect(file(page, "ours.png")).toBeVisible();
+  await file(page, "ours.png").click();
+  await expect(viewer(page).getByRole("img", { name: "ours.png" })).toBeVisible();
   const me = await outside.get("/api/me", { headers: somebodyElse });
   await send("delete", `/api/rooms/${room.id}/members/${(await me.json()).id}`);
   await expect(panel(page).getByText("You are no longer in this conversation")).toBeVisible();
   await expect(file(page, "ours.png")).toHaveCount(0);
+  await expect(viewer(page)).toHaveCount(0);
+  await expect(panel(page)).toBeFocused();
   await context.close();
 });
 

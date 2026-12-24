@@ -33,6 +33,13 @@ vi.stubGlobal("useApi", () => ({
     // Read before waiting, as an answer already on its way is.
     const refused = refusal;
     const { pathname, searchParams } = new URL(url, "http://baraza.example");
+    const [, path, one] = pathname.split("/");
+    if (one) {
+      const found = shared[`/${path}`]!.find(({ id }) => id === one);
+      if (refused || !found)
+        throw refused ?? new ApiError({ code: "not-found", message: "no" }, 404);
+      return found;
+    }
     const all = shared[pathname]!.filter(
       ({ kind }) => searchParams.get("type") !== "photos" || kind === "image",
     );
@@ -187,6 +194,51 @@ describe("a list of files", () => {
     await list.refresh();
     expect(ids(list)).toEqual(["a4", "a3"]);
     expect(list.done.value).toBe(true);
+  });
+
+  it("reads as far as it had again, without emptying meanwhile", async () => {
+    const list = useFiles(ref("/a"));
+    await settled();
+    await list.more();
+    shared["/a"] = shared["/a"]!.filter(({ id }) => id !== "a6").map((one) =>
+      one.id === "a3" ? { ...one, sensitive: true } : one,
+    );
+    const release = holdAnswers();
+    const reading = list.reread();
+    expect(ids(list)).toEqual(["a7", "a6", "a5", "a4", "a3", "a2"]);
+    release();
+    await reading;
+    expect(ids(list)).toEqual(["a7", "a5", "a4", "a3", "a2", "a1"]);
+    expect(list.files.value.find(({ id }) => id === "a3")?.sensitive).toBe(true);
+    expect(list.done.value).toBe(true);
+  });
+
+  it("says a file is there, and takes what the server now says of it", async () => {
+    const list = useFiles(ref("/a"));
+    await settled();
+    shared["/a"] = shared["/a"]!.map((one) =>
+      one.id === "a6" ? { ...one, sensitive: true } : one,
+    );
+    expect(await list.has(list.files.value[1]!)).toBe(true);
+    expect(requests.at(-1)).toBe("/a/a6");
+    expect(list.files.value[1]!.sensitive).toBe(true);
+    expect(list.loading.value).toBe(false);
+  });
+
+  it.each([
+    ["forbidden", 403, false],
+    ["not-found", 404, false],
+    ["unauthenticated", 401, undefined],
+    ["rate-limited", 429, undefined],
+    ["internal", 500, undefined],
+  ] as const)("takes only a refusal for a file having gone (%s)", async (code, status, there) => {
+    const list = useFiles(ref("/a"));
+    await settled();
+    refusal = new ApiError({ code, message: "no" }, status);
+    expect(await list.has(list.files.value[0]!)).toBe(there);
+    refusal = new TypeError("no network");
+    expect(await list.has(list.files.value[0]!)).toBeUndefined();
+    expect(ids(list)).toEqual(["a7", "a6", "a5"]);
   });
 
   it("leaves out a message's files once it has gone, even from an answer on its way", async () => {

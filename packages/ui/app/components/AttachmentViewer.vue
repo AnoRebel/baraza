@@ -26,6 +26,10 @@ const props = defineProps<{
    * its own files, and takes them down with itself.
    */
   check?: (attachment: Attachment) => Promise<boolean>;
+  /** Saves an attachment, for whoever has something to do first. */
+  save?: (attachment: Attachment) => void;
+  /** Whether more are still to come: there is no total yet, and no going round. */
+  partial?: boolean;
 }>();
 
 defineSlots<{ actions?: (props: { attachment: Attachment }) => unknown }>();
@@ -38,10 +42,12 @@ const mediaUrl = useMediaUrl();
 // Saved through the client, which on the desktop is the only one holding the session.
 const download = useDownload();
 
-const index = ref(props.startAt ?? 0);
+// Known by what it is rather than where: the list may change around it.
+const shown = ref(props.attachments[props.startAt ?? 0]?.id);
 const dialog = ref<HTMLElement | null>(null);
 
-const current = computed(() => props.attachments[index.value]);
+const index = computed(() => props.attachments.findIndex(({ id }) => id === shown.value));
+const current = computed<Attachment | undefined>(() => props.attachments[index.value]);
 const hasSeveral = computed(() => props.attachments.length > 1);
 
 /**
@@ -55,27 +61,40 @@ const kind = computed(() => current.value?.kind ?? "none");
 
 const checking = ref(false);
 watch(
-  current,
-  async (attachment) => {
-    if (!props.check || !attachment) return;
+  shown,
+  async (id) => {
+    if (!props.check || !current.value) return;
     checking.value = true;
-    const there = await props.check(attachment);
-    if (current.value !== attachment) return;
+    const there = await props.check(current.value);
+    if (shown.value !== id) return;
     if (there) checking.value = false;
     else emit("close");
   },
   { immediate: true },
 );
 
-function next() {
-  if (hasSeveral.value) index.value = (index.value + 1) % props.attachments.length;
+// Taken out of the list while it was open: it has gone, or is not to be shown.
+watch(current, (attachment) => {
+  if (!attachment) emit("close");
+});
+
+function saveCurrent() {
+  if (!current.value) return;
+  if (props.save) props.save(current.value);
+  else void download(current.value.url, current.value.filename);
 }
 
-function previous() {
-  if (hasSeveral.value) {
-    index.value = (index.value - 1 + props.attachments.length) % props.attachments.length;
+function step(by: 1 | -1) {
+  const count = props.attachments.length;
+  let to = index.value + by;
+  if (to < 0 || to >= count) {
+    if (props.partial) return;
+    to = (to + count) % count;
   }
+  shown.value = props.attachments[to]?.id;
 }
+const next = () => step(1);
+const previous = () => step(-1);
 
 // Keyboard is the primary way out: a viewer that can only be dismissed by
 // finding a small button is a trap for anyone not using a mouse.
@@ -122,7 +141,7 @@ onBeforeUnmount(() => {
           <p class="truncate text-left text-sm font-medium" dir="auto">{{ current?.filename }}</p>
           <p class="text-xs text-white/60">
             {{ readableSize(current?.size ?? 0) }}
-            <span v-if="hasSeveral" class="tabular">
+            <span v-if="hasSeveral && !partial" class="tabular">
               · {{ $t("attachment.indexOfTotal", { index: index + 1, total: attachments.length }) }}
             </span>
           </p>
@@ -131,7 +150,7 @@ onBeforeUnmount(() => {
         <a
           :href="mediaUrl(current?.url)"
           :download="current?.filename"
-          @click.prevent="current && download(current.url, current.filename)"
+          @click.prevent="saveCurrent"
           class="grid size-11 place-items-center rounded-md text-white/80 transition hover:bg-white/10 hover:text-white"
           :title="$ts('attachment.download')"
           :aria-label="$ts('attachment.download')"
@@ -153,8 +172,9 @@ onBeforeUnmount(() => {
         <button
           v-if="hasSeveral"
           type="button"
-          class="absolute left-2 z-10 grid size-11 place-items-center rounded-full bg-black/40 text-white transition hover:bg-black/60"
+          class="absolute left-2 z-10 grid size-11 place-items-center rounded-full bg-black/40 text-white transition hover:bg-black/60 disabled:opacity-40"
           :aria-label="$ts('attachment.previousAttachment')"
+          :disabled="partial && index === 0"
           @click.stop="previous"
         >
           <ChevronLeft class="size-5" />
@@ -227,7 +247,7 @@ onBeforeUnmount(() => {
           <a
             :href="mediaUrl(current?.url)"
             :download="current?.filename"
-            @click.prevent="current && download(current.url, current.filename)"
+            @click.prevent="saveCurrent"
             class="btn btn-primary mt-4"
           >
             <Download class="size-3.5" />
@@ -238,8 +258,9 @@ onBeforeUnmount(() => {
         <button
           v-if="hasSeveral"
           type="button"
-          class="absolute right-2 z-10 grid size-11 place-items-center rounded-full bg-black/40 text-white transition hover:bg-black/60"
+          class="absolute right-2 z-10 grid size-11 place-items-center rounded-full bg-black/40 text-white transition hover:bg-black/60 disabled:opacity-40"
           :aria-label="$ts('attachment.nextAttachment')"
+          :disabled="partial && index === attachments.length - 1"
           @click.stop="next"
         >
           <ChevronRight class="size-5" />

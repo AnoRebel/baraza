@@ -499,7 +499,8 @@
     "optionsForSensitive": "Chaguo za faili yenye alama ya uangalifu",
     "goToMessage": "Nenda kwenye ujumbe",
     "notMember": "Haupo tena kwenye mazungumzo haya",
-    "couldNotLoad": "Tumeshindwa kupakia faili hizi. Angalia muunganisho wako kisha ujaribu tena."
+    "couldNotLoad": "Tumeshindwa kupakia faili hizi. Angalia muunganisho wako kisha ujaribu tena.",
+    "couldNotCheck": "Tumeshindwa kuangalia faili hii. Jaribu tena baadaye kidogo."
   },
   "notification": {
     "title": "Arifa",

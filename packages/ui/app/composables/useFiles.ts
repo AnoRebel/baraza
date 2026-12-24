@@ -1,6 +1,11 @@
 import type { FileGroup, FilePage, SharedFile } from "@baraza/types";
 import { isApiError } from "@baraza/types";
 
+/** Whether the server said that there is nothing here for this reader. */
+function isRefusal(cause: unknown): boolean {
+  return isApiError(cause) && (cause.code === "forbidden" || cause.code === "not-found");
+}
+
 /**
  * A list of files the server keeps, read a page at a time, newest first.
  *
@@ -23,27 +28,34 @@ export function useFiles(path: Ref<string>) {
   let next = "";
   // Counts requests, so that an answer overtaken by another request is dropped.
   let asked = 0;
-  /** Messages known to have gone, which an answer already on its way may still list. */
+  /** Messages and files known to have gone, which an answer already on its way may still list. */
   const gone = new Set<string>();
 
-  async function ask(after: string, take: (page: FilePage) => void) {
+  const present = (file: SharedFile) => !gone.has(file.eventId) && !gone.has(file.id);
+
+  /** Reads from a place in the list, for as many pages as hold this many files. */
+  async function ask(after: string, take: (page: FilePage) => void, atLeast = 1) {
     const current = ++asked;
     loading.value = true;
     failure.value = null;
     refused.value = false;
     try {
-      const query = new URLSearchParams();
-      if (group.value) query.set("type", group.value);
-      if (after) query.set("after", after);
-      const page = await api.get<FilePage>(`${path.value}?${query}`);
-      if (current !== asked) return;
-      take(page);
-      files.value = files.value.filter(({ eventId }) => !gone.has(eventId));
+      const read: FilePage = { files: [], next: after };
+      do {
+        const query = new URLSearchParams();
+        if (group.value) query.set("type", group.value);
+        if (read.next) query.set("after", read.next);
+        const page = await api.get<FilePage>(`${path.value}?${query}`);
+        if (current !== asked) return;
+        read.files.push(...page.files);
+        read.next = page.next;
+      } while (read.next && read.files.length < atLeast);
+      take(read);
+      files.value = files.value.filter(present);
     } catch (cause) {
       if (current !== asked) return;
       failure.value = cause instanceof Error ? cause.message : String(cause);
-      refused.value =
-        isApiError(cause) && (cause.code === "forbidden" || cause.code === "not-found");
+      refused.value = isRefusal(cause);
       if (refused.value) files.value = [];
     } finally {
       if (current === asked) loading.value = false;
@@ -82,22 +94,54 @@ export function useFiles(path: Ref<string>) {
     });
   }
 
+  /**
+   * Reads again as far as was read before, for when any of it may have
+   * changed. What was there stays until the answer, so that nobody loses their
+   * place, nor the file they are looking at.
+   */
+  function reread() {
+    gone.clear();
+    return ask(
+      "",
+      (page) => {
+        files.value = page.files;
+        readTo(page.next);
+      },
+      files.value.length,
+    );
+  }
+
+  /**
+   * Whether a file is still there, taking what the server now says of it.
+   * Undefined when the server could not be asked, or would not say.
+   */
+  async function has({ id }: SharedFile): Promise<boolean | undefined> {
+    try {
+      const now = await api.get<SharedFile>(`${path.value}/${id}`);
+      files.value = files.value.map((file) => (file.id === id ? now : file));
+      return true;
+    } catch (cause) {
+      return isRefusal(cause) ? false : undefined;
+    }
+  }
+
   /** Starts over. */
   function reload() {
+    gone.clear();
     files.value = [];
     next = "";
     done.value = false;
     return refresh();
   }
 
-  /** Leaves out the files of a message that has gone. */
-  function forget(eventId: string) {
-    gone.add(eventId);
-    files.value = files.value.filter((file) => file.eventId !== eventId);
+  /** Leaves out a file that has gone, or all those of a message that has. */
+  function forget(id: string) {
+    gone.add(id);
+    files.value = files.value.filter(present);
   }
 
   // At once, so nothing of the last list is taken for this one's.
   watch([path, group], () => void reload(), { immediate: true, flush: "sync" });
 
-  return { files, group, loading, failure, refused, done, more, reload, refresh, forget };
+  return { files, group, loading, failure, refused, done, more, refresh, reread, has, forget };
 }
