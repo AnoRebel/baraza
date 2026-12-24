@@ -224,18 +224,19 @@ describe.skipIf(!existsSync(WORKER))("the built worker's runtime caching", () =>
    * Found the hard way: entries stored under a URL carrying anything extra —
    * a cache-buster, a parameter a future version appends — were never matched
    * again. The cache filled and served nothing, so an attachment appeared to
-   * be kept and was missing offline, which is the worst of both.
+   * be kept and was missing offline, which is the worst of both. The address
+   * it is kept under therefore drops the query, but for what says whether a
+   * preview is a cover.
    */
   it("matches an attachment regardless of its query string", () => {
     /*
      * Scoped to this route's own options.
      *
-     * Searching the whole worker found "ignoreSearch" in workbox's bundled
-     * code — a comment and an internal helper — so the assertion held with
-     * the option removed. A test that cannot fail is worse than no test,
-     * because it is counted.
+     * Searching the whole worker finds "cacheKeyWillBeUsed" in workbox's
+     * bundled code, so the assertion would hold with the option removed. A
+     * test that cannot fail is worse than no test, because it is counted.
      */
-    expect(attachmentRoute()).toContain("ignoreSearch");
+    expect(attachmentRoute()).toMatch(/cacheKeyWillBeUsed: .*keptAs\(request\.url\)/);
   });
 
   /*
@@ -260,7 +261,7 @@ describe.skipIf(!existsSync(WORKER))("the built worker's runtime caching", () =>
 function attachmentRoute(): string {
   const worker = builtWorker();
 
-  const start = worker.indexOf('cacheName: "baraza-attachments"');
+  const start = worker.indexOf("cacheName: attachmentCache");
   if (start < 0) throw new Error("the built worker has no attachment cache");
 
   return worker.slice(start, start + 600);
@@ -270,7 +271,7 @@ function attachmentRoute(): string {
 function attachmentRouteCondition(): string {
   const worker = builtWorker();
 
-  const cache = worker.indexOf('cacheName: "baraza-attachments"');
+  const cache = worker.indexOf("cacheName: attachmentCache");
   if (cache < 0) throw new Error("the built worker has no attachment cache");
 
   // The registerRoute call immediately preceding it, which carries the match.
