@@ -15,12 +15,28 @@
  */
 :root {
   /*
-   * Set from Go at startup to match the window's own alpha, so the two agree.
+   * Set at startup to what the window opened with. The window itself is clear,
+   * so this is the only tint.
    * The fallback is what a build without that would show, which is the theme
    * as it always was.
    */
   --app-alpha: 100%;
   --app-ground: color-mix(in oklch, var(--background) var(--app-alpha), transparent);
+}
+
+/* High contrast promises no see-through surfaces, whatever the window opened as. */
+:root[data-contrast="more"] {
+  --app-alpha: 100% !important;
+}
+
+/*
+ * Faint text over somebody's desktop is unreadable text, so it takes the full
+ * text colour. Marked important because each theme sets the token on an element
+ * of its own.
+ */
+:root[data-see-through],
+:root[data-see-through] [data-theme] {
+  --muted-foreground: var(--foreground) !important;
 }
 
 /*

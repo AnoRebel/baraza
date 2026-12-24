@@ -250,6 +250,22 @@ it is created. Linux needs four things for it, all in
 - the alpha is applied again once the page has loaded, because WebKitGTK
   replaces it with an opaque colour of its own while loading a dark page
 
+What shows through can be blurred too. No desktop lets an application choose how
+strongly, so there is no slider for it:
+
+- **Linux** — GTK passes a `backdrop-filter` on the window to desktops that offer
+  `ext-background-effect-v1`, such as Hyprland and niri. Where the desktop or the
+  GTK version has neither, and in the GTK 3 build, the setting is greyed out and
+  says so. Hyprland blurs only when
+  asked, so there the setting decides both ways.
+- **macOS and Windows** — the system's own styles, offered as a choice:
+  `NSVisualEffectView` materials and the Windows 11 backdrops.
+
+The window itself is left clear and the page is the only tint, so the number
+somebody chose is the number they get. It stops at 65%: below that the main text
+falls under 4.5:1 over a black or white desktop in some theme. Faint text needs
+up to 94%, so under that it takes the full text colour.
+
 The page paints the theme colour _at_ that alpha rather than painting nothing:
 the shared stylesheet draws the body with `var(--app-ground, var(--background))`
 and this client sets `--app-ground` to a `color-mix` of the theme colour.

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Checkbox } from "#layers/ui/app/components/ui/checkbox";
+import { Select } from "#layers/ui/app/components/ui/select";
 import { ArrowLeft } from "lucide-vue-next";
 
 const { $t, $ts } = useI18n();
@@ -22,7 +23,7 @@ definePageMeta({ middleware: "auth", layout: "app" });
 
 useHead({ title: $ts("settings.appearance") });
 
-const { opacity, refresh, set } = useWindowOpacity();
+const { chosen, opened, pending, canBlur, styles, refresh, choose } = useWindowLook();
 
 /*
  * Opening at login, and opening to the tray. On this screen because it is
@@ -30,17 +31,12 @@ const { opacity, refresh, set } = useWindowOpacity();
  */
 const startup = useStartup();
 
-/*
- * What the window is actually running at, kept apart from what the slider
- * shows. They differ the moment somebody moves it, and saying so is the whole
- * point — a slider that appears to do nothing reads as broken.
- */
-const running = ref(100);
-const pending = computed(() => running.value !== opacity.value);
+const styleOptions = computed(() =>
+  styles.value.map((style) => ({ value: style, label: $ts(`desktop.appearance.style.${style}`) })),
+);
 
 onMounted(async () => {
   await refresh();
-  running.value = opacity.value;
   await startup.refresh();
 });
 </script>
@@ -77,22 +73,62 @@ onMounted(async () => {
         <input
           id="opacity"
           type="range"
-          min="50"
+          min="65"
           max="100"
           step="1"
           class="flex-1"
-          :value="opacity"
-          :aria-valuetext="$ts('desktop.appearance.perCentSolid', { value: opacity })"
-          @input="set(Number(($event.target as HTMLInputElement).value))"
+          :value="chosen.opacity"
+          :aria-valuetext="$ts('desktop.appearance.perCentSolid', { value: chosen.opacity })"
+          @input="choose({ opacity: Number(($event.target as HTMLInputElement).value) })"
         />
-        <span class="tabular w-12 shrink-0 text-right text-xs">{{ opacity }}%</span>
+        <span class="tabular w-12 shrink-0 text-right text-xs">{{ chosen.opacity }}%</span>
       </div>
 
-      <p v-if="pending" class="mt-2 text-xs text-warning">
-        {{ $t("desktop.appearance.reopenToSee", { percent: running }) }}
-      </p>
       <p class="mt-2 text-xs text-muted-foreground">
         {{ $t("desktop.appearance.sliderStops") }}
+      </p>
+
+      <!-- The label wraps its control, which is how HTML associates the
+           two. The rule cannot see the input inside <Checkbox>. -->
+      <!-- eslint-disable-next-line vuejs-accessibility/label-has-for -->
+      <label class="mt-3 flex items-start gap-2 text-xs">
+        <Checkbox
+          class="mt-0.5"
+          :model-value="chosen.blur"
+          :disabled="!canBlur || chosen.opacity === 100"
+          @update:model-value="choose({ blur: $event === true })"
+        />
+        <span>
+          {{ $t("desktop.appearance.blur") }}
+          <span class="block text-muted-foreground">
+            {{
+              !canBlur
+                ? $t("desktop.appearance.blurUnavailable")
+                : chosen.opacity === 100
+                  ? $t("desktop.appearance.blurNeedsSeeThrough")
+                  : $t("desktop.appearance.blurHint")
+            }}
+          </span>
+        </span>
+      </label>
+
+      <div
+        v-if="styleOptions.length && chosen.blur && chosen.opacity < 100"
+        class="mt-3 flex items-center gap-3 text-xs"
+      >
+        <span aria-hidden="true">{{ $t("desktop.appearance.blurStyle") }}</span>
+        <Select
+          class="w-48"
+          :aria-label="$ts('desktop.appearance.blurStyle')"
+          :label="$ts('desktop.appearance.blurStyle')"
+          :options="styleOptions"
+          :model-value="chosen.style"
+          @update:model-value="choose({ style: String($event) })"
+        />
+      </div>
+
+      <p v-if="pending" role="status" class="mt-2 text-xs text-warning">
+        {{ $t("desktop.appearance.reopenToSee", { percent: opened.opacity }) }}
       </p>
     </section>
     <section class="mt-8">

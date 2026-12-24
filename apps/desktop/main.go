@@ -14,7 +14,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"github.com/AnoRebel/baraza/apps/desktop/internal/api"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/notify"
@@ -264,15 +263,10 @@ func main() {
 	*/
 	app.Menu.SetApplicationMenu(shell.NewMenu(app))
 
-	/*
-		How solid the window should be, read before it is built.
-
-		WebKitGTK latches its clear colour at the first composite and does not
-		refresh it from a later call, so this cannot be changed once the window
-		exists — which is why the setting says it applies when Baraza is reopened.
-	*/
+	// How the window lets through what is behind it, read before it is built:
+	// all of it is settled when the window is created.
 	windowSettings := windowSettingsPath()
-	opacity := shell.SavedOpacity(windowSettings)
+	look := shell.SavedLook(windowSettings)
 
 	/*
 		Whether to open to the tray rather than to a window.
@@ -284,7 +278,7 @@ func main() {
 	startupSettings := startupSettingsPath()
 	openHidden := shell.StartsHidden(startupSettings)
 
-	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
+	windowOptions := application.WebviewWindowOptions{
 		Title: "Baraza",
 		/*
 			Large enough for a conversation beside a channel list, and small
@@ -305,16 +299,14 @@ func main() {
 		*/
 		BackgroundColour: application.RGBA{
 			Red: 20, Green: 22, Blue: 28,
-			// The alpha somebody chose.
-			Alpha: opacity.Alpha(),
 		},
-		// Whether it can be translucent is fixed when the window is created.
-		BackgroundType: opacity.BackgroundType(runtime.GOOS),
 		// Created hidden where that was chosen, rather than shown and then
 		// hidden, which flashes.
 		Hidden: openHidden,
 		URL:    "/",
-	})
+	}
+	look.Apply(&windowOptions)
+	window = app.Window.NewWithOptions(windowOptions)
 
 	/*
 		The tray, which is what makes closing the window different from
@@ -398,7 +390,7 @@ func main() {
 		before any JavaScript runs, and one that flashed solid before turning
 		translucent would be worse than one that never moved.
 	*/
-	translucency := shell.NewTranslucency(window, windowSettings, 20, 22, 28)
+	translucency := shell.NewTranslucency(window, windowSettings, look, windowOptions.BackgroundColour)
 	/*
 		Registered after the window exists, because it acts on one. The
 		services above are declared with the application; this one cannot be.

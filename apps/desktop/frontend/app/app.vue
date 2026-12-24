@@ -74,7 +74,7 @@ useMenuCommands({
  * Here rather than on a screen: every screen sits on this ground, and one that
  * matched only on the appearance page would be solid everywhere else.
  */
-const { matchTheWindow } = useWindowOpacity();
+const { matchTheWindow } = useWindowLook();
 onMounted(() => void matchTheWindow());
 
 /*
