@@ -426,7 +426,7 @@
   },
   "attachment": {
     "attachments": "Viambatisho",
-    "chooseFiles": "Chagua faili za kuambatisha",
+    "chooseFiles": "Chagua mafaili ya kuambatisha",
     "markedSensitive": "Imewekwa alama ya uangalifu",
     "clickToShow": "Bofya ili kuona",
     "uploading": "Inapakia",
@@ -471,7 +471,7 @@
       "work": "Kazi",
       "things": "Vitu"
     },
-    "quotaUsed": "Faili zako zinatumia {used} kati ya {quota}"
+    "quotaUsed": "Mafaili yako yanatumia {used} kati ya {quota}"
   },
   "files": {
     "title": "Picha, video na mafaili",
@@ -2881,7 +2881,7 @@
     "cannotSee": "Nakala rudufu zinahitaji ruhusa ya server.backup au server.restore, ambazo wasimamizi pekee wanazo.",
     "cancel": "Ghairi",
     "progress": "Maendeleo",
-    "progressDetail": "Majedwali {tables} kati ya {total}, faili {files}, MB {size} zimeandikwa",
+    "progressDetail": "Majedwali {tables} kati ya {total}, mafaili {files}, MB {size} zimeandikwa",
     "passphrase": "Kauli siri",
     "passphraseShort": "Kauli siri inahitaji angalau herufi {length}.",
     "history": "Shughuli za hivi karibuni",
@@ -2909,7 +2909,7 @@
       "settings": "Mipangilio na utambulisho wa seva",
       "accounts": "Akaunti na majukumu",
       "channels": "Vijiwe na ujumbe",
-      "files": "Faili zilizoambatishwa",
+      "files": "Mafaili yaliyoambatishwa",
       "projects": "Miradi na masuala",
       "directory": "Saraka",
       "integrations": "Miunganisho, webhooks na programu",
@@ -2993,7 +2993,7 @@
       "now": "Kilichopo sasa",
       "added": "Kingeongezwa",
       "skipped": "Kilirukwa",
-      "files": "Faili: {written} za kuandika, {present} zipo tayari.",
+      "files": "Mafaili: {written} ya kuandika, {present} yapo tayari.",
       "preview": "Hakiki",
       "apply": "Rejesha",
       "confirmTitle": "Urejeshe kutoka nakala rudufu hii?",
