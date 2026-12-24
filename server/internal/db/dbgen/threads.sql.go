@@ -488,12 +488,19 @@ func (q *Queries) ListRoomThreadSummaries(ctx context.Context, arg ListRoomThrea
 
 const listRoomTimelineExcludingReplies = `-- name: ListRoomTimelineExcludingReplies :many
 SELECT id, room_id, sequence, sender_id, sender_address, room_address, origin_server, type, content, created_at, signature, key_id, redacted_at, redacted_by, nonce, thread_root_id, content_hash FROM events
-WHERE room_id = $1 AND thread_root_id IS NULL
-  AND (type <> 'message.sent' OR NOT EXISTS (
-      SELECT 1 FROM user_blocks b
-      WHERE $2::boolean AND b.blocker_id = $3 AND b.blocked_id = events.sender_id
-  ))
-ORDER BY sequence DESC
+WHERE events.room_id = $1 AND events.thread_root_id IS NULL
+  AND NOT EXISTS (
+      SELECT 1
+      FROM events said
+      JOIN user_blocks b ON b.blocked_id = said.sender_id
+      WHERE $2::boolean AND b.blocker_id = $3
+        AND said.id = CASE events.type
+            WHEN 'message.sent' THEN events.id
+            WHEN 'message.edited' THEN events.content->>'replaces'
+            WHEN 'message.updated' THEN events.content->>'updates'
+        END
+  )
+ORDER BY events.sequence DESC
 LIMIT $4
 `
 
@@ -505,8 +512,9 @@ type ListRoomTimelineExcludingRepliesParams struct {
 }
 
 // The main timeline: replies live in their thread, not in the channel, unless
-// explicitly surfaced. Messages of people the reader has blocked are left out
-// when asked, before the limit, so they do not use it up.
+// explicitly surfaced. Messages of people the reader has blocked, and edits of
+// them, are left out when asked, as in ListRoomEvents and before the limit, so
+// they do not use it up.
 func (q *Queries) ListRoomTimelineExcludingReplies(ctx context.Context, arg ListRoomTimelineExcludingRepliesParams) ([]Event, error) {
 	rows, err := q.db.Query(ctx, listRoomTimelineExcludingReplies,
 		arg.RoomID,
@@ -576,12 +584,19 @@ func (q *Queries) ListThreadFollowers(ctx context.Context, rootEventID string) (
 
 const listThreadReplies = `-- name: ListThreadReplies :many
 SELECT id, room_id, sequence, sender_id, sender_address, room_address, origin_server, type, content, created_at, signature, key_id, redacted_at, redacted_by, nonce, thread_root_id, content_hash FROM events
-WHERE thread_root_id = $1
-  AND (type <> 'message.sent' OR NOT EXISTS (
-      SELECT 1 FROM user_blocks b
-      WHERE $2::boolean AND b.blocker_id = $3 AND b.blocked_id = events.sender_id
-  ))
-ORDER BY sequence
+WHERE events.thread_root_id = $1
+  AND NOT EXISTS (
+      SELECT 1
+      FROM events said
+      JOIN user_blocks b ON b.blocked_id = said.sender_id
+      WHERE $2::boolean AND b.blocker_id = $3
+        AND said.id = CASE events.type
+            WHEN 'message.sent' THEN events.id
+            WHEN 'message.edited' THEN events.content->>'replaces'
+            WHEN 'message.updated' THEN events.content->>'updates'
+        END
+  )
+ORDER BY events.sequence
 `
 
 type ListThreadRepliesParams struct {
@@ -591,7 +606,7 @@ type ListThreadRepliesParams struct {
 }
 
 // Without the messages of people the reader has blocked, when asked to hide
-// them. Only their messages: an edit or a deletion they made still applies.
+// them, and without the edits of those messages, as in ListRoomEvents.
 func (q *Queries) ListThreadReplies(ctx context.Context, arg ListThreadRepliesParams) ([]Event, error) {
 	rows, err := q.db.Query(ctx, listThreadReplies, arg.ThreadRootID, arg.HideBlocked, arg.ReaderID)
 	if err != nil {

@@ -189,22 +189,24 @@ func (s *Server) hideFrom(c *echo.Context, room dbgen.Room) bool {
 
 /*
 hiddenFrom is who a new event is kept from: the room's members who have blocked
-whoever sent it, less those who moderate there.
+whoever sent the message, less those who moderate there.
 
-Only a message is ever hidden. An edit or a deletion goes to everybody, or
-blocking a moderator would keep what they removed on screen.
+An edit or an update is hidden with the message it changes, since it carries the
+new text, and whose message that is decides: a blocked moderator's edit of
+somebody else's still arrives. A deletion goes to everybody, or blocking a
+moderator would keep what they removed on screen.
 
 A failure hides nothing and is logged. Not being able to read who has blocked
 whom must not stop a conversation for everybody in it.
 */
 func (s *Server) hiddenFrom(ctx context.Context, event dbgen.Event) []uuid.UUID {
-	if event.SenderID == nil || events.Type(event.Type) != events.TypeMessageSent {
+	switch events.Type(event.Type) {
+	case events.TypeMessageSent, events.TypeMessageEdited, events.TypeMessageUpdated:
+	default:
 		return nil
 	}
 
-	blockers, err := s.queries.ListBlockersInRoom(ctx, dbgen.ListBlockersInRoomParams{
-		SenderID: *event.SenderID, RoomID: event.RoomID,
-	})
+	blockers, err := s.queries.ListBlockersOf(ctx, event.ID)
 	if err != nil {
 		s.log.Error("cannot read who has blocked a message's sender",
 			"eventId", event.ID, "error", err)

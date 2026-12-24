@@ -1,13 +1,20 @@
 -- name: ListThreadReplies :many
 -- Without the messages of people the reader has blocked, when asked to hide
--- them. Only their messages: an edit or a deletion they made still applies.
+-- them, and without the edits of those messages, as in ListRoomEvents.
 SELECT * FROM events
-WHERE thread_root_id = @thread_root_id
-  AND (type <> 'message.sent' OR NOT EXISTS (
-      SELECT 1 FROM user_blocks b
-      WHERE @hide_blocked::boolean AND b.blocker_id = @reader_id AND b.blocked_id = events.sender_id
-  ))
-ORDER BY sequence;
+WHERE events.thread_root_id = @thread_root_id
+  AND NOT EXISTS (
+      SELECT 1
+      FROM events said
+      JOIN user_blocks b ON b.blocked_id = said.sender_id
+      WHERE @hide_blocked::boolean AND b.blocker_id = @reader_id
+        AND said.id = CASE events.type
+            WHEN 'message.sent' THEN events.id
+            WHEN 'message.edited' THEN events.content->>'replaces'
+            WHEN 'message.updated' THEN events.content->>'updates'
+        END
+  )
+ORDER BY events.sequence;
 
 -- name: CountThreadReplies :one
 SELECT COUNT(*) FROM events WHERE thread_root_id = $1 AND type = 'message.sent';
@@ -22,15 +29,23 @@ GROUP BY thread_root_id;
 
 -- name: ListRoomTimelineExcludingReplies :many
 -- The main timeline: replies live in their thread, not in the channel, unless
--- explicitly surfaced. Messages of people the reader has blocked are left out
--- when asked, before the limit, so they do not use it up.
+-- explicitly surfaced. Messages of people the reader has blocked, and edits of
+-- them, are left out when asked, as in ListRoomEvents and before the limit, so
+-- they do not use it up.
 SELECT * FROM events
-WHERE room_id = @room_id AND thread_root_id IS NULL
-  AND (type <> 'message.sent' OR NOT EXISTS (
-      SELECT 1 FROM user_blocks b
-      WHERE @hide_blocked::boolean AND b.blocker_id = @reader_id AND b.blocked_id = events.sender_id
-  ))
-ORDER BY sequence DESC
+WHERE events.room_id = @room_id AND events.thread_root_id IS NULL
+  AND NOT EXISTS (
+      SELECT 1
+      FROM events said
+      JOIN user_blocks b ON b.blocked_id = said.sender_id
+      WHERE @hide_blocked::boolean AND b.blocker_id = @reader_id
+        AND said.id = CASE events.type
+            WHEN 'message.sent' THEN events.id
+            WHEN 'message.edited' THEN events.content->>'replaces'
+            WHEN 'message.updated' THEN events.content->>'updates'
+        END
+  )
+ORDER BY events.sequence DESC
 LIMIT @max_rows;
 
 -- name: FindDirectRoom :one

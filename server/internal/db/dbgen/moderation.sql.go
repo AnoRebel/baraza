@@ -252,24 +252,26 @@ func (q *Queries) ListBlocked(ctx context.Context, blockerID uuid.UUID) ([]ListB
 	return items, nil
 }
 
-const listBlockersInRoom = `-- name: ListBlockersInRoom :many
+const listBlockersOf = `-- name: ListBlockersOf :many
 SELECT b.blocker_id
-FROM user_blocks b
-JOIN room_members m ON m.user_id = b.blocker_id
-JOIN rooms r ON r.id = m.room_id
-WHERE b.blocked_id = $1 AND m.room_id = $2 AND r.kind <> 'direct'
+FROM events e
+JOIN events said ON said.id = CASE e.type
+    WHEN 'message.sent' THEN e.id
+    WHEN 'message.edited' THEN e.content->>'replaces'
+    WHEN 'message.updated' THEN e.content->>'updates'
+END
+JOIN user_blocks b ON b.blocked_id = said.sender_id
+JOIN room_members m ON m.user_id = b.blocker_id AND m.room_id = e.room_id
+JOIN rooms r ON r.id = e.room_id
+WHERE e.id = $1 AND r.kind <> 'direct'
 `
 
-type ListBlockersInRoomParams struct {
-	SenderID uuid.UUID
-	RoomID   uuid.UUID
-}
-
-// The members of a channel who have blocked one person, so a message can be
-// kept from them as it arrives. Nobody in a direct conversation, which keeps
-// what is said in it.
-func (q *Queries) ListBlockersInRoom(ctx context.Context, arg ListBlockersInRoomParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listBlockersInRoom, arg.SenderID, arg.RoomID)
+// The members of a channel an event is to be kept from as it arrives: those who
+// have blocked whoever sent the message it is, or the message it edits or
+// updates. The same rule as ListRoomEvents. Nobody in a direct conversation,
+// which keeps what is said in it.
+func (q *Queries) ListBlockersOf(ctx context.Context, eventID string) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listBlockersOf, eventID)
 	if err != nil {
 		return nil, err
 	}

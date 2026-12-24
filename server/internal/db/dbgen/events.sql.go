@@ -291,12 +291,19 @@ func (q *Queries) ListRecentRoomEvents(ctx context.Context, arg ListRecentRoomEv
 
 const listRoomEvents = `-- name: ListRoomEvents :many
 SELECT id, room_id, sequence, sender_id, sender_address, room_address, origin_server, type, content, created_at, signature, key_id, redacted_at, redacted_by, nonce, thread_root_id, content_hash FROM events
-WHERE room_id = $1 AND sequence > $2 AND sequence <= $3
-  AND (type <> 'message.sent' OR NOT EXISTS (
-      SELECT 1 FROM user_blocks b
-      WHERE $4::boolean AND b.blocker_id = $5 AND b.blocked_id = events.sender_id
-  ))
-ORDER BY sequence
+WHERE events.room_id = $1 AND events.sequence > $2 AND events.sequence <= $3
+  AND NOT EXISTS (
+      SELECT 1
+      FROM events said
+      JOIN user_blocks b ON b.blocked_id = said.sender_id
+      WHERE $4::boolean AND b.blocker_id = $5
+        AND said.id = CASE events.type
+            WHEN 'message.sent' THEN events.id
+            WHEN 'message.edited' THEN events.content->>'replaces'
+            WHEN 'message.updated' THEN events.content->>'updates'
+        END
+  )
+ORDER BY events.sequence
 `
 
 type ListRoomEventsParams struct {
@@ -308,7 +315,12 @@ type ListRoomEventsParams struct {
 }
 
 // A page of a room's timeline, oldest first within the page.
-// Messages of people the reader has blocked are left out when asked.
+//
+// Messages of people the reader has blocked are left out when asked, and with
+// them the edits and updates of those messages, which carry the new text.
+// Whose message it is decides, not who changed it: a blocked moderator's edit
+// of somebody else's message stays, and so does every deletion. The same rule
+// as ListBlockersOf, which decides it for live delivery.
 func (q *Queries) ListRoomEvents(ctx context.Context, arg ListRoomEventsParams) ([]Event, error) {
 	rows, err := q.db.Query(ctx, listRoomEvents,
 		arg.RoomID,

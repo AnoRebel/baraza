@@ -781,10 +781,11 @@ type Querier interface {
 	ListBackups(ctx context.Context) ([]Backup, error)
 	// Who somebody has blocked, which only they can see.
 	ListBlocked(ctx context.Context, blockerID uuid.UUID) ([]ListBlockedRow, error)
-	// The members of a channel who have blocked one person, so a message can be
-	// kept from them as it arrives. Nobody in a direct conversation, which keeps
-	// what is said in it.
-	ListBlockersInRoom(ctx context.Context, arg ListBlockersInRoomParams) ([]uuid.UUID, error)
+	// The members of a channel an event is to be kept from as it arrives: those who
+	// have blocked whoever sent the message it is, or the message it edits or
+	// updates. The same rule as ListRoomEvents. Nobody in a direct conversation,
+	// which keeps what is said in it.
+	ListBlockersOf(ctx context.Context, eventID string) ([]uuid.UUID, error)
 	// A project's board: its states as columns, each a page of small cards.
 	// One page of one column, most urgent first and newest first within a level.
 	//
@@ -988,7 +989,12 @@ type Querier interface {
 	// chooses from.
 	ListRolesWithMemberCounts(ctx context.Context) ([]ListRolesWithMemberCountsRow, error)
 	// A page of a room's timeline, oldest first within the page.
-	// Messages of people the reader has blocked are left out when asked.
+	//
+	// Messages of people the reader has blocked are left out when asked, and with
+	// them the edits and updates of those messages, which carry the new text.
+	// Whose message it is decides, not who changed it: a blocked moderator's edit
+	// of somebody else's message stays, and so does every deletion. The same rule
+	// as ListBlockersOf, which decides it for live delivery.
 	ListRoomEvents(ctx context.Context, arg ListRoomEventsParams) ([]Event, error)
 	// Just the identifiers, for deciding who a live event should reach.
 	ListRoomMemberIDs(ctx context.Context, roomID uuid.UUID) ([]uuid.UUID, error)
@@ -1048,8 +1054,9 @@ type Querier interface {
 	// hidden, or the count would promise replies the thread does not show.
 	ListRoomThreadSummaries(ctx context.Context, arg ListRoomThreadSummariesParams) ([]ListRoomThreadSummariesRow, error)
 	// The main timeline: replies live in their thread, not in the channel, unless
-	// explicitly surfaced. Messages of people the reader has blocked are left out
-	// when asked, before the limit, so they do not use it up.
+	// explicitly surfaced. Messages of people the reader has blocked, and edits of
+	// them, are left out when asked, as in ListRoomEvents and before the limit, so
+	// they do not use it up.
 	ListRoomTimelineExcludingReplies(ctx context.Context, arg ListRoomTimelineExcludingRepliesParams) ([]Event, error)
 	// Rooms the user is a member of, plus public rooms they could join. A private
 	// room they are not in never appears, which is what keeps its existence
@@ -1077,7 +1084,7 @@ type Querier interface {
 	ListSubscriptionEventUIDs(ctx context.Context, subscriptionID *uuid.UUID) ([]ListSubscriptionEventUIDsRow, error)
 	ListThreadFollowers(ctx context.Context, rootEventID string) ([]uuid.UUID, error)
 	// Without the messages of people the reader has blocked, when asked to hide
-	// them. Only their messages: an edit or a deletion they made still applies.
+	// them, and without the edits of those messages, as in ListRoomEvents.
 	ListThreadReplies(ctx context.Context, arg ListThreadRepliesParams) ([]Event, error)
 	// How many replies each of a set of messages has, and when the latest arrived,
 	// so a timeline can show "3 replies" without fetching them.

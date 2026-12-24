@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -12,6 +13,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/AnoRebel/baraza/server/internal/moderation"
 )
 
 // blockingChannel is a channel holding somebody who blocks, somebody who is
@@ -454,6 +457,206 @@ func TestABlockedPersonsCommentsAreNotFound(t *testing.T) {
 		}
 		if found := mustCall(t, handler, http.MethodGet, path, nil, admin, http.StatusOK).Body.String(); !strings.Contains(found, hidden) {
 			t.Errorf("%s hides Juma's comment from the administrator", path)
+		}
+	}
+}
+
+// expireNow makes a pass over message lifetimes as though an hour had gone by
+// since everything resolved, and reports whether a message went.
+func expireNow(t *testing.T, roomID, eventID string) bool {
+	t.Helper()
+
+	ctx := context.Background()
+	service := moderation.NewService(poolForTest, slog.New(slog.DiscardHandler))
+	for range 2 {
+		// The first pass decides when each message goes, the second removes it.
+		if _, err := service.ExpireLifetimes(ctx, 100, nil); err != nil {
+			t.Fatalf("ExpireLifetimes: %v", err)
+		}
+		ageLifetimes(t, roomID, "1 hour")
+	}
+	var gone bool
+	if err := poolForTest.QueryRow(ctx, "SELECT redacted_at IS NOT NULL FROM events WHERE id = $1", eventID).Scan(&gone); err != nil {
+		t.Fatalf("reading the message: %v", err)
+	}
+	return gone
+}
+
+/*
+A message is hidden from whoever blocked its sender, so they never look at it.
+Waiting for them would keep it for ever, and its sender would see that it never
+goes.
+*/
+func TestAMessageExpiresWithoutThoseWhoBlockedItsSender(t *testing.T) {
+	b := newBlockingChannel(t)
+	zuri := registerAndSignIn(t, b.handler, "zuri")
+	joinRoom(t, b.handler, zuri, b.roomID)
+	block(t, b.handler, b.asha, b.juma)
+	block(t, b.handler, zuri, b.juma)
+	timeline := "/api/rooms/" + b.roomID + "/timeline"
+
+	said := sendMessage(t, b.handler, b.juma, b.roomID, "read this")
+	if got := setLifetime(t, b.handler, b.juma, b.roomID, said, "after_seeing", 60); got.Code != http.StatusOK {
+		t.Fatalf("setting a lifetime returned %d: %s", got.Code, got.Body)
+	}
+
+	// Those who blocked him read the channel, where it is not shown.
+	for _, token := range []string{b.asha, zuri, b.neema} {
+		b.read(t, token, timeline)
+	}
+	if expireNow(t, b.roomID, said) {
+		t.Fatal("the message expired before the administrator had seen it")
+	}
+	b.read(t, b.admin, timeline)
+	if !expireNow(t, b.roomID, said) {
+		t.Error("the message never expires, though everybody it is shown to has seen it")
+	}
+}
+
+// Somebody who has not blocked the sender is still owed their look, however
+// many others have seen it, the sender among them.
+func TestAMessageWaitsForAMemberWhoUnblockedItsSender(t *testing.T) {
+	b := newBlockingChannel(t)
+	block(t, b.handler, b.asha, b.juma)
+	timeline := "/api/rooms/" + b.roomID + "/timeline"
+
+	said := sendMessage(t, b.handler, b.juma, b.roomID, "read this")
+	setLifetime(t, b.handler, b.juma, b.roomID, said, "after_seeing", 60)
+	mustCall(t, b.handler, http.MethodDelete, "/api/me/blocks/"+accountID(t, b.handler, b.juma),
+		nil, b.asha, http.StatusNoContent)
+	for _, token := range []string{b.juma, b.neema, b.admin} {
+		b.read(t, token, timeline)
+	}
+	if expireNow(t, b.roomID, said) {
+		t.Fatal("the message expired unread by somebody who can see it")
+	}
+	b.read(t, b.asha, timeline)
+	if !expireNow(t, b.roomID, said) {
+		t.Error("the message did not expire once everybody had seen it")
+	}
+}
+
+// A block hides nothing in a direct conversation, so whoever made it can still
+// open the message and is waited for.
+func TestADirectMessageWaitsForWhoeverBlockedItsSender(t *testing.T) {
+	for _, kind := range []string{"after_seeing", "once_seen"} {
+		t.Run(kind, func(t *testing.T) {
+			b := newBlockingChannel(t)
+			direct, _ := decode(t, mustCall(t, b.handler, http.MethodPost, "/api/direct",
+				map[string]any{"userIds": []string{accountID(t, b.handler, b.juma)}}, b.asha, http.StatusOK))["id"].(string)
+			said := sendMessage(t, b.handler, b.juma, direct, "read this")
+			if got := setLifetime(t, b.handler, b.juma, direct, said, kind, 60); got.Code != http.StatusOK {
+				t.Fatalf("setting a lifetime returned %d: %s", got.Code, got.Body)
+			}
+			block(t, b.handler, b.asha, b.juma)
+
+			b.read(t, b.juma, "/api/rooms/"+direct+"/timeline")
+			if expireNow(t, direct, said) {
+				t.Fatal("the message expired unread by the other person")
+			}
+			b.read(t, b.asha, "/api/rooms/"+direct+"/timeline")
+			markRead(t, b.handler, b.asha, direct)
+			if !expireNow(t, direct, said) {
+				t.Error("the message did not expire once the other person had seen it")
+			}
+		})
+	}
+}
+
+// Read positions go as far as the last message somebody was shown, which a
+// hidden one after it is past.
+func TestAMessageForOneReadingExpiresWithoutThoseWhoBlockedItsSender(t *testing.T) {
+	b := newBlockingChannel(t)
+	block(t, b.handler, b.asha, b.juma)
+	before := sendMessage(t, b.handler, b.neema, b.roomID, "before")
+	shownTo := mustSequence(t, b.handler, b.asha, b.roomID, before)
+	said := sendMessage(t, b.handler, b.juma, b.roomID, "read this once")
+	setLifetime(t, b.handler, b.juma, b.roomID, said, "once_seen", 0)
+
+	mustCall(t, b.handler, http.MethodPost, "/api/rooms/"+b.roomID+"/read",
+		map[string]any{"sequence": shownTo}, b.asha, http.StatusNoContent)
+	markRead(t, b.handler, b.neema, b.roomID)
+	if expireNow(t, b.roomID, said) {
+		t.Fatal("the message expired before the administrator had read it")
+	}
+	markRead(t, b.handler, b.admin, b.roomID)
+	if !expireNow(t, b.roomID, said) {
+		t.Error("the message never expires, though everybody it is shown to has read it")
+	}
+}
+
+/*
+An edit carries the whole new text, so it is hidden with the message it
+changes. What decides is whose message that is, not who changed it.
+*/
+func TestAnEditOfABlockedPersonsMessageIsHidden(t *testing.T) {
+	b := newBlockingChannel(t)
+	room := "/api/rooms/" + b.roomID
+	grantInChannel(t, b.handler, b.admin, b.neema, b.roomID, "message.edit.any")
+	block(t, b.handler, b.asha, b.juma)
+	block(t, b.handler, b.asha, b.neema)
+	server := httptest.NewServer(b.handler)
+	defer server.Close()
+
+	root := sendMessage(t, b.handler, b.admin, b.roomID, "a question")
+	hidden := sendMessage(t, b.handler, b.juma, b.roomID, "from juma")
+	reply, _ := replyIn(t, b.handler, b.juma, b.roomID, root, map[string]any{"body": "reply from juma"})["id"].(string)
+	adminReply, _ := replyIn(t, b.handler, b.admin, b.roomID, root, map[string]any{"body": "reply from the administrator"})["id"].(string)
+	since := mustSequence(t, b.handler, b.asha, b.roomID, root)
+	asha := listen(t, server.URL, b.asha, b.roomID, -1)
+	admin := listen(t, server.URL, b.admin, b.roomID, -1)
+
+	change := func(method, token, path string, body any) string {
+		t.Helper()
+		recorder := call(t, b.handler, method, room+path, body, token)
+		id, _ := decode(t, recorder)["id"].(string)
+		if recorder.Code >= 300 || id == "" {
+			t.Fatalf("%s %s: status %d, body %s", method, path, recorder.Code, recorder.Body)
+		}
+		return id
+	}
+	edit := func(token, messageID string) string {
+		t.Helper()
+		return change(http.MethodPatch, token, "/messages/"+messageID, map[string]string{"body": "new words"})
+	}
+	kept := []string{
+		edit(b.juma, hidden), edit(b.juma, reply), edit(b.neema, hidden),
+		change(http.MethodPut, b.juma, "/messages/"+hidden+"/controls", map[string]any{"body": "new words", "version": 0}),
+	}
+	// Neema is blocked too, and what she does to other people's messages
+	// still reaches Asha, as does a deletion of anybody's.
+	inChannel := []string{edit(b.neema, root), change(http.MethodDelete, b.neema, "/messages/"+hidden, nil)}
+	inThread := []string{edit(b.neema, adminReply), change(http.MethodDelete, b.juma, "/messages/"+reply, nil)}
+	last := sendMessage(t, b.handler, b.admin, b.roomID, "the end")
+
+	check := func(where, got string, want []string) {
+		t.Helper()
+		for _, id := range kept {
+			if strings.Contains(got, id) {
+				t.Errorf("%s: Asha is given the edit %s of Juma's message", where, id)
+			}
+		}
+		for _, id := range want {
+			if !strings.Contains(got, id) {
+				t.Errorf("%s: Asha is not given the change %s", where, id)
+			}
+		}
+	}
+	all := append(slices.Clone(inChannel), inThread...)
+	check("the timeline", b.read(t, b.asha, room+"/timeline"), inChannel)
+	check("the thread", b.read(t, b.asha, room+"/threads/"+root), inThread)
+	check("live", strings.Join(asha.until(t, last), " "), all)
+	check("replay", strings.Join(listen(t, server.URL, b.asha, b.roomID, since).until(t, last), " "), all)
+
+	for _, id := range append(slices.Clone(kept), append(all, last)...) {
+		serverOf(b.handler).DeliverAnnounced(context.Background(), id, b.roomID)
+	}
+	check("another node", strings.Join(asha.until(t, last), " "), all)
+
+	delivered := admin.until(t, last)
+	for _, id := range kept {
+		if !slices.Contains(delivered, id) {
+			t.Errorf("the administrator, who blocked nobody, is not given the edit %s", id)
 		}
 	}
 }

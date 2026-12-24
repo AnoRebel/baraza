@@ -138,15 +138,19 @@ Sets an expiry on messages that expire a while after each recipient first sees
 them.
 
 The message goes when the last recipient's own clock has run out, so the expiry
-is the latest of their first-view times plus the duration. Every other
-participant must have seen it first: one who has not could still open it, and
-expiring before they do would be the message vanishing unread.
+is the latest first-view time plus the duration. Nobody may still be owed a look:
+a participant who has not seen it could still open it, and expiring before they
+do would be the message vanishing unread. Asked person by person rather than by
+counting views, since the sender's own view stands for nobody else's.
+
+Somebody who has blocked the sender is owed none in a channel, and is in a
+direct conversation; see ResolveOnceSeenLifetimes, moderators included.
 */
 UPDATE message_lifetimes AS lifetime
 SET expires_at = ready.last_seen + make_interval(secs => lifetime.seconds)
 FROM (
     /*
-        Which messages every recipient has now seen, and when the last of them
+        Which messages nobody is still owed a look at, and when the last of them
         first saw it.
 
         Gathered in its own subquery rather than a LATERAL beside the UPDATE:
@@ -159,16 +163,26 @@ FROM (
         MAX(view.seen_at) AS last_seen
     FROM message_lifetimes lifetime
     JOIN events event ON event.id = lifetime.event_id
+    JOIN rooms room ON room.id = lifetime.room_id
     JOIN message_views view ON view.event_id = lifetime.event_id
     WHERE lifetime.kind = 'after_seeing'
       AND lifetime.expires_at IS NULL
-    GROUP BY lifetime.event_id, lifetime.room_id, event.sender_id
-    HAVING COUNT(DISTINCT view.viewer_id) >= (
-        SELECT COUNT(*)
-        FROM room_members member
-        WHERE member.room_id = lifetime.room_id
-          AND member.user_id IS DISTINCT FROM event.sender_id
-    )
+      AND NOT EXISTS (
+          SELECT 1
+          FROM room_members member
+          WHERE member.room_id = lifetime.room_id
+            AND member.user_id IS DISTINCT FROM event.sender_id
+            AND NOT EXISTS (
+                SELECT 1 FROM message_views seen
+                WHERE seen.event_id = lifetime.event_id AND seen.viewer_id = member.user_id
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM user_blocks b
+                WHERE b.blocker_id = member.user_id AND b.blocked_id = event.sender_id
+                  AND room.kind <> 'direct'
+            )
+      )
+    GROUP BY lifetime.event_id
 ) AS ready
 WHERE lifetime.event_id = ready.event_id
 `
@@ -194,10 +208,18 @@ a second thing to keep in step.
 
 A room with no other participants resolves immediately, which is correct: there
 is nobody left to wait for.
+
+Somebody who has blocked the sender is not waited for in a channel, where the
+message is hidden from them: their read mark goes only as far as the last
+message they were shown, which may be before it. In a direct conversation a
+block hides nothing, so there they are. A moderator is shown the message despite
+the block, and is not waited for either: who moderates is not something this
+query can tell, and waiting for ever is the worse mistake.
 */
 UPDATE message_lifetimes AS lifetime
 SET expires_at = NOW()
 FROM events AS event
+JOIN rooms AS room ON room.id = event.room_id
 WHERE lifetime.event_id = event.id
   AND lifetime.kind = 'once_seen'
   AND lifetime.expires_at IS NULL
@@ -207,6 +229,11 @@ WHERE lifetime.event_id = event.id
       WHERE member.room_id = lifetime.room_id
         AND member.user_id IS DISTINCT FROM event.sender_id
         AND COALESCE(member.read_sequence, 0) < event.sequence
+        AND NOT EXISTS (
+            SELECT 1 FROM user_blocks b
+            WHERE b.blocker_id = member.user_id AND b.blocked_id = event.sender_id
+              AND room.kind <> 'direct'
+        )
   )
 `
 

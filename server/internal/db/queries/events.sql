@@ -29,14 +29,26 @@ SELECT * FROM events WHERE id = $1;
 
 -- name: ListRoomEvents :many
 -- A page of a room's timeline, oldest first within the page.
--- Messages of people the reader has blocked are left out when asked.
+--
+-- Messages of people the reader has blocked are left out when asked, and with
+-- them the edits and updates of those messages, which carry the new text.
+-- Whose message it is decides, not who changed it: a blocked moderator's edit
+-- of somebody else's message stays, and so does every deletion. The same rule
+-- as ListBlockersOf, which decides it for live delivery.
 SELECT * FROM events
-WHERE room_id = @room_id AND sequence > @after AND sequence <= @up_to
-  AND (type <> 'message.sent' OR NOT EXISTS (
-      SELECT 1 FROM user_blocks b
-      WHERE @hide_blocked::boolean AND b.blocker_id = @reader_id AND b.blocked_id = events.sender_id
-  ))
-ORDER BY sequence;
+WHERE events.room_id = @room_id AND events.sequence > @after AND events.sequence <= @up_to
+  AND NOT EXISTS (
+      SELECT 1
+      FROM events said
+      JOIN user_blocks b ON b.blocked_id = said.sender_id
+      WHERE @hide_blocked::boolean AND b.blocker_id = @reader_id
+        AND said.id = CASE events.type
+            WHEN 'message.sent' THEN events.id
+            WHEN 'message.edited' THEN events.content->>'replaces'
+            WHEN 'message.updated' THEN events.content->>'updates'
+        END
+  )
+ORDER BY events.sequence;
 
 -- name: ListRecentRoomEvents :many
 -- The most recent events, for opening a room.
