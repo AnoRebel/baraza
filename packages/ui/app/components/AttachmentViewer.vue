@@ -76,6 +76,7 @@ watch(
 );
 
 const { mayLoad, allow } = useMediaLoading();
+const { opened } = useCopiedFiles();
 // Opening one is asking for it; the arrows only pass by the others.
 if (shown.value) allow(shown.value);
 
@@ -238,6 +239,7 @@ onBeforeUnmount(() => {
           :width="current!.width"
           :height="current!.height"
           class="max-h-full max-w-full rounded-lg object-contain"
+          @load="roomId && opened(roomId, current!)"
           @click.stop
         />
 

@@ -15,12 +15,13 @@ import { withoutCode } from "#layers/ui/app/lib/formatting";
 
 /** Shared across components, so two messages linking to the same page ask once. */
 const cache = new Map<string, LinkPreview | null>();
-const inFlight = new Map<string, Promise<LinkPreview | null>>();
+const inFlight = new Map<string, Promise<LinkPreview | null | undefined>>();
 
 export function useLinkPreview() {
   const api = useApi();
 
-  async function preview(url: string): Promise<LinkPreview | null> {
+  /** The summary, null where there is none, or undefined where nobody could be asked. */
+  async function preview(url: string): Promise<LinkPreview | null | undefined> {
     if (cache.has(url)) return cache.get(url) ?? null;
 
     const existing = inFlight.get(url);
@@ -36,11 +37,9 @@ export function useLinkPreview() {
         cache.set(url, value);
         return value;
       })
-      .catch(() => {
-        // A failed preview must never break the message it belongs to.
-        cache.set(url, null);
-        return null;
-      })
+      // A failed preview must never break the message it belongs to. Nor is it
+      // remembered: the page may have plenty to show once it can be asked for.
+      .catch(() => undefined)
       .finally(() => {
         inFlight.delete(url);
       });

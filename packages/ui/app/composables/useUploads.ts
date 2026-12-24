@@ -22,7 +22,6 @@ export function useUploads() {
   const sendPiece = useUploadTransfer();
   const api = useApi();
   const { $ts } = useNuxtApp();
-  const { allow } = useMediaLoading();
 
   /*
    * Starts sending a file. The piece loop is loaded the first time somebody
@@ -120,8 +119,6 @@ export function useUploads() {
           current.status = "done";
           current.transferred = current.size;
           current.attachment = attachment;
-          // Their own file, just sent, is not one to ask them about.
-          allow(attachment.id);
           resolve(current);
         },
 

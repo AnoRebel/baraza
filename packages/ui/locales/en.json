@@ -575,6 +575,10 @@
       "saturday": "Saturday"
     }
   },
+  "linkPreview": {
+    "show": "Show preview",
+    "couldNotGet": "We couldn't get this preview."
+  },
   "mediaLoading": {
     "title": "Download photos and media automatically",
     "hint": "Kept on this device. You can choose differently for one conversation, in its menu.",

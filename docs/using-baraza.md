@@ -599,12 +599,12 @@ memory.
 **Saving mobile data.** Settings → Appearance → **Download photos and media
 automatically** has three choices: **Always**, **Not on mobile data** (the
 default) and **Never**. What has not been downloaded shows its name, its size
-and a **Download** button, and nothing of it is fetched until you press that:
-no small preview, no summary of a link. A device set to save data counts as
-being on mobile data. Some browsers, and the desktop application, cannot tell
-when they are on mobile data; there the default downloads everything, and the
-setting says so. The choice is kept on each device, and one conversation can
-have its own, from the menu at the top of it.
+and a **Download** button, or **Show preview** for a link, and nothing of it is
+fetched until you press that: no small preview, no summary of a link. A device
+set to save data counts as being on mobile data. Some browsers, and the desktop
+application, cannot tell when they are on mobile data; there the default
+downloads everything, and the setting says so. The choice is kept on each
+device, and one conversation can have its own, from the menu at the top of it.
 
 The server enforces its own size and type limits regardless of what the client
 checked, and a refusal names the limit you exceeded rather than failing vaguely.

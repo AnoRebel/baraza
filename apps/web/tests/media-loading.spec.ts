@@ -96,7 +96,7 @@ type Choice = "always" | "not-mobile" | "never";
  * Link previews are off on a server nobody has set up for them, so here the
  * server says that it has them and the page linked to is made up.
  */
-async function prepare(page: Page, choice?: Choice): Promise<string[]> {
+async function prepare(page: Page, choice?: Choice, offered: string[] = []): Promise<string[]> {
   if (choice) {
     await page.addInitScript((value) => {
       if (!sessionStorage.getItem("chosen")) {
@@ -111,7 +111,7 @@ async function prepare(page: Page, choice?: Choice): Promise<string[]> {
     const server = await response.json();
     await route.fulfill({
       response,
-      json: { ...server, capabilities: [...server.capabilities, "link-previews"] },
+      json: { ...server, capabilities: [...server.capabilities, "link-previews", ...offered] },
     });
   });
   await page.route("**/api/previews", (route) =>
@@ -143,7 +143,9 @@ const viewer = (page: Page) => page.getByRole("dialog");
 const panel = (page: Page) => page.getByRole("complementary", { name: "Media and files" });
 /** What stands in for something not downloaded, where messages are drawn. */
 const placeholder = (page: Page, name: string) =>
-  messages(page).getByRole("button", { name: new RegExp(`${name}.*Download`) });
+  messages(page).getByRole("button", {
+    name: new RegExp(`${name}.*${name === "pages.example" ? "Show preview" : "Download"}`),
+  });
 const everything = ["photo.png", "dance.gif", "clip.webm", "song.wav", "pages.example"];
 
 async function chooseHere(page: Page, choice: string) {
@@ -175,6 +177,10 @@ test("with Never, nothing is requested until it is asked for", async ({ page }) 
   await settle(page);
   expect(asked).toEqual([]);
   await panel(page).getByRole("button", { name: "Close media and files" }).click();
+  // A link's summary is not a file to keep.
+  await expect(messages(page).getByRole("button", { name: /pages.example/ })).not.toContainText(
+    "Download",
+  );
 
   await placeholder(page, "photo.png").click();
   await expect(messages(page).getByRole("img", { name: "photo.png" })).toBeVisible();
@@ -191,7 +197,9 @@ test("a conversation set to Always loads everything, and others still nothing", 
   await chooseHere(page, "Always");
 
   await expect(messages(page).getByRole("img", { name: "photo.png" })).toBeVisible();
-  await expect(messages(page).getByRole("button", { name: /Download/ })).toHaveCount(0);
+  await expect(messages(page).getByRole("button", { name: /Download|Show preview/ })).toHaveCount(
+    0,
+  );
   await expect(page.getByRole("link", { name: /The December meetup/ })).toBeVisible();
   await expect
     .poll(() => new Set(asked).size, { message: "four files, the card and its picture" })
@@ -345,6 +353,35 @@ test("a file sent from here was asked for by sending it", async ({ page }) => {
   await expect(placeholder(page, "theirs.png")).toBeVisible();
 });
 
+test("a file sent through the server after all was asked for by sending it", async ({ page }) => {
+  const room = await newChannel("directly");
+  await prepare(page, "never", ["direct-transfers"]);
+  await page.route(`**/api/rooms/${room.id}/members`, (route) =>
+    route.fulfill({ json: [{ id: "somebody-else", username: "amina", address: "@amina" }] }),
+  );
+  await page.route(`**/api/rooms/${room.id}/transfers`, (route) =>
+    route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "Not now" } } }),
+  );
+  await visit(page, room);
+  const instead = page.getByRole("button", { name: "Send through the server instead" });
+  await expect(async () => {
+    if (await instead.count()) return;
+    await page.evaluate(
+      ({ roomId, bytes }) => {
+        const file = new File([new Uint8Array(bytes)], "mine.png", { type: "image/png" });
+        window.dispatchEvent(
+          new CustomEvent("baraza:offer-transfer", { detail: { roomId, file } }),
+        );
+      },
+      { roomId: room.id, bytes: [...png([20, 90, 90])] },
+    );
+    await expect(instead).toBeVisible({ timeout: 2000 });
+  }).toPass();
+  await instead.first().click();
+  await expect(messages(page).getByRole("img", { name: "mine.png" })).toBeVisible();
+  await expect(placeholder(page, "mine.png")).toHaveCount(0);
+});
+
 test("leaving Wi-Fi takes nothing away, and stops what comes next", async ({ page }) => {
   await page.addInitScript(() => {
     const connection = Object.assign(new EventTarget(), { type: "wifi", saveData: false });
@@ -391,8 +428,10 @@ test("a photo still on another baraza has the same placeholder, and opens", asyn
   const room = await newChannel("faraway");
   await share(room, "from Arusha", "faraway.png", png([20, 120, 120]));
   const asked = await prepare(page, "always");
+  let copied = false;
   await page.route(/\/api\/rooms\/[^/]+\/(messages|files)/, async (route) => {
     const response = await route.fetch();
+    if (copied) return route.fulfill({ response });
     await route.fulfill({ response, json: elsewhere(await response.json()) });
   });
   await visit(page, room);
@@ -402,11 +441,15 @@ test("a photo still on another baraza has the same placeholder, and opens", asyn
   await expect(tile).toBeVisible();
   await settle(page);
   expect(asked).toEqual([]);
-  await tile.click();
-  await expect(viewer(page).getByRole("img", { name: "faraway.png" })).toBeVisible();
-  await page.keyboard.press("Escape");
+  await panel(page).getByRole("button", { name: "Close media and files" }).click();
+
+  // Opening it copies it here, and the message says so without being read again.
+  copied = true;
   await placeholder(page, "faraway.png").click();
   await expect(viewer(page).getByRole("img", { name: "faraway.png" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(messages(page).getByRole("img", { name: "faraway.png" })).toBeVisible();
+  await expect(placeholder(page, "faraway.png")).toHaveCount(0);
 });
 
 test("a link with nothing to show says so once asked", async ({ page }) => {
@@ -416,6 +459,26 @@ test("a link with nothing to show says so once asked", async ({ page }) => {
   await placeholder(page, "pages.example").focus();
   await page.keyboard.press("Enter");
   await expect(messages(page).getByText("Nothing to show.")).toBeFocused();
+});
+
+test("a link that could not be looked up can be tried again", async ({ page }) => {
+  await prepare(page, "never");
+  let reachable = false;
+  await page.route("**/api/previews", (route) =>
+    reachable
+      ? route.fulfill({ json: { url: link, title: "The December meetup" } })
+      : route.abort("connectionfailed"),
+  );
+  await visit(page, channel);
+  await placeholder(page, "pages.example").focus();
+  await page.keyboard.press("Enter");
+  await expect(messages(page).getByText("We couldn't get this preview.")).toBeVisible();
+  await expect(messages(page).getByText("Nothing to show.")).toHaveCount(0);
+  await expect(placeholder(page, "pages.example")).toBeFocused();
+
+  reachable = true;
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("link", { name: /The December meetup/ })).toBeFocused();
 });
 
 for (const [size, viewport] of [
@@ -446,7 +509,7 @@ for (const [size, viewport] of [
     await expect(placeholder(page, "photo.png")).toBeVisible();
     expect(await violations(page), "the placeholders").toEqual([]);
     for (const box of await messages(page)
-      .getByRole("button", { name: /Download/ })
+      .getByRole("button", { name: /Download|Show preview/ })
       .all()) {
       const { x, width, height } = (await box.boundingBox())!;
       expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);

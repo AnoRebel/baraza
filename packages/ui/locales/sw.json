@@ -575,6 +575,10 @@
       "saturday": "Jumamosi"
     }
   },
+  "linkPreview": {
+    "show": "Onyesha muhtasari",
+    "couldNotGet": "Hatukuweza kupata muhtasari huu."
+  },
   "mediaLoading": {
     "title": "Pakua picha, video na sauti kiotomatiki",
     "hint": "Hii ni ya kifaa hiki tu. Unaweza kuchagua tofauti kwa mazungumzo moja, kwenye menyu yake.",

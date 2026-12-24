@@ -26,6 +26,9 @@ const previewSource = usePreviewSource();
 const download = useDownload();
 const { covered, reveal } = useSensitiveMedia();
 const { mayLoad, allow } = useMediaLoading();
+const { asCopied } = useCopiedFiles();
+
+const files = computed(() => props.attachments.map(asCopied));
 
 const viewing = ref<number | null>(null);
 
@@ -34,11 +37,11 @@ const viewing = ref<number | null>(null);
  * those still covered, which only choosing to see them uncovers.
  */
 const viewable = computed(() =>
-  props.attachments.filter((attachment) => attachment.renderable && !covered(attachment)),
+  files.value.filter((attachment) => attachment.renderable && !covered(attachment)),
 );
 
 function open(attachment: Attachment) {
-  const position = viewable.value.indexOf(attachment);
+  const position = viewable.value.findIndex(({ id }) => id === attachment.id);
   viewing.value = position >= 0 ? position : null;
 }
 
@@ -117,12 +120,12 @@ function previewStyle(attachment: Attachment) {
 </script>
 
 <template>
-  <div v-if="attachments.length" class="mt-1.5 flex max-w-full flex-wrap gap-2">
+  <div v-if="files.length" class="mt-1.5 flex max-w-full flex-wrap gap-2">
     <!-- Each attachment and its own caption travel together, so several sent
          at once each carry their own line rather than sharing the message
          body — which cannot say which line describes which picture. -->
     <div
-      v-for="attachment in attachments"
+      v-for="attachment in files"
       :key="attachment.id"
       class="flex max-w-full flex-col gap-1"
       @load.capture="loaded.add(loadedAs(attachment))"

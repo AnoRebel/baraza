@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Download } from "lucide-vue-next";
+import { Download, Eye } from "lucide-vue-next";
 import type { Component } from "vue";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";
 import { readableSize } from "#layers/ui/app/lib/files";
@@ -16,12 +16,14 @@ withDefaults(
     icon: Component;
     /** Whether pressing it is what downloads it. */
     offered?: boolean;
+    /** What pressing it does, where that is not downloading a file. */
+    action?: string;
     /** Asked for, and on its way. */
     busy?: boolean;
     /** Drawn as something else inside a button of the caller's own. */
     as?: "button" | "span";
   }>(),
-  { size: undefined, offered: true, busy: false, as: "button" },
+  { size: undefined, action: undefined, offered: true, busy: false, as: "button" },
 );
 
 const { $t } = useI18n();
@@ -53,8 +55,8 @@ const { $t } = useI18n();
       class="mt-0.5 inline-flex items-center gap-1 rounded-md bg-primary px-2 py-1 text-[0.6875rem] font-medium text-primary-foreground"
     >
       <Spinner v-if="busy" size="sm" aria-hidden="true" />
-      <Download v-else class="size-3 shrink-0" aria-hidden="true" />
-      {{ $t("attachment.download") }}
+      <component :is="action ? Eye : Download" v-else class="size-3 shrink-0" aria-hidden="true" />
+      {{ action ?? $t("attachment.download") }}
     </span>
   </component>
 </template>

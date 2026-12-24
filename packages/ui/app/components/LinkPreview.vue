@@ -18,7 +18,7 @@ const props = defineProps<{
   roomId: string;
 }>();
 
-const { $t } = useI18n();
+const { $t, $ts } = useI18n();
 
 const preview = ref<LinkPreview | null>(null);
 /**
@@ -38,30 +38,39 @@ const { mayLoad, allow } = useMediaLoading();
 const may = computed(() => mayLoad(props.roomId, props.url));
 /** Whether the server has said what there is, if anything. */
 const answered = ref(false);
-/** Whether somebody pressed Download and is waiting for it. */
+/** Whether somebody pressed for it, and is waiting or has been answered. */
 const asked = ref(false);
+/** Whether what they pressed for could not be fetched, so they may press again. */
+const failed = ref(false);
+let looking = false;
 
 const placeholder = useTemplateRef<InstanceType<typeof MediaPlaceholder>>("placeholder");
 const outcome = useTemplateRef<HTMLElement>("outcome");
 
-watch(
-  may,
-  async (yes) => {
-    if (!yes || answered.value) return;
-    const found = await fetchPreview(props.url);
-    // Only from the button that goes, not from wherever the reader is by now.
-    const held = placeholder.value?.$el === document.activeElement;
-    preview.value = found;
-    answered.value = true;
-    await nextTick();
-    if (held) outcome.value?.focus();
-  },
-  { immediate: true },
-);
+async function look() {
+  if (looking || answered.value) return;
+  looking = true;
+  const found = await fetchPreview(props.url);
+  looking = false;
+  if (found === undefined) {
+    failed.value = asked.value;
+    asked.value = false;
+    return;
+  }
+  // Only from the button that goes, not from wherever the reader is by now.
+  const held = placeholder.value?.$el === document.activeElement;
+  preview.value = found;
+  answered.value = true;
+  await nextTick();
+  if (held) outcome.value?.focus();
+}
+watch(may, (yes) => yes && void look(), { immediate: true });
 
 function ask() {
   asked.value = true;
+  failed.value = false;
   allow(props.url);
+  void look();
 }
 
 /** The site's own name where it gives one, otherwise its host. */
@@ -119,15 +128,20 @@ const source = computed(() => {
   </a>
 
   <!-- Only where the server looks links up: elsewhere there is nothing to ask for. -->
-  <MediaPlaceholder
-    v-else-if="!answered && (asked || (!may && offers('link-previews')))"
-    ref="placeholder"
-    class="mt-1.5 w-md"
-    :name="source"
-    :icon="Link"
-    :busy="asked"
-    @click="ask"
-  />
+  <template v-else-if="!answered && (asked || failed || (!may && offers('link-previews')))">
+    <MediaPlaceholder
+      ref="placeholder"
+      class="mt-1.5 w-md"
+      :name="source"
+      :icon="Link"
+      :action="$ts('linkPreview.show')"
+      :busy="asked"
+      @click="ask"
+    />
+    <p v-if="failed" role="alert" class="mt-1 text-xs text-muted-foreground">
+      {{ $t("linkPreview.couldNotGet") }}
+    </p>
+  </template>
 
   <p v-else-if="asked" ref="outcome" tabindex="-1" class="mt-1.5 text-xs text-muted-foreground">
     {{ $t("attachment.nothingToShow") }}
