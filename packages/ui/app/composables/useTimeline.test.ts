@@ -1,7 +1,10 @@
+// @vitest-environment jsdom
 import type { Message, MessagePage } from "@baraza/types";
 import { ApiError } from "@baraza/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { computed, nextTick, ref, watch } from "vue";
+
+import { useTimelinePlace } from "./useTimelinePlace";
 
 /*
  * Reading a conversation back a page at a time.
@@ -74,6 +77,8 @@ function read(
 vi.stubGlobal("ref", ref);
 vi.stubGlobal("computed", computed);
 vi.stubGlobal("watch", watch);
+vi.stubGlobal("nextTick", nextTick);
+vi.stubGlobal("useAuth", () => ({ user: ref({ address: "me@baraza.example" }) }));
 vi.stubGlobal("useRooms", () => ({
   async messages(room: string, ask: Record<string, unknown> = {}) {
     requests.push({ room, ask });
@@ -354,5 +359,99 @@ describe("a late answer", () => {
     release();
     await Promise.all([late, going]);
     expect(sequences(timeline.events.value)).toEqual([1, 2, 3]);
+  });
+});
+
+describe("a message of the reader's own", () => {
+  const mine = (sequence: number) => ({ ...event(sequence), sender: "me@baraza.example" });
+
+  it("is held back like any other, but is not counted as waiting", async () => {
+    const timeline = useTimeline(ref("a"));
+    await timeline.latest();
+    await timeline.around("a4");
+
+    rooms.a!.push(mine(11));
+    expect(timeline.receive(mine(11))).toBe(false);
+    expect(timeline.waiting.value).toBe(0);
+    expect(sequences(timeline.events.value)).toEqual([3, 4, 5]);
+
+    say(timeline, 12);
+    expect(timeline.waiting.value).toBe(1);
+
+    await timeline.latest();
+    expect(sequences(timeline.events.value)).toEqual([10, 11, 12]);
+  });
+});
+
+describe("a move overtaken by another", () => {
+  function reading(list: HTMLElement | null = null) {
+    const timeline = useTimeline(ref("a"));
+    const place = useTimelinePlace(ref(list), ref(null), timeline, ref(false), () => {});
+    return { timeline, place };
+  }
+
+  it("does not bring in the page it asked for", async () => {
+    const { timeline, place } = reading();
+    await timeline.latest();
+
+    for (const ask of [() => timeline.around("a2"), () => timeline.older()]) {
+      place.start();
+      const release = holdAnswers();
+      const late = ask();
+      // To something already loaded, which asks for nothing.
+      const move = place.start();
+      expect(timeline.loadingMore.value).toBe(false);
+      place.end(move);
+      release();
+      await late;
+      expect(sequences(timeline.events.value)).toEqual([8, 9, 10]);
+    }
+
+    await timeline.older();
+    expect(sequences(timeline.events.value)).toEqual([5, 6, 7, 8, 9, 10]);
+  });
+
+  it("loses nothing that arrived meanwhile", async () => {
+    const { timeline, place } = reading();
+    await timeline.latest();
+    let release = holdAnswers();
+    let late = timeline.around("a2") as Promise<unknown>;
+    say(timeline, 11);
+    place.start();
+    release();
+    await late;
+    expect(sequences(timeline.events.value)).toEqual([8, 9, 10, 11]);
+
+    await timeline.around("a2");
+    release = holdAnswers();
+    late = timeline.latest();
+    say(timeline, 12);
+    place.start();
+    release();
+    await late;
+    expect(sequences(timeline.events.value)).toEqual([1, 2, 3]);
+    expect(timeline.waiting.value).toBe(1);
+  });
+
+  it("still reads again what a gap in the connection lost", async () => {
+    const list = document.createElement("div");
+    list.innerHTML = '<div id="message-a4" data-message-id="a4"></div>';
+    document.body.append(list);
+    const { timeline, place } = reading(list);
+    await timeline.latest();
+    await timeline.around("a4");
+    place.end(place.start());
+
+    // Never delivered: only reading the page again shows it.
+    rooms.a!.push(event(11, "message.edited", { replaces: "a4", body: "Edited" }));
+    const release = holdAnswers();
+    const again = place.reread();
+    const move = place.start();
+    release();
+    await nextTick();
+    place.end(move);
+    expect(await again).toBe(true);
+    expect(sequences(timeline.events.value)).toEqual([3, 4, 5, 11]);
+    list.remove();
   });
 });

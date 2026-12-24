@@ -1,5 +1,6 @@
 import type { Message, MessagePage } from "@baraza/types";
 import { isApiError } from "@baraza/types";
+import { isOwnAddress } from "#layers/ui/app/lib/names";
 
 /*
  * Edits, updated controls and deletions are events of their own, which come
@@ -25,6 +26,7 @@ function merge(...lists: Message[][]): Message[] {
  */
 export function useTimeline(roomId: Ref<string>) {
   const rooms = useRooms();
+  const { user } = useAuth();
 
   const events = ref<Message[]>([]);
   const hasOlder = ref(false);
@@ -33,29 +35,44 @@ export function useTimeline(roomId: Ref<string>) {
 
   /** What arrived while an old page is shown, oldest first. */
   const held = ref<Message[]>([]);
+  /** How many of those are messages. The reader's own are no news to them. */
   const waiting = computed(
-    () => held.value.filter((event) => event.type === "message.sent").length,
+    () =>
+      held.value.filter(
+        (event) => event.type === "message.sent" && !isOwnAddress(user.value, event.sender),
+      ).length,
   );
 
   // The last position known in this conversation, on screen or not.
   let position = 0;
 
   /*
-   * Counts each time the list is replaced, so that an answer to something
-   * asked before then is dropped: it belongs to another place in the
-   * conversation, or to another conversation.
+   * Counts each time what was asked for stops being wanted, so that a late
+   * answer is dropped: it belongs to another place in the conversation, or to
+   * another conversation.
    */
-  let replaced = 0;
+  let wanted = 0;
+  // Counts each time the list has been replaced by another.
+  let lists = 0;
+
+  /**
+   * Drops whatever has been asked for and not answered. Nothing is lost by it:
+   * what arrives goes into the list, or is held, as it comes.
+   */
+  function cancel() {
+    wanted += 1;
+    loadingMore.value = false;
+  }
 
   watch(
     roomId,
     () => {
-      replaced += 1;
+      cancel();
+      lists += 1;
       events.value = [];
       held.value = [];
       hasOlder.value = false;
       hasNewer.value = false;
-      loadingMore.value = false;
       position = 0;
     },
     // At once, so nothing of the last conversation is taken for this one's.
@@ -64,11 +81,11 @@ export function useTimeline(roomId: Ref<string>) {
 
   /** Asks for a page to show in place of what is there. */
   async function replace(ask?: { around: string }): Promise<MessagePage> {
-    replaced += 1;
-    const current = replaced;
-    loadingMore.value = false;
+    cancel();
+    const current = wanted;
     const page = await rooms.messages(roomId.value, ask);
-    if (current !== replaced) return page;
+    if (current !== wanted) return page;
+    lists += 1;
 
     const read = [...page.messages, ...page.changes];
     // Arrived after the page was read, so not in it.
@@ -95,15 +112,15 @@ export function useTimeline(roomId: Ref<string>) {
 
   /** Asks for a page to add to what is there; nothing when it is too late to add. */
   async function more(ask: { before: number } | { after: number }) {
-    const current = replaced;
+    const current = wanted;
     loadingMore.value = true;
     try {
       const page = await rooms.messages(roomId.value, ask);
-      return current === replaced ? page : undefined;
+      return current === wanted ? page : undefined;
     } catch (cause) {
-      if (current === replaced) throw cause;
+      if (current === wanted) throw cause;
     } finally {
-      if (current === replaced) loadingMore.value = false;
+      if (current === wanted) loadingMore.value = false;
     }
   }
 
@@ -185,6 +202,9 @@ export function useTimeline(roomId: Ref<string>) {
     newer,
     around,
     receive,
+    cancel,
+    /** Which list this is: another number, another list. */
+    list: () => lists,
     /** The last position known, which may be past what is on screen. */
     position: () => position,
   };

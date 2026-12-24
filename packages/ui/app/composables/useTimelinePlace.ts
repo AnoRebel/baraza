@@ -1,4 +1,11 @@
-import { promiseTimeout, until, useInfiniteScroll, useScroll } from "@vueuse/core";
+import {
+  promiseTimeout,
+  until,
+  useEventListener,
+  useInfiniteScroll,
+  useResizeObserver,
+  useScroll,
+} from "@vueuse/core";
 
 import type { useTimeline } from "#layers/ui/app/composables/useTimeline";
 
@@ -9,7 +16,10 @@ import type { useTimeline } from "#layers/ui/app/composables/useTimeline";
  * without moving what is being read.
  */
 export function useTimelinePlace(
+  /** What scrolls. */
   element: Ref<HTMLElement | null>,
+  /** What is in it, watched for growing. */
+  content: Ref<HTMLElement | null>,
   timeline: ReturnType<typeof useTimeline>,
   /** While the conversation is opening, when there is nowhere to go in it. */
   loading: Ref<boolean>,
@@ -34,6 +44,9 @@ export function useTimelinePlace(
 
   function start() {
     landed.value = false;
+    // A page asked for by the move this overtakes would take the reader away
+    // from where this one goes.
+    timeline.cancel();
     return ++moves;
   }
 
@@ -61,32 +74,113 @@ export function useTimelinePlace(
 
   /** Adds a page above or below, without moving what is being read. */
   async function readOn(direction: "older" | "newer") {
-    const list = element.value;
-    if (!list) return;
-
-    const move = moves;
-    let fromEnd: number | undefined;
-    // As the page is added and before it is drawn: the reader may have scrolled
-    // while it was on its way.
-    const stop = watch(timeline.events, () => (fromEnd = list.scrollHeight - list.scrollTop), {
-      flush: "sync",
-    });
     try {
       await timeline[direction]();
     } catch {
       // Asked again in a while, for as long as the reader stays here.
       await promiseTimeout(5000);
       return;
-    } finally {
-      stop();
     }
-    if (move !== moves) return;
-
     onPage();
     await nextTick();
-    if (direction === "older" && fromEnd !== undefined) {
-      list.scrollTop = list.scrollHeight - fromEnd;
+    keepPlace();
+  }
+
+  /*
+   * The message being read, and how far down the content it starts.
+   *
+   * Browsers can keep a reader's place by themselves, but WebKit does not, and
+   * the desktop application runs on it on Linux and macOS. So the list tells
+   * them all not to (overflow-anchor), and this does it everywhere.
+   */
+  let anchor: { id: string; at: number; list: number } | undefined;
+
+  const offsetIn = (list: HTMLElement, row: HTMLElement) =>
+    row.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+
+  /**
+   * Puts back what is being read when something above it has changed height: a
+   * page added, a reaction drawn, a picture or a preview arriving.
+   *
+   * Goes by how far the message has moved within the content, which scrolling
+   * does not change, so somebody scrolling meanwhile is moved by what was
+   * added and never against their own scrolling. In another list the same
+   * message is somewhere else for another reason, and nothing is put back,
+   * unless that list was read to stand in for the last.
+   */
+  function keepPlace(standingIn = false) {
+    const list = element.value;
+    if (!list || loading.value) {
+      anchor = undefined;
+      return;
     }
+
+    if (anchor && (standingIn || anchor.list === timeline.list())) {
+      const row = list.querySelector<HTMLElement>(`[id="message-${CSS.escape(anchor.id)}"]`);
+      const moved = row ? offsetIn(list, row) - anchor.at : 0;
+      if (moved) list.scrollTop += moved;
+    }
+
+    const row = firstInView(list);
+    anchor = row && {
+      id: row.dataset.messageId!,
+      at: offsetIn(list, row),
+      list: timeline.list(),
+    };
+  }
+
+  /** The first message that starts in view, or the one that fills it. */
+  function firstInView(list: HTMLElement): HTMLElement | undefined {
+    const rows = list.querySelectorAll<HTMLElement>("[data-message-id]");
+    const view = list.getBoundingClientRect();
+    const top = (index: number) => rows[index]!.getBoundingClientRect().top;
+
+    // By halves, since this runs on every scroll and the list may be long.
+    let from = 0;
+    let to = rows.length - 1;
+    while (from < to) {
+      const middle = (from + to) >> 1;
+      if (top(middle) < view.top) from = middle + 1;
+      else to = middle;
+    }
+    return rows[from > 0 && top(from) >= view.bottom ? from - 1 : from];
+  }
+
+  useEventListener(element, "scroll", () => keepPlace(), { passive: true });
+  // Told after layout and before anything is painted, so nothing is seen to move.
+  useResizeObserver(content, () => keepPlace());
+
+  /**
+   * Reads again the page around what is being read, which stays where it is.
+   * False when there is nothing to stay at: the reader is at the end, or the
+   * message has gone.
+   *
+   * A move that overtakes this and reads nothing itself leaves what was missed
+   * still missing, so it is read again from where that move went.
+   */
+  async function reread(): Promise<boolean> {
+    const before = timeline.list();
+    while (timeline.list() === before) {
+      keepPlace();
+      if (atLatest.value || !anchor) return false;
+
+      const move = start();
+      try {
+        const found = await timeline.around(anchor.id);
+        if (move === moves) {
+          if (!found) return false;
+          await nextTick();
+          keepPlace(true);
+          return true;
+        }
+      } catch (cause) {
+        if (move === moves) throw cause;
+      } finally {
+        end(move);
+      }
+      await until(landed).toBe(true);
+    }
+    return true;
   }
 
   /*
@@ -160,6 +254,7 @@ export function useTimelinePlace(
 
       shown = true;
       row.scrollIntoView({ block: "center" });
+      keepPlace();
       row.classList.add("just-found");
       setTimeout(() => row.classList.remove("just-found"), 2000);
     });
@@ -169,30 +264,9 @@ export function useTimelinePlace(
   function scrollToLatest() {
     return onTimeline((list) => {
       list.scrollTop = list.scrollHeight;
+      keepPlace();
       measure();
     });
-  }
-
-  /** The first message in view, and how to put it back where it is. */
-  function reading() {
-    const list = element.value;
-    if (!list) return undefined;
-    const top = list.getBoundingClientRect().top;
-    const row = [...list.querySelectorAll<HTMLElement>("[data-message-id]")].find(
-      (one) => one.getBoundingClientRect().bottom > top,
-    );
-    if (!row) return undefined;
-
-    const { id } = row;
-    const was = row.getBoundingClientRect().top;
-    return {
-      messageId: row.dataset.messageId!,
-      async restore() {
-        await nextTick();
-        const now = document.getElementById(id)?.getBoundingClientRect().top;
-        if (now !== undefined) list.scrollTop += now - was;
-      },
-    };
   }
 
   return {
@@ -205,6 +279,6 @@ export function useTimelinePlace(
     is: (move: number) => move === moves,
     show,
     scrollToLatest,
-    reading,
+    reread,
   };
 }

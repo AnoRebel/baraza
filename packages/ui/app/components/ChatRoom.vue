@@ -134,9 +134,12 @@ const editing = ref<string | null>(null);
 const editDraft = ref("");
 
 const timelineElement = ref<HTMLElement | null>(null);
+const timelineContent = ref<HTMLElement | null>(null);
 const section = ref<HTMLElement | null>(null);
 /** Where the reader is in it, and going elsewhere: scrolling reads further pages. */
-const place = useTimelinePlace(timelineElement, timeline, loading, () => refreshReactions());
+const place = useTimelinePlace(timelineElement, timelineContent, timeline, loading, () =>
+  refreshReactions(),
+);
 const { atLatest, measure, show, scrollToLatest } = place;
 /** The message box, shared with the thread: see MessageComposer. */
 const composer = ref<{
@@ -323,7 +326,7 @@ function editLast(): boolean {
   const mine = lastMessage(true);
   if (!mine || !room.value?.member) return false;
   startEditing(mine);
-  void show(mine.id);
+  void showInChannel(mine.id).catch(() => {});
 
   // Into the field, so the keyboard that asked for the edit can make it: an
   // edit box opened from a key and left unfocused is one more Tab hunt.
@@ -772,7 +775,7 @@ async function flushWaiting() {
 
     // Only the conversation being looked at: the others reload their own
     // timelines when somebody opens them.
-    if (message.roomId === roomId.value && timeline.receive(sent)) followLatest();
+    if (message.roomId === roomId.value && timeline.receive(sent) && atLatest.value) followLatest();
   });
 }
 
@@ -880,30 +883,18 @@ async function load(at?: string) {
 }
 
 /**
- * Reads again what is on screen, after something changed that no event says.
- *
- * Somebody at the end gets the latest. Somebody reading back keeps the message
- * they are reading where it is, with the page around it read afresh.
+ * Reads again what is on screen, after something changed that no event says:
+ * the latest, or for somebody reading back, the page around where they are.
  */
 async function refresh() {
-  const reading = atLatest.value || loading.value ? undefined : place.reading();
-  if (!reading) return load();
-
-  const move = place.start();
   try {
-    const found = await timeline.around(reading.messageId);
-    if (!place.is(move)) return;
-    if (!found) return void load();
+    if (!(await place.reread())) return void load();
 
-    // Everything up to here is accounted for, so a reconnection asks for what
-    // came after it.
+    // All of it is accounted for: a reconnection asks for what came after.
     live.markRead(roomId.value, timeline.position());
     refreshReactions(true);
-    await reading.restore();
   } catch {
-    if (place.is(move)) say($ts("error.couldNotReach"));
-  } finally {
-    place.end(move);
+    say($ts("error.couldNotReach"));
   }
 }
 
@@ -1004,7 +995,9 @@ const readTo = ref(0);
 const unseen = computed(
   () =>
     timeline.waiting.value +
-    visible.value.filter((message) => message.sequence > readTo.value).length,
+    visible.value.filter(
+      (message) => message.sequence > readTo.value && !isOwnAddress(user.value, message.sender),
+    ).length,
 );
 
 watch(
@@ -1093,6 +1086,7 @@ async function threadOf(eventId: string): Promise<string | undefined> {
 
 /** Returns to the latest messages, from an old page or from further up. */
 async function backToLatest() {
+  const away = !atLatest.value;
   const move = await place.next();
   try {
     if (hasNewer.value) {
@@ -1101,7 +1095,9 @@ async function backToLatest() {
       refreshReactions(true);
     }
     await scrollToLatest();
-    if (place.is(move)) announce(visible.value.at(-1));
+    if (!place.is(move)) return;
+    markCaughtUp();
+    if (away) announce(visible.value.at(-1));
   } catch {
     if (place.is(move)) say($ts("error.couldNotReach"));
   } finally {
@@ -1146,28 +1142,27 @@ async function sendMessage(message: {
 }) {
   error.value = null;
   const { body, attachmentIds, clientToken } = message;
+  // The reader may be in another conversation by the time it is answered.
+  const to = roomId.value;
 
   try {
-    /*
-     * A room hosted elsewhere takes a different path. Nothing is added to the
-     * list here — the home server assigns the message its position and sends
-     * it back, files and all.
-     */
-    if (room.value?.homeServer) {
-      await roomsApi.sendRemote(roomId.value, body, attachmentIds);
-      return;
+    // A room hosted elsewhere assigns the message its position and sends it
+    // back, files and all, so nothing is added to the list here.
+    if (room.value?.homeServer) await roomsApi.sendRemote(to, body, attachmentIds);
+    else {
+      const sent = await roomsApi.send(to, body, clientToken, attachmentIds);
+      live.markRead(to, sent.sequence);
+      if (to === roomId.value) applyEvent(sent);
     }
-
-    const sent = await roomsApi.send(roomId.value, body, clientToken, attachmentIds);
-    if (applyEvent(sent)) followLatest();
-    live.markRead(roomId.value, sent.sequence);
+    // Sending is asking to be where the message is.
+    if (to === roomId.value) void backToLatest();
   } catch (cause) {
-    const held = outbox.holdIfUnsent(
-      { clientToken, roomId: roomId.value, body, attachmentIds },
-      cause,
-    );
+    const held = outbox.holdIfUnsent({ clientToken, roomId: to, body, attachmentIds }, cause);
     if (!held) throw cause;
-    void scrollToLatest();
+    if (to !== roomId.value) return;
+    // Shown waiting below the latest messages, which an old page does not reach.
+    if (hasNewer.value) say($ts("room.waitingToSend"));
+    else void scrollToLatest();
   }
 }
 
@@ -1869,7 +1864,7 @@ defineExpose({ jumpTo });
            here, since the button that brought them goes. -->
       <div
         ref="timelineElement"
-        class="flex-1 overflow-y-auto px-4 py-4 outline-none"
+        class="flex-1 overflow-y-auto px-4 py-4 outline-none [overflow-anchor:none]"
         tabindex="-1"
         :aria-busy="loading || loadingMore"
       >
@@ -1900,7 +1895,7 @@ defineExpose({ jumpTo });
           </div>
         </div>
 
-        <div v-else class="space-y-3">
+        <div v-else ref="timelineContent" class="space-y-3">
           <!-- The same height either way, so what is below does not shift. -->
           <div class="grid h-6 place-items-center text-xs text-muted-foreground">
             <Spinner v-if="hasOlder && loadingMore" class="size-4" />
