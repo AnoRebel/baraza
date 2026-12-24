@@ -10,6 +10,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/AnoRebel/baraza/server/internal/attachments"
 	"github.com/AnoRebel/baraza/server/internal/audit"
 	"github.com/AnoRebel/baraza/server/internal/calendar"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
@@ -667,7 +668,7 @@ func (s *Server) handleSetEventCover(c *echo.Context) error {
 		if err != nil {
 			return echo.NewHTTPError(http.StatusBadRequest, "attachmentId is an attachment's id")
 		}
-		if attachmentKind(stored) != "image" {
+		if attachments.Kind(stored.ContentType, stored.Filename) != "image" {
 			return echo.NewHTTPError(http.StatusBadRequest, "a cover is an image")
 		}
 		attachment, room = &parsed, stored.RoomID

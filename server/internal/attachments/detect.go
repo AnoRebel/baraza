@@ -38,7 +38,41 @@ func DetectType(head []byte) string {
 		return "application/octet-stream"
 	}
 
+	if mediaType == "video/webm" && isSoundOnly(head) {
+		// A voice recording made in a browser is a WebM with no picture, and
+		// would otherwise be listed and shown as a video.
+		return "audio/webm"
+	}
+
 	return mediaType
+}
+
+// isSoundOnly reports whether a WebM's track list names an audio codec and no
+// video one.
+//
+// A codec is an element of its own (id 0x86, then a one-byte length, then text
+// such as A_OPUS), so a name only counts where that framing wraps it; a title
+// or filename that merely contains "V_VP8" is not a track. Tracks come before
+// the media, so they are normally inside the window; when they are not, nothing
+// is found and the file stays a video.
+func isSoundOnly(head []byte) bool {
+	audio, video := false, false
+	for i := 0; i+4 < len(head); i++ {
+		if head[i] != 0x86 || head[i+1] < 0x82 {
+			continue
+		}
+		size := int(head[i+1] & 0x7f)
+		if i+2+size > len(head) || head[i+3] != '_' {
+			continue
+		}
+		switch head[i+2] {
+		case 'A':
+			audio = true
+		case 'V':
+			video = true
+		}
+	}
+	return audio && !video
 }
 
 // ServingType is the type an attachment is served as.
