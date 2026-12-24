@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import {
   type APIRequestContext,
   expect,
+  type Locator,
   type Page,
   request as playwrightRequest,
   test,
@@ -553,6 +554,84 @@ test.describe("with what is kept to read offline", () => {
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   }
 
+  const length = async (path: string) =>
+    (await (await outside.get(path, { headers: founder })).body()).length;
+
+  /** A channel with one photo in it, and how much its clear preview and its cover weigh. */
+  async function withPhoto(name: string) {
+    const room = await newChannel(name);
+    await share(room, "careful", "careful.png", png([120, 20, 20], 640, 480));
+    const path = `/api/attachments/${room.files["careful.png"]}`;
+    const mark = (sensitive: boolean) => send("put", `${path}/sensitive`, { sensitive });
+    await mark(true);
+    const sizes = {
+      cover: await length(`${path}/preview`),
+      clear: await length(`${path}/preview?reveal=1`),
+    };
+    await mark(false);
+    return { room, path, mark, ...sizes };
+  }
+
+  /** How much of a picture is drawn, going by what its address gives this page. */
+  const drawn = (picture: Locator) =>
+    expect(picture)
+      .toHaveJSProperty("complete", true)
+      .then(() =>
+        picture.evaluate(async (image: HTMLImageElement) =>
+          image.naturalWidth
+            ? (await (await fetch(image.currentSrc)).arrayBuffer()).byteLength
+            : "nothing",
+        ),
+      );
+  const photo = (page: Page) => messages(page).getByRole("img", { name: "careful.png" });
+  const covering = (page: Page) => messages(page).getByRole("button", { name: /Marked sensitive/ });
+
+  test("a photo marked since its message was read arrives covered", async ({ page }) => {
+    const { room, path, mark, cover, clear } = await withPhoto("since");
+    await prepare(page, "never");
+    await visit(page, room);
+    await controlled(page);
+    await expect(placeholder(page, "careful.png")).toBeVisible();
+
+    await mark(true);
+    await placeholder(page, "careful.png").click();
+    expect(await drawn(photo(page))).toBe(cover);
+
+    // And that answer does not outlive the mark.
+    await mark(false);
+    await chooseHere(page, "Always");
+    await page.reload();
+    expect(await drawn(photo(page))).toBe(clear);
+
+    // Nor is the photo kept as a cover, for a page that still thinks it marked.
+    const covered = `${path}/preview?cover=1`;
+    const weighs = (url: string) =>
+      fetch(url).then(async (response) => (await response.arrayBuffer()).byteLength);
+    expect(await page.evaluate(weighs, covered)).toBe(clear);
+    await mark(true);
+    expect(await page.evaluate(weighs, covered)).toBe(cover);
+  });
+
+  test("a photo kept before it was marked is not its own cover", async ({ page }) => {
+    const { room, mark, cover, clear } = await withPhoto("before");
+    await prepare(page, "always");
+    await visit(page, room);
+    await controlled(page);
+    expect(await drawn(photo(page))).toBe(clear);
+
+    await mark(true);
+    await page.reload();
+    const picture = covering(page).locator("img");
+    await expect(picture).toBeVisible();
+    expect(await drawn(picture)).toBe(cover);
+    await covering(page).click();
+    expect(await drawn(photo(page))).toBe(clear);
+
+    await mark(false);
+    await page.reload();
+    expect(await drawn(photo(page))).toBe(clear);
+  });
+
   for (const order of [
     ["cover", "clear"],
     ["clear", "cover"],
@@ -564,7 +643,7 @@ test.describe("with what is kept to read offline", () => {
       await share(room, "careful", "careful.png", png([120, 20, 20], 640, 480));
       const path = `/api/attachments/${room.files["careful.png"]}/preview`;
       await send("put", path.replace("preview", "sensitive"), { sensitive: true });
-      const address = { cover: path, clear: `${path}?reveal=1` };
+      const address = { cover: `${path}?cover=1`, clear: `${path}?reveal=1` };
       const sent = {
         cover: (await (await outside.get(address.cover, { headers: founder })).body()).length,
         clear: (await (await outside.get(address.clear, { headers: founder })).body()).length,
@@ -576,12 +655,16 @@ test.describe("with what is kept to read offline", () => {
       const read = (url: string) =>
         page.evaluate(async (from) => (await (await fetch(from)).arrayBuffer()).byteLength, url);
       for (const which of order) expect(await read(address[which]), which).toBe(sent[which]);
+      // Asked for by somebody who does not know of the mark, and kept for nobody.
+      expect(await read(path)).toBe(sent.cover);
+      const plain = await page.evaluate(async (from) => Boolean(await caches.match(from)), path);
+      expect(plain, "an answer about a mark outlives it").toBe(false);
       // And again, now that both are kept.
       await page.context().setOffline(true);
       for (const which of order) expect(await read(address[which]), which).toBe(sent[which]);
       // Anything else added to an address still names the same picture.
       expect(await read(`${address.clear}&size=2`)).toBe(sent.clear);
-      expect(await read(`${address.cover}?size=2`)).toBe(sent.cover);
+      expect(await read(`${address.cover}&size=2`)).toBe(sent.cover);
       await page.context().setOffline(false);
     });
   }

@@ -74,14 +74,35 @@ registerRoute(new NavigationRoute(createHandlerBoundToURL("/"), { denylist }));
  * that fills the cache and is never served, so the attachment is missing
  * offline while appearing to be kept.
  *
- * Except whether a preview was asked for revealed. A sensitive photo has two
- * previews, one covered and one not, and that alone says which this is.
+ * Except whether a preview was asked for revealed, or as a cover. A sensitive
+ * photo has both, and that alone says which this is.
  */
 function keptAs(address: string): string {
   const url = new URL(address);
-  const revealed = url.pathname.endsWith("/preview") && url.searchParams.get("reveal");
-  url.search = revealed ? "?reveal=1" : "";
+  const asked = isPreview(url)
+    ? ["reveal", "cover"].find((name) => url.searchParams.get(name))
+    : undefined;
+  url.search = asked ? `?${asked}=1` : "";
   return url.href;
+}
+
+const isPreview = (url: URL) => url.pathname.endsWith("/preview");
+
+/*
+ * Whether a preview is what its address says, and so may be kept there.
+ *
+ * Somebody who has not heard that a photo was marked asks for it plainly and
+ * is given its cover, which must not outlive the mark; one who has not heard
+ * that the mark was lifted asks for the cover and is given the photo. The
+ * server never lets a cover be stored, which is how the two are told apart.
+ * Only previews: it says the same of every whole file, and those are kept here
+ * for reading offline all the same.
+ */
+function isAsAddressed(address: string, response: Response): boolean {
+  const url = new URL(address);
+  if (!isPreview(url)) return true;
+  const isCover = /no-store/.test(response.headers.get("Cache-Control") ?? "");
+  return isCover === new URL(keptAs(address)).searchParams.has("cover");
 }
 
 /*
@@ -117,6 +138,10 @@ registerRoute(
     matchOptions: { ignoreVary: true },
     plugins: [
       { cacheKeyWillBeUsed: async ({ request }) => keptAs(request.url) },
+      {
+        cacheWillUpdate: async ({ request, response }) =>
+          isAsAddressed(request.url, response) ? response : null,
+      },
       /*
        * Only successful responses.
        *

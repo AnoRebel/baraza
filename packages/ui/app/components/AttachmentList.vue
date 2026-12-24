@@ -156,7 +156,7 @@ function previewStyle(attachment: Attachment) {
         -->
         <img
           v-if="hasCover(attachment)"
-          :src="mediaUrl(attachment.previewUrl)"
+          :src="previewSource(attachment, true)"
           alt=""
           aria-hidden="true"
           loading="lazy"

@@ -33,7 +33,7 @@ const source = computed(() => {
   if (file.held === false) return "";
   // Covered, what the server sends is already obscured, and an animation has
   // no such version.
-  if (props.covered) return mediaUrl(file.previewUrl);
+  if (props.covered) return previewSource(file, true);
   // An animation has no still preview, so it plays here as in its message.
   return file.animated ? mediaUrl(file.url) : previewSource(file);
 });

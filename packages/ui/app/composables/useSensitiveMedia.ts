@@ -31,22 +31,26 @@ export function useSensitiveMedia() {
 }
 
 /**
- * Where to fetch the preview of an attachment that is not covered.
+ * Where to fetch the preview of an attachment, uncovered or as a cover.
  *
  * The server serves a placeholder for anything marked sensitive unless asked
- * otherwise, so revealing means fetching again with the parameter — not
- * removing a blur from something already downloaded. That is the whole point:
- * until this is asked for, the detail has not left the server.
+ * otherwise, so revealing means fetching again with a parameter — not removing
+ * a blur from something already downloaded. That is the whole point: until
+ * this is asked for, the detail has not left the server.
  *
- * Asked the same way of every picture, marked or not, so that the address
- * without the parameter only ever names a cover. A mark comes and goes, and
- * whatever is kept under one address must not be the other's picture.
+ * Asked for only of what is known to be marked. A mark made since a message
+ * was read is not known here, and the plain address is what lets the server
+ * cover the photo all the same.
+ *
+ * A cover has an address of its own, which the server takes for the plain one,
+ * so that a photo kept from before it was marked is not found in its place.
  */
 export function usePreviewSource() {
   const mediaUrl = useMediaUrl();
 
-  return function previewSource(attachment: Attachment): string {
+  return function previewSource(attachment: Attachment, covered = false): string {
     const url = mediaUrl(attachment.previewUrl);
-    return url && `${url}${url.includes("?") ? "&" : "?"}reveal=1`;
+    if (!url || !attachment.sensitive) return url;
+    return `${url}${url.includes("?") ? "&" : "?"}${covered ? "cover" : "reveal"}=1`;
   };
 }
