@@ -177,7 +177,7 @@ onBeforeUnmount(() => {
             "
             :aria-checked="item.choice ? Boolean(item.checked) : undefined"
             tabindex="-1"
-            class="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm transition-colors"
+            class="flex w-full items-center gap-2.5 px-3 py-2 pointer-coarse:min-h-11 text-left text-sm transition-colors"
             :class="[
               item.destructive ? 'text-destructive' : 'text-foreground',
               index === focused

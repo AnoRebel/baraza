@@ -323,6 +323,31 @@ export interface Attachment {
   uploadedAt: string;
 }
 
+/** The types a list of files can be narrowed to. */
+export type FileGroup = "photos" | "videos" | "audio" | "documents" | "other";
+
+/** A file in a list of files, with the message it was shared on. */
+export interface SharedFile extends Attachment {
+  eventId: string;
+  /** The message whose thread that is in, absent in the channel itself. */
+  threadRoot?: string;
+  /** The federated address of whoever sent it. */
+  sender: string;
+  /** Absent for somebody on another server, as on a message. */
+  senderName?: string;
+  /** What the list is ordered by. */
+  createdAt: string;
+  /** Whether this reader may delete it. */
+  mayDelete: boolean;
+}
+
+/** Some of a list of files, newest first. */
+export interface FilePage {
+  files: SharedFile[];
+  /** Asks for the page after this one, and is empty on the last. */
+  next: string;
+}
+
 /** What an operator permits to be uploaded. */
 /** A reaction, grouped by emoji rather than listed per person. */
 export interface Reaction {

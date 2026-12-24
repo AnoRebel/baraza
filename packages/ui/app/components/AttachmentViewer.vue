@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { Attachment } from "@baraza/types";
 import { ChevronLeft, ChevronRight, Download, FileQuestion, X } from "lucide-vue-next";
+import { Spinner } from "#layers/ui/app/components/ui/spinner";
+import { readableSize } from "#layers/ui/app/lib/files";
 
 /**
  * An attachment, shown over the conversation.
@@ -18,7 +20,15 @@ const props = defineProps<{
   attachments: Attachment[];
   /** Which one is open, by index. */
   startAt?: number;
+  /**
+   * Whether an attachment is still there to be shown, asked before each is.
+   * For a list that may have fallen behind the conversation; a message draws
+   * its own files, and takes them down with itself.
+   */
+  check?: (attachment: Attachment) => Promise<boolean>;
 }>();
+
+defineSlots<{ actions?: (props: { attachment: Attachment }) => unknown }>();
 
 const emit = defineEmits<{ close: [] }>();
 
@@ -43,6 +53,20 @@ const hasSeveral = computed(() => props.attachments.length > 1);
  */
 const kind = computed(() => current.value?.kind ?? "none");
 
+const checking = ref(false);
+watch(
+  current,
+  async (attachment) => {
+    if (!props.check || !attachment) return;
+    checking.value = true;
+    const there = await props.check(attachment);
+    if (current.value !== attachment) return;
+    if (there) checking.value = false;
+    else emit("close");
+  },
+  { immediate: true },
+);
+
 function next() {
   if (hasSeveral.value) index.value = (index.value + 1) % props.attachments.length;
 }
@@ -53,21 +77,25 @@ function previous() {
   }
 }
 
-/** Bytes, in the units a person thinks in. */
-function readableSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 // Keyboard is the primary way out: a viewer that can only be dismissed by
 // finding a small button is a trap for anyone not using a mouse.
-onKeyStroke("Escape", () => emit("close"));
-onKeyStroke("ArrowRight", next);
-onKeyStroke("ArrowLeft", previous);
+// A menu open over it has the keys until it closes.
+const unlessMenu = (action: () => void) => () => {
+  if (!document.querySelector(`[role="menu"]`)) action();
+};
+onKeyStroke(
+  "Escape",
+  unlessMenu(() => emit("close")),
+);
+onKeyStroke("ArrowRight", unlessMenu(next));
+onKeyStroke("ArrowLeft", unlessMenu(previous));
 
 // Focus moves into the dialog on open and the page behind stops scrolling, so
-// that the conversation does not drift while an image is being looked at.
+// that the conversation does not drift while an image is being looked at. It
+// goes back to whatever opened this, last of all, once any menu here has gone.
+const opener = import.meta.client ? (document.activeElement as HTMLElement | null) : null;
+onUnmounted(() => opener?.focus?.({ preventScroll: true }));
+
 onMounted(() => {
   dialog.value?.focus();
   document.body.style.overflow = "hidden";
@@ -89,9 +117,9 @@ onBeforeUnmount(() => {
       tabindex="-1"
       @click.self="emit('close')"
     >
-      <header class="flex shrink-0 items-center gap-3 px-4 py-3 text-white">
+      <header class="flex shrink-0 items-center gap-1 px-4 py-1.5 text-white">
         <div class="min-w-0 flex-1">
-          <p class="truncate text-sm font-medium">{{ current?.filename }}</p>
+          <p class="truncate text-left text-sm font-medium" dir="auto">{{ current?.filename }}</p>
           <p class="text-xs text-white/60">
             {{ readableSize(current?.size ?? 0) }}
             <span v-if="hasSeveral" class="tabular">
@@ -104,14 +132,16 @@ onBeforeUnmount(() => {
           :href="mediaUrl(current?.url)"
           :download="current?.filename"
           @click.prevent="current && download(current.url, current.filename)"
-          class="grid size-8 place-items-center rounded-md text-white/80 transition hover:bg-white/10 hover:text-white"
+          class="grid size-11 place-items-center rounded-md text-white/80 transition hover:bg-white/10 hover:text-white"
           :title="$ts('attachment.download')"
+          :aria-label="$ts('attachment.download')"
         >
           <Download class="size-4" />
         </a>
+        <slot v-if="current" name="actions" :attachment="current" />
         <button
           type="button"
-          class="grid size-8 place-items-center rounded-md text-white/80 transition hover:bg-white/10 hover:text-white"
+          class="grid size-11 place-items-center rounded-md text-white/80 transition hover:bg-white/10 hover:text-white"
           :aria-label="$ts('action.close')"
           @click="emit('close')"
         >
@@ -123,17 +153,19 @@ onBeforeUnmount(() => {
         <button
           v-if="hasSeveral"
           type="button"
-          class="absolute left-2 z-10 grid size-10 place-items-center rounded-full bg-black/40 text-white transition hover:bg-black/60"
+          class="absolute left-2 z-10 grid size-11 place-items-center rounded-full bg-black/40 text-white transition hover:bg-black/60"
           :aria-label="$ts('attachment.previousAttachment')"
           @click.stop="previous"
         >
           <ChevronLeft class="size-5" />
         </button>
 
+        <Spinner v-if="checking" size="lg" class="text-white" />
+
         <!-- Stopping propagation so clicking the content itself does not
              dismiss the viewer; only the backdrop does. -->
         <img
-          v-if="kind === 'image'"
+          v-else-if="kind === 'image'"
           :src="mediaUrl(current!.url)"
           :alt="current!.filename"
           :width="current!.width"
@@ -206,7 +238,7 @@ onBeforeUnmount(() => {
         <button
           v-if="hasSeveral"
           type="button"
-          class="absolute right-2 z-10 grid size-10 place-items-center rounded-full bg-black/40 text-white transition hover:bg-black/60"
+          class="absolute right-2 z-10 grid size-11 place-items-center rounded-full bg-black/40 text-white transition hover:bg-black/60"
           :aria-label="$ts('attachment.nextAttachment')"
           @click.stop="next"
         >

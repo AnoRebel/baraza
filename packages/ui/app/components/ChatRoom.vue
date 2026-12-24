@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useDropZone, useIntervalFn } from "@vueuse/core";
+import { useDropZone, useIntervalFn, useMediaQuery } from "@vueuse/core";
 import type {
   Attachment,
   Call,
@@ -26,6 +26,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Files,
   Timer,
   Flag,
   Forward,
@@ -196,6 +197,31 @@ const pendingDelete = ref<{ id: string; body: string } | null>(null);
 const openThreadId = ref<string | null>(null);
 /** A reply to bring into view when the thread opens, for a jump to one. */
 const threadHighlight = ref<string | null>(null);
+/** Whether the media and files are open beside the conversation, where a thread would be. */
+const filesOpen = ref(false);
+const filesPanel = ref<{ receive: (event: Message) => void; reload: () => Promise<void> } | null>(
+  null,
+);
+const filesButton = ref<{ $el?: HTMLElement } | null>(null);
+/** Where a panel fills the screen, over the conversation. */
+const narrow = useMediaQuery("(max-width: 767.98px)");
+
+function toggleFiles() {
+  if (filesOpen.value) return closeFiles();
+  openThreadId.value = null;
+  filesOpen.value = true;
+}
+
+function closeFiles() {
+  filesOpen.value = false;
+  void nextTick(() => filesButton.value?.$el?.focus());
+}
+
+function goToFile(eventId: string) {
+  if (narrow.value) closeFiles();
+  void jumpTo(eventId);
+}
+
 const threadSummaries = ref<Record<string, ThreadSummary>>({});
 
 const reactions = useReactions(roomId);
@@ -418,6 +444,7 @@ async function blockSender(sender: string) {
     }
 
     await personal.block(person.id);
+    void filesPanel.value?.reload();
     blocked.value = true;
   } catch {
     error.value = $ts("room.couldNotBlock");
@@ -887,6 +914,7 @@ async function load(at?: string) {
  * the latest, or for somebody reading back, the page around where they are.
  */
 async function refresh() {
+  void filesPanel.value?.reload();
   try {
     if (!(await place.reread())) return void load();
 
@@ -1123,6 +1151,7 @@ function followLatest() {
  */
 function applyEvent(event: Message): boolean {
   threadPanel.value?.receive(event);
+  filesPanel.value?.receive(event);
   if (event.threadRoot) return false;
   return timeline.receive(event);
 }
@@ -1520,6 +1549,7 @@ async function join() {
  * conversation showing an unrelated part of itself.
  */
 function openThread(messageId: string, highlight: string | null = null) {
+  filesOpen.value = false;
   openThreadId.value = messageId;
   threadHighlight.value = highlight;
   // The thread is what was asked for, and it says what is wrong with itself:
@@ -1578,8 +1608,10 @@ provideMessageContext({
 const threadRead = useDebounceFn(() => void refreshThreadCounts(), 300);
 
 watch(roomId, () => {
-  // A thread belongs to its conversation; moving to another closes it.
+  // A thread belongs to its conversation; moving to another closes it. So do
+  // its files.
   openThreadId.value = null;
+  filesOpen.value = false;
 });
 watch(roomId, () => load(typeof route.query.at === "string" ? route.query.at : undefined), {
   immediate: true,
@@ -1590,7 +1622,12 @@ defineExpose({ jumpTo });
 
 <template>
   <div class="flex min-h-0 flex-1">
-    <section ref="section" class="relative flex min-w-0 flex-1 flex-col">
+    <!-- Out of reach behind the files where they fill the screen. -->
+    <section
+      ref="section"
+      class="relative flex min-w-0 flex-1 flex-col"
+      :inert="filesOpen && narrow"
+    >
       <header class="flex h-12 shrink-0 items-center gap-3 border-b px-3 md:px-4">
         <!-- Only where the sidebar is a drawer. On a wide screen the channel
              list is already visible and a button to reveal it would do
@@ -1658,9 +1695,10 @@ defineExpose({ jumpTo });
             <span>{{ retentionLabel }}</span>
           </span>
 
+          <!-- Gives its place to the name of the conversation on a phone. -->
           <span
             v-if="onlineCount > 0"
-            class="flex items-center gap-1.5 text-muted-foreground"
+            class="flex items-center gap-1.5 text-muted-foreground max-sm:hidden"
             :title="$ts('room.onlineCount', { count: onlineCount })"
           >
             <span class="size-1.5 rounded-full bg-success" />
@@ -1703,6 +1741,20 @@ defineExpose({ jumpTo });
           <LazyCallUnavailable
             v-if="serverOffers('calls') && room && !room.homeServer && !calling.supported.value"
           />
+
+          <!-- Drawn as its neighbours are, and answering a finger all round. -->
+          <Button
+            v-if="room?.member"
+            ref="filesButton"
+            variant="ghost"
+            size="icon"
+            class="relative before:absolute before:-inset-1.5"
+            :label="$ts('files.title')"
+            :aria-expanded="filesOpen"
+            @click="toggleFiles"
+          >
+            <Files class="size-3.5" />
+          </Button>
 
           <TranslationRoomToggle :room-id="roomId" />
 
@@ -2146,7 +2198,8 @@ defineExpose({ jumpTo });
       @choose="(lifetime) => setLifetime(expiring!.id, lifetime)"
     />
 
-    <Transition name="motion-panel">
+    <!-- One after the other, so that a change of panel is never two wide. -->
+    <Transition name="motion-panel" mode="out-in">
       <ThreadPanel
         v-if="openThreadId && user"
         ref="threadPanel"
@@ -2157,6 +2210,14 @@ defineExpose({ jumpTo });
         @close="openThreadId = null"
         @replied="refreshThreadCounts"
         @read="threadRead"
+      />
+      <LazyFilesPanel
+        v-else-if="filesOpen"
+        ref="filesPanel"
+        :room-id="roomId"
+        @close="closeFiles"
+        @go="goToFile"
+        @reply="openThread"
       />
     </Transition>
   </div>

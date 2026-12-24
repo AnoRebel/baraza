@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { Attachment } from "@baraza/types";
-import { Download, EyeOff, FileCode, FileText, Music, Play } from "lucide-vue-next";
+import { Download, EyeOff } from "lucide-vue-next";
+import { iconFor, readableSize } from "#layers/ui/app/lib/files";
 
 /**
  * A message's attachments, as they appear in the conversation.
@@ -16,48 +17,12 @@ const props = defineProps<{ attachments: Attachment[] }>();
 const { $t } = useI18n();
 
 const mediaUrl = useMediaUrl();
+const previewSource = usePreviewSource();
 // Saved through the client, which on the desktop is the only one holding the session.
 const download = useDownload();
-const { obscureSensitiveMedia } = useServerInfo();
+const { covered, reveal } = useSensitiveMedia();
 
 const viewing = ref<number | null>(null);
-
-/*
- * Which marked attachments this viewer has chosen to see.
- *
- * Per attachment and per session rather than remembered: revealing one image
- * is a decision about that image, and somebody who uncovered something
- * yesterday has not agreed to be shown everything today. It resets on reload,
- * which is the safe direction to be wrong in.
- */
-const revealed = ref(new Set<string>());
-
-/** Whether this attachment should currently be covered. */
-function covered(attachment: Attachment): boolean {
-  if (!attachment.sensitive || !obscureSensitiveMedia.value) return false;
-  return !revealed.value.has(attachment.id);
-}
-
-function reveal(attachment: Attachment) {
-  // A new Set rather than mutating: Vue does track Set mutations, but
-  // replacing it keeps this obvious to read alongside the computed above.
-  revealed.value = new Set(revealed.value).add(attachment.id);
-}
-
-/**
- * Where to fetch an attachment's preview.
- *
- * The server serves a placeholder for anything marked sensitive unless asked
- * otherwise, so revealing means fetching again with the parameter — not
- * removing a blur from something already downloaded. That is the whole point:
- * until this runs, the detail has not left the server.
- */
-function previewSource(attachment: Attachment): string {
-  const url = mediaUrl(attachment.previewUrl);
-  if (!attachment.sensitive || covered(attachment)) return url;
-
-  return `${url}${url.includes("?") ? "&" : "?"}reveal=1`;
-}
 
 /** Attachments the viewer can display, so arrows move between those only. */
 const viewable = computed(() => props.attachments.filter((attachment) => attachment.renderable));
@@ -65,28 +30,6 @@ const viewable = computed(() => props.attachments.filter((attachment) => attachm
 function open(attachment: Attachment) {
   const position = viewable.value.indexOf(attachment);
   viewing.value = position >= 0 ? position : null;
-}
-
-function readableSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-/** The icon for a file with no preview, so the type is legible at a glance. */
-function iconFor(attachment: Attachment) {
-  switch (attachment.kind) {
-    case "video":
-      return Play;
-    case "audio":
-      return Music;
-    case "markdown":
-      return FileText;
-    case "text":
-      return FileCode;
-    default:
-      return FileText;
-  }
 }
 
 /**

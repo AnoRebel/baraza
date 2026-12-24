@@ -33,7 +33,8 @@
     "leave": "Ondoka",
     "continue": "Endelea",
     "copied": "Imenakiliwa",
-    "create": "Fungua"
+    "create": "Fungua",
+    "moreDetails": "Maelezo zaidi"
   },
   "auth": {
     "signIn": "Ingia",
@@ -471,6 +472,34 @@
       "things": "Vitu"
     },
     "quotaUsed": "Faili zako zinatumia {used} kati ya {quota}"
+  },
+  "files": {
+    "title": "Picha, video na faili",
+    "close": "Funga picha, video na faili",
+    "about": "Kuhusu orodha hii",
+    "notListed": "Faili za ujumbe unaotoweka baada ya kusomwa hazionyeshwi hapa.",
+    "typeLabel": "Aina ya faili",
+    "type": {
+      "all": "Zote",
+      "photos": "Picha",
+      "videos": "Video",
+      "audio": "Sauti",
+      "documents": "Hati",
+      "other": "Nyingine"
+    },
+    "empty": {
+      "all": "Bado hakuna kilichotumwa hapa",
+      "photos": "Bado hakuna picha hapa",
+      "videos": "Bado hakuna video hapa",
+      "audio": "Bado hakuna sauti hapa",
+      "documents": "Bado hakuna hati hapa",
+      "other": "Bado hakuna faili nyingine hapa"
+    },
+    "shown": "{type}: {count} zinaonyeshwa",
+    "optionsForSensitive": "Chaguo za faili yenye alama ya uangalifu",
+    "goToMessage": "Nenda kwenye ujumbe",
+    "notMember": "Haupo tena kwenye mazungumzo haya",
+    "couldNotLoad": "Tumeshindwa kupakia faili hizi. Angalia muunganisho wako kisha ujaribu tena."
   },
   "notification": {
     "title": "Arifa",
