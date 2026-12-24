@@ -78,6 +78,15 @@ watch(current, (attachment) => {
   if (!attachment) emit("close");
 });
 
+// The arrows go when there is one left, and one of them may have the keyboard.
+watch(
+  hasSeveral,
+  () => {
+    if (document.activeElement === document.body) dialog.value?.focus();
+  },
+  { flush: "post" },
+);
+
 function saveCurrent() {
   if (!current.value) return;
   if (props.save) props.save(current.value);
@@ -169,12 +178,14 @@ onBeforeUnmount(() => {
       </header>
 
       <div class="relative flex min-h-0 flex-1 items-center justify-center p-4">
+        <!-- An arrow with nowhere to go says so and stays, since disabling the
+             button somebody has just pressed takes the keyboard from it. -->
         <button
           v-if="hasSeveral"
           type="button"
-          class="absolute left-2 z-10 grid size-11 place-items-center rounded-full bg-black/40 text-white transition hover:bg-black/60 disabled:opacity-40"
+          class="absolute left-2 z-10 grid size-11 place-items-center rounded-full bg-black/40 text-white transition hover:bg-black/60 aria-disabled:opacity-40"
           :aria-label="$ts('attachment.previousAttachment')"
-          :disabled="partial && index === 0"
+          :aria-disabled="(partial && index === 0) || undefined"
           @click.stop="previous"
         >
           <ChevronLeft class="size-5" />
@@ -258,9 +269,9 @@ onBeforeUnmount(() => {
         <button
           v-if="hasSeveral"
           type="button"
-          class="absolute right-2 z-10 grid size-11 place-items-center rounded-full bg-black/40 text-white transition hover:bg-black/60 disabled:opacity-40"
+          class="absolute right-2 z-10 grid size-11 place-items-center rounded-full bg-black/40 text-white transition hover:bg-black/60 aria-disabled:opacity-40"
           :aria-label="$ts('attachment.nextAttachment')"
-          :disabled="partial && index === attachments.length - 1"
+          :aria-disabled="(partial && index === attachments.length - 1) || undefined"
           @click.stop="next"
         >
           <ChevronRight class="size-5" />

@@ -491,6 +491,61 @@ test("the viewer reads on, and counts only once it has everything", async ({ pag
   await expect(title).toContainText("1 of 40");
 });
 
+test("a late answer about one file leaves the next one open", async ({ page }) => {
+  await page.routeWebSocket(/\/api\/live/, () => {});
+  const room = await newChannel("late");
+  await share(room, "stays", [["stays.png", png([30, 90, 60])]]);
+  const leaving = await share(room, "leaves", [["leaves.png", png([90, 30, 60])]]);
+  await openPanel(page, room);
+  await expect(file(page, "leaves.png")).toBeVisible();
+  await send("delete", `/api/rooms/${room.id}/messages/${encodeURIComponent(leaving.id)}`);
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/files/${leaving.attachmentIds[0]}`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await file(page, "leaves.png").click();
+  const next = viewer(page).getByRole("button", { name: "Next attachment" });
+  await next.focus();
+  await page.keyboard.press("Enter");
+  await expect(viewer(page).getByRole("img", { name: "stays.png" })).toBeVisible();
+
+  release();
+  await expect(gone(page)).toBeVisible();
+  await expect(file(page, "leaves.png")).toHaveCount(0);
+  await expect(viewer(page).getByRole("img", { name: "stays.png" })).toBeVisible();
+  // The arrows go with the only other file, and the keyboard stays in here.
+  await expect(next).toHaveCount(0);
+  await expect(viewer(page)).toBeFocused();
+});
+
+test("an arrow that has come to the end keeps the keyboard", async ({ page }) => {
+  const room = await newChannel("ends");
+  const names = Array.from({ length: 12 }, (_, n) => `note-${12 - n}.txt`);
+  for (const name of [...names].reverse()) await share(room, name, [[name, Buffer.from(name)]]);
+  await page.setViewportSize({ width: 1280, height: 500 });
+  // Never everything read, so the ends stay ends.
+  await page.route(/\/api\/rooms\/[^/]+\/files\?/, (route) =>
+    route.request().url().includes("after=")
+      ? new Promise(() => {})
+      : route.continue({ url: `${route.request().url()}&limit=11` }),
+  );
+  await openPanel(page, room);
+  await file(page, names[1]!).click();
+  const title = viewer(page).locator("header").first();
+  await expect(title).toContainText(names[1]!);
+  const previous = viewer(page).getByRole("button", { name: "Previous attachment" });
+  await previous.focus();
+  await page.keyboard.press("Enter");
+  await expect(title).toContainText(names[0]!);
+  await expect(previous).toBeDisabled();
+  await expect(previous).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(title).toContainText(names[0]!);
+});
+
 test("a file marked sensitive meanwhile leaves the viewer's round", async ({ page }) => {
   const live: { send: (frame: string) => void }[] = [];
   await page.routeWebSocket(/\/api\/live/, (socket) => {

@@ -95,7 +95,8 @@ function closeViewer() {
 
 /** Drops a file, or all of a message's, and says why. */
 function takeAway(id: string) {
-  closeViewer();
+  // Unless it has moved on to something else before the answer came.
+  if (shown.value?.id === id || shown.value?.eventId === id) closeViewer();
   list.forget(id);
   say($ts("room.messageGone"));
   void keepFocus();
