@@ -109,6 +109,21 @@ export interface Message {
   threadRoot?: string;
 }
 
+/** Some of a channel's messages, oldest first, and whether there are more. */
+export interface MessagePage {
+  messages: Message[];
+  /**
+   * The edits, updates and deletions that apply to these messages, however
+   * much later they came.
+   */
+  changes: Message[];
+  /** Always true of a page asked for after a position, so no proof there. */
+  hasOlder: boolean;
+  hasNewer: boolean;
+  /** The channel's last position, which is where live delivery resumes. */
+  latest: number;
+}
+
 /** The payload of an event, by type. */
 /**
  * Something a client will do by itself when a button is pressed, rather than

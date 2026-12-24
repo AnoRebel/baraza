@@ -17,6 +17,7 @@ import { isApiError } from "@baraza/types";
 import { readFailure } from "#layers/ui/app/lib/reachability";
 import type { MenuItem } from "#layers/ui/app/components/ContextMenu.vue";
 import {
+  ArrowDown,
   Check,
   CheckSquare,
   ChevronDown,
@@ -125,7 +126,8 @@ async function openConversationMenu(event: MouseEvent) {
 const refreshRooms = inject<() => Promise<void>>("refreshRooms", async () => {});
 
 const room = ref<Room | null>(null);
-const messages = ref<Message[]>([]);
+const timeline = useTimeline(roomId);
+const { events: messages, hasOlder, hasNewer, loadingMore } = timeline;
 const error = ref<string | null>(null);
 const loading = ref(true);
 const editing = ref<string | null>(null);
@@ -133,6 +135,9 @@ const editDraft = ref("");
 
 const timelineElement = ref<HTMLElement | null>(null);
 const section = ref<HTMLElement | null>(null);
+/** Where the reader is in it, and going elsewhere: scrolling reads further pages. */
+const place = useTimelinePlace(timelineElement, timeline, loading, () => refreshReactions());
+const { atLatest, measure, show, scrollToLatest } = place;
 /** The message box, shared with the thread: see MessageComposer. */
 const composer = ref<{
   focus: () => void;
@@ -294,7 +299,7 @@ useConversationSwipes(timelineElement, {
   next: () => moveChannel(1),
 });
 
-const pull = usePullToRefresh(timelineElement, () => load());
+const pull = usePullToRefresh(timelineElement, () => refresh());
 
 /*
  * What the keyboard can do to a conversation.
@@ -318,7 +323,7 @@ function editLast(): boolean {
   const mine = lastMessage(true);
   if (!mine || !room.value?.member) return false;
   startEditing(mine);
-  jumpTo(mine.id);
+  void show(mine.id);
 
   // Into the field, so the keyboard that asked for the edit can make it: an
   // edit box opened from a key and left unfocused is one more Tab hunt.
@@ -365,7 +370,7 @@ useShortcutAction("react", () => {
 
 useShortcutAction("markRead", () => {
   markCaughtUp();
-  scrollToLatest();
+  void backToLatest();
   void refreshRooms();
 });
 
@@ -682,18 +687,20 @@ const live = useLiveConnection({
 
     // The sender receives their own message twice: once as the response to
     // their request, once as a live frame.
+    const following = atLatest.value;
     if (!applyEvent(arrived)) return;
-    scrollToLatest();
 
-    // Arriving messages are read as soon as they are shown, and whoever wrote
-    // one has evidently stopped typing.
-    markCaughtUp();
+    // Followed only by somebody at the end already: a reader who has scrolled
+    // up keeps their place, and is told by the count on the way back down.
+    if (following) followLatest();
+
+    // Whoever wrote one has evidently stopped typing.
     void loadTyping();
   },
 
   onResync(eventRoomId) {
     // Too far behind to replay: refetch rather than leave a hole.
-    if (eventRoomId === roomId.value) void load();
+    if (eventRoomId === roomId.value) void refresh();
   },
 
   onPrivate(eventRoomId, reply) {
@@ -765,13 +772,7 @@ async function flushWaiting() {
 
     // Only the conversation being looked at: the others reload their own
     // timelines when somebody opens them.
-    if (
-      message.roomId === roomId.value &&
-      !messages.value.some((existing) => existing.id === sent.id)
-    ) {
-      messages.value.push(sent);
-      scrollToLatest();
-    }
+    if (message.roomId === roomId.value && timeline.receive(sent)) followLatest();
   });
 }
 
@@ -797,30 +798,40 @@ watch(
 
 useEventListener(window, "online", () => void flushWaiting());
 
-async function load() {
+/** Opens the conversation at its latest messages, or at one of them. */
+async function load(at?: string) {
+  const move = place.start();
   loading.value = true;
   try {
-    room.value = await roomsApi.get(roomId.value);
-    messages.value = await roomsApi.timeline(roomId.value);
+    const opened = await roomsApi.get(roomId.value);
+    // Somebody has moved to another conversation, or this is loading again:
+    // a late answer must not be shown as that one's.
+    if (!place.is(move)) return;
+    room.value = opened;
+    const latest = await timeline.latest();
+    if (!place.is(move)) return;
+    readTo.value = 0;
     // Kept so the next visit with no connection has something to show.
     lastSeen.keep(roomId.value, messages.value, room.value);
     // Current again, so the notice goes.
     showingLastSeen.value = null;
     await Promise.all([loadPresence(), loadTyping()]);
+    if (!place.is(move)) return;
     markCaughtUp();
-    // Subscribing from the last sequence means a reconnection replays exactly
-    // what was missed rather than repeating what is already shown.
-    live.subscribe(roomId.value, messages.value.at(-1)?.sequence);
+    // Subscribing from the channel's last position, which may be past the last
+    // message shown, means a reconnection replays exactly what was missed.
+    live.subscribe(roomId.value, latest);
 
     // Suppresses notifications for this conversation while it is on screen:
     // one about a message just watched arrive is pure interruption.
     live.viewing(roomId.value);
     void refreshThreadCounts();
-    void reactions.refresh();
+    refreshReactions(true);
     void pins.refresh();
     void refreshUnreadHere();
     void loadForwardable();
   } catch (cause) {
+    if (!place.is(move)) return;
     /*
      * An unreachable server is not a refused request.
      *
@@ -840,6 +851,11 @@ async function load() {
       const kept = lastSeen.of(roomId.value);
       if (kept) {
         messages.value = kept.messages;
+        // The latest there was, with perhaps more before it: scrolling up asks,
+        // and is answered once the server can be reached.
+        hasOlder.value = kept.messages.length > 0;
+        hasNewer.value = false;
+        readTo.value = messages.value.at(-1)?.sequence ?? 0;
         // The conversation too, so the header names it rather than showing a
         // blank where the channel should be.
         if (kept.room) room.value = kept.room;
@@ -851,15 +867,43 @@ async function load() {
       error.value = isApiError(cause) ? cause.message : $ts("room.couldNotOpen");
     }
   } finally {
-    loading.value = false;
+    if (place.is(move)) {
+      loading.value = false;
 
-    // A search result names the message it wants; anything else opens at the
-    // bottom, where a conversation is normally resumed.
-    if (typeof route.query.at === "string") {
-      jumpTo(route.query.at);
-    } else {
-      scrollToLatest();
+      // At the bottom, where a conversation is normally resumed — and from
+      // there to the message a search result names, if it did.
+      await scrollToLatest();
+      if (place.is(move) && at) await jumpTo(at);
+      else place.end(move);
     }
+  }
+}
+
+/**
+ * Reads again what is on screen, after something changed that no event says.
+ *
+ * Somebody at the end gets the latest. Somebody reading back keeps the message
+ * they are reading where it is, with the page around it read afresh.
+ */
+async function refresh() {
+  const reading = atLatest.value || loading.value ? undefined : place.reading();
+  if (!reading) return load();
+
+  const move = place.start();
+  try {
+    const found = await timeline.around(reading.messageId);
+    if (!place.is(move)) return;
+    if (!found) return void load();
+
+    // Everything up to here is accounted for, so a reconnection asks for what
+    // came after it.
+    live.markRead(roomId.value, timeline.position());
+    refreshReactions(true);
+    await reading.restore();
+  } catch {
+    if (place.is(move)) say($ts("error.couldNotReach"));
+  } finally {
+    place.end(move);
   }
 }
 
@@ -873,7 +917,7 @@ async function load() {
 watch(
   () => [route.query.at, route.query.jump],
   ([eventId]) => {
-    if (typeof eventId === "string" && eventId) jumpTo(eventId);
+    if (typeof eventId === "string" && eventId) void jumpTo(eventId);
   },
 );
 
@@ -938,12 +982,15 @@ useIntervalFn(() => {
 /**
  * Records that everything shown has been read.
  *
- * The read position never moves backwards on the server, so sending it from a
- * view that is behind cannot resurface messages already read elsewhere.
+ * Only once the latest is what is shown: from an old page, there are messages
+ * after it that nobody has seen. The read position never moves backwards on
+ * the server, so sending it from a view that is behind cannot resurface
+ * messages already read elsewhere.
  */
 function markCaughtUp() {
   const latest = messages.value.at(-1)?.sequence;
-  if (typeof latest === "number") {
+  if (typeof latest === "number" && !hasNewer.value && latest > readTo.value) {
+    readTo.value = latest;
     void roomsApi.markRead(roomId.value, latest).catch(() => {
       // Unread state is a convenience; failing to record it is not worth
       // interrupting the person.
@@ -951,102 +998,121 @@ function markCaughtUp() {
   }
 }
 
-/*
- * Runs an action once the timeline is showing the messages it will show.
- *
- * Three separate things can be missing, and each of them broke this on its
- * own. The first load is started by a watcher with immediate: true, so it runs
- * before the template has ever rendered and the ref holds null. The skeleton
- * occupies the timeline while loading is true, so a height read then belongs
- * to placeholder content. And nextTick returns before the browser has laid
- * anything out, so even the right element has the wrong height.
- *
- * Waiting on all three is what makes a room open at its newest message rather
- * than at the top. Bounded rather than a bare retry, so an empty room or a
- * reader who has navigated away does not leave a callback running every frame.
- */
-function onTimeline(action: (timeline: HTMLElement) => void) {
-  let attempts = 0;
+/** The last position read to, here and now. */
+const readTo = ref(0);
+/** New messages below what is on screen, whether held back or only out of view. */
+const unseen = computed(
+  () =>
+    timeline.waiting.value +
+    visible.value.filter((message) => message.sequence > readTo.value).length,
+);
 
-  const attempt = () => {
-    const element = timelineElement.value;
+watch(
+  atLatest,
+  () => {
+    // Measured again: a page added at the end leaves the reader short of it.
+    measure();
+    if (atLatest.value && !loading.value) markCaughtUp();
+  },
+  { flush: "post" },
+);
 
-    // document.contains matters as much as the null check. A room that was
-    // already open leaves the ref pointing at the previous render's element,
-    // which is detached: scrolling it succeeds silently and moves nothing on
-    // screen, which is why rooms kept opening at the top.
-    const ready =
-      element &&
-      document.contains(element) &&
-      !loading.value &&
-      element.querySelector('[id^="message-"]');
+/** Asks for the reactions on what is shown: all of it, or what is new to it. */
+function refreshReactions(all = false) {
+  const ids = visible.value.map((message) => message.id);
+  void reactions.refresh(all ? ids : ids.filter((id) => !(id in reactions.byEvent.value)));
+}
 
-    if (ready) {
-      // setTimeout rather than requestAnimationFrame: rAF is suspended in a
-      // background or unfocused tab, so a room restored into one would open at
-      // the top and stay there. A zero timeout still lands after the browser
-      // has laid the timeline out, and it runs whether or not anything is
-      // painting.
-      setTimeout(() => action(element), 0);
-      return;
-    }
+const { say } = useNotice();
+/** What a screen reader is told on arriving somewhere in the conversation. */
+const arrivedAt = ref("");
 
-    // About a second in total: far longer than a mount and a render take, and
-    // still finite when there is nothing to scroll to.
-    if (++attempts > 60) return;
-    setTimeout(attempt, 16);
-  };
-
-  void nextTick(attempt);
+function announce(message: { sender: string; senderName?: string; body: string } | undefined) {
+  if (message) {
+    arrivedAt.value = `${message.senderName || nameAt(message.sender)}: ${plainText(message.body)}`;
+  }
 }
 
 /**
- * Scrolls to one message and marks it.
- *
- * The highlight matters as much as the scroll: landing in the middle of a
- * conversation with no sign of which message was meant leaves the reader to
- * work it out from search terms they have already stopped looking at. It fades
- * rather than persisting, because it describes how you arrived rather than
- * anything about the message.
+ * Shows a message of the channel's, reading the page around it when it is not
+ * loaded. False when it is not there, and then nothing has moved.
  */
-function jumpTo(eventId: string) {
-  onTimeline((timeline) => {
-    const element = timeline.querySelector<HTMLElement>(`[id="message-${CSS.escape(eventId)}"]`);
-    if (!element) {
-      void jumpIntoThread(eventId);
-      return;
-    }
+async function showInChannel(eventId: string, during?: number): Promise<boolean> {
+  const move = during ?? (await place.next());
+  try {
+    if (await show(eventId)) return true;
+    if (!place.is(move)) return true;
+    const found = await timeline.around(eventId);
+    // Overtaken by another move, which is the one with something to say.
+    if (!place.is(move)) return true;
+    if (!found) return false;
+    refreshReactions(true);
+    return await show(eventId);
+  } finally {
+    place.end(move);
+  }
+}
 
-    element.scrollIntoView({ block: "center" });
-    element.classList.add("just-found");
-    setTimeout(() => element.classList.remove("just-found"), 2000);
-  });
+/**
+ * Goes to a message, wherever in the conversation it is: on screen, in a
+ * thread, or on a page not loaded. One that is gone, or that the reader may
+ * not see, is said to be gone and leaves them where they were.
+ */
+async function jumpTo(eventId: string) {
+  const move = await place.next();
+  try {
+    if (!(await show(eventId))) {
+      if (!place.is(move)) return;
+      const root = await threadOf(eventId);
+      if (!place.is(move)) return;
+      if (root) return openThread(root, eventId);
+      if (!(await showInChannel(eventId, move))) return say($ts("room.messageGone"));
+    }
+    if (place.is(move)) announce(visible.value.find((message) => message.id === eventId));
+  } catch {
+    if (place.is(move)) say($ts("error.couldNotReach"));
+  } finally {
+    place.end(move);
+  }
 }
 
 /*
- * A message that is not in the channel's list may be a reply, which lives in
- * its thread — a search result, a pin or a notification can name one. Asking
- * for the thread of a reply answers with the thread it is in, so the thread is
- * opened at that reply. Anything else is outside the loaded window, and the
- * bottom is a better answer than an unmoved view.
+ * The thread a reply is in. A search result, a pin or a notification can name
+ * a reply, which is not in the channel's list; asking for the thread of one
+ * answers with the thread it belongs to.
  */
-async function jumpIntoThread(eventId: string) {
+async function threadOf(eventId: string): Promise<string | undefined> {
   try {
-    const thread = await roomsApi.thread(roomId.value, eventId);
-    if (thread.root.id !== eventId) {
-      openThread(thread.root.id, eventId);
-      return;
-    }
-  } catch {
-    // Not found, or not readable: the bottom of the channel, as before.
+    const { root } = await roomsApi.thread(roomId.value, eventId);
+    return root.id === eventId ? undefined : root.id;
+  } catch (cause) {
+    if (readFailure(cause) === "refused") return undefined;
+    throw cause;
   }
-  scrollToLatest();
 }
 
-function scrollToLatest() {
-  onTimeline((timeline) => {
-    timeline.scrollTop = timeline.scrollHeight;
-  });
+/** Returns to the latest messages, from an old page or from further up. */
+async function backToLatest() {
+  const move = await place.next();
+  try {
+    if (hasNewer.value) {
+      await timeline.latest();
+      if (!place.is(move)) return;
+      refreshReactions(true);
+    }
+    await scrollToLatest();
+    if (place.is(move)) announce(visible.value.at(-1));
+  } catch {
+    if (place.is(move)) say($ts("error.couldNotReach"));
+  } finally {
+    place.end(move);
+  }
+}
+
+/** Keeps a reader at the end there, with what has just been added read. */
+function followLatest() {
+  void scrollToLatest();
+  markCaughtUp();
 }
 
 /**
@@ -1062,9 +1128,7 @@ function scrollToLatest() {
 function applyEvent(event: Message): boolean {
   threadPanel.value?.receive(event);
   if (event.threadRoot) return false;
-  if (messages.value.some((message) => message.id === event.id)) return false;
-  messages.value.push(event);
-  return true;
+  return timeline.receive(event);
 }
 
 /**
@@ -1095,7 +1159,7 @@ async function sendMessage(message: {
     }
 
     const sent = await roomsApi.send(roomId.value, body, clientToken, attachmentIds);
-    if (applyEvent(sent)) scrollToLatest();
+    if (applyEvent(sent)) followLatest();
     live.markRead(roomId.value, sent.sequence);
   } catch (cause) {
     const held = outbox.holdIfUnsent(
@@ -1103,7 +1167,7 @@ async function sendMessage(message: {
       cause,
     );
     if (!held) throw cause;
-    scrollToLatest();
+    void scrollToLatest();
   }
 }
 
@@ -1338,7 +1402,7 @@ async function setLifetime(messageId: string, lifetime: { kind: string; seconds?
       `/api/rooms/${roomId.value}/messages/${encodeURIComponent(messageId)}/lifetime`,
       lifetime,
     );
-    await Promise.all([load(), threadPanel.value?.reload()]);
+    await Promise.all([refresh(), threadPanel.value?.reload()]);
   } catch (cause) {
     error.value = isApiError(cause) ? cause.message : $ts("room.expiryRefused");
   }
@@ -1348,7 +1412,7 @@ async function setSensitive(files: { id: string }[], sensitive: boolean) {
   await Promise.allSettled(
     files.map((file) => api.put(`/api/attachments/${file.id}/sensitive`, { sensitive })),
   );
-  await Promise.all([load(), threadPanel.value?.reload()]);
+  await Promise.all([refresh(), threadPanel.value?.reload()]);
 }
 
 /*
@@ -1463,7 +1527,9 @@ async function join() {
 function openThread(messageId: string, highlight: string | null = null) {
   openThreadId.value = messageId;
   threadHighlight.value = highlight;
-  jumpTo(messageId);
+  // The thread is what was asked for, and it says what is wrong with itself:
+  // a root that cannot be shown behind it is not worth a word of its own.
+  void showInChannel(messageId).catch(() => {});
 }
 
 /** Refreshes reply counts after posting in a thread. */
@@ -1520,7 +1586,11 @@ watch(roomId, () => {
   // A thread belongs to its conversation; moving to another closes it.
   openThreadId.value = null;
 });
-watch(roomId, load, { immediate: true });
+watch(roomId, () => load(typeof route.query.at === "string" ? route.query.at : undefined), {
+  immediate: true,
+});
+
+defineExpose({ jumpTo });
 </script>
 
 <template>
@@ -1795,7 +1865,14 @@ watch(roomId, load, { immediate: true });
         }}</span>
       </div>
 
-      <div ref="timelineElement" class="flex-1 overflow-y-auto px-4 py-4">
+      <!-- Focusable from code only: somebody returning to the latest lands
+           here, since the button that brought them goes. -->
+      <div
+        ref="timelineElement"
+        class="flex-1 overflow-y-auto px-4 py-4 outline-none"
+        tabindex="-1"
+        :aria-busy="loading || loadingMore"
+      >
         <!-- Shaped like the messages it stands in for, so the layout does not
              jump when the real thing arrives. -->
         <div v-if="loading" class="space-y-5">
@@ -1808,7 +1885,10 @@ watch(roomId, load, { immediate: true });
           </div>
         </div>
 
-        <div v-else-if="grouped.length === 0" class="grid h-full place-items-center text-center">
+        <div
+          v-else-if="grouped.length === 0 && !hasOlder && !hasNewer"
+          class="grid h-full place-items-center text-center"
+        >
           <div>
             <span class="mx-auto grid size-10 place-items-center rounded-xl bg-muted">
               <Hash class="size-4 text-muted-foreground" />
@@ -1821,7 +1901,18 @@ watch(roomId, load, { immediate: true });
         </div>
 
         <div v-else class="space-y-3">
-          <template v-for="(group, index) in grouped" :key="index">
+          <!-- The same height either way, so what is below does not shift. -->
+          <div class="grid h-6 place-items-center text-xs text-muted-foreground">
+            <Spinner v-if="hasOlder && loadingMore" class="size-4" />
+            <p v-else-if="!hasOlder">{{ $t("room.beginning") }}</p>
+          </div>
+
+          <!-- Keyed by the first message, not by place: a page added above
+               must not have every run below it drawn again. -->
+          <template
+            v-for="(group, index) in grouped"
+            :key="'line' in group ? group.line.id : group.items[0]!.id"
+          >
             <!-- A dated rule, so scrolling back through history stays
                  oriented. -->
             <Separator v-if="dayBreakBefore(index)" :label="dayBreakBefore(index)!" />
@@ -1877,6 +1968,32 @@ watch(roomId, load, { immediate: true });
           </MessageGroup>
         </div>
       </div>
+
+      <div class="relative">
+        <div
+          v-if="!loading && !atLatest && (hasNewer || unseen > 0)"
+          class="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center"
+        >
+          <Button
+            variant="outline"
+            class="pointer-events-auto rounded-full shadow-md"
+            @click="
+              timelineElement?.focus({ preventScroll: true });
+              backToLatest();
+            "
+          >
+            <ArrowDown class="size-3.5" aria-hidden="true" />
+            {{ $t("room.backToLatest") }}
+            <span v-if="unseen > 0" class="font-semibold">
+              {{ $t("room.newWaiting", { count: unseen }) }}
+            </span>
+          </Button>
+        </div>
+      </div>
+      <p class="sr-only" role="status">{{ arrivedAt }}</p>
+      <p class="sr-only" role="status">
+        {{ !loading && !atLatest && unseen > 0 ? $t("room.newWaiting", { count: unseen }) : "" }}
+      </p>
 
       <footer class="shrink-0 px-4 pt-1 pb-4">
         <p class="flex h-4 items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">

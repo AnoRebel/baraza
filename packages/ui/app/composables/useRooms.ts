@@ -1,6 +1,7 @@
 import type {
   AttachmentLimits,
   Message,
+  MessagePage,
   PressRequest,
   Presence,
   Room,
@@ -77,8 +78,18 @@ export function useRooms() {
     return api.post(`/api/rooms/${roomId}/leave`);
   }
 
-  function timeline(roomId: string): Promise<Message[]> {
-    return api.get<Message[]>(`/api/rooms/${roomId}/timeline`);
+  /**
+   * A page of a channel's messages: the latest, or the one before or after a
+   * position, or the one around a message.
+   */
+  function messages(
+    roomId: string,
+    ask: { before?: number; after?: number; around?: string } = {},
+  ): Promise<MessagePage> {
+    const query = Object.entries(ask)
+      .map(([name, value]) => `${name}=${encodeURIComponent(value)}`)
+      .join("&");
+    return api.get<MessagePage>(`/api/rooms/${roomId}/messages${query && `?${query}`}`);
   }
 
   async function members(roomId: string): Promise<RoomMember[]> {
@@ -302,7 +313,7 @@ export function useRooms() {
     joinRemote,
     sendRemote,
     leave,
-    timeline,
+    messages,
     members,
     send,
     edit,

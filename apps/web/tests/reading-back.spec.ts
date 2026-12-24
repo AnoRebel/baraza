@@ -1,0 +1,256 @@
+import {
+  type APIRequestContext,
+  expect,
+  type Locator,
+  type Page,
+  request as playwrightRequest,
+  test,
+} from "@playwright/test";
+
+/*
+ * Reading a long conversation back, and going to an old message in one.
+ *
+ * What only a browser can show is whether the reader keeps their place: that
+ * the message being read stays where it is on the screen while older ones are
+ * added above it.
+ *
+ * A channel of this file's own for each engine, long enough for three pages,
+ * and one sign-in for all of it.
+ */
+
+const COUNT = 250;
+const run = Date.now().toString(36);
+const said = (n: number) => `${run} message number ${n}.`;
+
+let outside: APIRequestContext;
+let authorised: Record<string, string>;
+let channel: { id: string; name: string };
+let messages: { id: string }[];
+
+async function post(path: string, data: unknown) {
+  const response = await outside.post(path, { headers: authorised, data });
+  expect(response.ok(), `${path} was refused: ${await response.text()}`).toBeTruthy();
+  return response.json();
+}
+
+test.beforeAll(async ({ baseURL }, testInfo) => {
+  testInfo.setTimeout(120_000);
+  outside = await playwrightRequest.newContext({ baseURL: baseURL! });
+  const signedIn = await outside.post("/api/auth/signin", {
+    data: { username: "founder", password: "correct horse battery staple" },
+  });
+  expect(signedIn.ok(), "could not sign in to write the conversation").toBeTruthy();
+  authorised = { Authorization: `Bearer ${(await signedIn.json()).token}` };
+
+  const slug = `long-${testInfo.project.name}-${Date.now().toString(36)}`;
+  channel = await post("/api/rooms", { slug, name: slug, topic: "A long conversation" });
+  messages = [];
+  for (let n = 1; n <= COUNT; n += 1) {
+    messages.push(await post(`/api/rooms/${channel.id}/messages`, { body: said(n) }));
+  }
+});
+
+test.afterAll(() => outside?.dispose());
+
+const message = (page: Page, n: number) => page.getByText(said(n), { exact: true });
+const timeline = (page: Page) => page.locator("[aria-busy]").filter({ has: page.locator("time") });
+const back = (page: Page) => page.getByRole("button", { name: /back to latest/i });
+
+async function open(page: Page, query = "") {
+  await page.goto(`/rooms/${channel.id}${query}`);
+  await page.getByRole("textbox", { name: /message/i }).waitFor();
+}
+
+async function topOf(locator: Locator) {
+  return (await locator.boundingBox())!.y;
+}
+
+test("scrolling up reaches the first message without losing the reader's place", async ({
+  page,
+}) => {
+  await open(page);
+  await expect(message(page, COUNT)).toBeInViewport();
+  await expect(message(page, COUNT - 100)).toHaveCount(0);
+
+  for (const first of [COUNT - 99, COUNT - 199]) {
+    /*
+     * The page is held until the reader's place has been measured, so what is
+     * compared is before and after rather than after and after.
+     */
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/messages\?before=/, async (route) => {
+      await held;
+      await route.continue();
+    });
+
+    const reading = message(page, first + 2);
+    await timeline(page).evaluate((element) => (element.scrollTop = 0));
+    await expect(timeline(page)).toHaveAttribute("aria-busy", "true");
+    // Moved on while the page is on its way, as somebody still scrolling does.
+    await timeline(page).evaluate((element) => (element.scrollTop = 30));
+    await expect(reading).toBeInViewport();
+    const before = await topOf(reading);
+
+    release();
+    await expect(message(page, first - 1)).toHaveCount(1);
+    expect(Math.abs((await topOf(reading)) - before)).toBeLessThanOrEqual(4);
+    await page.unroute(/\/messages\?before=/);
+  }
+
+  await timeline(page).evaluate((element) => (element.scrollTop = 0));
+  await expect(message(page, 1)).toBeInViewport();
+  await expect(page.getByText("This is the beginning of the conversation")).toBeVisible();
+  // All of it is there, once each and in order.
+  const numbers = await page
+    .getByText(new RegExp(`^${run} message number \\d+\\.$`))
+    .evaluateAll((all) => all.map((one) => Number(/(\d+)\.$/.exec(one.textContent!.trim())![1])));
+  expect(numbers).toEqual(Array.from({ length: COUNT }, (_, index) => index + 1));
+});
+
+test("opening a conversation reads one page of it", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    if (/\/messages(\?|$)/.test(request.url()) && request.method() === "GET") {
+      asked.push(request.url());
+    }
+  });
+  await open(page);
+  await expect(message(page, COUNT)).toBeInViewport();
+  await page.waitForTimeout(1500);
+  expect(asked, "a page nobody scrolled to was read").toHaveLength(1);
+});
+
+test("an old message is gone to, and the latest returned to", async ({ page }) => {
+  await open(page);
+  await expect(message(page, COUNT)).toBeInViewport();
+
+  await page.keyboard.press("Control+k");
+  const palette = page.getByRole("dialog", { name: /search/i });
+  await palette.getByRole("textbox").fill(said(10));
+  await palette.getByRole("button", { name: /message number 10$/ }).click();
+
+  await expect(message(page, 10)).toBeInViewport();
+  await expect(message(page, COUNT)).toHaveCount(0);
+  await expect(
+    page.getByRole("status").filter({ hasText: said(10) }),
+    "arriving was not announced",
+  ).toBeAttached();
+  await expect(back(page)).toBeVisible();
+
+  // Something said meanwhile waits, and does not move the reader.
+  const place = await topOf(message(page, 10));
+  const fresh = `${run} said meanwhile`;
+  await post(`/api/rooms/${channel.id}/messages`, { body: fresh });
+  await expect(back(page)).toContainText("1 new");
+  await expect(page.getByRole("status").filter({ hasText: "1 new" })).toBeAttached();
+  await expect(page.getByText(fresh, { exact: true })).toHaveCount(0);
+  expect(Math.abs((await topOf(message(page, 10))) - place)).toBeLessThanOrEqual(4);
+
+  // From the keyboard, as anybody might.
+  await back(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByText(fresh, { exact: true })).toBeInViewport();
+  await expect(back(page)).toHaveCount(0);
+  await expect(timeline(page)).toBeFocused();
+});
+
+test("an old page can be read forward to the latest", async ({ page }) => {
+  await open(page, `?at=${encodeURIComponent(messages[9]!.id)}`);
+  await expect(message(page, 10)).toBeInViewport();
+
+  await expect(async () => {
+    await timeline(page).evaluate((element) => (element.scrollTop = element.scrollHeight));
+    await expect(message(page, COUNT)).toBeInViewport({ timeout: 300 });
+  }).toPass({ timeout: 20_000 });
+  await expect(back(page)).toHaveCount(0);
+});
+
+test("a dropped connection leaves an old page where it was", async ({ page, context }) => {
+  await open(page, `?at=${encodeURIComponent(messages[99]!.id)}`);
+  await expect(message(page, 100)).toBeInViewport();
+  const place = await topOf(message(page, 100));
+
+  await context.setOffline(true);
+  const missed = `${run} said while away`;
+  await post(`/api/rooms/${channel.id}/messages`, { body: missed });
+  await context.setOffline(false);
+
+  await expect(back(page)).toContainText("1 new", { timeout: 30_000 });
+  expect(Math.abs((await topOf(message(page, 100))) - place)).toBeLessThanOrEqual(4);
+
+  await back(page).click();
+  await expect(page.getByText(missed, { exact: true })).toHaveCount(1);
+});
+
+test("a gap too long to repeat is read again without moving the reader", async ({ page }) => {
+  /*
+   * The server says so after hundreds of events. Here it is said for it, and
+   * an edit is kept from arriving, which is what such a gap loses.
+   */
+  let toPage: ((data: string) => void) | undefined;
+  let dropping = false;
+  await page.routeWebSocket(/\/api\/live/, (socket) => {
+    const server = socket.connectToServer();
+    toPage = (data) => socket.send(data);
+    server.onMessage((data) => {
+      if (!dropping) socket.send(data);
+    });
+  });
+  await open(page, `?at=${encodeURIComponent(messages[119]!.id)}`);
+  await expect(message(page, 120)).toBeInViewport();
+  const place = await topOf(message(page, 120));
+
+  dropping = true;
+  const edited = `${run} reworded`;
+  const change = await outside.patch(
+    `/api/rooms/${channel.id}/messages/${encodeURIComponent(messages[120]!.id)}`,
+    { headers: authorised, data: { body: edited } },
+  );
+  expect(change.ok(), "the edit was refused").toBeTruthy();
+  dropping = false;
+  toPage!(JSON.stringify({ type: "resync", roomId: channel.id }));
+
+  await expect(page.getByText(edited, { exact: true })).toBeVisible();
+  expect(Math.abs((await topOf(message(page, 120))) - place)).toBeLessThanOrEqual(4);
+  await expect(back(page)).toBeVisible();
+});
+
+test("a reader who has scrolled up is told of a message rather than taken to it", async ({
+  page,
+}) => {
+  await open(page);
+  await expect(message(page, COUNT)).toBeInViewport();
+  await timeline(page).evaluate((element) => (element.scrollTop -= 1500));
+  const place = await timeline(page).evaluate((element) => element.scrollTop);
+
+  const fresh = `${run} below the reader`;
+  await post(`/api/rooms/${channel.id}/messages`, { body: fresh });
+  await expect(back(page)).toContainText("1 new");
+  expect(await timeline(page).evaluate((element) => element.scrollTop)).toBe(place);
+
+  await back(page).click();
+  await expect(page.getByText(fresh, { exact: true })).toBeInViewport();
+  await expect(back(page)).toHaveCount(0);
+});
+
+test("a reply on an old message opens its thread", async ({ page }) => {
+  const root = messages[29]!;
+  const body = `${run} a reply far back`;
+  const reply = await post(
+    `/api/rooms/${channel.id}/threads/${encodeURIComponent(root.id)}/replies`,
+    { body },
+  );
+
+  await open(page, `?at=${encodeURIComponent(reply.id)}`);
+  await expect(page.getByText(body, { exact: true })).toBeInViewport();
+  // And the channel behind it is at the message it answers.
+  await expect(message(page, 30).first()).toBeInViewport();
+});
+
+test("a message that is gone is said to be, and the view stays", async ({ page }) => {
+  await open(page, "?at=%24nothing");
+  await expect(page.getByText("That message is no longer here")).toBeVisible();
+  await expect(back(page)).toHaveCount(0);
+  await expect(message(page, COUNT)).toHaveCount(1);
+});

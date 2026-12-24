@@ -1,9 +1,12 @@
 import type { Reaction } from "@baraza/types";
 
+/** How many messages the server answers about at once. */
+const askLimit = 100;
+
 /**
  * Reactions on a room's messages.
  *
- * Held for the whole room rather than per message, and read in one request:
+ * Held together rather than per message, and asked for by the messages shown:
  * a timeline draws every message it has, and a request each would be one
  * request per message.
  */
@@ -14,13 +17,28 @@ export function useReactions(roomId: Ref<string>, threadRoot?: Ref<string | unde
 
   // A thread's replies are not in the channel's timeline, so a thread asks for
   // its own: the root and every reply under it.
-  async function refresh() {
+  async function refresh(events: string[] = []) {
+    const path = `/api/rooms/${roomId.value}/reactions`;
     const thread = threadRoot?.value;
     try {
-      byEvent.value = await api.get<Record<string, Reaction[]>>(
-        `/api/rooms/${roomId.value}/reactions` +
-          (thread ? `?thread=${encodeURIComponent(thread)}` : ""),
-      );
+      if (thread) {
+        byEvent.value = await api.get<Record<string, Reaction[]>>(
+          `${path}?thread=${encodeURIComponent(thread)}`,
+        );
+        return;
+      }
+      for (let from = 0; from < events.length; from += askLimit) {
+        const asked = events.slice(from, from + askLimit);
+        const found = await api.get<Record<string, Reaction[]>>(
+          `${path}?${asked.map((id) => `event=${encodeURIComponent(id)}`).join("&")}`,
+        );
+        // An entry for each one asked about, so one nobody has reacted to is
+        // known rather than asked about again.
+        byEvent.value = {
+          ...byEvent.value,
+          ...Object.fromEntries(asked.map((id) => [id, found[id] ?? []])),
+        };
+      }
     } catch {
       // Reactions are decoration on a timeline that has already loaded.
       // Losing them is not worth an error over a working conversation.
