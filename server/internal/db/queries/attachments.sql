@@ -137,3 +137,93 @@ WHERE storage_key = @storage_key AND origin_server IS NOT NULL;
 -- The files carried by a set of messages, so expiring the messages can remove
 -- them too.
 SELECT * FROM attachments WHERE event_id = ANY(@event_ids::text[]);
+
+-- name: ListFiles :many
+/*
+The files in a conversation, of one uploader, or all of them, a page at a time.
+
+One query for all three, so what may be shown is decided in one place. Its
+conditions on parameters alone are settled when it is planned, which leaves a
+plain walk along the index for the scope and order asked for; ORDER BY too,
+where the order not asked for becomes a constant.
+
+state is the first of these that is true:
+  cover         an event's cover, wherever else it is, since the event needs it
+  disappearing  on a message whose timer starts when it is read
+  sent          on any other message
+  scheduled     held by a message its uploader has still to send
+  unsent        none of these
+
+For a panel, only files on a message the reader could open there: not deleted
+or expired, as ExpireMessagesByLifetime decides it but without waiting for the
+sweep, and not on a timer that starts when it is read, which listing the file
+would get round.
+
+The type is decided in the order attachments.Kind decides it, from lists it
+supplies. Names and types are lowered as Go lowers them, whatever the
+database's own locale would do: ASCII, and the two other letters whose lower
+case is ASCII.
+*/
+SELECT sqlc.embed(a),
+       e.thread_root_id,
+       (CASE
+           WHEN EXISTS (SELECT 1 FROM calendar_events c WHERE c.cover_attachment_id = a.id) THEN 'cover'
+           WHEN EXISTS (
+               SELECT 1 FROM message_lifetimes l
+               WHERE l.event_id = a.event_id AND l.kind IN ('once_seen', 'after_seeing')
+           ) THEN 'disappearing'
+           WHEN a.event_id IS NOT NULL THEN 'sent'
+           WHEN EXISTS (
+               SELECT 1 FROM scheduled_messages s
+               WHERE s.sender_id = a.uploader_id AND a.id = ANY(s.attachment_ids)
+                 AND s.sent_event_id IS NULL AND s.failed_reason = ''
+           ) THEN 'scheduled'
+           ELSE 'unsent'
+       END)::text AS state,
+       -- Somebody without an account here is known by address alone.
+       (SELECT count(*) FROM attachments same
+        WHERE same.storage_key = a.storage_key
+          AND same.uploader_id IS NOT DISTINCT FROM a.uploader_id
+          AND (a.uploader_id IS NOT NULL OR same.uploader_address = a.uploader_address)
+       )::bigint AS copies
+FROM attachments a
+CROSS JOIN LATERAL (
+    SELECT lower(translate(a.content_type, 'İK', 'ik') COLLATE "C") AS content_type,
+           lower(translate(a.filename, 'İK', 'ik') COLLATE "C") AS filename
+) lowered
+LEFT JOIN events e ON e.id = a.event_id
+WHERE (sqlc.narg(room_id)::uuid IS NULL OR a.room_id = sqlc.narg(room_id)::uuid)
+  AND (sqlc.narg(uploader_id)::uuid IS NULL OR a.uploader_id = sqlc.narg(uploader_id)::uuid)
+  AND (sqlc.narg(after_id)::uuid IS NULL
+       OR (@by_size::boolean
+           AND (a.size_bytes, a.id) < (@after_size::bigint, sqlc.narg(after_id)::uuid))
+       OR (NOT @by_size::boolean
+           AND (a.created_at, a.id) < (@after_time::timestamptz, sqlc.narg(after_id)::uuid)))
+  AND (NOT @panel::boolean OR (
+      e.id IS NOT NULL AND e.redacted_at IS NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM message_lifetimes l
+          WHERE l.event_id = a.event_id
+            AND (l.kind IN ('once_seen', 'after_seeing') OR l.expires_at <= now())
+      )
+  ))
+  AND NOT (@hide_blocked::boolean AND EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE b.blocker_id = @reader_id::uuid AND b.blocked_id = e.sender_id
+  ))
+  AND (@file_group::text = '' OR @file_group::text = CASE
+      WHEN lowered.content_type LIKE ANY(@inert_image_types::text[]) THEN 'other'
+      WHEN lowered.content_type LIKE ANY(@photo_types::text[]) THEN 'photos'
+      WHEN lowered.content_type LIKE ANY(@video_types::text[]) THEN 'videos'
+      WHEN lowered.content_type LIKE ANY(@audio_types::text[]) THEN 'audio'
+      WHEN lowered.content_type LIKE ANY(@text_types::text[]) THEN 'documents'
+      WHEN lowered.content_type LIKE ANY(@archive_types::text[])
+        OR lowered.filename LIKE ANY(@archive_names::text[]) THEN 'other'
+      WHEN lowered.content_type LIKE ANY(@document_types::text[])
+        OR lowered.filename LIKE ANY(@document_names::text[]) THEN 'documents'
+      ELSE 'other'
+  END)
+ORDER BY CASE WHEN @by_size::boolean THEN a.size_bytes END DESC,
+         CASE WHEN NOT @by_size::boolean THEN a.created_at END DESC,
+         a.id DESC
+LIMIT @max_rows::integer;

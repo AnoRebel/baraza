@@ -834,6 +834,7 @@ type Querier interface {
 	ListEngagementsFor(ctx context.Context, viewer uuid.UUID) ([]Engagement, error)
 	// What an account posted, for removing it with the application it acted for.
 	ListEventIDsBySender(ctx context.Context, senderID *uuid.UUID) ([]ListEventIDsBySenderRow, error)
+	ListFiles(ctx context.Context, arg ListFilesParams) ([]ListFilesRow, error)
 	ListFormerUsernames(ctx context.Context, userID uuid.UUID) ([]ListFormerUsernamesRow, error)
 	// Former names for a page of accounts at once, for the administrators' list.
 	ListFormerUsernamesFor(ctx context.Context, userIds []uuid.UUID) ([]ListFormerUsernamesForRow, error)

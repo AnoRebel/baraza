@@ -1,0 +1,192 @@
+package attachments
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+	"uuid"
+
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+)
+
+const (
+	// MaxListed is the most files one page of a list holds.
+	MaxListed = 100
+	// defaultListed is what a page holds when the reader does not say.
+	defaultListed = 50
+)
+
+// ErrBadCursor is returned for a place in a list that this server did not give.
+var ErrBadCursor = errors.New("attachments: not a place in a list of files")
+
+// Listing asks for a page of files.
+type Listing struct {
+	// RoomID and UploaderID are the scope; neither means everything.
+	RoomID, UploaderID *uuid.UUID
+	ReaderID           uuid.UUID
+	// HideBlocked leaves out files on messages from people the reader has
+	// blocked.
+	HideBlocked bool
+	// Panel leaves out files not on a readable message, and those on messages
+	// whose timer starts when read.
+	Panel  bool
+	Group  Group  // empty for all
+	BySize bool   // largest first; otherwise newest first
+	After  string // the cursor from the previous page
+	Limit  int32  // 1 to MaxListed, 50 when unset
+}
+
+// The states a listed file can be in.
+const (
+	FileSent = "sent"
+	// FileUnsent was uploaded and is on no message, nor waiting for one.
+	FileUnsent = "unsent"
+	// FileScheduled is held by a message its uploader has still to send.
+	FileScheduled = "scheduled"
+	// FileDisappearing is on a message whose timer starts when it is read, so
+	// neither its name nor its content may be shown outside that message.
+	FileDisappearing = "disappearing"
+	// FileCover is an event's cover, whether or not it was also sent.
+	FileCover = "cover"
+)
+
+// Listed is a file in a list, and where it stands.
+type Listed struct {
+	Attachment
+	// EventID is the message the file is on, and ThreadRoot the message whose
+	// thread that is in. Each is empty where there is none.
+	EventID, ThreadRoot string
+	// State is one of the constants above. A file whose message has been
+	// deleted, but which has not been removed yet, is still FileSent.
+	State string
+	// Copies is how many of the uploader's files share its bytes, this one
+	// included: above one, deleting it frees no space.
+	Copies int64
+}
+
+/*
+List reads a page of files, and the cursor for the next one, which is empty at
+the end.
+
+What may be listed is decided here for every caller; who may ask is not. The
+caller has checked that the reader belongs to the conversation, or is asking
+about their own files, or may administer everybody's.
+*/
+func (s *Service) List(ctx context.Context, ask Listing) (files []Listed, next string, err error) {
+	limit := ask.Limit
+	if limit <= 0 {
+		limit = defaultListed
+	}
+	limit = min(limit, MaxListed)
+
+	params := dbgen.ListFilesParams{
+		RoomID: ask.RoomID, UploaderID: ask.UploaderID,
+		ReaderID: ask.ReaderID, HideBlocked: ask.HideBlocked, Panel: ask.Panel,
+		BySize: ask.BySize,
+		// One more than asked, which is how a page learns there is another.
+		MaxRows: limit + 1,
+
+		FileGroup:       string(ask.Group),
+		InertImageTypes: inertImages.typePatterns(),
+		PhotoTypes:      images.typePatterns(),
+		VideoTypes:      videos.typePatterns(),
+		AudioTypes:      audio.typePatterns(),
+		TextTypes:       append(pdfs.typePatterns(), texts.typePatterns()...),
+		ArchiveTypes:    archives.typePatterns(),
+		ArchiveNames:    archives.namePatterns(),
+		DocumentTypes:   documents.typePatterns(),
+		DocumentNames:   documents.namePatterns(),
+	}
+	if ask.After != "" {
+		value, id, err := parseCursor(ask.After)
+		if err != nil {
+			return nil, "", err
+		}
+		params.AfterID = &id
+		if ask.BySize {
+			params.AfterSize = value
+		} else {
+			params.AfterTime = time.UnixMicro(value)
+			// Past what the database can hold, so not a moment it gave.
+			if params.AfterTime.Year() > 9999 {
+				return nil, "", ErrBadCursor
+			}
+		}
+	}
+
+	rows, err := s.queries.ListFiles(ctx, params)
+	if err != nil {
+		return nil, "", fmt.Errorf("attachments: listing files: %w", err)
+	}
+	if len(rows) > int(limit) {
+		rows = rows[:limit]
+		last := rows[limit-1].Attachment
+		value := last.CreatedAt.UnixMicro()
+		if ask.BySize {
+			value = last.SizeBytes
+		}
+		next = formatCursor(value, last.ID)
+	}
+
+	files = make([]Listed, 0, len(rows))
+	for _, row := range rows {
+		file := Listed{Attachment: *fromRow(row.Attachment), State: row.State, Copies: row.Copies}
+		file.EventID = file.Attachment.EventID
+		if row.ThreadRootID != nil {
+			file.ThreadRoot = *row.ThreadRootID
+		}
+		files = append(files, file)
+	}
+	return files, next, nil
+}
+
+// A cursor is where a page ended: what it was sorted by, in microseconds or
+// bytes, and the file's identifier, which orders files that share it.
+func formatCursor(value int64, id uuid.UUID) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(value, 10) + " " + id.String()))
+}
+
+func parseCursor(cursor string) (int64, uuid.UUID, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		return 0, uuid.UUID{}, ErrBadCursor
+	}
+	number, identifier, _ := strings.Cut(string(raw), " ")
+	value, err := strconv.ParseInt(number, 10, 64)
+	if err != nil || value < 0 {
+		return 0, uuid.UUID{}, ErrBadCursor
+	}
+	id, err := uuid.Parse(identifier)
+	if err != nil {
+		return 0, uuid.UUID{}, ErrBadCursor
+	}
+	return value, id, nil
+}
+
+// typePatterns and namePatterns are a rule as LIKE patterns, which is how the
+// database asks what matches asks.
+func (r fileRule) typePatterns() []string {
+	patterns := make([]string, 0, len(r.types)+len(r.prefixes))
+	for _, whole := range r.types {
+		patterns = append(patterns, literalPattern.Replace(whole))
+	}
+	for _, prefix := range r.prefixes {
+		patterns = append(patterns, literalPattern.Replace(prefix)+"%")
+	}
+	return patterns
+}
+
+func (r fileRule) namePatterns() []string {
+	patterns := make([]string, 0, len(r.endings))
+	for _, ending := range r.endings {
+		patterns = append(patterns, "%"+literalPattern.Replace(ending))
+	}
+	return patterns
+}
+
+// literalPattern keeps what LIKE would read as a wildcard as itself.
+var literalPattern = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)

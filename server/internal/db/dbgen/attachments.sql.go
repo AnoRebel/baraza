@@ -358,6 +358,194 @@ func (q *Queries) ListAttachmentsForEvents(ctx context.Context, eventIds []strin
 	return items, nil
 }
 
+const listFiles = `-- name: ListFiles :many
+/*
+The files in a conversation, of one uploader, or all of them, a page at a time.
+
+One query for all three, so what may be shown is decided in one place. Its
+conditions on parameters alone are settled when it is planned, which leaves a
+plain walk along the index for the scope and order asked for; ORDER BY too,
+where the order not asked for becomes a constant.
+
+state is the first of these that is true:
+  cover         an event's cover, wherever else it is, since the event needs it
+  disappearing  on a message whose timer starts when it is read
+  sent          on any other message
+  scheduled     held by a message its uploader has still to send
+  unsent        none of these
+
+For a panel, only files on a message the reader could open there: not deleted
+or expired, as ExpireMessagesByLifetime decides it but without waiting for the
+sweep, and not on a timer that starts when it is read, which listing the file
+would get round.
+
+The type is decided in the order attachments.Kind decides it, from lists it
+supplies. Names and types are lowered as Go lowers them, whatever the
+database's own locale would do: ASCII, and the two other letters whose lower
+case is ASCII.
+*/
+SELECT a.id, a.storage_key, a.uploader_id, a.uploader_address, a.room_id, a.event_id, a.filename, a.content_type, a.size_bytes, a.created_at, a.preview_key, a.preview_type, a.preview_width, a.preview_height, a.width, a.height, a.caption, a.animated, a.sensitive_by, a.sensitive_source, a.origin_server, a.fetched_at,
+       e.thread_root_id,
+       (CASE
+           WHEN EXISTS (SELECT 1 FROM calendar_events c WHERE c.cover_attachment_id = a.id) THEN 'cover'
+           WHEN EXISTS (
+               SELECT 1 FROM message_lifetimes l
+               WHERE l.event_id = a.event_id AND l.kind IN ('once_seen', 'after_seeing')
+           ) THEN 'disappearing'
+           WHEN a.event_id IS NOT NULL THEN 'sent'
+           WHEN EXISTS (
+               SELECT 1 FROM scheduled_messages s
+               WHERE s.sender_id = a.uploader_id AND a.id = ANY(s.attachment_ids)
+                 AND s.sent_event_id IS NULL AND s.failed_reason = ''
+           ) THEN 'scheduled'
+           ELSE 'unsent'
+       END)::text AS state,
+       -- Somebody without an account here is known by address alone.
+       (SELECT count(*) FROM attachments same
+        WHERE same.storage_key = a.storage_key
+          AND same.uploader_id IS NOT DISTINCT FROM a.uploader_id
+          AND (a.uploader_id IS NOT NULL OR same.uploader_address = a.uploader_address)
+       )::bigint AS copies
+FROM attachments a
+CROSS JOIN LATERAL (
+    SELECT lower(translate(a.content_type, 'İK', 'ik') COLLATE "C") AS content_type,
+           lower(translate(a.filename, 'İK', 'ik') COLLATE "C") AS filename
+) lowered
+LEFT JOIN events e ON e.id = a.event_id
+WHERE ($1::uuid IS NULL OR a.room_id = $1::uuid)
+  AND ($2::uuid IS NULL OR a.uploader_id = $2::uuid)
+  AND ($3::uuid IS NULL
+       OR ($4::boolean
+           AND (a.size_bytes, a.id) < ($5::bigint, $3::uuid))
+       OR (NOT $4::boolean
+           AND (a.created_at, a.id) < ($6::timestamptz, $3::uuid)))
+  AND (NOT $7::boolean OR (
+      e.id IS NOT NULL AND e.redacted_at IS NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM message_lifetimes l
+          WHERE l.event_id = a.event_id
+            AND (l.kind IN ('once_seen', 'after_seeing') OR l.expires_at <= now())
+      )
+  ))
+  AND NOT ($8::boolean AND EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE b.blocker_id = $9::uuid AND b.blocked_id = e.sender_id
+  ))
+  AND ($10::text = '' OR $10::text = CASE
+      WHEN lowered.content_type LIKE ANY($11::text[]) THEN 'other'
+      WHEN lowered.content_type LIKE ANY($12::text[]) THEN 'photos'
+      WHEN lowered.content_type LIKE ANY($13::text[]) THEN 'videos'
+      WHEN lowered.content_type LIKE ANY($14::text[]) THEN 'audio'
+      WHEN lowered.content_type LIKE ANY($15::text[]) THEN 'documents'
+      WHEN lowered.content_type LIKE ANY($16::text[])
+        OR lowered.filename LIKE ANY($17::text[]) THEN 'other'
+      WHEN lowered.content_type LIKE ANY($18::text[])
+        OR lowered.filename LIKE ANY($19::text[]) THEN 'documents'
+      ELSE 'other'
+  END)
+ORDER BY CASE WHEN $4::boolean THEN a.size_bytes END DESC,
+         CASE WHEN NOT $4::boolean THEN a.created_at END DESC,
+         a.id DESC
+LIMIT $20::integer
+`
+
+type ListFilesParams struct {
+	RoomID          *uuid.UUID
+	UploaderID      *uuid.UUID
+	AfterID         *uuid.UUID
+	BySize          bool
+	AfterSize       int64
+	AfterTime       time.Time
+	Panel           bool
+	HideBlocked     bool
+	ReaderID        uuid.UUID
+	FileGroup       string
+	InertImageTypes []string
+	PhotoTypes      []string
+	VideoTypes      []string
+	AudioTypes      []string
+	TextTypes       []string
+	ArchiveTypes    []string
+	ArchiveNames    []string
+	DocumentTypes   []string
+	DocumentNames   []string
+	MaxRows         int32
+}
+
+type ListFilesRow struct {
+	Attachment   Attachment
+	ThreadRootID *string
+	State        string
+	Copies       int64
+}
+
+func (q *Queries) ListFiles(ctx context.Context, arg ListFilesParams) ([]ListFilesRow, error) {
+	rows, err := q.db.Query(ctx, listFiles,
+		arg.RoomID,
+		arg.UploaderID,
+		arg.AfterID,
+		arg.BySize,
+		arg.AfterSize,
+		arg.AfterTime,
+		arg.Panel,
+		arg.HideBlocked,
+		arg.ReaderID,
+		arg.FileGroup,
+		arg.InertImageTypes,
+		arg.PhotoTypes,
+		arg.VideoTypes,
+		arg.AudioTypes,
+		arg.TextTypes,
+		arg.ArchiveTypes,
+		arg.ArchiveNames,
+		arg.DocumentTypes,
+		arg.DocumentNames,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFilesRow{}
+	for rows.Next() {
+		var i ListFilesRow
+		if err := rows.Scan(
+			&i.Attachment.ID,
+			&i.Attachment.StorageKey,
+			&i.Attachment.UploaderID,
+			&i.Attachment.UploaderAddress,
+			&i.Attachment.RoomID,
+			&i.Attachment.EventID,
+			&i.Attachment.Filename,
+			&i.Attachment.ContentType,
+			&i.Attachment.SizeBytes,
+			&i.Attachment.CreatedAt,
+			&i.Attachment.PreviewKey,
+			&i.Attachment.PreviewType,
+			&i.Attachment.PreviewWidth,
+			&i.Attachment.PreviewHeight,
+			&i.Attachment.Width,
+			&i.Attachment.Height,
+			&i.Attachment.Caption,
+			&i.Attachment.Animated,
+			&i.Attachment.SensitiveBy,
+			&i.Attachment.SensitiveSource,
+			&i.Attachment.OriginServer,
+			&i.Attachment.FetchedAt,
+			&i.ThreadRootID,
+			&i.State,
+			&i.Copies,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOrphanedAttachments = `-- name: ListOrphanedAttachments :many
 SELECT id, storage_key, uploader_id, uploader_address, room_id, event_id, filename, content_type, size_bytes, created_at, preview_key, preview_type, preview_width, preview_height, width, height, caption, animated, sensitive_by, sensitive_source, origin_server, fetched_at FROM attachments
 WHERE attachments.event_id IS NULL AND attachments.created_at < $1

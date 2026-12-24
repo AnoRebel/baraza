@@ -1061,6 +1061,12 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 200, Type: reflect.TypeFor[contextResponse]()},
 		},
 	},
+	"GET /api/rooms/:id/files": {
+		Query: []string{"after", "limit", "type"},
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[filePageResponse]()},
+		},
+	},
 	"GET /api/rooms/:id/incoming-webhooks": {
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[[]incomingView]()},

@@ -1,6 +1,7 @@
 package attachments
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/gabriel-vasile/mimetype"
@@ -135,24 +136,24 @@ func IsRenderable(detected string) bool {
 //
 // Detection reports most source files as text/plain, so the specific types here
 // are the ones that carry their own identity.
+//
+// Anything else claiming to be text is still text, but listing them keeps types
+// like text/html — which must never be rendered — out.
 func IsTextual(detected string) bool {
-	switch detected {
-	case "text/plain",
-		"text/markdown",
-		"text/csv",
-		"text/tab-separated-values",
-		"application/json",
-		"application/x-ndjson",
-		"application/toml",
-		"application/yaml",
-		"text/x-yaml",
-		"text/x-log":
-		return true
-	}
+	return slices.Contains(textualTypes, detected)
+}
 
-	// Anything else claiming to be text is still text, but the guard above
-	// keeps types like text/html — which must never be rendered — out.
-	return false
+var textualTypes = []string{
+	"text/plain",
+	"text/markdown",
+	"text/csv",
+	"text/tab-separated-values",
+	"application/json",
+	"application/x-ndjson",
+	"application/toml",
+	"application/yaml",
+	"text/x-yaml",
+	"text/x-log",
 }
 
 // IsMarkdown reports whether an attachment should be rendered as markdown
