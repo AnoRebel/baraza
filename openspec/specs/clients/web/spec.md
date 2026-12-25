@@ -439,7 +439,7 @@ The application SHALL provide guided tours introducing its main areas, since use
 
 Tours MUST be skippable, resumable, and MUST NOT block use of the application. Which tours an account has finished or skipped, and how far it read in one it left, SHALL be kept on the account, so that every device answers the same.
 
-There SHALL be two: a first tour of the main areas, and a second, of at most three steps, to the files of a conversation. The second SHALL be offered on opening a conversation, to every account whose first tour is finished or skipped, whenever that was, and MUST NOT follow the first until another conversation is opened. Neither SHALL be offered while a message is being written, during a call, or while a dialog, menu or panel is open. A step whose target is not on the screen SHALL be passed over.
+There SHALL be two: a first tour of the main areas, and a second, of at most three steps, to the files of a conversation. The second SHALL be offered on opening a conversation, to every account whose first tour is finished or skipped, whenever that was, and MUST NOT follow the first until another conversation is opened. Neither SHALL be offered while a message is being written, during a call, or while a dialog, menu or panel is open. A step whose target is not on the screen SHALL be passed over. The first SHALL wait for a sidebar somebody has put away, and be offered when they bring it back. Something opened by using what a tour points at SHALL keep the keyboard.
 
 #### Scenario: First-time user is oriented
 

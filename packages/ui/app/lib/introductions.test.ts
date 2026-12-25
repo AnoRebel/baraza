@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { beforeEach, describe, expect, it } from "vitest";
 
 import en from "../../locales/en.json";
@@ -28,6 +31,23 @@ describe("not interrupting", () => {
   ])("waits for %s", (_, markup) => {
     add(markup);
     expect(busy()).toBe(true);
+  });
+});
+
+describe("what marks itself as open", () => {
+  it.each([
+    ["components/FilesPanel.vue", "data-panel"],
+    ["components/ThreadPanel.vue", "data-panel"],
+    ["components/NotificationPanel.vue", "data-panel"],
+    ["components/ChatRoom.vue", "data-panel"],
+    ["layouts/app.vue", "data-panel"],
+    ["components/UploadTray.vue", "data-uploads"],
+    ["components/call/CallWindow.vue", "data-call-window"],
+  ])("%s", (file, mark) => {
+    const template = readFileSync(resolve(import.meta.dirname, "..", file), "utf8")
+      .split("\n<template>\n")[1]!
+      .replace(/<!--[\s\S]*?-->/g, "");
+    expect(template).toMatch(new RegExp(`<\\w+[^>]*\\s${mark}[\\s>]`));
   });
 });
 

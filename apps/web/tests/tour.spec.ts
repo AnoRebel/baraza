@@ -299,4 +299,74 @@ test.describe("the introduction to files", () => {
     const box = await pointedAt(page).boundingBox();
     expect(box!.x, "pointing at something off the screen").toBeGreaterThanOrEqual(0);
   });
+
+  test("leaves the keyboard in what the press opened", async ({ page }) => {
+    // The files panel once before, so that its code is here already and it
+    // opens within the press itself.
+    await starting(page, SEEN);
+    await page.goto(`/rooms/${rooms[0]}`);
+    const files = page.getByRole("button", { name: "Media and files", exact: true });
+    const panel = page.getByRole("complementary", { name: "Media and files" });
+    await files.click();
+    await expect(panel).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+
+    // Forgotten without a reload, which would fetch the code again.
+    await page.locator("[data-tour='settings']").click();
+    await page.getByRole("tab", { name: "More" }).click();
+    await page.getByRole("button", { name: "Show me around" }).click();
+    await expect(title(page)).toHaveText("Your conversations");
+
+    await next(page).click();
+    await next(page).click();
+    await expect(title(page)).toHaveText("Starting a channel");
+    await pointedAt(page).getByRole("button", { name: "New channel" }).click();
+    await expect(popover(page)).toHaveCount(0);
+    const name = page.locator("aside[data-panel] input:not([type=checkbox])").first();
+    await expect(name).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect.soft(name, "the press opened a form and lost its field").toBeFocused();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(name).toHaveCount(0);
+
+    // The rest of the first, and then the second.
+    await page.locator(`nav a[href$="${rooms[1]}"]`).click();
+    await expect(title(page)).toHaveText("What you have missed");
+    await page.keyboard.press("Escape");
+    await expect(popover(page)).toHaveCount(0);
+    await page.locator(`nav a[href$="${rooms[0]}"]`).click();
+    await expect(title(page)).toHaveText("Media and files");
+    await pointedAt(page).click();
+    await expect(panel).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(panel, "the press opened the files and left them").toBeFocused();
+  });
+
+  test("the first comes when a hidden sidebar is brought back", async ({ page }) => {
+    await starting(page, { seen: [], reached: {} });
+    await page.addInitScript(() => localStorage.setItem("baraza-sidebar-hidden", "true"));
+    await page.goto(`/rooms/${rooms[0]}`);
+    await loaded(page);
+    // Past the time it waits for the sidebar by itself.
+    await page.waitForTimeout(11_000);
+    await expect(popover(page)).toHaveCount(0);
+
+    await page.getByRole("button", { name: /show.*sidebar/i }).click();
+    await expect(title(page)).toHaveText("Your conversations");
+    await page.keyboard.press("Escape");
+    await neverAppears(page);
+  });
+
+  test("a conversation chosen on a phone is not covered again", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await starting(page, { seen: [], reached: {} });
+    await page.goto("/");
+    await expect(title(page)).toHaveText("Your conversations");
+    await pointedAt(page).locator(`a[href$="${rooms[0]}"]`).click();
+    await page.waitForURL(`**/rooms/${rooms[0]}`);
+    await loaded(page);
+    await neverAppears(page);
+    await expect(page.locator(`nav a[href$="${rooms[0]}"]`)).not.toBeInViewport();
+  });
 });

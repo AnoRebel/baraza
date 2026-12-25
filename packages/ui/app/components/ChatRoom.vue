@@ -1895,7 +1895,7 @@ defineExpose({ jumpTo });
         class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 text-xs empty:hidden md:hidden"
       />
 
-      <div v-if="showBans" class="shrink-0 border-b bg-muted/10 px-4 py-3">
+      <div v-if="showBans" data-panel class="shrink-0 border-b bg-muted/10 px-4 py-3">
         <ChannelBans :room-id="roomId" />
       </div>
 

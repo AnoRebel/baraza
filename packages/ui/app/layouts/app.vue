@@ -4,6 +4,7 @@ import { useForm } from "@tanstack/vue-form";
 import { useIntervalFn, useLocalStorage, useMediaQuery, useWindowFocus } from "@vueuse/core";
 import type { AnyFieldApi } from "@tanstack/vue-form";
 import * as v from "valibot";
+import type { ComponentPublicInstance } from "vue";
 
 import { isApiError } from "@baraza/types";
 
@@ -75,9 +76,14 @@ provide("navigationOpen", navigationOpen);
 // Closed on every navigation: a drawer still covering the conversation
 // somebody just chose is a drawer they have to dismiss twice.
 const route = useRoute();
+/** Whether this screen was chosen in the drawer, which has just been closed. */
+let chosenInDrawer = false;
 watch(
   () => route.fullPath,
-  () => (navigationOpen.value = false),
+  () => {
+    chosenInDrawer = navigationOpen.value;
+    navigationOpen.value = false;
+  },
 );
 
 /*
@@ -104,7 +110,7 @@ const lifetimeChoices = computed(() => [
   { seconds: 604800, label: $ts("channel.lifetime.week") },
   { seconds: 2592000, label: $ts("channel.lifetime.month") },
 ]);
-const slugInput = ref<HTMLInputElement | null>(null);
+const slugInput = ref<ComponentPublicInstance | null>(null);
 const createError = ref<string | null>(null);
 
 /*
@@ -447,13 +453,23 @@ async function introduce(path: string) {
   const wanted = () =>
     route.path === path && !busy() && (wide.value || navigationOpen.value === first);
   if (busy() || route.path !== path) return;
-  if (first && !wide.value) navigationOpen.value = true;
+  if (first && !wide.value) {
+    // Not over the conversation somebody has just chosen in it.
+    if (chosenInDrawer) return;
+    navigationOpen.value = true;
+  }
 
   const steps = first ? chatTour($ts) : filesTour($ts);
   if (await appears(first ? "[data-tour='channels']" : "[data-tour~='options']", wanted))
     await tour.give(name, steps, wanted);
 }
 watch(() => route.path, introduce, { immediate: true });
+
+// The first has nothing to point at while the sidebar is put away, so it
+// waits for somebody to bring it back.
+watch(sidebarHidden, async (hidden) => {
+  if (!hidden && (await tour.offered("chat"))) await introduce(route.path);
+});
 
 /**
  * Loads the servers this one is connected to.
@@ -479,7 +495,8 @@ watch(() => router.currentRoute.value.fullPath, refresh);
 watch(creating, async (open) => {
   if (!open) return;
   await nextTick();
-  slugInput.value?.focus();
+  // The field is a component, whose element is what takes the keyboard.
+  (slugInput.value?.$el as HTMLElement | undefined)?.focus();
 });
 
 /*

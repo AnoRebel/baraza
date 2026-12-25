@@ -162,6 +162,9 @@ test.describe("Milestone 8", () => {
     await page.waitForURL(/\/rooms\//);
     await expect(page.getByText("Karibu")).toBeVisible();
 
+    // The worker answers a page without a network, once it has been installed.
+    await page.evaluate(async () => void (await navigator.serviceWorker.ready));
+
     // The network goes away, as it does on a train.
     await context.setOffline(true);
     await page.reload();

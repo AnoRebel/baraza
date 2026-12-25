@@ -268,8 +268,13 @@ export function useTour() {
 
       const next = shown[at + 1];
       record(next ? afterReaching(read(), tour, next.place) : afterSeeing(read(), tour));
+
+      // What the press opened may have the keyboard already, and taking the
+      // tour down would move it.
+      const holds = document.activeElement as HTMLElement | null;
+      const elsewhere = holds && holds !== document.body && !holds.closest(".driver-popover");
       takeDown?.();
-      pressed.focus();
+      (elsewhere ? holds : pressed).focus();
     };
     document.addEventListener("click", used);
 
