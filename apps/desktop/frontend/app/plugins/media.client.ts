@@ -50,7 +50,9 @@ export default defineNuxtPlugin({
      * An attachment is loaded from the application's own address, where Go
      * answers for the chosen server with the session. Who it is loaded for is
      * part of the address, so that what the webview keeps for one person is not
-     * found for the next, on this server or another; Go does not pass it on.
+     * found for the next, on this server or another. It is for the webview
+     * alone: Go leaves it out of these requests, and the server takes no notice
+     * of it in the address of a text file, which is read through FetchMedia.
      */
     const { user } = useAuth();
     nuxtApp.vueApp.provide(

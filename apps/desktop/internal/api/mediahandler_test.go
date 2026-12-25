@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -84,6 +86,50 @@ func TestAPictureIsFetchedWithTheSession(t *testing.T) {
 
 	if answer := ask(service, http.MethodHead, "/api/attachments/"+fileID); answer.Code != http.StatusOK {
 		t.Errorf("HEAD gave %d", answer.Code)
+	}
+}
+
+/*
+A server's name may be written in any alphabet, and the address may end in a
+bare colon. Neither is what the address looks like once it is read, and the
+session goes all the same.
+*/
+func TestAServerWithAnyName(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if cookie, err := r.Cookie("session"); err != nil || cookie.Value != "amina" {
+			http.Error(w, "sign in first", http.StatusUnauthorized)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+	}))
+	defer server.Close()
+
+	// Whatever name is asked for, this server answers.
+	before := mediaTransport
+	defer func() { mediaTransport = before }()
+	mediaTransport = &http.Transport{
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, network, server.Listener.Addr().String())
+		},
+	}
+
+	for _, address := range []string{
+		"http://bücher.localhost", "http://bücher.localhost:8080", "http://BARAZA.localhost", "http://baraza.localhost:",
+	} {
+		service := New()
+		chosen, err := service.UseServer(address)
+		if err != nil {
+			t.Fatalf("choosing %s: %v", address, err)
+		}
+		home, err := url.Parse(chosen.URL)
+		if err != nil {
+			t.Fatalf("reading %s: %v", chosen.URL, err)
+		}
+		service.clients[chosen.URL].Jar.SetCookies(home, []*http.Cookie{{Name: "session", Value: "amina", Path: "/"}})
+
+		if answer := ask(service, http.MethodGet, "/api/attachments/"+fileID); answer.Code != http.StatusOK {
+			t.Errorf("a picture from %s gave %d", address, answer.Code)
+		}
 	}
 }
 
@@ -204,6 +250,63 @@ func TestARedirectElsewhereGoesWithoutTheSession(t *testing.T) {
 	}
 }
 
+// The session is for the file that was asked for, and goes to no other path of
+// the same server.
+func TestARedirectToAnotherPathGoesWithoutTheSession(t *testing.T) {
+	reached := false
+	service, _ := signedInTo(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/me" {
+			http.Redirect(w, r, "/api/me", http.StatusFound)
+			return
+		}
+		reached = true
+		if len(r.Cookies()) > 0 {
+			t.Errorf("another path was sent the session: %v", r.Header)
+		}
+	})
+
+	ask(service, http.MethodGet, "/api/attachments/"+fileID)
+	if !reached {
+		t.Error("the redirect was not followed")
+	}
+}
+
+// Reading a file leaves the session as it was: an answer to somebody whose
+// session had ended may come after they have signed in again.
+func TestReadingAFileLeavesTheSessionAlone(t *testing.T) {
+	seen := []string{}
+	service, _ := signedInTo(t, func(w http.ResponseWriter, r *http.Request) {
+		if cookie, err := r.Cookie("session"); err == nil {
+			seen = append(seen, cookie.Value)
+		}
+		http.SetCookie(w, &http.Cookie{Name: "session", Path: "/", MaxAge: -1})
+		w.WriteHeader(http.StatusUnauthorized)
+	})
+
+	ask(service, http.MethodGet, "/api/attachments/"+fileID)
+	ask(service, http.MethodGet, "/api/attachments/"+fileID)
+	if len(seen) != 2 || seen[1] != "amina" {
+		t.Errorf("the server was sent the sessions %q", seen)
+	}
+}
+
+// A store says nothing of keeping what it sends, so the webview is told not to.
+func TestAFileFromAStoreIsNotKept(t *testing.T) {
+	service, _ := signedInTo(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/bucket/file" {
+			w.Header().Set("Cache-Control", "private, no-store")
+			http.Redirect(w, r, "/bucket/file", http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+	})
+
+	got := ask(service, http.MethodGet, "/api/attachments/"+fileID).Header().Get("Cache-Control")
+	if got != "private, no-store" {
+		t.Errorf("Cache-Control is %q", got)
+	}
+}
+
 // Moving about in a video is asking for a part of it.
 func TestAPartOfAFile(t *testing.T) {
 	video := bytes.Repeat([]byte("0123456789"), 1000)
@@ -304,6 +407,47 @@ func TestAnUploadedPageDoesNotRun(t *testing.T) {
 		if got := header.Get("Content-Security-Policy"); !strings.Contains(got, "sandbox") ||
 			!strings.Contains(got, "default-src 'none'") {
 			t.Errorf("%q has the policy %q", contentType, got)
+		}
+	}
+}
+
+/*
+Nor does it matter how much the server says, or how little it asks for: the
+policy on anything to be saved is the application's own, and one type is
+answered with whatever number were given.
+*/
+func TestTheServerCannotLoosenThePolicy(t *testing.T) {
+	const own = "default-src 'none'; frame-ancestors 'none'; sandbox"
+	for name, given := range map[string]struct {
+		types, policies   []string
+		wantType, wantCSP string
+	}{
+		"a weak policy": {
+			[]string{"text/html"}, []string{"default-src *; sandbox allow-scripts allow-same-origin"},
+			"application/octet-stream", own,
+		},
+		"a policy that is empty": {[]string{"text/html"}, []string{""}, "application/octet-stream", own},
+		"several policies": {
+			[]string{"image/svg+xml"}, []string{"default-src *", "script-src 'unsafe-inline'"},
+			"application/octet-stream", own,
+		},
+		"a document":              {[]string{"application/pdf"}, []string{"default-src *"}, "application/pdf", own},
+		"a page, then a picture":  {[]string{"text/html", "image/png"}, nil, "application/octet-stream", own},
+		"a picture, then a page":  {[]string{"image/png", "text/html"}, []string{"img-src 'self'"}, "image/png", "img-src 'self'"},
+		"a picture, two policies": {[]string{"image/png"}, []string{"img-src *", "sandbox"}, "image/png", "img-src * + sandbox"},
+	} {
+		service, _ := signedInTo(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header()["Content-Type"] = given.types
+			w.Header()["Content-Security-Policy"] = given.policies
+			_, _ = io.WriteString(w, "<html><script>alert(1)</script></html>")
+		})
+
+		header := ask(service, http.MethodGet, "/api/attachments/"+fileID).Header()
+		if got := strings.Join(header.Values("Content-Type"), " + "); got != given.wantType {
+			t.Errorf("%s: the type is %q, want %q", name, got, given.wantType)
+		}
+		if got := strings.Join(header.Values("Content-Security-Policy"), " + "); got != given.wantCSP {
+			t.Errorf("%s: the policy is %q, want %q", name, got, given.wantCSP)
 		}
 	}
 }

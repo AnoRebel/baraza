@@ -28,7 +28,9 @@ const attachmentsPath = "/api/attachments"
 /*
 How long the server may take to begin answering, which for a file from another
 baraza includes copying it. How long the answer then lasts has no limit: it is
-as long as the video, and ends when the webview stops wanting it.
+as long as the video. A webview that stops wanting it ends it at once on Linux,
+at the next piece on macOS, and not at all on Windows, where Wails says nothing
+of it and holds the whole answer before showing any.
 */
 var mediaTransport = func() http.RoundTripper {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -43,7 +45,6 @@ var passedOn = []string{
 	"Cache-Control",
 	"Content-Length",
 	"Content-Range",
-	"Content-Security-Policy",
 	"Last-Modified",
 	"X-Frame-Options",
 }
@@ -116,7 +117,7 @@ func (s *Service) serveMedia(w http.ResponseWriter, r *http.Request, asked strin
 	// As it is stored, so that its length and its parts mean what they say.
 	outgoing.Header.Set("Accept-Encoding", "identity")
 
-	media := &http.Client{Transport: mediaTransport, Jar: originJar{client.Jar, base}}
+	media := &http.Client{Transport: mediaTransport, Jar: fileJar{client.Jar, outgoing.URL}}
 	incoming, err := media.Do(outgoing)
 	if err != nil {
 		refuseMedia(w, http.StatusBadGateway)
@@ -142,10 +143,14 @@ func (s *Service) serveMedia(w http.ResponseWriter, r *http.Request, asked strin
 			header.Set(name, value)
 		}
 	}
+	// A store the server sends the client on to says nothing of it.
+	if header.Get("Cache-Control") == "" {
+		header.Set("Cache-Control", "private, no-store")
+	}
 	setInert(header, incoming.Header)
 	w.WriteHeader(incoming.StatusCode)
-	// A failure part way has nobody to be told: the webview has the beginning,
-	// and sees that the rest did not come.
+	// A failure part way has nobody to be told. To the webview an answer that
+	// stops early has ended like any other.
 	_, _ = io.Copy(w, incoming.Body)
 }
 
@@ -183,11 +188,15 @@ func setInert(header, from http.Header) {
 		header.Set("Content-Disposition", disposition)
 	}
 
-	if header.Get("Content-Security-Policy") == "" {
-		policy := "default-src 'none'; frame-ancestors 'none'"
-		if !shown {
-			policy += "; sandbox"
-		}
+	// What is shown keeps every policy the server gave it. What is saved has
+	// this application's, whatever the server's allows.
+	const policy = "default-src 'none'; frame-ancestors 'none'"
+	switch given := from.Values("Content-Security-Policy"); {
+	case !shown:
+		header.Set("Content-Security-Policy", policy+"; sandbox")
+	case len(given) > 0:
+		header["Content-Security-Policy"] = given
+	default:
 		header.Set("Content-Security-Policy", policy)
 	}
 }
@@ -198,25 +207,25 @@ func refuseMedia(w http.ResponseWriter, status int) {
 }
 
 /*
-originJar is a session that goes to the server it is for and nowhere else.
+fileJar is a session that goes with the file it is for and nothing else.
 
 A cookie belongs to a host whatever the port, so an ordinary jar would hand a
-session to a file store running beside the server.
+session to a file store running beside the server, and to any other path the
+server named. Compared with the request itself, since an address is not always
+written the way it is read: a name in another alphabet is not.
+
+Reading a file changes nothing about the session, so nothing is put in.
 */
-type originJar struct {
+type fileJar struct {
 	http.CookieJar
-	origin string
+	asked *url.URL
 }
 
-func (j originJar) Cookies(u *url.URL) []*http.Cookie {
-	if u.Scheme+"://"+u.Host != j.origin {
+func (j fileJar) Cookies(u *url.URL) []*http.Cookie {
+	if u.Scheme != j.asked.Scheme || u.Host != j.asked.Host || u.Path != j.asked.Path {
 		return nil
 	}
 	return j.CookieJar.Cookies(u)
 }
 
-func (j originJar) SetCookies(u *url.URL, cookies []*http.Cookie) {
-	if u.Scheme+"://"+u.Host == j.origin {
-		j.CookieJar.SetCookies(u, cookies)
-	}
-}
+func (fileJar) SetCookies(*url.URL, []*http.Cookie) {}
