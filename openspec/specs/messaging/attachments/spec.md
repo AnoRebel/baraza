@@ -14,7 +14,7 @@ Limits MUST be enforced by the server, and a rejected upload MUST state which li
 
 - **WHEN** a user attaches a file within the configured limits to a message
 - **THEN** the file is stored and the message references it
-- **AND** recipients permitted to read the message can retrieve the file
+- **AND** members of the conversation can retrieve the file
 
 #### Scenario: Oversized upload is refused clearly
 
@@ -99,14 +99,19 @@ The default configuration MUST work with no additional service beyond the server
 
 ### Requirement: Access control on retrieval
 
-Retrieving an attachment SHALL require the same authorization as reading the message it belongs to. Knowledge of an attachment's location MUST NOT by itself grant access.
+Retrieving an attachment or its preview SHALL require being a member of the conversation it is in. Being able to read a public channel without joining it MUST NOT be enough. There is one exception: the cover of an event SHALL be retrievable by whoever may see the event. A file not sent yet MUST be retrievable by its uploader alone, who must also still be a member, unless it is such a cover. Knowledge of an attachment's location MUST NOT by itself grant access.
 
 Where the server issues time-limited direct-download links, those links MUST expire and MUST be bound to the authorized user.
 
 #### Scenario: Non-member cannot retrieve
 
-- **WHEN** a user who cannot read the containing message requests its attachment directly
-- **THEN** the request is denied
+- **WHEN** a user who is not a member of the conversation requests one of its attachments directly
+- **THEN** the request is denied, even where the conversation is a public channel
+
+#### Scenario: An event's cover is seen with the event
+
+- **WHEN** somebody who may see an event, and is not a member of its conversation, requests its cover
+- **THEN** they can retrieve it
 
 #### Scenario: Guessed location is not sufficient
 
@@ -145,7 +150,7 @@ Somebody who is not a member MUST be refused the list as they are refused the fi
 
 - files not sent yet, and files on messages that were deleted or have expired;
 - files on messages whose expiry depends on being read, whether or not they have been read, since listing them would show the file without the message;
-- files from people the reader has blocked, and those in threads such people started, except for somebody who moderates the channel.
+- in a channel, files from people the reader has blocked, and those in threads such people started, unless the reader moderates the channel. In a direct conversation, whose messages a block does not hide, those files SHALL be listed.
 
 Each file SHALL name its message and, for a file sent in a reply, its thread. Listing files, and asking whether one is still there, MUST NOT count as having seen any message.
 
@@ -156,9 +161,14 @@ Each file SHALL name its message and, for a file sent in a reply, its thread. Li
 
 #### Scenario: What the conversation hides, the list hides
 
-- **WHEN** a conversation holds files on deleted, expired and disappearing messages, and from somebody the reader has blocked
+- **WHEN** a channel the reader does not moderate holds files on deleted, expired and disappearing messages, and from somebody the reader has blocked
 - **THEN** none of them is listed for that reader
 - **AND** a file on a message that goes a set time after sending is listed until that time
+
+#### Scenario: A blocked person's files in a direct conversation
+
+- **WHEN** a member of a direct conversation has blocked the other person and lists its files
+- **THEN** the files the other person sent there are listed
 
 #### Scenario: Somebody outside the conversation
 
@@ -175,7 +185,7 @@ Each file SHALL name its message and, for a file sent in a reply, its thread. Li
 
 A person SHALL be able to list every file of theirs that counts towards their space, wherever they shared it, largest or newest first, together with the space they use and their limit. The files, counting identical ones once, and the uploads in progress MUST add up to the space used.
 
-The list SHALL say where each file stands: sent, not sent yet, on a scheduled message, on a message that disappears once read, or the cover of an event. A file on a message that disappears once read MUST be given by size and type only, without its name, caption, preview, link or message. A conversation the person can no longer see MUST NOT be named, and the file in it SHALL still be theirs to delete.
+The list SHALL say where each file stands: sent, not sent yet, on a scheduled message, on a message that disappears once read, or the cover of an event. A file on a message that disappears once read MUST be given by its size, type, date and conversation, without its name, caption, preview, link or message. A conversation the person can no longer see MUST NOT be named, and the file in it SHALL still be theirs to delete.
 
 #### Scenario: The list adds up
 
@@ -185,7 +195,7 @@ The list SHALL say where each file stands: sent, not sent yet, on a scheduled me
 #### Scenario: A disappearing file does not say what it is
 
 - **WHEN** a person lists their files and one is on a message that disappears once read
-- **THEN** the answer holds its size and type, and not its name, caption or preview
+- **THEN** the answer holds its size, type, date and conversation, and not its name, caption or preview
 
 #### Scenario: A file in a channel somebody has left
 

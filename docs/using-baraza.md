@@ -379,8 +379,8 @@ pick when:
 - **A set time after each person reads it.** Everybody gets the same time from
   when they first see it. The message goes when the last person's time is up.
 
-With the last choice, the message waits until it has been shown to everybody in
-the conversation, and only then does the time run out. Somebody who comes back to
+With the last choice, the message waits until it has been shown to everybody who
+can see it, and only then does the time run out. Somebody who comes back to
 hundreds of new messages has not seen the oldest of them until they scroll up far
 enough. If everybody had already seen the message when you chose this, the time
 starts when you choose.
@@ -677,8 +677,9 @@ Press a file to open it. The **⋮** button on it has more:
 - **Delete photo**, or whatever the file is, if you may delete it.
 
 Two kinds of file are not in the list. One is files on
-[messages that go once they are read](#messages-that-expire). The other is files
-from people you have blocked, unless you moderate the channel.
+[messages that go once they are read](#messages-that-expire). The other is, in a
+channel, files from people you have [blocked](#blocking), unless you moderate that
+channel. In a direct conversation their files stay in the list.
 
 ### Deleting one file
 
@@ -712,8 +713,9 @@ Some files in the list need a word:
   change or cancel that message.
 - **Event cover** is the picture of an event. Press **Open event** to change it
   there.
-- **On a message that disappears once read** shows only its type and size. You
-  can delete it, but not open it from here.
+- **On a message that disappears once read** does not show its name or a
+  picture of it, only what type of file it is, its size, its date and the
+  conversation. You can delete it, but not open it from here.
 - **In a conversation you have left** is a file in a private conversation you
   are no longer in. It is still yours to delete.
 
@@ -1209,7 +1211,7 @@ Blocking somebody is a personal boundary rather than an exercise of authority,
 so it needs no permission and **the person blocked is never told**. They cannot
 start a conversation with you, and in channels you no longer see their messages,
 their files or the threads they started. What you already said to each other in
-a direct conversation stays there.
+a direct conversation stays there, and so do the files.
 
 Moderators keep their full view, because a moderation problem that can be hidden
 from moderators is not one anybody can deal with.

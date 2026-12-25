@@ -754,9 +754,10 @@ file was removed. Each removal is in the audit log with who did it, whose file i
 was, its size, its conversation and your reason, and never the file's name.
 
 Some files cannot be removed there: one on a message that is waiting to be sent,
-one that is the cover of an event, and one on a disappearing message in a
-conversation you are in, until you have seen that message. The page says _Cannot
-be removed here_ beside those. Removing a file frees no space while the same file
+one that is the cover of an event, one on a disappearing message in a
+conversation you are in, until you have seen that message, and any file in a
+channel where your permission to delete other people's messages has been taken
+away. The page says _Cannot be removed here_ beside those. Removing a file frees no space while the same file
 is still kept somewhere else, and other servers may keep their copies.
 
 People can free space themselves under **Settings → Files**, which lists what
