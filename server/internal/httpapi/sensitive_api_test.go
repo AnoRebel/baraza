@@ -459,6 +459,64 @@ func TestAnObscuredPlaceholderIsNotCached(t *testing.T) {
 	if cache := covered.Header().Get("Cache-Control"); !strings.Contains(cache, "no-store") {
 		t.Errorf("a placeholder has Cache-Control %q, expected no-store", cache)
 	}
+	if covered.Header().Get("X-Baraza-Cover") == "" {
+		t.Error("a placeholder does not say that it is one")
+	}
+}
+
+/*
+The picture itself is kept only where it was asked for uncovered. Answered at
+the address a cover has, or the plain one, which some clients ask for a cover
+at, a kept copy would show it after it was marked again.
+*/
+func TestAPictureIsKeptOnlyWhereItWasAskedForUncovered(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "general", "public")
+	path := "/api/attachments/" + uploadImage(t, handler, owner, roomID, "picha.png") + "/preview"
+
+	for asked, want := range map[string]string{
+		"": "private, no-store", "?cover=1": "private, no-store", "?reveal=1": "private, max-age=300",
+	} {
+		answer := mustCall(t, handler, http.MethodGet, path+asked, nil, owner, http.StatusOK)
+		if got := answer.Header().Get("Cache-Control"); got != want {
+			t.Errorf("the picture asked for with %q has Cache-Control %q, want %q", asked, got, want)
+		}
+		if answer.Header().Get("X-Baraza-Cover") != "" {
+			t.Errorf("the picture asked for with %q says it is a cover", asked)
+		}
+	}
+}
+
+// Marking reaches whoever has the conversation open, except somebody who does
+// not see the message, and says whose mark it is.
+func TestMarkingReachesOpenPages(t *testing.T) {
+	b := newBlockingChannel(t)
+	block(t, b.handler, b.juma, b.asha)
+	server := httptest.NewServer(b.handler)
+	defer server.Close()
+
+	id := uploadedIDOf(t, b.handler, b.asha, b.roomID, "beach.png", testPNG)
+	sent := sendFiles(t, b.handler, b.asha, b.roomID, "look", id)
+	watching := listen(t, server.URL, b.neema, b.roomID, -1)
+	blocking := listen(t, server.URL, b.juma, b.roomID, -1)
+	for _, mark := range []struct {
+		sensitive bool
+		source    string
+	}{{true, "uploader"}, {false, ""}} {
+		markSensitive(t, b.handler, b.asha, id, mark.sensitive)
+		frame := watching.next(t)
+		payload, _ := frame["payload"].(map[string]any)
+		if frame["type"] != "file.marked" || frame["roomId"] != b.roomID || payload["eventId"] != sent.ID ||
+			payload["attachmentId"] != id || payload["sensitive"] != mark.sensitive || payload["sensitiveSource"] != mark.source {
+			t.Errorf("an open page received %v, want the photo marked %v by %q", frame, mark.sensitive, mark.source)
+		}
+	}
+	after := sendMessage(t, b.handler, b.neema, b.roomID, "after")
+	first := blocking.next(t)
+	if payload, _ := first["payload"].(map[string]any); payload["id"] != after {
+		t.Errorf("somebody who blocked the sender received %v, want only what was said after", first)
+	}
 }
 
 /*

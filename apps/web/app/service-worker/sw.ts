@@ -102,14 +102,12 @@ const isPreview = (url: URL) => url.pathname.endsWith("/preview");
  * Somebody who has not heard that a photo was marked asks for it plainly and
  * is given its cover, which must not outlive the mark; one who has not heard
  * that the mark was lifted asks for the cover and is given the photo. The
- * server never lets a cover be stored, which is how the two are told apart.
- * Only previews: it says the same of every whole file, and those are kept here
- * for reading offline all the same.
+ * server says of a cover that it is one, which is how the two are told apart.
  */
 function isAsAddressed(address: string, response: Response): boolean {
   const url = new URL(address);
   if (!isPreview(url)) return true;
-  const isCover = /no-store/.test(response.headers.get("Cache-Control") ?? "");
+  const isCover = response.headers.has("X-Baraza-Cover");
   return isCover === new URL(keptAs(address)).searchParams.has("cover");
 }
 

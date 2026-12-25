@@ -171,37 +171,46 @@ returning how much room that made.
 
 Who may is for the caller to have decided. Only this node's connections are
 told: anybody else sees it the next time they read the message, which says what
-was removed from it. They are told even where whoever asked has gone. One that
-something else holds on to is given up on, as a message's deletion is.
+was removed from it. One that something else holds on to is given up on, as a
+message's deletion is.
 */
 func (s *Server) removeFile(ctx context.Context, file *attachments.Attachment) (freed int64, err error) {
 	limited, cancel := detached(ctx, deletionLimit)
 	defer cancel()
-	freed, err = s.attachments.Remove(limited, file.ID)
-	if err != nil || file.EventID == "" || s.hub == nil {
+	if freed, err = s.attachments.Remove(limited, file.ID); err != nil {
 		return freed, err
 	}
 
-	// What follows has as long again: it cannot be asked for a second time.
-	ctx, cancel = detached(ctx, deletionLimit)
+	s.tellOfFile(ctx, file, realtime.FrameFileRemoved, map[string]any{
+		"group": string(attachments.GroupOf(attachments.Kind(file.ContentType, file.Filename))),
+	})
+	return freed, nil
+}
+
+/*
+tellOfFile tells whoever has a conversation open that something happened to a
+file sent there. Whoever does not see the message is not told about its files.
+
+It has happened by then, so a failure to say so is logged and not returned, and
+they are told even where whoever did it has gone.
+*/
+func (s *Server) tellOfFile(ctx context.Context, file *attachments.Attachment, frame string, detail map[string]any) {
+	if file.EventID == "" || s.hub == nil {
+		return
+	}
+	ctx, cancel := detached(ctx, deletionLimit)
 	defer cancel()
 	event, err := s.rooms.Event(ctx, file.EventID)
 	if err != nil {
-		// The file is gone, and saying otherwise because nobody could be told
-		// would have it asked for again.
-		s.log.Error("cannot tell anybody that a file was removed", "attachment", file.ID, "error", err)
-		return freed, nil
+		s.log.Error("cannot tell anybody about a file", "attachment", file.ID, "frame", frame, "error", err)
+		return
 	}
-	payload, err := json.Marshal(map[string]string{
-		"eventId":      file.EventID,
-		"attachmentId": file.ID.String(),
-		"group":        string(attachments.GroupOf(attachments.Kind(file.ContentType, file.Filename))),
-	})
+	detail["eventId"], detail["attachmentId"] = file.EventID, file.ID.String()
+	payload, err := json.Marshal(detail)
 	if err != nil {
-		return freed, nil
+		return
 	}
 	s.hub.Publish(ctx, file.RoomID, realtime.Frame{
-		Type: realtime.FrameFileRemoved, Room: event.RoomAddress, RoomID: file.RoomID.String(), Payload: payload,
+		Type: frame, Room: event.RoomAddress, RoomID: file.RoomID.String(), Payload: payload,
 	}, s.hiddenFrom(ctx, event)...)
-	return freed, nil
 }

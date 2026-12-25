@@ -36,6 +36,9 @@ const (
 	// FrameFileRemoved tells whoever has a conversation open that one file is
 	// gone from a message that stays.
 	FrameFileRemoved = "file.removed"
+	// FrameFileMarked tells them that a file was marked sensitive, or is no
+	// longer, so that it is covered or uncovered at once.
+	FrameFileMarked = "file.marked"
 	// FrameReady is sent once a connection is established, so a client knows
 	// it may begin.
 	FrameReady = "ready"

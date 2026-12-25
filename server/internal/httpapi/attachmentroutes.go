@@ -16,6 +16,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/attachments"
 	"github.com/AnoRebel/baraza/server/internal/audit"
 	"github.com/AnoRebel/baraza/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/realtime"
 	"github.com/AnoRebel/baraza/server/internal/rooms"
 	"github.com/AnoRebel/baraza/server/internal/settings"
 )
@@ -505,7 +506,13 @@ func (s *Server) handleAttachmentPreview(c *echo.Context) error {
 	// A preview is displayed inline — that is its purpose — so it carries no
 	// attachment disposition. That is safe because a preview is always an image
 	// this server encoded itself, never the bytes somebody uploaded.
-	header.Set("Cache-Control", "private, max-age=300")
+	//
+	// Kept only by somebody who asked for it uncovered. Whoever did not would
+	// find it again, uncovered, at the address its cover has once it is marked.
+	header.Set("Cache-Control", "private, no-store")
+	if c.QueryParam("reveal") != "" {
+		header.Set("Cache-Control", "private, max-age=300")
+	}
 
 	return c.Stream(http.StatusOK, attachment.PreviewType, reader)
 }
@@ -717,8 +724,14 @@ func (s *Server) handleMarkSensitive(c *echo.Context) error {
 	if err != nil {
 		return attachmentError(err)
 	}
+	s.tellOfFile(ctx, updated, realtime.FrameFileMarked, map[string]any{
+		"sensitive": updated.Sensitive(), "sensitiveSource": string(updated.SensitiveSource),
+	})
 	return c.JSON(http.StatusOK, attachmentResponseOf(updated))
 }
+
+// coverHeader says that a preview is a cover and not the picture itself.
+const coverHeader = "X-Baraza-Cover"
 
 /*
 streamObscured serves the placeholder shown in place of sensitive media.
@@ -764,6 +777,9 @@ func (s *Server) streamObscured(
 		the case where a stale answer is the expensive one.
 	*/
 	header.Set("Cache-Control", "no-store")
+	// So that a client keeping previews can tell this from the picture, which is
+	// answered at the same address once the mark is lifted.
+	header.Set(coverHeader, "1")
 
 	return c.Blob(http.StatusOK, "image/png", obscured)
 }
