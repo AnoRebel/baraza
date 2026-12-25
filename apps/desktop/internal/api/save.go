@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 /*
@@ -44,6 +45,9 @@ SaveMedia asks where to save a server file and streams it there.
 Returns where it was saved, or "" when somebody cancelled. Written to a
 temporary file beside the destination and renamed into place at the end, so a
 download that fails part way leaves nothing that looks like the finished file.
+
+It takes as long as it needs, and ends when whoever asked for it stops it or
+the application closes.
 */
 func (s *Service) SaveMedia(ctx context.Context, path, filename string) (string, error) {
 	s.mu.RLock()
@@ -63,12 +67,25 @@ func (s *Service) SaveMedia(ctx context.Context, path, filename string) (string,
 		return "", nil
 	}
 
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	s.mu.Lock()
+	if s.closing.Err() != nil {
+		s.mu.Unlock()
+		return "", s.closing.Err()
+	}
+	s.downloads.Add(1)
+	s.mu.Unlock()
+	defer s.downloads.Done()
+	defer context.AfterFunc(s.closing, stop)()
+
 	url := base + "/" + strings.TrimPrefix(path, "/")
 	outgoing, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", fmt.Errorf("building the request: %w", err)
 	}
-	incoming, err := client.Do(outgoing)
+	media := &http.Client{Transport: mediaTransport, Jar: fileJar{client.Jar, outgoing.URL}}
+	incoming, err := media.Do(outgoing)
 	if err != nil {
 		return "", fmt.Errorf("reaching %s: %w", base, err)
 	}
@@ -92,4 +109,26 @@ func (s *Service) SaveMedia(ctx context.Context, path, filename string) (string,
 		return "", fmt.Errorf("saving the file: %w", err)
 	}
 	return destination, nil
+}
+
+/*
+ServiceShutdown ends the downloads still going as the application closes, and
+gives them a moment to remove what they had so far. Called by Wails, which
+does not offer it to the webview.
+*/
+func (s *Service) ServiceShutdown() error {
+	s.mu.Lock()
+	s.endDownloads()
+	s.mu.Unlock()
+
+	ended := make(chan struct{})
+	go func() {
+		s.downloads.Wait()
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-time.After(2 * time.Second):
+	}
+	return nil
 }

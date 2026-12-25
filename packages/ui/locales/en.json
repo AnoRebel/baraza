@@ -2053,7 +2053,7 @@
       "licence": "Licence"
     },
     "keepRunningTitle": "Keep Baraza running when you close it?",
-    "keepRunningDetail": "It will stay in the tray so new messages still reach you. You can change this later in the tray menu, and quitting from there always quits.",
+    "keepRunningDetail": "It will stay in the tray so new messages still reach you. You can change this later under Appearance.",
     "keepRunning": "Keep it running",
     "quitOnClose": "Quit on close",
     "updates": {
@@ -2106,7 +2106,10 @@
       "openAtLogin": "Open Baraza when I log in",
       "openAtLoginHint": "Takes effect at your next login.",
       "startInTray": "Start in the tray, without a window",
-      "startInTrayHint": "Baraza is there and receiving messages, without a window appearing over whatever you sat down to do."
+      "startInTrayHint": "Baraza is there and receiving messages, without a window appearing over whatever you sat down to do. Where there is no tray, the window opens as usual.",
+      "closing": "Closing the window",
+      "stayInTray": "Stay in the tray when I close the window",
+      "stayInTrayHint": "New messages still reach you. Where there is no tray, closing the window quits Baraza."
     },
     "signin": {
       "couldNotOpenBrowser": "Could not open the browser for that sign-in.",

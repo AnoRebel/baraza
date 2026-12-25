@@ -98,6 +98,12 @@ type Service struct {
 	// chooser asks where to save a file, and is nil until main wires one.
 	chooser SaveChooser
 
+	// Ends the downloads still going when the application closes, and counts
+	// them, so that it can wait while they tidy up. See save.go.
+	closing      context.Context
+	endDownloads context.CancelFunc
+	downloads    sync.WaitGroup
+
 	// Which server requests currently go to. Empty until somebody has chosen
 	// one; a request before then is refused rather than sent somewhere
 	// arbitrary.
@@ -133,6 +139,7 @@ sooner pass their own context.
 */
 func New() *Service {
 	service := &Service{clients: map[string]*http.Client{}}
+	service.closing, service.endDownloads = context.WithCancel(context.Background())
 
 	/*
 		A keychain if this machine has one. The error is deliberately not

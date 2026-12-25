@@ -30,6 +30,7 @@ const { chosen, opened, pending, canBlur, styles, refresh, choose } = useWindowL
  * where the desktop client's own settings live.
  */
 const startup = useStartup();
+const closing = useCloseBehaviour();
 
 const styleOptions = computed(() =>
   styles.value.map((style) => ({ value: style, label: $ts(`desktop.appearance.style.${style}`) })),
@@ -176,6 +177,25 @@ onMounted(async () => {
       <p v-if="startup.problem.value" role="alert" class="mt-2 text-xs text-destructive">
         {{ startup.problem.value }}
       </p>
+    </section>
+    <section class="mt-8">
+      <h2 class="text-sm font-semibold">{{ $t("desktop.appearance.closing") }}</h2>
+      <!-- The label wraps its control, which is how HTML associates the
+           two. The rule cannot see the input inside <Checkbox>. -->
+      <!-- eslint-disable-next-line vuejs-accessibility/label-has-for -->
+      <label class="mt-3 flex items-start gap-2 text-xs">
+        <Checkbox
+          class="mt-0.5"
+          :model-value="closing.chosen.value === 'tray'"
+          @update:model-value="closing.choose($event ? 'tray' : 'quit')"
+        />
+        <span>
+          {{ $t("desktop.appearance.stayInTray") }}
+          <span class="block text-muted-foreground">{{
+            $t("desktop.appearance.stayInTrayHint")
+          }}</span>
+        </span>
+      </label>
     </section>
   </main>
 </template>

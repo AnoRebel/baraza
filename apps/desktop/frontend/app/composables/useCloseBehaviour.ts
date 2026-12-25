@@ -16,6 +16,8 @@ import { menuEvents } from "~/lib/menu-events";
  */
 export function useCloseBehaviour() {
   const asking = useState("close-behaviour-asking", () => false);
+  // What was chosen, or null for somebody who has not been asked yet.
+  const chosen = useState<"tray" | "quit" | null>("close-behaviour", () => null);
 
   onMounted(() => {
     const stop = Events.On(menuEvents.askCloseBehaviour, () => {
@@ -28,6 +30,7 @@ export function useCloseBehaviour() {
   /** Answers, and remembers so it is not asked again. */
   function choose(behaviour: "tray" | "quit") {
     asking.value = false;
+    chosen.value = behaviour;
 
     Events.Emit(menuEvents.setCloseBehaviour, { behaviour });
 
@@ -47,6 +50,7 @@ export function useCloseBehaviour() {
     try {
       const stored = localStorage.getItem("baraza-close-behaviour");
       if (stored === "tray" || stored === "quit") {
+        chosen.value = stored;
         Events.Emit(menuEvents.setCloseBehaviour, { behaviour: stored });
       }
     } catch {
@@ -54,5 +58,5 @@ export function useCloseBehaviour() {
     }
   });
 
-  return { asking, choose };
+  return { asking, chosen, choose };
 }

@@ -2053,7 +2053,7 @@
       "licence": "Leseni"
     },
     "keepRunningTitle": "Baraza liendelee kufanya kazi ukilifunga?",
-    "keepRunningDetail": "Itabaki kwenye trei ili ujumbe mpya uendelee kukufikia. Unaweza kubadilisha hili baadaye kwenye menyu ya trei, na kufunga kutoka hapo hufunga kabisa siku zote.",
+    "keepRunningDetail": "Itabaki kwenye trei ili ujumbe mpya uendelee kukufikia. Unaweza kubadilisha hili baadaye kwenye Muonekano.",
     "keepRunning": "Iache iendelee",
     "quitOnClose": "Funga kabisa ukiifunga",
     "updates": {
@@ -2106,7 +2106,10 @@
       "openAtLogin": "Fungua Baraza ninapoingia kwenye kompyuta",
       "openAtLoginHint": "Itaanza kufanya kazi utakapoingia tena.",
       "startInTray": "Anza kwenye trei, bila dirisha",
-      "startInTrayHint": "Baraza lipo na linapokea ujumbe, bila dirisha kutokea juu ya chochote ulichokaa kufanya."
+      "startInTrayHint": "Baraza lipo na linapokea ujumbe, bila dirisha kutokea juu ya chochote ulichokaa kufanya. Pasipo na trei, dirisha hufunguka kama kawaida.",
+      "closing": "Kufunga dirisha",
+      "stayInTray": "Baki kwenye trei ninapofunga dirisha",
+      "stayInTrayHint": "Ujumbe mpya utaendelea kukufikia. Pasipo na trei, kufunga dirisha hufunga Baraza kabisa."
     },
     "signin": {
       "couldNotOpenBrowser": "Imeshindwa kufungua kivinjari kwa ajili ya kuingia huko.",
