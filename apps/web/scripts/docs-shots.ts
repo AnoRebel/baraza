@@ -213,6 +213,68 @@ async function callInGeneral(studio: Studio) {
   return host;
 }
 
+/**
+ * What the organisers shared about the November meetup: pictures drawn by a
+ * browser and documents made here, so that a list of files has something in it.
+ *
+ * Shared by the shots that need it, which come after every other because it
+ * shows in the sidebar and the notifications of the rest.
+ */
+async function sharedByOrganisers(studio: Studio) {
+  const room = studio.seeded.rooms.organisers!;
+  const said = await as(studio, "neema", "GET", `/api/rooms/${room}/messages`);
+  if (JSON.stringify(said).includes("november-poster.png")) return;
+
+  const page = await studio.browser.newPage({ viewport: { width: 960, height: 720 } });
+  const draw = async (background: string, body: string) => {
+    await page.setContent(
+      `<body style="margin:0;height:720px;display:grid;place-items:center;color:#fff;
+        font:700 72px system-ui;text-align:center;background:${background}">${body}</body>`,
+    );
+    return page.screenshot();
+  };
+  const sun = (colour: string) =>
+    `<div style="width:220px;height:220px;border-radius:50%;background:${colour}"></div>`;
+  const hills = "linear-gradient(#fde68a 0 55%, #15803d 55% 75%, #14532d 75%)";
+  const sea = "linear-gradient(#fb923c 0 50%, #0e7490 50%)";
+  const pdf = (pages: number) =>
+    Buffer.from(`%PDF-1.4\n${"% The meetup\n".repeat(pages * 9000)}%%EOF\n`);
+  const files: [string, string, string, Buffer][] = [
+    ["rehema", "What we paid in October", "october-receipts.pdf", pdf(3)],
+    ["daudi", "The way in from the road", "venue-gate.png", await draw(hills, sun("#f59e0b"))],
+    ["neema", "The venue's agreement, signed", "venue-agreement.pdf", pdf(6)],
+    ["neema", "From the terrace", "terrace-evening.png", await draw(sea, sun("#fef3c7"))],
+    ["rehema", "Badges, first try", "badge-draft.png", await draw("#1e3a8a", "KARIBU")],
+    [
+      "neema",
+      "The poster for November",
+      "november-poster.png",
+      await draw(
+        "linear-gradient(135deg,#7c2d12,#be185d)",
+        "<div>November<br>meetup<br><small>Mwenge, Dar</small></div>",
+      ),
+    ],
+  ];
+  await page.close();
+  for (const [who, body, name, data] of files) {
+    const form = new FormData();
+    const type = name.endsWith(".pdf") ? "application/pdf" : "image/png";
+    form.append("file", new Blob([new Uint8Array(data)], { type }), name);
+    const uploaded = await fetch(new URL(`/api/rooms/${room}/attachments`, studio.base), {
+      method: "POST",
+      headers: { Authorization: `Bearer ${studio.seeded.people[who]!.token}` },
+      body: form,
+    });
+    if (!uploaded.ok) throw new Error(`uploading ${name}: ${await uploaded.text()}`);
+    const { id } = (await uploaded.json()) as { id: string };
+    await as(studio, who, "POST", `/api/rooms/${room}/messages`, {
+      body,
+      attachmentIds: [id],
+      clientToken: `docs-files-${name}`,
+    });
+  }
+}
+
 /** The call window, large. */
 async function expanded(page: Page) {
   await page.keyboard.press("Shift+F");
@@ -530,28 +592,6 @@ export const shots: Shot[] = [
         .first()
         .click();
       await settle(page);
-      return window(page);
-    },
-  },
-  {
-    guide: "using-baraza",
-    name: "upload",
-    async take(studio) {
-      const page = await open(studio, "zawadi", room(studio, "nuxt"));
-      // A slow connection, so the picture catches the upload part way.
-      const cdp = await page.context().newCDPSession(page);
-      await cdp.send("Network.emulateNetworkConditions", {
-        offline: false,
-        latency: 40,
-        downloadThroughput: 4_000_000,
-        uploadThroughput: 300_000,
-      });
-      await page.getByLabel("Choose files to attach").setInputFiles({
-        name: "meetup-recording-raw.mp4",
-        mimeType: "video/mp4",
-        buffer: Buffer.alloc(24 * 1024 * 1024, 7),
-      });
-      await page.waitForTimeout(5000);
       return window(page);
     },
   },
@@ -1119,6 +1159,64 @@ export const shots: Shot[] = [
         await settle(page);
         return window(page);
       });
+    },
+  },
+
+  /* ------------------------------------------------- the lists of files */
+  {
+    guide: "using-baraza",
+    name: "files-panel",
+    async take(studio) {
+      await sharedByOrganisers(studio);
+      const page = await open(studio, "neema", room(studio, "organisers"));
+      await page.getByRole("button", { name: "Media and files", exact: true }).click();
+      await page.getByRole("complementary", { name: "Media and files" }).waitFor();
+      await settle(page);
+      // Pictures that arrive late leave the newest message half out of sight.
+      await page
+        .locator("[aria-busy]")
+        .filter({ has: page.locator("time") })
+        .evaluate((log) => (log.scrollTop = log.scrollHeight));
+      return window(page);
+    },
+  },
+  {
+    guide: "using-baraza",
+    name: "your-files",
+    async take(studio) {
+      await sharedByOrganisers(studio);
+      return window(await open(studio, "neema", "/settings?tab=files"));
+    },
+  },
+  {
+    guide: "hosting",
+    name: "storage",
+    async take(studio) {
+      await sharedByOrganisers(studio);
+      return window(await open(studio, "neema", "/storage"));
+    },
+  },
+  // Last: what it leaves half sent counts in the space used.
+  {
+    guide: "using-baraza",
+    name: "upload",
+    async take(studio) {
+      const page = await open(studio, "zawadi", room(studio, "nuxt"));
+      // A slow connection, so the picture catches the upload part way.
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Network.emulateNetworkConditions", {
+        offline: false,
+        latency: 40,
+        downloadThroughput: 4_000_000,
+        uploadThroughput: 300_000,
+      });
+      await page.getByLabel("Choose files to attach").setInputFiles({
+        name: "meetup-recording-raw.mp4",
+        mimeType: "video/mp4",
+        buffer: Buffer.alloc(24 * 1024 * 1024, 7),
+      });
+      await page.waitForTimeout(5000);
+      return window(page);
     },
   },
 ];

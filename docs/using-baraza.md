@@ -665,6 +665,8 @@ Every conversation you are in keeps a list of what was shared in it. Open the
 list with the folder button at the top of the conversation, called **Media and
 files**. On a phone it is in the **⋯** menu.
 
+![The organisers' channel with Media and files open beside it: buttons for All, Photos, Videos, Audio, Documents and Other, then this month's files, newest first, with pictures as small squares and documents as rows with their names](images/using-baraza/files-panel.webp)
+
 The newest files come first, under the month they were shared in. To see only
 some of them, choose **Photos**, **Videos**, **Audio**, **Documents** or
 **Other**. Scroll down for older ones.
@@ -702,6 +704,8 @@ barazas the file goes from yours only: _Other barazas may keep their copy._
 and how much space it takes. If you are running out of space, start here: the
 largest files come first. You can also choose **Newest first**, or only one type
 of file.
+
+![The Files tab in Settings: how much space your files use, then each file with a box to tick, its name, size, date and conversation, the largest first](images/using-baraza/your-files.webp)
 
 To free space, tick the files you no longer need and press **Delete**. Baraza
 says how much space comes back before anything goes. The messages stay.

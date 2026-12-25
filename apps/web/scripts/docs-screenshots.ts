@@ -28,7 +28,8 @@
  * BARAZA_DOCS_PORT the port the server listens on (8131); the port after it takes
  * the seeded outgoing webhook's deliveries, and the one after that is a second
  * server, on a database of its own, for the screens of a project shared
- * between two.
+ * between two. BARAZA_DOCS_IMAGES is the folder the pictures are written to, for
+ * a run to compare with docs/images rather than one that replaces them.
  *
  * Both servers are named under .localhost, which resolves to this machine, so
  * that each can reach the other by the name it signs as. The pictures show
@@ -47,7 +48,7 @@ import { seed, seedElsewhere, type Seeded, type SeededElsewhere } from "./docs-s
 import { shots, type Shot } from "./docs-shots";
 
 const ROOT = join(import.meta.dirname, "..", "..", "..");
-const IMAGES = join(ROOT, "docs", "images");
+const IMAGES = process.env.BARAZA_DOCS_IMAGES ?? join(ROOT, "docs", "images");
 const POSTGRES = process.env.BARAZA_DOCS_POSTGRES ?? "postgres://baraza:baraza@127.0.0.1:55433";
 const DATABASE = process.env.BARAZA_DOCS_DATABASE ?? "baraza_docs_screenshots";
 const PORT = Number(process.env.BARAZA_DOCS_PORT ?? 8131);

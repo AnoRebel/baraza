@@ -730,6 +730,8 @@ no file refers to them. Nothing needs running by hand.
 and each person takes, largest first. Choose one to list its files, largest or
 newest first, or one type at a time. The page needs `server.configure`.
 
+![The Storage page: how much space all files use, then each conversation with its number of files and their size, the largest first](images/hosting/storage.webp)
+
 The rows can add up to more than the total: a file sent twice is stored once,
 and counted in each conversation it is in and for each person who sent it. Previews,
 profile pictures and backups are not counted, nor is a file from another server
@@ -2245,7 +2247,7 @@ from the ones that let somebody change things, so that being able to act is not
 the same as being able to read who acted. `/api/admin/audit/export` takes the
 whole thing as newline-delimited JSON.
 
-![The audit log: when, who, what action and on what, most recent first, with an Export button](images/hosting/audit.webp)
+![The audit log: when, who, what action, on what, and the reason if there was one, most recent first, with an Export button](images/hosting/audit.webp)
 
 ### What it can carry
 
