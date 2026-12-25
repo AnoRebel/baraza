@@ -23,16 +23,19 @@ export function useShownLive() {
   }
 
   /**
-   * Sends a read mark with those of the messages on screen. Nothing is sent for
-   * a mark that has not moved when there are none. Answers whether it was; when
+   * Sends a read mark with those of the messages in a list, if it is in front of
+   * the reader, which is asked only when there are some. Nothing is sent for a
+   * mark that has not moved when there are none. Answers whether it was; when
    * it fails they go with the next one.
    */
   async function report(
-    onScreen: Message[],
+    list: Message[],
+    inView: () => boolean,
     moved: boolean,
     mark: (ids: string[]) => Promise<void>,
   ): Promise<boolean> {
-    const ids = onScreen.map((event) => event.id).filter((id) => untold.has(id));
+    let ids = list.map((event) => event.id).filter((id) => untold.has(id));
+    if (ids.length && !inView()) ids = [];
     if (!moved && !ids.length) return false;
     do {
       const some = ids.splice(0, mostAtOnce);

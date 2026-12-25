@@ -80,7 +80,8 @@ function react(emoji: string) {
  * How long a message has left, in words.
  *
  * A seen-based lifetime has no expiry until people have read it, so it says
- * what it is waiting for rather than counting down from nothing.
+ * what it is waiting for rather than counting down from nothing. One that goes
+ * when read may still have a time from before, which is then the latest.
  */
 function lifetimeLabel(lifetime: MessageLifetime): string {
   if (!lifetime.expiresAt) {
@@ -89,7 +90,11 @@ function lifetimeLabel(lifetime: MessageLifetime): string {
 
   const remaining = new Date(lifetime.expiresAt).getTime() - Date.now();
   if (remaining <= 0) return $ts("room.going");
+  const left = timeLeft(remaining);
+  return lifetime.kind === "once_seen" ? $ts("room.goesWhenReadLeft", { left }) : left;
+}
 
+function timeLeft(remaining: number): string {
   const minutes = Math.round(remaining / 60000);
   if (minutes < 60) return $ts("room.minutesLeft", { count: minutes });
 
@@ -103,7 +108,7 @@ function lifetimeLabel(lifetime: MessageLifetime): string {
 function lifetimeExplanation(lifetime: MessageLifetime): string {
   switch (lifetime.kind) {
     case "once_seen":
-      return $ts("room.goesOnceRead");
+      return lifetime.expiresAt ? $ts("room.goesOnceReadOrBy") : $ts("room.goesOnceRead");
     case "after_seeing":
       return $ts("room.goesAfterEachRead");
     default:

@@ -464,12 +464,17 @@ describe("saying what was shown as it arrived", () => {
     timeline: ReturnType<typeof useTimeline>,
     moved = false,
     answer = () => Promise.resolve(),
+    inView = true,
   ) {
     const sent: string[][] = [];
-    await timeline.reportShown(moved, (ids) => {
-      sent.push(ids);
-      return answer();
-    });
+    await timeline.reportShown(
+      () => inView,
+      moved,
+      (ids) => {
+        sent.push(ids);
+        return answer();
+      },
+    );
     return sent;
   }
 
@@ -500,6 +505,15 @@ describe("saying what was shown as it arrived", () => {
     expect(timeline.waiting.value).toBe(1);
     expect(await mark(timeline)).toEqual([]);
     await timeline.newer();
+    expect(await mark(timeline)).toEqual([["a11"]]);
+  });
+
+  it("moves the mark alone while the list is out of sight", async () => {
+    const timeline = useTimeline(ref("a"));
+    await timeline.latest();
+    say(timeline, 11);
+    expect(await mark(timeline, true, undefined, false)).toEqual([[]]);
+    expect(await mark(timeline, false, undefined, false)).toEqual([]);
     expect(await mark(timeline)).toEqual([["a11"]]);
   });
 

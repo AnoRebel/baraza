@@ -80,7 +80,8 @@ type Lifetime struct {
 	Kind    LifetimeKind
 	// Seconds is the duration for the kinds that use one, zero otherwise.
 	Seconds int32
-	// ExpiresAt is when the message becomes removable, zero while that is not
+	// ExpiresAt is when the message becomes removable, or the latest it can for
+	// LifetimeOnceSeen until everybody has read it. Zero while that is not
 	// yet known — which is the ordinary state of a seen-based lifetime nobody
 	// has read yet.
 	ExpiresAt time.Time
@@ -130,8 +131,8 @@ func (s *Service) SetLifetime(
 	/*
 		Only a duration from sending knows its expiry now.
 
-		The seen-based kinds are left open until somebody reads, and the sweep
-		resolves them. Guessing an expiry for them here would mean a message
+		The seen-based kinds are left open until somebody reads, unless the
+		message had a time already, and the sweep resolves them. Guessing an expiry for them here would mean a message
 		expiring on a schedule nobody agreed to.
 	*/
 	var expiresAt *time.Time
@@ -159,12 +160,15 @@ func (s *Service) SetLifetime(
 extends reports whether a proposed lifetime would make a message last longer
 than the one it has.
 
+It goes by the kinds alone. A time to go that is already decided is kept as the
+latest there can be by SetMessageLifetime, whatever is allowed here.
+
 Not a number comparison, because the kinds are not commensurable. What decides
 it is when each would remove the message at the earliest, so that a change is
 allowed exactly when it cannot delay the removal:
 
   - Once seen is the shortest thing there is. It removes the message as soon as
-    everybody has read it, which is never later than any duration.
+    everybody has read it, and no later than a time it already had.
   - A duration from sending is fixed and known.
   - A duration after seeing is unbounded: somebody who never reads it never
     starts their clock, so it can outlast any fixed duration however small its
@@ -177,9 +181,9 @@ reduction.
 func extends(existing dbgen.MessageLifetime, kind LifetimeKind, seconds int32, sentAt time.Time) bool {
 	current := LifetimeKind(existing.Kind)
 
-	// Once seen removes it at the first moment everybody has read it. Nothing
-	// is sooner, so moving to it is always a shortening and moving away from
-	// it always an extension.
+	// Once seen removes it at the first moment everybody has read it, or at the
+	// time it already had if that comes first. So moving to it is always a
+	// shortening, and moving away from it always an extension.
 	if kind == LifetimeOnceSeen {
 		return false
 	}

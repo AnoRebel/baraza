@@ -462,7 +462,8 @@ export interface MessageLifetime {
   /**
    * When it goes, absent while that is not yet known — a seen-based lifetime
    * has no expiry until people have read the message, and a countdown from
-   * nothing would be invented.
+   * nothing would be invented. For "once_seen" it is the latest: the message
+   * goes sooner if everybody has read it.
    */
   expiresAt?: string;
 }

@@ -170,6 +170,7 @@ type lifetimeResponse struct {
 		A seen-based lifetime has no expiry until people have read the message,
 		and a client showing a countdown from nothing would be inventing one.
 		Absent means "when everybody has read it", which the kind already says.
+		For "once_seen" it is the latest: it goes sooner if everybody has read it.
 	*/
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 }

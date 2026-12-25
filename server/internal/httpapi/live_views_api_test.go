@@ -210,7 +210,8 @@ func TestALifetimeSetLongAfterReadingGivesTheWholeTime(t *testing.T) {
 	goesAfter(t, said, from, time.Now())
 
 	if _, err := poolForTest.Exec(t.Context(),
-		"UPDATE message_lifetimes SET created_at = created_at - interval '40 seconds'"); err != nil {
+		`UPDATE message_lifetimes SET created_at = created_at - interval '40 seconds',
+			expires_at = expires_at - interval '40 seconds'`); err != nil {
 		t.Fatal(err)
 	}
 	if got := setLifetime(t, b.handler, b.asha, b.roomID, said, "after_seeing", 50); got.Code != http.StatusOK {
@@ -510,5 +511,133 @@ func TestAStoredFileOnADisappearingMessageIsRemovedOnceSeen(t *testing.T) {
 	b.afterSeeing(t, b.admin, sendFiles(t, b.handler, b.admin, b.roomID, "", mineID).ID)
 	if files := readStoredFiles(t, b.handler, b.admin, "person="+accountID(t, b.handler, b.admin)); len(files) != 1 || files[0].ID != mineID {
 		t.Errorf("the admin's own file is %+v, want its id", files)
+	}
+}
+
+// becomes replaces a message's lifetime, and is when it then goes.
+func (b blockingChannel) becomes(t *testing.T, eventID, kind string, seconds int) *time.Time {
+	t.Helper()
+	if got := setLifetime(t, b.handler, b.asha, b.roomID, eventID, kind, seconds); got.Code != http.StatusOK {
+		t.Fatalf("setting %s of %d s answered %d: %s", kind, seconds, got.Code, got.Body)
+	}
+	return goesAt(t, eventID)
+}
+
+// Once it is decided when a message goes, somebody joining does not hold it, nor
+// does a shorter lifetime ask everybody again.
+func TestADecidedTimeOnlyComesForward(t *testing.T) {
+	b := newLiveChannel(t)
+	said := sendMessage(t, b.handler, b.asha, b.roomID, "read this")
+	b.afterSeeing(t, b.asha, said)
+	for _, token := range []string{b.juma, b.admin} {
+		b.readTo(t, token, "", said, said)
+	}
+	decided := goesAt(t, said)
+	if decided == nil {
+		t.Fatal("everybody has seen it and it has no time")
+	}
+	joinRoom(t, b.handler, registerAndSignIn(t, b.handler, "zuri"), b.roomID)
+
+	if at := b.becomes(t, said, "after_seeing", 60); at == nil || !at.Equal(*decided) {
+		t.Errorf("the same again makes it go at %v, want %s", at, decided)
+	}
+	shorter := decided.Add(-30 * time.Second)
+	if at := b.becomes(t, said, "after_seeing", 30); at == nil || !at.Equal(shorter) {
+		t.Errorf("thirty seconds less makes it go at %v, want %s", at, shorter)
+	}
+	if at := b.becomes(t, said, "once_seen", 0); at == nil || !at.Equal(shorter) {
+		t.Errorf("once everybody has read it makes it go at %v, want %s at the latest", at, shorter)
+	}
+	if !expireNow(t, b.roomID, said) {
+		t.Error("the message did not go once its time was up")
+	}
+}
+
+// A message that was to go at a set time still does, and sooner once everybody
+// has read it.
+func TestOnceSeenKeepsTheTimeItHad(t *testing.T) {
+	b := newLiveChannel(t)
+	unread := sendMessage(t, b.handler, b.asha, b.roomID, "nobody opens this")
+	fixed := b.becomes(t, unread, "after_sending", 600)
+	if at := b.becomes(t, unread, "once_seen", 0); at == nil || !at.Equal(*fixed) {
+		t.Errorf("it goes at %v, want %s at the latest", at, fixed)
+	}
+	if !expireNow(t, b.roomID, unread) {
+		t.Error("the message did not go once its time was up")
+	}
+
+	read := sendMessage(t, b.handler, b.asha, b.roomID, "everybody opens this")
+	b.becomes(t, read, "after_sending", 600)
+	b.becomes(t, read, "once_seen", 0)
+	b.readTo(t, b.juma, "", read)
+	if at := goesAt(t, read); at == nil || !at.After(time.Now().Add(time.Minute)) {
+		t.Errorf("it goes at %v, before the administrator has read it", at)
+	}
+	b.readTo(t, b.admin, "", read)
+	at := goesAt(t, read)
+	if at == nil || at.After(time.Now().Add(time.Second)) {
+		t.Errorf("it goes at %v, want at once: everybody has read it", at)
+	}
+	if again := b.becomes(t, read, "once_seen", 0); again == nil || !again.Equal(*at) {
+		t.Errorf("setting it again makes it go at %v, want %s", again, at)
+	}
+}
+
+// The time may be decided while a lifetime is being replaced, after it was read
+// and before it is written.
+func TestATimeDecidedMeanwhileIsKept(t *testing.T) {
+	b := newLiveChannel(t)
+	for _, to := range []struct {
+		kind    string
+		seconds int
+		sooner  time.Duration
+	}{{"after_seeing", 30, 30 * time.Second}, {"once_seen", 0, 0}} {
+		said := sendMessage(t, b.handler, b.asha, b.roomID, "read this")
+		b.afterSeeing(t, b.asha, said)
+
+		deciding, err := poolForTest.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = deciding.Rollback(context.Background()) }()
+		var decided time.Time
+		if err := deciding.QueryRow(t.Context(), `
+			UPDATE message_lifetimes SET expires_at = now() + interval '1 minute'
+			WHERE event_id = $1 RETURNING expires_at`, said).Scan(&decided); err != nil {
+			t.Fatal(err)
+		}
+		set := make(chan int, 1)
+		go func() { set <- setLifetime(t, b.handler, b.asha, b.roomID, said, to.kind, to.seconds).Code }()
+		select {
+		case code := <-set:
+			t.Fatalf("the lifetime was replaced without waiting: %d", code)
+		case <-time.After(300 * time.Millisecond):
+		}
+		if err := deciding.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if code := <-set; code != http.StatusOK {
+			t.Fatalf("replacing it answered %d", code)
+		}
+		if at := goesAt(t, said); at == nil || !at.Equal(decided.Add(-to.sooner)) {
+			t.Errorf("as %s it goes at %v, want %s", to.kind, at, decided.Add(-to.sooner))
+		}
+	}
+}
+
+// A file on a message that goes once everybody has read it, read as it arrives.
+func TestAStoredFileReadOnceIsRemovedOnceSeen(t *testing.T) {
+	b := newLiveChannel(t)
+	fileID := uploadedIDOf(t, b.handler, b.asha, b.roomID, "brief.png", fileOf(t, 900))
+	said := sendFiles(t, b.handler, b.asha, b.roomID, "", fileID).ID
+	setLifetime(t, b.handler, b.asha, b.roomID, said, "once_seen", 0)
+	for i, want := range []string{"", fileID} {
+		if i > 0 {
+			b.readTo(t, b.admin, "", said, said)
+		}
+		files := readStoredFiles(t, b.handler, b.admin, "conversation="+b.roomID)
+		if len(files) != 1 || !files[0].Hidden || files[0].ID != want || files[0].MayDelete != (want != "") {
+			t.Errorf("reported %d times the files are %+v, want one with the id %q", i, files, want)
+		}
 	}
 }

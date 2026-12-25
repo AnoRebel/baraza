@@ -204,9 +204,12 @@ export function useTimeline(roomId: Ref<string>) {
     newer,
     around,
     receive,
-    /** Sends a read mark with what is in the list and came live; see useShownLive. */
-    reportShown: (moved: boolean, mark: (ids: string[]) => Promise<void>) =>
-      shownLive.report(events.value, moved, mark),
+    /**
+     * Sends a read mark, with what came live if the list is in front of the
+     * reader; see useShownLive.
+     */
+    reportShown: (inView: () => boolean, moved: boolean, mark: (ids: string[]) => Promise<void>) =>
+      shownLive.report(events.value, inView, moved, mark),
     cancel,
     /** Which list this is: another number, another list. */
     list: () => lists,

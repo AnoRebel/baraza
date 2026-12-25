@@ -1046,25 +1046,37 @@ useIntervalFn(() => {
  * the server, so sending it from a view that is behind cannot resurface
  * messages already read elsewhere.
  *
- * What came live is reported with it only from the end of the list, in a tab
- * that is on screen: anywhere else the reader has been shown none of it. It goes
- * on getting there, whether or not the position moves.
+ * What came live is reported with it only from the end of the list, with nothing
+ * over it: otherwise the reader has been shown none of it. It goes on getting
+ * there, whether or not the position moves.
+ *
+ * None is sent for somebody who is only looking in, who has no position here.
  */
 function markCaughtUp() {
   const latest = messages.value.at(-1)?.sequence;
   if (typeof latest !== "number" || hasNewer.value) return;
 
-  const room = roomId.value;
+  const id = roomId.value;
   const moved = latest > readTo.value;
   if (moved) readTo.value = latest;
-  const mark = (shown: string[]) => roomsApi.markRead(room, latest, shown);
-  const inView = atLatest.value && !document.hidden;
-  if (!inView && !moved) return;
-  void (inView ? timeline.reportShown(moved, mark) : mark([])).catch(() => {
-    // Unread state is a convenience; failing to record it is not worth
-    // interrupting the person.
-  });
+  if (!room.value?.member) return;
+  void timeline
+    .reportShown(
+      () => atLatest.value && look(),
+      moved,
+      (shown) => roomsApi.markRead(id, latest, shown),
+    )
+    .catch(() => {
+      // Unread state is a convenience; failing to record it is not worth
+      // interrupting the person.
+    });
 }
+
+// Scrolled there again: a list in a hidden tab cannot be, so what arrived
+// meanwhile may be below.
+const look = useInSight(timelineElement, () => {
+  if (atLatest.value && !loading.value) followLatest();
+});
 
 /** The last position read to, here and now. */
 const readTo = ref(0);
@@ -1543,8 +1555,6 @@ async function togglePin(messageId: string) {
  */
 function onVisibilityChange() {
   live.viewing(document.hidden ? null : roomId.value);
-  // What arrived meanwhile is only now in front of them.
-  if (!document.hidden && atLatest.value && !loading.value) markCaughtUp();
 }
 
 onMounted(() => {

@@ -6,12 +6,23 @@
 --
 -- created_at stays when one is replaced: ResolveAfterSeeingLifetimes counts from
 -- it, and a shorter time must not start again.
+--
+-- Once it is known when the message goes, that is the latest it can: no
+-- replacement clears it or moves it later. A shorter time after seeing brings it
+-- forward by the difference. Taken from the row as it is when this writes, since
+-- the sweep may have decided it a moment ago.
 INSERT INTO message_lifetimes (event_id, room_id, sender_id, kind, seconds, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (event_id) DO UPDATE
 SET kind = EXCLUDED.kind,
     seconds = EXCLUDED.seconds,
-    expires_at = EXCLUDED.expires_at
+    expires_at = CASE
+        WHEN message_lifetimes.kind = 'after_seeing' AND EXCLUDED.kind = 'after_seeing'
+        THEN message_lifetimes.expires_at
+            - make_interval(secs => GREATEST(message_lifetimes.seconds - EXCLUDED.seconds, 0))
+        -- The earlier of the two, or whichever is known.
+        ELSE LEAST(message_lifetimes.expires_at, EXCLUDED.expires_at)
+    END
 RETURNING *;
 
 -- name: GetMessageLifetime :one
@@ -52,6 +63,9 @@ per member: somebody whose mark has passed this message's sequence has read it.
 That is what the room already tracks, and a second per-message record would be
 a second thing to keep in step.
 
+One that already has a time to go by, from the lifetime this one replaced, still
+goes sooner if everybody has read it before then.
+
 A room with no other participants resolves immediately, which is correct: there
 is nobody left to wait for.
 
@@ -68,7 +82,7 @@ FROM events AS event
 JOIN rooms AS room ON room.id = event.room_id
 WHERE lifetime.event_id = event.id
   AND lifetime.kind = 'once_seen'
-  AND lifetime.expires_at IS NULL
+  AND (lifetime.expires_at IS NULL OR lifetime.expires_at > NOW())
   AND NOT EXISTS (
       SELECT 1
       FROM room_members member
@@ -136,7 +150,9 @@ FROM (
       )
     GROUP BY lifetime.event_id
 ) AS ready
-WHERE lifetime.event_id = ready.event_id;
+WHERE lifetime.event_id = ready.event_id
+  -- Still so, if it was replaced or decided since it was read above.
+  AND lifetime.kind = 'after_seeing' AND lifetime.expires_at IS NULL;
 
 -- name: ExpireMessagesByLifetime :many
 -- Redacts messages whose lifetime has run out.

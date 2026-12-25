@@ -392,7 +392,8 @@ async function sendBriefly(roomId: string, body: string, path = "messages") {
 }
 async function seen(roomId: string) {
   const list = await send(founder, "get", `/api/admin/storage/files?conversation=${roomId}`);
-  expect(list.files).toHaveLength(1);
+  // The largest first, which is the one sent briefly.
+  expect(list.files[0]?.size).toBeGreaterThan(megabyte / 2);
   return Boolean(list.files[0].id);
 }
 const marked = (page: Page, path: string) =>
@@ -519,6 +520,166 @@ test("a reply that arrives below the reader is not seen until they reach it", as
   await send(keeper, "post", `/api/rooms/${room.id}/${thread}/replies`, { body: "one more" });
   await followed;
   await expect(panel.getByText("one more", { exact: true })).toBeInViewport();
+});
+
+/** A conversation the admin has at its end, and something to open over it. */
+async function covered(page: Page, name: string) {
+  const room = await channel(founder, name, "public");
+  await send(keeper, "post", `/api/rooms/${room.id}/join`);
+  const picture = await upload(keeper, room.id, "poster.png", png([200, 60, 40]));
+  const { id: root } = await send(keeper, "post", `/api/rooms/${room.id}/messages`, {
+    body: "the poster",
+    attachmentIds: [picture],
+  });
+  const { id: reply } = await send(
+    keeper,
+    "post",
+    `/api/rooms/${room.id}/threads/${encodeURIComponent(root)}/replies`,
+    { body: "an answer" },
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  const opened = marked(page, room.id);
+  const open = (query = "") => page.goto(`/rooms/${room.id}${query}`);
+  return { room, reply: reply as string, root: root as string, opened, open };
+}
+
+/** Sends something while the messages are covered, and checks it waits for them. */
+async function arrivesUnseen(page: Page, roomId: string, path?: string) {
+  const reported = page.waitForEvent("requestfinished", (request) => /\/read$/.test(request.url()));
+  await sendBriefly(roomId, "behind it", path);
+  await expect(page.getByText("behind it", { exact: true }).first()).toBeAttached();
+  // The mark has moved, and says nothing of it.
+  await reported;
+  await page.waitForTimeout(1200);
+  expect(await seen(roomId)).toBe(false);
+}
+
+const nowSeen = (roomId: string) => expect.poll(() => seen(roomId), { timeout: 5000 }).toBe(true);
+
+test("on a phone, what arrives behind a thread is seen once it is closed", async ({ page }) => {
+  const { room, reply, open } = await covered(page, "behind-thread");
+  await open(`?at=${encodeURIComponent(reply)}`);
+  const thread = page.getByRole("complementary", { name: "Thread" });
+  await expect(thread.getByText("an answer", { exact: true })).toBeInViewport();
+  await arrivesUnseen(page, room.id);
+  await thread.getByRole("button", { name: "Close thread" }).click();
+  await nowSeen(room.id);
+});
+
+test("on a phone, what arrives behind the files is seen once they are closed", async ({ page }) => {
+  const { room, opened, open } = await covered(page, "behind-files");
+  await open();
+  await opened;
+  await page.locator("[data-conversation-menu]").click();
+  await page.getByRole("menuitem", { name: "Media and files" }).click();
+  const panel = page.getByRole("complementary", { name: "Media and files" });
+  await expect(panel).toBeInViewport();
+  await arrivesUnseen(page, room.id);
+  await panel.getByRole("button", { name: "Close media and files" }).click();
+  await nowSeen(room.id);
+});
+
+test("what arrives behind a picture is seen once it is closed", async ({ page }) => {
+  const { room, opened, open } = await covered(page, "behind-picture");
+  await open();
+  await opened;
+  await page
+    .getByRole("button", { name: /poster\.png/ })
+    .first()
+    .click();
+  const viewer = page.getByRole("dialog", { name: "poster.png" });
+  await expect(viewer).toBeVisible();
+  await arrivesUnseen(page, room.id);
+  await page.keyboard.press("Escape");
+  await expect(viewer).toHaveCount(0);
+  await nowSeen(room.id);
+});
+
+test("a reply that arrives behind a picture is seen once it is closed", async ({ page }) => {
+  const { room, root, reply, open } = await covered(page, "thread-picture");
+  const threadMarked = page.waitForResponse(/\/threads\/.*\/read$/);
+  await open(`?at=${encodeURIComponent(reply)}`);
+  await threadMarked;
+  const thread = page.getByRole("complementary", { name: "Thread" });
+  await thread
+    .getByRole("button", { name: /poster\.png/ })
+    .first()
+    .click();
+  const viewer = page.getByRole("dialog", { name: "poster.png" });
+  await expect(viewer).toBeVisible();
+  await arrivesUnseen(page, room.id, `threads/${encodeURIComponent(root)}/replies`);
+  // Not Escape, which closes the thread as well.
+  await viewer.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(viewer).toHaveCount(0);
+  await nowSeen(room.id);
+});
+
+test("beside a thread, on a wide screen, the channel is still seen", async ({ page }) => {
+  const { room, reply, open } = await covered(page, "beside-thread");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(`?at=${encodeURIComponent(reply)}`);
+  await expect(page.getByRole("complementary", { name: "Thread" })).toBeVisible();
+  await sendBriefly(room.id, "beside it");
+  await expect(page.getByText("beside it", { exact: true })).toBeVisible();
+  await nowSeen(room.id);
+});
+
+test("what arrives behind an engagement's other tab is seen on going back", async ({ page }) => {
+  const features: { name: string; enabled: boolean }[] = await send(
+    founder,
+    "get",
+    "/api/admin/features",
+  );
+  const wasOn = features.find(({ name }) => name === "directory")!.enabled;
+  await send(founder, "put", "/api/admin/features/directory", { enabled: true });
+  try {
+    const profile = { visibility: "public", acceptsEnquiries: true };
+    await send(keeper, "put", "/api/directory/me", profile);
+    const enquiry = await send(founder, "post", `/api/directory/profiles/${person}/enquiries`, {
+      subject: "Posters",
+      body: "Ten of them.",
+    });
+    const engagement = await send(keeper, "post", `/api/directory/enquiries/${enquiry.id}/accept`);
+    const opened = marked(page, engagement.roomId);
+    await page.goto(`/directory/engagements/${engagement.id}`);
+    await opened;
+    // Longer than the screen, so that coming back has somewhere to scroll.
+    for (let n = 0; n < 40; n += 1) {
+      await send(keeper, "post", `/api/rooms/${engagement.roomId}/messages`, { body: `line ${n}` });
+    }
+    await expect(page.getByText("line 39", { exact: true })).toBeInViewport();
+    await page.getByRole("tab", { name: "Proposal" }).click();
+    await arrivesUnseen(page, engagement.roomId);
+    await page.getByRole("tab", { name: "Conversation" }).click();
+    await nowSeen(engagement.roomId);
+    await expect(page.getByText("behind it", { exact: true })).toBeInViewport();
+  } finally {
+    if (!wasOn) await send(founder, "put", "/api/admin/features/directory", { enabled: false });
+  }
+});
+
+test("somebody only looking in sends no read mark", async ({ page }) => {
+  const room = await channel(keeper, "looking-in", "public");
+  await send(keeper, "post", `/api/rooms/${room.id}/messages`, { body: "for all to read" });
+  const marks: string[] = [];
+  page.on("request", (request) => {
+    if (/\/read$/.test(request.url())) marks.push(request.url());
+  });
+  await page.goto(`/rooms/${room.id}`);
+  await expect(page.getByText("for all to read", { exact: true })).toBeVisible();
+  await page.waitForTimeout(1000);
+  expect(marks).toEqual([]);
+});
+
+test("a message that goes once read says so, and when at the latest", async ({ page }) => {
+  const room = await channel(founder, "sooner", "public");
+  const { id } = await send(founder, "post", `/api/rooms/${room.id}/messages`, { body: "briefly" });
+  await send(keeper, "post", `/api/rooms/${room.id}/join`);
+  for (const lifetime of [{ kind: "after_sending", seconds: 3600 * 5 }, { kind: "once_seen" }]) {
+    await send(founder, "put", `/api/rooms/${room.id}/messages/${id}/lifetime`, lifetime);
+  }
+  await page.goto(`/rooms/${room.id}`);
+  await expect(page.getByText("Goes when read, 5h left")).toBeVisible();
 });
 
 test("the reason is as wide as the question", async ({ page }) => {

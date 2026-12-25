@@ -142,6 +142,10 @@ async function loadTyping() {
 }
 
 const shownLive = useShownLive();
+// Scrolled there again, as in the channel.
+const look = useInSight(scroller, () => {
+  if (arrivedState.bottom && !loading.value) scrollToEnd();
+});
 /** The last position read to since the thread was opened. */
 let readTo = 0;
 
@@ -161,7 +165,9 @@ function markRead() {
   const moved = latest > readTo;
   if (moved) readTo = latest;
   void shownLive
-    .report(events.value, moved, (shown) => roomsApi.markThreadRead(roomId, rootId, latest, shown))
+    .report(events.value, look, moved, (shown) =>
+      roomsApi.markThreadRead(roomId, rootId, latest, shown),
+    )
     .then((sent) => sent && emit("read"))
     .catch(() => {
       // Unread state is a convenience, not worth interrupting anybody over.

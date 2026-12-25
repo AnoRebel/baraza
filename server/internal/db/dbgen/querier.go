@@ -1573,6 +1573,11 @@ type Querier interface {
 	//
 	// created_at stays when one is replaced: ResolveAfterSeeingLifetimes counts from
 	// it, and a shorter time must not start again.
+	//
+	// Once it is known when the message goes, that is the latest it can: no
+	// replacement clears it or moves it later. A shorter time after seeing brings it
+	// forward by the difference. Taken from the row as it is when this writes, since
+	// the sweep may have decided it a moment ago.
 	SetMessageLifetime(ctx context.Context, arg SetMessageLifetimeParams) (MessageLifetime, error)
 	SetMilestoneDue(ctx context.Context, arg SetMilestoneDueParams) error
 	SetNotificationDigest(ctx context.Context, arg SetNotificationDigestParams) (NotificationDigest, error)
