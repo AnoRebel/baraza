@@ -243,6 +243,8 @@ state is the first of these that is true:
 in_use is whether an event or a scheduled message needs the file, whatever its
 state says, so that it cannot be deleted.
 
+seen is whether the reader has seen the message the file is on, or sent it.
+
 For a panel, only files on a message the reader could open there: not deleted
 or expired, as ExpireMessagesByLifetime decides it but without waiting for the
 sweep, and not on a timer that starts when it is read, which listing the file
@@ -269,6 +271,9 @@ SELECT sqlc.embed(a),
            ELSE 'unsent'
        END)::text AS state,
        (used.as_cover OR used.in_scheduled)::boolean AS in_use,
+       (COALESCE(e.sender_id = @reader_id::uuid, false) OR EXISTS (
+           SELECT 1 FROM message_views v WHERE v.event_id = a.event_id AND v.viewer_id = @reader_id::uuid
+       ))::boolean AS seen,
        -- Somebody without an account here is known by address alone.
        (SELECT count(*) FROM attachments same
         WHERE same.storage_key = a.storage_key

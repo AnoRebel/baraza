@@ -483,15 +483,13 @@ func (s *Server) messagesFor(ctx context.Context, readerID uuid.UUID, page []dbg
 			Reading a message starts the clock on anything that expires after
 			seeing.
 
-			Detached from the request: recording that somebody looked must not
-			be able to fail their reading of the conversation, and the sweep
-			that acts on it runs minutes later regardless.
+			Stored before the page is answered, so that whatever goes by it holds
+			from the moment they have the page. Failing to must not keep them
+			from reading.
 		*/
-		s.inBackground(ctx, "record message views", func(ctx context.Context) {
-			if err := s.moderation.RecordViews(ctx, readerID, eventIDs); err != nil {
-				s.log.Error("cannot record message views", "error", err)
-			}
-		})
+		if err := s.moderation.RecordViews(ctx, readerID, eventIDs); err != nil {
+			s.log.Error("cannot record message views", "error", err)
+		}
 	}
 
 	return response, nil

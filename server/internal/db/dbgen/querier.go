@@ -1218,6 +1218,9 @@ type Querier interface {
 	MarkScheduledMessageFailed(ctx context.Context, arg MarkScheduledMessageFailedParams) error
 	MarkScheduledMessageSent(ctx context.Context, arg MarkScheduledMessageSentParams) error
 	// Never backwards: a view that is behind cannot resurface replies already read.
+	//
+	// Records what it passed in the thread as seen, as SetReadPosition does in the
+	// channel.
 	MarkThreadRead(ctx context.Context, arg MarkThreadReadParams) error
 	// A moderator replacing what a profile says — in practice, clearing it. The
 	// visibility can be lowered in the same change, so abusive content can be
@@ -1317,14 +1320,16 @@ type Querier interface {
 	// Who accepted, for the audit trail. ON CONFLICT DO NOTHING because somebody
 	// accepting twice is one person, not two.
 	RecordInvitationUser(ctx context.Context, arg RecordInvitationUserParams) error
-	// Notes that somebody has seen a message that expires after seeing.
+	// Notes that somebody has seen a page of messages.
 	//
 	// First view only: the clock starts when they first read it, and a second
-	// look does not restart it.
-	RecordMessageView(ctx context.Context, arg RecordMessageViewParams) error
+	// look does not restart it. A message deleted for good meanwhile is passed over
+	// rather than costing the others their view.
+	RecordMessageViews(ctx context.Context, arg RecordMessageViewsParams) error
 	RecordPushFailure(ctx context.Context, endpoint string) error
 	RecordPushSuccess(ctx context.Context, endpoint string) error
 	RecordTransition(ctx context.Context, arg RecordTransitionParams) error
+	RecordViewsByReadMarks(ctx context.Context, eventID string) error
 	RecordWebhookAccessLost(ctx context.Context, id uuid.UUID) error
 	RecordWebhookAttempt(ctx context.Context, arg RecordWebhookAttemptParams) error
 	RecordWebhookRateLimited(ctx context.Context, id uuid.UUID) error
@@ -1580,6 +1585,7 @@ type Querier interface {
 	// Cycles and milestones.
 	SetProjectPlanning(ctx context.Context, arg SetProjectPlanningParams) (Project, error)
 	SetProjectPriorityRank(ctx context.Context, arg SetProjectPriorityRankParams) error
+	// As it was: nothing here sees the change above.
 	SetReadPosition(ctx context.Context, arg SetReadPositionParams) error
 	SetReplicaError(ctx context.Context, arg SetReplicaErrorParams) error
 	// The conflict target matches the unique index, which COALESCEs a NULL scope

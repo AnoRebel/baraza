@@ -623,18 +623,56 @@ func (q *Queries) RestoreRoom(ctx context.Context, id uuid.UUID) error {
 }
 
 const setReadPosition = `-- name: SetReadPosition :exec
-UPDATE room_members SET read_sequence = GREATEST(COALESCE(read_sequence, 0), $3)
-WHERE room_id = $1 AND user_id = $2
+/*
+Moves a member's read mark, never backwards, and records what they have seen by
+it: the messages it passed that go a while after each person reads them. A mark
+that stays where it is writes nothing.
+
+Found from the lifetimes still waiting in the channel, which are few, and never
+by walking the messages passed: this runs whenever anybody reads anything.
+
+Not the replies among them, which are read in their thread and have its mark,
+nor what a block hides from the reader; see RecordViewsByReadMarks, which does
+the same for a lifetime set after the mark went past.
+
+In the order of the messages, as RecordMessageViews has them, so that a page and
+a mark of the same reader do not wait for each other.
+*/
+WITH moved AS (
+    UPDATE room_members AS member SET read_sequence = $2::bigint
+    WHERE member.room_id = $1 AND member.user_id = $3
+      AND COALESCE(member.read_sequence, 0) < $2::bigint
+    RETURNING member.user_id
+)
+INSERT INTO message_views (event_id, viewer_id)
+SELECT event.id, moved.user_id
+FROM moved
+JOIN room_members before ON before.room_id = $1 AND before.user_id = moved.user_id
+JOIN rooms room ON room.id = $1
+JOIN message_lifetimes lifetime ON lifetime.room_id = $1
+JOIN events event ON event.id = lifetime.event_id
+WHERE lifetime.kind = 'after_seeing' AND lifetime.expires_at IS NULL
+  AND event.thread_root_id IS NULL
+  AND event.sequence > COALESCE(before.read_sequence, 0) AND event.sequence <= $2::bigint
+  AND event.sender_id IS DISTINCT FROM moved.user_id
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE b.blocker_id = moved.user_id AND b.blocked_id = event.sender_id
+        AND room.kind <> 'direct'
+  )
+ORDER BY event.id
+ON CONFLICT (event_id, viewer_id) DO NOTHING
 `
 
 type SetReadPositionParams struct {
-	RoomID       uuid.UUID
-	UserID       uuid.UUID
-	ReadSequence *int64
+	RoomID   uuid.UUID
+	Sequence int64
+	UserID   uuid.UUID
 }
 
+// As it was: nothing here sees the change above.
 func (q *Queries) SetReadPosition(ctx context.Context, arg SetReadPositionParams) error {
-	_, err := q.db.Exec(ctx, setReadPosition, arg.RoomID, arg.UserID, arg.ReadSequence)
+	_, err := q.db.Exec(ctx, setReadPosition, arg.RoomID, arg.Sequence, arg.UserID)
 	return err
 }
 

@@ -96,7 +96,7 @@ A message that no longer exists, or that the reader cannot see, says "That messa
 
 - Under Admin, for anybody with `server.configure`. It shows the total against the limit, then two lists, largest first: conversations and people. Choosing one lists its files.
 - The page is about shared files, and says that previews, profile pictures and backups are not counted, with a link to Backups.
-- Files in conversations the admin is a member of show normally, except on messages that disappear once read and those not sent yet, which show as hidden ones do.
+- Files in conversations the admin is a member of show normally, except on messages that disappear once read and somebody else's not sent yet, which show as hidden ones do. An event's cover shows normally. In those conversations a file on a message that disappears can be removed from here only once the admin has seen the message.
 - Elsewhere a file shows its size, type, date, uploader and conversation, and "Name hidden" for the rest. The name, caption and preview are left out of the server's answer, not hidden by the page. A direct chat is named by the people in it.
 - The rule is membership, the one downloading already uses. `server.administer` does not lift it.
 - Removing files needs `message.delete.any` for the whole baraza as well. It asks for a reason and records who, what size, which conversation and the reason in the audit log. The log never holds a name the admin could not see.

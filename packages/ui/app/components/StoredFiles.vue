@@ -68,13 +68,16 @@ const sender = (file: StoredFile) => file.senderName || nameAt(file.sender);
 const beside = (file: StoredFile) =>
   props.by === "person" ? nameOfPlace(file.conversation) : sender(file);
 
+/** Tells a file from the others: by its place in the list where it has no ID. */
+const keyOf = (file: StoredFile) => file.id || `at ${files.value.indexOf(file)}`;
+
 /** What to call each file, told apart from others called the same. */
 const names = computed(() => {
   // Those being asked about too, which leave the list as they go.
-  const all = new Map([...(asking.value ?? []), ...files.value].map((file) => [file.id, file]));
+  const all = new Map([...(asking.value ?? []), ...files.value].map((file) => [keyOf(file), file]));
   return toldApart(
-    [...all.values()].map((file) => ({
-      id: file.id,
+    [...all].map(([id, file]) => ({
+      id,
       words: [
         file.hidden
           ? `${$ts("storage.nameHidden")}, ${typeOf(file)}, ${readableSize(file.size)}`
@@ -86,7 +89,7 @@ const names = computed(() => {
     })),
   );
 });
-const calledExactly = (file: StoredFile) => names.value.get(file.id) ?? typeOf(file);
+const calledExactly = (file: StoredFile) => names.value.get(keyOf(file)) ?? typeOf(file);
 
 function whyHidden({ conversation, unsent }: StoredFile) {
   if (!conversation.member) return "storage.notMember";
@@ -254,7 +257,7 @@ watch(asking, async (now) => {
     </ul>
 
     <ul class="mt-2" :aria-label="$ts('files.title')">
-      <li v-for="file in files" :key="file.id" class="flex items-center">
+      <li v-for="file in files" :key="keyOf(file)" class="flex items-center">
         <!-- The whole square answers a finger. -->
         <!-- eslint-disable-next-line vuejs-accessibility/label-has-for -- the box is named itself -->
         <label

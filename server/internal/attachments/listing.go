@@ -77,6 +77,8 @@ type Listed struct {
 	// InUse says that an event or a scheduled message needs the file, whatever
 	// its state: it cannot be deleted until that is changed.
 	InUse bool
+	// Seen says that the reader has seen the message it is on, or sent it.
+	Seen bool
 	// Copies is how many of the uploader's files share its bytes, this one
 	// included: above one, deleting it frees no space.
 	Copies int64
@@ -137,18 +139,18 @@ func (s *Service) List(ctx context.Context, ask Listing) (files []Listed, next s
 		return nil, "", fmt.Errorf("attachments: listing files: %w", err)
 	}
 	if len(rows) > int(limit) {
+		last, following := rows[limit-1].Attachment, rows[limit].Attachment
 		rows = rows[:limit]
-		last := rows[limit-1].Attachment
 		value := last.CreatedAt.UnixMicro()
 		if ask.BySize {
 			value = last.SizeBytes
 		}
-		next = formatCursor(value, last.ID, ask.BySize)
+		next = formatCursor(value, between(following.ID, last.ID), ask.BySize)
 	}
 
 	files = make([]Listed, 0, len(rows))
 	for _, row := range rows {
-		file := Listed{Attachment: *fromRow(row.Attachment), State: row.State, InUse: row.InUse, Copies: row.Copies}
+		file := Listed{Attachment: *fromRow(row.Attachment), State: row.State, InUse: row.InUse, Seen: row.Seen, Copies: row.Copies}
 		file.EventID = file.Attachment.EventID
 		if row.ThreadRootID != nil {
 			file.ThreadRoot = *row.ThreadRootID
@@ -156,6 +158,23 @@ func (s *Service) List(ctx context.Context, ask Listing) (files []Listed, next s
 		files = append(files, file)
 	}
 	return files, next, nil
+}
+
+/*
+between is an identifier after one file's and up to that of the file listed
+before it, which divides the two if they share a size or a moment. It is neither
+of theirs beyond what tells them apart, for a caller that may not say what file
+a page ends with.
+*/
+func between(following, last uuid.UUID) uuid.UUID {
+	var place uuid.UUID
+	for i := range last {
+		place[i] = last[i]
+		if last[i] != following[i] {
+			break
+		}
+	}
+	return place
 }
 
 /*
@@ -173,8 +192,8 @@ func (p plannedEachTime) Query(ctx context.Context, sql string, args ...any) (pg
 }
 
 // A cursor is where a page ended: the order it was in, what it was sorted by,
-// in microseconds or bytes, and the file's identifier, which orders files that
-// share it. The order is there because a moment read as a size, or a size as a
+// in microseconds or bytes, and an identifier, which orders files that share
+// it. The order is there because a moment read as a size, or a size as a
 // moment, is a place too, only the wrong one.
 func formatCursor(value int64, id uuid.UUID, bySize bool) string {
 	return base64.RawURLEncoding.EncodeToString(

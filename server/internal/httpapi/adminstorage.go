@@ -59,7 +59,8 @@ type storageRowResponse struct {
 type storedFileResponse struct {
 	listedFileResponse
 	// Hidden says that this reader may not know what the file is, and that its
-	// name and everything else that would say so are left out.
+	// name and everything else that would say so are left out. So is its id,
+	// where they have still to see the message it disappears with.
 	Hidden bool `json:"hidden,omitempty"`
 	// Unsent says that it is hidden for not having been sent yet, and is left
 	// out where the reader is not in the conversation, which is why already.
@@ -235,6 +236,10 @@ administering the server does not stand in for. It is not shown where its
 message disappears once it is read, nor before somebody else has sent it. Any
 file not shown is there with its size, type, date, uploader and conversation,
 and nothing of what it is.
+
+The id downloads a file for a member of its conversation, so one on a message
+that disappears has none until they have seen the message, and cannot be removed
+from here before.
 */
 func (s *Server) handleStoredFiles(c *echo.Context) error {
 	user, _ := currentUser(c)
@@ -278,11 +283,15 @@ func (s *Server) handleStoredFiles(c *echo.Context) error {
 		waiting := file.State == attachments.FileUnsent || file.State == attachments.FileScheduled
 		stored := storedFileResponse{Conversation: place, Unsent: place.Member && waiting && file.UploaderID != user.ID}
 		stored.Hidden = !place.Member || stored.Unsent || file.State == attachments.FileDisappearing
-		mayDelete := !file.InUse && mayRemoveStored(permissions, file.RoomID)
+		unseen := place.Member && file.State == attachments.FileDisappearing && !file.Seen
+		mayDelete := !unseen && !file.InUse && mayRemoveStored(permissions, file.RoomID)
 		full := s.listedFileResponse(ctx, names, file, mayDelete)
 		if stored.Hidden {
 			stored.listedFileResponse = unnamedFileResponse(file, mayDelete)
 			stored.Sender, stored.SenderName = full.Sender, full.SenderName
+			if unseen {
+				stored.ID = ""
+			}
 		} else {
 			stored.listedFileResponse = full
 			// The others may be in conversations this reader is not in.

@@ -152,6 +152,15 @@ func (s *Service) SetLifetime(
 		return Lifetime{}, fmt.Errorf("moderation: setting a lifetime: %w", err)
 	}
 
+	// Whoever has read it already will not move their mark past it again. Done
+	// even if whoever set it has gone, since the lifetime is stored by now, and
+	// done again if they set it again after a failure.
+	if kind == LifetimeAfterSeeing {
+		if err := s.queries.RecordViewsByReadMarks(context.WithoutCancel(ctx), eventID); err != nil {
+			return Lifetime{}, fmt.Errorf("moderation: recording who has read it: %w", err)
+		}
+	}
+
 	return lifetimeOf(row), nil
 }
 
@@ -252,19 +261,17 @@ func (s *Service) LifetimesFor(ctx context.Context, eventIDs []string) (map[stri
 }
 
 /*
-RecordViews notes that somebody has seen messages that expire after seeing.
+RecordViews notes that somebody has seen a page of messages.
 
-Called when a timeline is read. Only the first view of each message counts, so
-a second look does not restart anybody's clock.
+Only the first view of each message counts, so a second look does not restart
+anybody's clock. A message read as it arrives is on no page: rooms.MarkRead and
+MarkThreadRead record that one.
 */
 func (s *Service) RecordViews(ctx context.Context, viewer uuid.UUID, eventIDs []string) error {
-	for _, eventID := range eventIDs {
-		if err := s.queries.RecordMessageView(ctx, dbgen.RecordMessageViewParams{
-			EventID:  eventID,
-			ViewerID: viewer,
-		}); err != nil {
-			return fmt.Errorf("moderation: recording a view: %w", err)
-		}
+	if err := s.queries.RecordMessageViews(ctx, dbgen.RecordMessageViewsParams{
+		ViewerID: viewer, EventIds: eventIDs,
+	}); err != nil {
+		return fmt.Errorf("moderation: recording views: %w", err)
 	}
 	return nil
 }

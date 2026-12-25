@@ -407,6 +407,8 @@ state is the first of these that is true:
 in_use is whether an event or a scheduled message needs the file, whatever its
 state says, so that it cannot be deleted.
 
+seen is whether the reader has seen the message the file is on, or sent it.
+
 For a panel, only files on a message the reader could open there: not deleted
 or expired, as ExpireMessagesByLifetime decides it but without waiting for the
 sweep, and not on a timer that starts when it is read, which listing the file
@@ -433,6 +435,9 @@ SELECT a.id, a.storage_key, a.uploader_id, a.uploader_address, a.room_id, a.even
            ELSE 'unsent'
        END)::text AS state,
        (used.as_cover OR used.in_scheduled)::boolean AS in_use,
+       (COALESCE(e.sender_id = $1::uuid, false) OR EXISTS (
+           SELECT 1 FROM message_views v WHERE v.event_id = a.event_id AND v.viewer_id = $1::uuid
+       ))::boolean AS seen,
        -- Somebody without an account here is known by address alone.
        (SELECT count(*) FROM attachments same
         WHERE same.storage_key = a.storage_key
@@ -453,17 +458,17 @@ CROSS JOIN LATERAL (
            ) AS in_scheduled
 ) used
 LEFT JOIN events e ON e.id = a.event_id
-WHERE ($1::uuid IS NULL OR a.room_id = $1::uuid)
-  AND ($2::uuid IS NULL OR a.uploader_id = $2::uuid)
-  AND ($3::text = '' OR (a.uploader_id IS NULL AND a.uploader_address = $3::text))
-  AND (NOT $4::boolean OR a.origin_server IS NULL OR a.fetched_at IS NOT NULL)
-  AND ($5::uuid IS NULL OR a.id = $5::uuid)
-  AND ($6::uuid IS NULL
-       OR ($7::boolean
-           AND (a.size_bytes, a.id) < ($8::bigint, $6::uuid))
-       OR (NOT $7::boolean
-           AND (a.created_at, a.id) < ($9::timestamptz, $6::uuid)))
-  AND (NOT $10::boolean OR (
+WHERE ($2::uuid IS NULL OR a.room_id = $2::uuid)
+  AND ($3::uuid IS NULL OR a.uploader_id = $3::uuid)
+  AND ($4::text = '' OR (a.uploader_id IS NULL AND a.uploader_address = $4::text))
+  AND (NOT $5::boolean OR a.origin_server IS NULL OR a.fetched_at IS NOT NULL)
+  AND ($6::uuid IS NULL OR a.id = $6::uuid)
+  AND ($7::uuid IS NULL
+       OR ($8::boolean
+           AND (a.size_bytes, a.id) < ($9::bigint, $7::uuid))
+       OR (NOT $8::boolean
+           AND (a.created_at, a.id) < ($10::timestamptz, $7::uuid)))
+  AND (NOT $11::boolean OR (
       e.id IS NOT NULL AND e.redacted_at IS NULL
       AND NOT EXISTS (
           SELECT 1 FROM message_lifetimes l
@@ -471,9 +476,9 @@ WHERE ($1::uuid IS NULL OR a.room_id = $1::uuid)
             AND (l.kind IN ('once_seen', 'after_seeing') OR l.expires_at <= now())
       )
   ))
-  AND NOT ($11::boolean AND EXISTS (
+  AND NOT ($12::boolean AND EXISTS (
       SELECT 1 FROM user_blocks b
-      WHERE b.blocker_id = $12::uuid
+      WHERE b.blocker_id = $1::uuid
         AND b.blocked_id IN (e.sender_id, (
             SELECT root.sender_id FROM events root
             WHERE root.id = e.thread_root_id AND root.type = 'message.sent'
@@ -491,13 +496,14 @@ WHERE ($1::uuid IS NULL OR a.room_id = $1::uuid)
         OR lowered.filename LIKE ANY($22::text[]) THEN 'documents'
       ELSE 'other'
   END)
-ORDER BY CASE WHEN $7::boolean THEN a.size_bytes END DESC,
-         CASE WHEN NOT $7::boolean THEN a.created_at END DESC,
+ORDER BY CASE WHEN $8::boolean THEN a.size_bytes END DESC,
+         CASE WHEN NOT $8::boolean THEN a.created_at END DESC,
          a.id DESC
 LIMIT $23::integer
 `
 
 type ListFilesParams struct {
+	ReaderID        uuid.UUID
 	RoomID          *uuid.UUID
 	UploaderID      *uuid.UUID
 	UploaderAddress string
@@ -509,7 +515,6 @@ type ListFilesParams struct {
 	AfterTime       time.Time
 	Panel           bool
 	HideBlocked     bool
-	ReaderID        uuid.UUID
 	FileGroup       string
 	InertImageTypes []string
 	PhotoTypes      []string
@@ -528,11 +533,13 @@ type ListFilesRow struct {
 	ThreadRootID *string
 	State        string
 	InUse        bool
+	Seen         bool
 	Copies       int64
 }
 
 func (q *Queries) ListFiles(ctx context.Context, arg ListFilesParams) ([]ListFilesRow, error) {
 	rows, err := q.db.Query(ctx, listFiles,
+		arg.ReaderID,
 		arg.RoomID,
 		arg.UploaderID,
 		arg.UploaderAddress,
@@ -544,7 +551,6 @@ func (q *Queries) ListFiles(ctx context.Context, arg ListFilesParams) ([]ListFil
 		arg.AfterTime,
 		arg.Panel,
 		arg.HideBlocked,
-		arg.ReaderID,
 		arg.FileGroup,
 		arg.InertImageTypes,
 		arg.PhotoTypes,
@@ -590,6 +596,7 @@ func (q *Queries) ListFiles(ctx context.Context, arg ListFilesParams) ([]ListFil
 			&i.ThreadRootID,
 			&i.State,
 			&i.InUse,
+			&i.Seen,
 			&i.Copies,
 		); err != nil {
 			return nil, err

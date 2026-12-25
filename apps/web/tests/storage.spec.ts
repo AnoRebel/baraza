@@ -317,6 +317,63 @@ test("a file not sent yet is hidden from an admin in its channel, for its own re
   );
 });
 
+test("a file on a message that disappears is removed once the admin has seen it", async ({
+  page,
+}) => {
+  const room = await channel(founder, "brief", "public");
+  await send(keeper, "post", `/api/rooms/${room.id}/join`);
+  const shareBriefly = async (body: string) => {
+    const file = await upload(keeper, room.id, `secret-${run}.pdf`, document(2 * megabyte));
+    const { id } = await send(keeper, "post", `/api/rooms/${room.id}/messages`, {
+      body,
+      attachmentIds: [file],
+    });
+    await send(keeper, "put", `/api/rooms/${room.id}/messages/${id}/lifetime`, {
+      kind: "after_seeing",
+      seconds: 3600,
+    });
+  };
+  // Two alike, which nothing but their place tells apart.
+  await shareBriefly("not for long");
+  await shareBriefly("nor this");
+
+  await page.goto(`/storage?by=conversation&of=${room.id}`);
+  const rows = files(page).getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  for (const row of await rows.all()) {
+    await expect(row).toContainText("Name hidden");
+    await expect(row).toContainText("Cannot be removed here");
+    await expect(row.getByRole("checkbox")).toHaveCount(0);
+  }
+  await rows
+    .last()
+    .getByRole("button", { name: /^Why the name is hidden/ })
+    .click();
+  await expect(question(page)).toHaveText(
+    "This file is on a message that disappears once read, so it is not shown to you.",
+  );
+  await page.keyboard.press("Escape");
+
+  const read = () =>
+    page.waitForResponse((answer) => answer.url().endsWith(`/rooms/${room.id}/read`));
+  const opened = read();
+  await page.goto(`/rooms/${room.id}`);
+  await opened;
+  // And one read as it arrives, without the conversation being loaded again.
+  const readLive = read();
+  await shareBriefly("read as it arrives");
+  await readLive;
+  await page.goto(`/storage?by=conversation&of=${room.id}`);
+  await expect(rows.getByRole("checkbox")).toHaveCount(3);
+  await expect(rows.first()).toContainText("Name hidden");
+  await expect(rows.first()).not.toContainText("Cannot be removed here");
+  await rows.first().getByRole("checkbox").check();
+  await remove(page).click();
+  await why(page).fill("too large");
+  await question(page).getByRole("button", { name: "Delete" }).click();
+  await expect(rows).toHaveCount(2);
+});
+
 test("the reason is as wide as the question", async ({ page }) => {
   const room = await channel(keeper, "wide");
   await share(keeper, room.id, `secret-wide-${run}.pdf`, document(1 * megabyte));

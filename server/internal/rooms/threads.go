@@ -323,7 +323,7 @@ func (s *Service) MarkThreadRead(ctx context.Context, roomID, userID uuid.UUID, 
 		return err
 	}
 	if err := s.store.MarkThreadRead(ctx, dbgen.MarkThreadReadParams{
-		UserID: userID, RootEventID: rootID, ReadSequence: sequence,
+		RoomID: roomID, UserID: userID, RootEventID: rootID, ReadSequence: sequence,
 	}); err != nil {
 		return fmt.Errorf("record thread position: %w", err)
 	}
@@ -468,12 +468,10 @@ func (s *Service) DirectRooms(ctx context.Context, userID uuid.UUID) ([]dbgen.Ro
 	return direct, nil
 }
 
-// MarkRead records how far a person has read.
+// MarkRead records how far a person has read. Never backwards.
 func (s *Service) MarkRead(ctx context.Context, roomID, userID uuid.UUID, sequence int64) error {
 	if err := s.store.SetReadPosition(ctx, dbgen.SetReadPositionParams{
-		RoomID:       roomID,
-		UserID:       userID,
-		ReadSequence: &sequence,
+		RoomID: roomID, UserID: userID, Sequence: sequence,
 	}); err != nil {
 		return fmt.Errorf("record read position: %w", err)
 	}

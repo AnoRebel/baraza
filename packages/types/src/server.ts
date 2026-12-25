@@ -128,7 +128,9 @@ export interface StoragePlace {
 export interface StoredFile extends SharedFile {
   /**
    * Whether this reader may not know what the file is. Only its size, type and
-   * date and who sent it are then given; the rest is empty.
+   * date and who sent it are then given; the rest is empty. So is its ID where
+   * they are in the conversation and have still to see the message it is on,
+   * which disappears once read.
    */
   hidden?: boolean;
   /** Whether that is because somebody else has not sent it yet. */

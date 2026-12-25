@@ -19,13 +19,60 @@ SELECT * FROM message_lifetimes WHERE event_id = $1;
 -- without a query per message.
 SELECT * FROM message_lifetimes WHERE event_id = ANY(@event_ids::text[]);
 
--- name: RecordMessageView :exec
--- Notes that somebody has seen a message that expires after seeing.
+-- name: RecordMessageViews :exec
+-- Notes that somebody has seen a page of messages.
 --
 -- First view only: the clock starts when they first read it, and a second
--- look does not restart it.
+-- look does not restart it. A message deleted for good meanwhile is passed over
+-- rather than costing the others their view.
 INSERT INTO message_views (event_id, viewer_id)
-VALUES ($1, $2)
+SELECT id, @viewer_id::uuid FROM events
+WHERE id = ANY(@event_ids::text[])
+ORDER BY id
+ON CONFLICT (event_id, viewer_id) DO NOTHING;
+
+-- name: RecordViewsByReadMarks :exec
+/*
+Notes that everybody whose read mark is already past a message has seen it, for
+one just given a time that starts when each person reads it. Theirs starts now:
+nothing says when they did. A reply is read by its thread's mark.
+
+Somebody who has blocked the sender is left out in a channel, as in
+ResolveOnceSeenLifetimes: their mark goes past what they are not shown.
+
+The marks are locked first, which waits for any being moved at this moment, and
+reads them as they then are. Whoever moves theirs later finds the lifetime. It
+must already be stored for others to see, so this is not for the transaction
+that stores it.
+*/
+WITH message AS (
+    SELECT event.id, event.room_id, event.sender_id, event.sequence, event.thread_root_id, room.kind
+    FROM events event JOIN rooms room ON room.id = event.room_id
+    WHERE event.id = @event_id
+),
+in_channel AS MATERIALIZED (
+    SELECT member.user_id, member.read_sequence
+    FROM message JOIN room_members member ON member.room_id = message.room_id
+    WHERE message.thread_root_id IS NULL
+    FOR SHARE OF member
+),
+in_thread AS MATERIALIZED (
+    SELECT mark.user_id, mark.read_sequence
+    FROM message
+    JOIN room_members member ON member.room_id = message.room_id
+    JOIN thread_reads mark ON mark.user_id = member.user_id AND mark.root_event_id = message.thread_root_id
+    FOR SHARE OF mark
+)
+INSERT INTO message_views (event_id, viewer_id)
+SELECT message.id, mark.user_id
+FROM message, (SELECT * FROM in_channel UNION ALL SELECT * FROM in_thread) AS mark
+WHERE mark.read_sequence >= message.sequence
+  AND mark.user_id IS DISTINCT FROM message.sender_id
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE b.blocker_id = mark.user_id AND b.blocked_id = message.sender_id
+        AND message.kind <> 'direct'
+  )
 ON CONFLICT (event_id, viewer_id) DO NOTHING;
 
 -- name: ResolveOnceSeenLifetimes :exec
