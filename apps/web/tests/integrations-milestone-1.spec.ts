@@ -1,6 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 
+import { pastIntroductions } from "./introductions";
+
 /*
  * Interactive messages beyond buttons, in the web client.
  *
@@ -44,12 +46,7 @@ async function signedInPage(browser: Browser, username: string): Promise<Page> {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL((url) => !url.pathname.startsWith("/signin"));
 
-  const tour = page.locator(".driver-popover");
-  await tour.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
-  if (await tour.count()) {
-    await page.keyboard.press("Escape");
-    await expect(tour).toHaveCount(0);
-  }
+  await pastIntroductions(page);
   return page;
 }
 

@@ -295,6 +295,7 @@ useIntervalFn(() => {
 <template>
   <aside
     ref="panel"
+    data-panel
     class="relative flex w-full shrink-0 flex-col border-l bg-surface-sunken max-md:fixed max-md:inset-0 max-md:z-30 md:w-96"
     :aria-label="$ts('room.thread')"
   >

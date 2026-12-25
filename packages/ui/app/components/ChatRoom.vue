@@ -1829,6 +1829,7 @@ defineExpose({ jumpTo });
           <Button
             v-if="room?.member && !narrow"
             ref="filesButton"
+            data-tour="files"
             variant="ghost"
             size="icon"
             class="relative before:absolute before:-inset-1.5"
@@ -1862,6 +1863,9 @@ defineExpose({ jumpTo });
             class="relative before:absolute before:-inset-1.5"
             aria-haspopup="menu"
             data-conversation-menu
+            :data-tour="
+              room.member && !loading ? (narrow ? 'files options' : 'options') : undefined
+            "
             :label="$ts('conversation.optionsFor', { name: title })"
             :title="$ts('conversation.options')"
             @click="openConversationMenu"

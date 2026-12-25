@@ -213,6 +213,11 @@ not a dismissal, so a tour left mid-step stays offered and resumes where it
 stopped. Settings can forget one, and that reaches the account too: asking to
 be shown around again should not work on one device only.
 
+There are two, the first arrival's and one to files, in `lib/introductions.ts`,
+which loads only when one is offered. `nextOffered` in `lib/tours.ts` says which
+is due on a screen: never both, and the second on opening a conversation once
+the first is done with. A step whose target is not on the screen is passed over.
+
 ## Tests
 
 Run from `apps/web`, which is where the test runner is configured:

@@ -12,6 +12,8 @@ import {
 import { png, wav } from "./media.helpers";
 import { asFounder } from "./stored-session";
 
+import { pastIntroductions } from "./introductions";
+
 /*
  * The media and files shared in a conversation, opened beside it.
  *
@@ -622,9 +624,7 @@ test("somebody removed from the channel is told so in place of its files", async
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL((url) => !url.pathname.startsWith("/signin"));
   await page.getByRole("button", { name: /Search/ }).waitFor();
-  const tour = page.locator(".driver-popover");
-  await tour.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
-  if (await tour.count()) await page.keyboard.press("Escape");
+  await pastIntroductions(page);
 
   await openPanel(page, room);
   await file(page, "ours.png").click();

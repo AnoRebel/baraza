@@ -541,6 +541,7 @@ function isCurrent(roomId: string): boolean {
       <NuxtLink
         :to="localeRoute({ name: 'settings' })"
         class="btn btn-ghost size-7 px-0"
+        data-tour="settings"
         :aria-label="$ts('nav.settings')"
       >
         <Icon name="lucide:settings" class="size-3.5" />

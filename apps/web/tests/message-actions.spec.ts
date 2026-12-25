@@ -11,6 +11,8 @@ import { png } from "./media.helpers";
 
 import { asFounder } from "./stored-session";
 
+import { SEEN } from "./introductions";
+
 /*
  * Answering a question from the keyboard alone.
  *
@@ -242,7 +244,7 @@ test.describe("deleting a message that has replies", () => {
     // A first visit is offered the tour, which would cover the conversation.
     await theirs.put("/api/me/preferences/tours", {
       headers: author,
-      data: { seen: ["chat"], reached: {} },
+      data: SEEN,
     });
     authorState = await theirs.storageState();
 

@@ -60,6 +60,7 @@ function readableSize(bytes: number): string {
 <template>
   <TransitionGroup
     v-if="shown.length"
+    data-uploads
     tag="div"
     class="relative mb-2 space-y-1.5"
     name="motion-list"

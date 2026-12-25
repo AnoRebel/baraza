@@ -57,15 +57,15 @@ async function confirmUnblock() {
 }
 
 /*
- * Gives the introduction again, from the beginning.
+ * Gives the introductions again, from the beginning.
  *
- * Forgotten first, so it starts at step one rather than resuming wherever it
- * was last left — somebody asking to be shown around wants the whole thing,
- * not the tail of it. Leaving settings so the tour has something to point at:
- * every step is anchored to the sidebar and the main view.
+ * Forgotten first, so they start at step one rather than resuming wherever
+ * they were last left — somebody asking to be shown around wants the whole
+ * thing, not the tail of it. Leaving settings so the first has something to
+ * point at; the one to files follows in the next conversation opened.
  */
 async function showTourAgain() {
-  tour.forget("chat");
+  tour.forget("chat", "files");
   await navigateTo(localeRoute({ name: "index" }));
 }
 

@@ -1,5 +1,7 @@
 import { expect, request as playwrightRequest, test } from "@playwright/test";
 
+import { pastIntroductions } from "./introductions";
+
 /*
  * What somebody cannot reach, reached from a browser.
  *
@@ -48,9 +50,7 @@ async function anOrdinaryPerson(page: import("@playwright/test").Page) {
     await page.waitForURL((url) => !url.pathname.startsWith("/signin"));
   }
 
-  // The introduction, if this is the first arrival for this account.
-  const tour = page.locator(".driver-popover");
-  if (await tour.isVisible().catch(() => false)) await page.keyboard.press("Escape");
+  await pastIntroductions(page);
 
   return outsider;
 }

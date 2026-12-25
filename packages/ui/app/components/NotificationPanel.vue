@@ -87,6 +87,7 @@ function when(notification: Notification): string {
        the text off at the window edge. -->
   <div
     v-if="open"
+    data-panel
     class="motion-pop-in absolute bottom-full left-2 z-30 origin-bottom-left mb-2 w-80 overflow-hidden rounded-xl border border-border bg-card shadow-xl"
   >
     <header class="flex items-center justify-between border-b border-border px-3 py-2">

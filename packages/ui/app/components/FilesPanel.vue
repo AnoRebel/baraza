@@ -180,6 +180,7 @@ useShortcutAction("escape", (event) => {
 <template>
   <aside
     ref="panel"
+    data-panel
     tabindex="-1"
     class="relative flex w-full shrink-0 flex-col border-l bg-surface-sunken outline-none max-md:fixed max-md:inset-0 max-md:z-30 md:w-96"
     :aria-label="$ts('files.title')"

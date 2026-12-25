@@ -1779,7 +1779,7 @@ location, status and automatic replies), **Account and security** (email, two-st
 sign-in, passkeys, API tokens and signed-in devices), **Appearance** (also when
 photos download), **Notifications**, **Privacy** (who may reach you and who you
 have blocked), **Files** (what you have shared and the space it takes) and
-**More** (translation, your calendar, the tour, integrations and
+**More** (translation, your calendar, the tours, integrations and
 administration). The tab you are on is in the address, so a link can open one.
 
 ### Your picture
@@ -1965,12 +1965,21 @@ cannot drift from the real behaviour.
 
 ### Getting started
 
-A short guided tour introduces the conversation view. It is skippable, and
-resumable if you leave it half-way — somebody interrupted at step four has
-already read the first three. A tour you have finished or deliberately skipped
-is not offered again, and that is remembered on your account, so the
-introduction you saw on the web client is not shown to you again on the desktop
-one. One tour exists today.
+Two short tours show you around. The first is about your conversations: where
+they are, how to search, how to start a channel and where notifications gather.
+The second is about files, and comes when you open a conversation after you have
+finished or skipped the first, even if that was long ago. It shows where the
+photos and files shared there are, where to choose whether they download by
+themselves, and where your own files are.
+
+You can leave either at any time with `Esc`, or by pressing anywhere outside it.
+One you finished or left does not come back. If you close the page half-way, it
+carries on from the same step next time. Your account remembers this, so what
+you saw in the browser is not shown again in the desktop application. Neither
+starts while you are writing, in a call, or have something else open.
+
+To see them again, press **Settings → More → Show me around**. The first starts
+at once, and the one about files when you open a conversation.
 
 ## On a phone
 

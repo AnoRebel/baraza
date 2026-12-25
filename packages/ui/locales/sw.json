@@ -700,7 +700,7 @@
     "language": "Lugha",
     "languageHint": "Lugha ambayo programu hii inakuzungumzia.",
     "gettingAround": "Kujua mahali",
-    "gettingAroundHint": "Utangulizi mfupi wa programu, ikiwa ungependa tena.",
+    "gettingAroundHint": "Utangulizi mfupi wa mazungumzo yako na wa mafaili, ikiwa ungependa kuuona tena. Ule wa mafaili utauona ukifungua mazungumzo.",
     "showMeAround": "Nionyeshe",
     "privacy": "Faragha",
     "privacyHint": "Nani anaweza kuanzisha mazungumzo nawe. Mazungumzo yaliyopo hayaathiriwi na kubana huku.",
@@ -780,7 +780,7 @@
   "tour": {
     "conversations": {
       "title": "Mazungumzo yako",
-      "body": "Vijiwe ulivyojiunga navyo, na watu unaozungumza nao. Mahali ulipoishia kusoma ndipo unaporudi."
+      "body": "Vijiwe ulivyojiunga navyo, na watu unaozungumza nao. Chagua jina ili kufungua mazungumzo."
     },
     "finding": {
       "title": "Kutafuta kitu",
@@ -788,11 +788,21 @@
     },
     "starting": {
       "title": "Kuanzisha kijiwe",
-      "body": "Kijiwe ni mahali mada moja inapojadiliwa. Mtu yeyote kwenye baraza hili anaweza kuwemo, isipokuwa ukikifanya cha binafsi."
+      "body": "Kijiwe ni mahali mada moja inapojadiliwa. Mtu yeyote kwenye baraza hili anaweza kuwemo, isipokuwa ukikifanya cha faragha."
     },
     "missed": {
       "title": "Uliyoyakosa",
-      "body": "Ujumbe ambao haujasomwa hukusanyika hapa. Wewe huamua kwa kila kijiwe ni kiasi gani unataka kusikia, katika mipangilio yake."
+      "body": "Ujumbe uliotumiwa wewe, unapotajwa na majibu kwako hukusanyika hapa. Unachagua ni arifa zipi upate kutoka kila kijiwe, kwenye menyu yake."
+    },
+    "files": {
+      "body": "Fungua hapa kupata picha, video na mafaili yaliyotumwa kwenye mazungumzo haya."
+    },
+    "downloads": {
+      "title": "Kupakua picha, video na sauti",
+      "body": "Fungua menyu hii kuchagua kama picha, video na sauti za mazungumzo haya zipakuliwe kiotomatiki."
+    },
+    "yours": {
+      "body": "Mafaili, kwenye Mipangilio, inaonyesha ulichotuma na nafasi kinachochukua."
     }
   },
   "error": {

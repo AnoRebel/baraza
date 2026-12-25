@@ -17,6 +17,8 @@ import {
   placeIn,
 } from "./directory.helpers";
 
+import { pastIntroductions } from "./introductions";
+
 /*
  * The whole directory, as the user guide describes it, by two people on two
  * phones at once and through nothing but the interface: each joins the server,
@@ -46,9 +48,7 @@ async function join(page: Page, request: APIRequestContext, username: string) {
   await page.getByLabel(/^password/i).fill(password);
   await page.getByRole("button", { name: "Create account" }).click();
   await page.waitForURL((url) => !url.pathname.startsWith("/register"));
-  const tour = page.locator(".driver-popover");
-  await tour.waitFor({ state: "visible", timeout: 4000 }).catch(() => {});
-  if (await tour.count()) await page.keyboard.press("Escape");
+  await pastIntroductions(page);
 }
 
 test("two people go from a profile to finished, tracked work through the interface", async ({

@@ -1,5 +1,7 @@
 import { expect, type Browser, type Page } from "@playwright/test";
 
+import { pastIntroductions } from "./introductions";
+
 /*
  * Fixtures for the projects checks, made without spending sign-ins.
  *
@@ -72,12 +74,7 @@ export async function secondPerson(browser: Browser, baseURL: string, username: 
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL((url) => !url.pathname.startsWith("/signin"));
-  const tour = page.locator(".driver-popover");
-  await tour.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
-  if (await tour.count()) {
-    await page.keyboard.press("Escape");
-    await expect(tour).toHaveCount(0);
-  }
+  await pastIntroductions(page);
   return { context, page };
 }
 

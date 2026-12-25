@@ -8,6 +8,8 @@ import {
 
 import { SESSION } from "../playwright.config";
 
+import { pastIntroductions } from "./introductions";
+
 /*
  * A two-person call, in a real browser with fake camera and microphone.
  *
@@ -82,12 +84,7 @@ async function calleePage(browser: Browser, baseURL: string) {
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL((url) => !url.pathname.startsWith("/signin"));
-  const tour = page.locator(".driver-popover");
-  await tour.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
-  if (await tour.count()) {
-    await page.keyboard.press("Escape");
-    await expect(tour).toHaveCount(0);
-  }
+  await pastIntroductions(page);
   return page;
 }
 

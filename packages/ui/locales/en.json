@@ -700,7 +700,7 @@
     "language": "Language",
     "languageHint": "What this application speaks to you in.",
     "gettingAround": "Getting around",
-    "gettingAroundHint": "The short introduction to the application, if you would like it again.",
+    "gettingAroundHint": "Short introductions to your conversations and to files, if you would like them again. The one to files comes when you open a conversation.",
     "showMeAround": "Show me around",
     "privacy": "Privacy",
     "privacyHint": "Who may start a conversation with you. Existing conversations are unaffected by narrowing this.",
@@ -780,7 +780,7 @@
   "tour": {
     "conversations": {
       "title": "Your conversations",
-      "body": "Channels you have joined, and the people you are talking to. Whatever you were last reading is where you come back to."
+      "body": "Channels you have joined, and the people you are talking to. Choose a name to open the conversation."
     },
     "finding": {
       "title": "Finding something",
@@ -792,7 +792,17 @@
     },
     "missed": {
       "title": "What you have missed",
-      "body": "Unread messages gather here. You decide per channel how much you want to hear, in its settings."
+      "body": "Messages sent to you, mentions of you and replies gather here. You choose how much each channel tells you, in its menu."
+    },
+    "files": {
+      "body": "Open this to find the photos, videos and files shared in this conversation."
+    },
+    "downloads": {
+      "title": "Downloading photos and media",
+      "body": "Open this menu to choose whether photos and media in this conversation download automatically."
+    },
+    "yours": {
+      "body": "Files, in Settings, shows what you have shared and how much space it takes up."
     }
   },
   "error": {
