@@ -118,6 +118,81 @@ Where the server issues time-limited direct-download links, those links MUST exp
 - **WHEN** a time-limited download link is used after expiry
 - **THEN** the request is denied
 
+### Requirement: A file is its uploader's until it is sent
+
+A file that has been uploaded and not sent, or that waits on a scheduled message, SHALL be its uploader's alone. To anybody else, administrators included, a request to open it, preview it, delete it, mark it sensitive or make it an event's cover MUST be answered as a request about a file that does not exist.
+
+The administrators' storage list is the one exception: it counts such a file without naming it, and one that waits on no scheduled message can be removed there, as `platform/operations` says.
+
+A file set as an event's cover SHALL be readable by whoever may see the event, whether or not it was also sent in a message.
+
+#### Scenario: Somebody else asks for a file not sent yet
+
+- **WHEN** a member of the conversation or an administrator requests a file its uploader has not sent
+- **THEN** the answer is the one given for a file that does not exist
+- **AND** the uploader can still open it
+
+#### Scenario: Sending a scheduled message shares its file
+
+- **WHEN** a scheduled message with a file is sent
+- **THEN** the members of the conversation can open the file
+
+### Requirement: Finding the files of a conversation
+
+A member of a conversation SHALL be able to list the files shared in it and in its threads, newest first, a page at a time, and to narrow the list to photos, videos, audio, documents or other files. A page MUST neither repeat nor pass over a file, including among files shared at the same instant.
+
+Somebody who is not a member MUST be refused the list as they are refused the files. The list MUST leave out whatever the conversation does not show that reader:
+
+- files not sent yet, and files on messages that were deleted or have expired;
+- files on messages whose expiry depends on being read, whether or not they have been read, since listing them would show the file without the message;
+- files from people the reader has blocked, and those in threads such people started, except for somebody who moderates the channel.
+
+Each file SHALL name its message and, for a file sent in a reply, its thread. Listing files, and asking whether one is still there, MUST NOT count as having seen any message.
+
+#### Scenario: Files shared at the same instant
+
+- **WHEN** a member reads the list in pages and several files were shared at the same instant
+- **THEN** each file appears once
+
+#### Scenario: What the conversation hides, the list hides
+
+- **WHEN** a conversation holds files on deleted, expired and disappearing messages, and from somebody the reader has blocked
+- **THEN** none of them is listed for that reader
+- **AND** a file on a message that goes a set time after sending is listed until that time
+
+#### Scenario: Somebody outside the conversation
+
+- **WHEN** somebody who is not a member of a public channel asks for its files
+- **THEN** they are refused, as they are when they request one of the files
+
+#### Scenario: A file from another server is listed before it is copied
+
+- **WHEN** a file came from another server and nobody here has opened it
+- **THEN** the list gives its name and size
+- **AND** listing it does not fetch it
+
+### Requirement: A person's own files
+
+A person SHALL be able to list every file of theirs that counts towards their space, wherever they shared it, largest or newest first, together with the space they use and their limit. The files, counting identical ones once, and the uploads in progress MUST add up to the space used.
+
+The list SHALL say where each file stands: sent, not sent yet, on a scheduled message, on a message that disappears once read, or the cover of an event. A file on a message that disappears once read MUST be given by size and type only, without its name, caption, preview, link or message. A conversation the person can no longer see MUST NOT be named, and the file in it SHALL still be theirs to delete.
+
+#### Scenario: The list adds up
+
+- **WHEN** a person has files that are sent, unsent, scheduled, disappearing, used as a cover and sent twice, and an upload in progress
+- **THEN** their sizes, counting the file sent twice once, and the upload's declared size equal the space the server says they use
+
+#### Scenario: A disappearing file does not say what it is
+
+- **WHEN** a person lists their files and one is on a message that disappears once read
+- **THEN** the answer holds its size and type, and not its name, caption or preview
+
+#### Scenario: A file in a channel somebody has left
+
+- **WHEN** a person who has left a private channel lists their files
+- **THEN** the file they shared there is listed without the channel's name
+- **AND** they can delete it
+
 ### Requirement: Content type verification
 
 The server SHALL determine an uploaded file's type from its content rather than trusting a client-supplied name or declared type, and MUST serve attachments with headers that prevent the browser from interpreting them as active content.
@@ -163,6 +238,11 @@ Preview generation MUST be resource-bounded and MUST NOT allow a malformed file 
 
 - **WHEN** a client indicates a constrained connection
 - **THEN** previews are requested at reduced size or deferred until requested by the user
+
+#### Scenario: Nothing is fetched before it is asked for
+
+- **WHEN** a reader's choice does not let media download by itself
+- **THEN** no file, reduced-size preview or link preview is requested until the reader asks for that one
 
 ### Requirement: Link unfurling
 
@@ -266,6 +346,36 @@ Deleting a message SHALL make its attachments unretrievable, and storage occupie
 - **WHEN** a file was uploaded but never sent in a message, or an upload was begun and abandoned, for longer than the operator's chosen period
 - **THEN** its storage is released without anybody having to run anything
 - **AND** attachments still referenced are untouched
+
+### Requirement: Deleting one file
+
+A single file SHALL be deletable from a message without deleting the message. Its uploader may delete it, whether or not they are still in the conversation, and so may a member who may delete anybody's messages there. The message, its text and its other files MUST stay, and the message MUST say what type of file was removed. The deleted file MUST no longer be retrievable.
+
+The answer SHALL say how much space was freed. Bytes that another file still uses MUST be kept, and free no space until the last of those files goes. A file on a scheduled message, or in use as an event's cover, MUST be refused with the reason until that message or event is changed.
+
+Deleting somebody else's file MUST be recorded in the audit log with its uploader, size and conversation, and never its name. A file is deleted on this server only: other servers may keep their copies, and the client MUST say so where a conversation is shared with them.
+
+#### Scenario: One of two files is deleted
+
+- **WHEN** a person deletes the photo from a message that also carries a recording
+- **THEN** the message keeps its text and the recording, and says that a photo was removed
+- **AND** requests for the photo are answered as for a file that does not exist
+
+#### Scenario: The same file sent twice
+
+- **WHEN** a person deletes one of two copies of a file and then the other
+- **THEN** the first deletion frees nothing and the second frees the file's size
+
+#### Scenario: Who may delete a file
+
+- **WHEN** somebody other than its uploader asks to delete a file
+- **THEN** a member who may delete anybody's messages there succeeds, and the audit log records it without the file's name
+- **AND** any other member is refused, and somebody outside the conversation is told there is no such file
+
+#### Scenario: A file something else is using
+
+- **WHEN** a person deletes a file that is on a scheduled message, or is an event's cover
+- **THEN** it is refused, saying which of the two holds it
 
 ### Requirement: Malware scanning hook
 

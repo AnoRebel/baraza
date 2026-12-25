@@ -271,6 +271,13 @@ not under the channel.
 A search result, a pinned reply or a notification about a reply opens its
 thread, with the reply brought into view.
 
+**When the first message is deleted, its replies stay.** You can still open the
+thread and add to it. Baraza says so before you delete: _Its 3 replies will
+stay._ Somebody who may delete other people's messages in the channel also sees
+**Delete the replies too**. It is off until they tick it, and then the message
+and every reply go together. A reply that was deleted leaves its placeholder in
+the thread, and is no longer counted.
+
 ![A thread open in a panel beside the golang channel, showing the original question and four replies](images/using-baraza/thread.webp)
 
 ### Disposable chats
@@ -291,7 +298,21 @@ the message is not what was originally sent.
 **A deleted message leaves a placeholder.** The content goes; evidence that
 something was there and was removed stays. A conversation where messages can
 silently cease to have existed is one nobody can trust, and quoting somebody who
-can then make the original disappear is the specific problem this avoids.
+can then make the original disappear is the specific problem this avoids. If the
+message was edited, its earlier and later wording goes too. If it has replies,
+[they stay](#threads). To remove only a photo or a document, see
+[Deleting one file](#deleting-one-file).
+
+### Reading older messages
+
+Scroll up and older messages load by themselves, back to the first one, where
+you see _This is the beginning of the conversation_. What you are reading stays
+where it is while they load.
+
+Opening an old message from search, a pin or the list of files takes you to the
+place it was said. **Back to latest** brings you back to the newest message. If
+somebody writes while you are reading, that button says how many new messages
+there are, such as _1 new_, and your place does not move.
 
 ### What you can do to a message
 
@@ -347,21 +368,30 @@ channel, and everybody in it sees it.
 
 ### Messages that expire
 
-You can put a lifetime on a single message, in a conversation that otherwise
-keeps everything. Three ways to reckon it:
+You can make a single message go by itself, in a conversation that otherwise
+keeps everything. Open the message's menu, choose **Expire this message**, and
+pick when:
 
-- **A fixed time from sending** — it goes after that period whether or not
+- **A set time after sending.** It goes when the time is up, whether or not
   anybody read it.
-- **Once everybody has seen it** — it goes as soon as every other participant
-  has read it.
-- **A period after each person first sees it** — everybody gets the same window
-  from their own first reading, and it goes when the last of those runs out.
+- **Once everyone has read it.** It goes as soon as everybody else has read the
+  conversation as far as that message.
+- **A set time after each person reads it.** Everybody gets the same time from
+  when they first see it. The message goes when the last person's time is up.
 
-Only the person who sent a message may set this, or a moderator. And a lifetime
-can be **shortened but never extended**. Somebody who sent something meaning it
-to disappear in an hour should not find that it now lasts a week.
+With the last choice, the message waits until it has been shown to everybody in
+the conversation, and only then does the time run out. Somebody who comes back to
+hundreds of new messages has not seen the oldest of them until they scroll up far
+enough. If everybody had already seen the message when you chose this, the time
+starts when you choose.
 
-When an expiring message goes, its attachments go with it.
+Only the person who sent a message may set this, or a moderator. Everybody in
+the conversation can see that the message will go. You can make the time
+**shorter afterwards, but never longer**. Once Baraza knows when a message will
+go, no change makes it stay past that. Somebody who sent something meaning it to
+disappear in an hour should not find that it now lasts a week.
+
+When the message goes, its photos and other files go with it.
 
 ### Messages that ask you something
 
@@ -574,7 +604,7 @@ conversation stays usable throughout.
 
 **A message can be just its files.** Pick a photo and press send without
 writing anything; it goes as a message on its own, in a channel, a thread, a
-direct conversation, a message scheduled for later, or a room on another baraza.
+direct conversation, a message scheduled for later, or a channel on another baraza.
 Notifications for it name the files.
 
 **Large files survive a bad connection.** Every file is sent in pieces (4 MB
@@ -588,8 +618,9 @@ removed by the server after a day.
 **How large?** The server's limits — by default 100 MB a file and 250 MB a
 message, at most ten files — apply however you send. Your operator may also set
 a **quota** on what your files take up altogether; where there is one, the
-attach menu shows how much you have used, and a file that would go over it is
-refused before any of it is sent. Sending the same file twice costs your quota
+attach menu shows how much you have used, and pressing that line opens
+[your files](#your-files-and-the-space-they-take). A file that would go over it
+is refused before any of it is sent. Sending the same file twice costs your quota
 once.
 
 On the desktop application, saving a file asks where to put it and writes it
@@ -624,9 +655,74 @@ conversation, with the keyboard to dismiss it and to move between the files on
 one message. A type that cannot be displayed still shows its name, size and type
 with a download.
 
+A file you have picked and not sent yet is yours alone. Nobody else can open it,
+not even an administrator, and the same goes for a file in a message you have
+scheduled for later.
+
+### Finding a file again
+
+Every conversation you are in keeps a list of what was shared in it. Open the
+list with the folder button at the top of the conversation, called **Media and
+files**. On a phone it is in the **⋯** menu.
+
+The newest files come first, under the month they were shared in. To see only
+some of them, choose **Photos**, **Videos**, **Audio**, **Documents** or
+**Other**. Scroll down for older ones.
+
+Press a file to open it. The **⋮** button on it has more:
+
+- **Go to message** shows the message the file was sent with, however old it is.
+- **Reply** opens the thread of that message, ready to write in.
+- **Download** saves the file.
+- **Delete photo**, or whatever the file is, if you may delete it.
+
+Two kinds of file are not in the list. One is files on
+[messages that go once they are read](#messages-that-expire). The other is files
+from people you have blocked, unless you moderate the channel.
+
+### Deleting one file
+
+You can remove a file and keep the message it came with. Open the file, or the
+message's menu, and choose **Delete photo**, **Delete video**, **Delete audio**,
+**Delete document** or **Delete file**. When a message has several files, its
+menu lists each of them by name.
+
+Baraza asks first, and says how much space it frees where it can tell. The words
+and the other files of the message stay. Where the file was, the message says
+_Photo removed_, or whatever it was. A deleted file cannot be brought back.
+
+You may delete your own files. Whoever may delete anybody's messages in a
+channel may delete anybody's files there too. In a channel shared with other
+barazas the file goes from yours only: _Other barazas may keep their copy._
+
+### Your files and the space they take
+
+**Settings → Files** lists everything you have shared, in every conversation,
+and how much space it takes. If you are running out of space, start here: the
+largest files come first. You can also choose **Newest first**, or only one type
+of file.
+
+To free space, tick the files you no longer need and press **Delete**. Baraza
+says how much space comes back before anything goes. The messages stay.
+
+Some files in the list need a word:
+
+- **Not sent yet** is a file you picked and did not send. You can delete it.
+- **In a scheduled message** is a file waiting to be sent. Press **View** to
+  change or cancel that message.
+- **Event cover** is the picture of an event. Press **Open event** to change it
+  there.
+- **On a message that disappears once read** shows only its type and size. You
+  can delete it, but not open it from here.
+- **In a conversation you have left** is a file in a private conversation you
+  are no longer in. It is still yours to delete.
+
+If you sent the same file twice, it takes space once. That space comes back when
+you have deleted every copy.
+
 ### Files from other barazas
 
-In a room shared with another baraza, files work as they do anywhere else: what
+In a channel shared with another baraza, files work as they do anywhere else: what
 you send reaches the people there, and what they send reaches you. A file from
 elsewhere is copied to your server the first time anybody here opens it, so the
 **first view may take a moment** — as long as copying it takes — and every view
@@ -1110,9 +1206,13 @@ between the two of you.
 ### Blocking
 
 Blocking somebody is a personal boundary rather than an exercise of authority,
-so it needs no permission and **the person blocked is never told**. Moderators
-keep their full view, because a moderation problem that can be hidden from
-moderators is not one anybody can deal with.
+so it needs no permission and **the person blocked is never told**. They cannot
+start a conversation with you, and in channels you no longer see their messages,
+their files or the threads they started. What you already said to each other in
+a direct conversation stays there.
+
+Moderators keep their full view, because a moderation problem that can be hidden
+from moderators is not one anybody can deal with.
 
 ### Reporting
 
@@ -1674,8 +1774,9 @@ may do what.
 
 **Settings** is in tabs, one subject each: **Profile** (your picture, names,
 location, status and automatic replies), **Account and security** (email, two-step
-sign-in, passkeys, API tokens and signed-in devices), **Appearance**,
-**Notifications**, **Privacy** (who may reach you and who you have blocked) and
+sign-in, passkeys, API tokens and signed-in devices), **Appearance** (also when
+photos download), **Notifications**, **Privacy** (who may reach you and who you
+have blocked), **Files** (what you have shared and the space it takes) and
 **More** (translation, your calendar, the tour, integrations and
 administration). The tab you are on is in the address, so a link can open one.
 

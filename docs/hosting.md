@@ -719,9 +719,48 @@ server's on the settings page.
 
 **Cleanup.** Every ten minutes each node removes uploads nobody has added to for
 `files.abandoned_after_hours`, with their pieces, and files that were uploaded
-but never sent in a message for as long. Deleting a message deletes its files;
-a stored file is removed once no message refers to it. Nothing needs running by
-hand.
+but never sent in a message for as long. Deleting a message deletes its files,
+and one file can be deleted without its message; stored bytes are removed once
+no file refers to them. Nothing needs running by hand.
+
+#### What is filling the disk, and removing files
+
+**Settings → More → Storage** shows what the files take up, against
+`limits.max_storage_bytes` where you set one, and then what each conversation
+and each person takes, largest first. Choose one to list its files, largest or
+newest first, or one type at a time. The page needs `server.configure`.
+
+The rows can add up to more than the total: a file sent twice is stored once,
+and counted in each conversation it is in and for each person who sent it. Previews,
+profile pictures and backups are not counted, nor is a file from another server
+that nobody here has opened. Backups have a page of their own; see
+[Backup](#backup).
+
+**You see what a file is called only where you could open it.** Everybody's
+files are listed with their size, type, date, uploader and conversation. The
+name reads _Name hidden_ for a file
+
+- in a conversation you are not in, whatever permissions you hold — a direct
+  conversation is shown by the names of the people in it;
+- that somebody else has uploaded and not sent yet;
+- on a message that disappears once it is read.
+
+The server leaves the name, caption and preview out of its answer, so they are
+not in the page to be found.
+
+**Removing files** also needs `message.delete.any` for the whole server. Tick
+the files, press **Delete**, and give a reason. The messages stay, and say that a
+file was removed. Each removal is in the audit log with who did it, whose file it
+was, its size, its conversation and your reason, and never the file's name.
+
+Some files cannot be removed there: one on a message that is waiting to be sent,
+one that is the cover of an event, and one on a disappearing message in a
+conversation you are in, until you have seen that message. The page says _Cannot
+be removed here_ beside those. Removing a file frees no space while the same file
+is still kept somewhere else, and other servers may keep their copies.
+
+People can free space themselves under **Settings → Files**, which lists what
+each of them has shared and the space it takes.
 
 #### What files cost: a guide with numbers
 
@@ -750,8 +789,10 @@ through this server, which moves the outbound cost to the bucket.
 Ways to keep the numbers down: lower `files.max_file_bytes` (most of the disk
 is in the few largest files), set `files.quota_per_person_bytes` (5 GB a person
 caps 500 members at 2.5 TB in the worst case), set message retention
-(`moderation.retention_seconds`, whose expiry takes the files too), and point
-people at direct transfers for the very large ones.
+(`moderation.retention_seconds`, whose expiry takes the files too), point people
+at direct transfers for the very large ones, and look at
+[what is filling the disk](#what-is-filling-the-disk-and-removing-files) now and
+then.
 
 #### Files across servers
 
@@ -2193,9 +2234,9 @@ because a server enforcing a number nobody chose stops working for reasons its
 operator cannot see. If you do set them, watch this, so that a limit is visible
 before it starts refusing.
 
-Settings, Storage shows which conversations and which people the storage is used
-by, and lets you remove files from there with a reason. Files in conversations
-you are not in are listed without their names. Each removal is in the audit log.
+Which conversations and which people the storage is used by is under **Settings →
+More → Storage**; see
+[What is filling the disk](#what-is-filling-the-disk-and-removing-files).
 
 The audit log records authentication, authorisation changes, moderation and
 every change to runtime policy. Reading it takes its own permission, separate
