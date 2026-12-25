@@ -392,21 +392,24 @@ Kept in `localStorage` as `baraza.media.loading` and `baraza.media.loading.rooms
 2. Marking a file sensitive answers for somebody else's unsent file exactly as for an unknown id.
 
 **Then, behaviour:**
-1. When a member's read mark moves past a message that has an "after seeing" lifetime, their view of it is recorded, in the channel by the channel's mark and in a thread by the thread's mark. One statement, only for messages with that lifetime, never for one's own. A mark that does not move writes nothing.
-2. When a message is given an "after seeing" lifetime, whoever's mark is already past it is recorded as having seen it at that moment, so the time they get starts then and never earlier.
-3. The first view stays, as today: neither of these moves an existing `seen_at`.
-4. A page of messages records its views before it is answered, in one statement rather than one for each message. If that fails, the page is still answered and the failure logged.
-5. In the storage list, a hidden file on a message that disappears, in a conversation the admin is in, comes without its `id` and with no checkbox until that admin's view of the message is recorded; the page says "Cannot be removed here" with the explanation it has. For conversations the admin is not in nothing changes, as downloading is refused there. `POST /api/admin/storage/remove` needs no change.
-6. The download rule does not change.
+1. A message counts as seen by a member when it was shown to them: on a page of messages, as today, or when it arrived live and the reader got to it. A read mark by itself proves nothing, because opening a conversation moves the mark past older unread messages that were never sent to that reader.
+2. When the page moves a read mark, in the channel or in a thread, it sends with it the ids of the messages it is showing that arrived live and have not been reported yet. The server records a view of each for that member, whatever the message's lifetime, as a page does. Ids outside that conversation, or that thread for a thread's mark, are passed over. At most 500 in one request. A mark without ids, as older apps send, records no views.
+3. The first view stays: nothing moves an existing `seen_at`.
+4. The time after seeing starts at the later of the last member's first view and the moment the message was first given a lifetime, so a lifetime set after everybody has read the message gives them the whole time. Replacing a lifetime never starts it again.
+5. A thread's mark moves only when the reader is at the end of the thread, as the channel's does.
+6. A page of messages records its views before it is answered, in one statement and with a short time limit of its own. If that fails, the page is still answered and the failure logged.
+7. In the storage list, a hidden file on a message that disappears, in a conversation the admin is in, comes with an empty `id` and no checkbox until that admin's view of the message is recorded; the page says "Cannot be removed here" with the explanation it has. For conversations the admin is not in nothing changes. `POST /api/admin/storage/remove` needs no change.
+8. The download rule does not change.
 
 **Tests, first and seen to fail:**
-- With two members connected live, a message that is given the lifetime and read by moving the mark expires the chosen time after, with nobody loading the conversation again; the same in a thread, where the channel's mark does not count.
-- A lifetime set after everybody has read the message starts its time then.
-- A member who has not read it holds it, as today; a member who blocked the sender does not, as today.
-- An existing view keeps its time.
-- A page's views are stored when its answer arrives (make the check meaningful: the harness waits for background work after each request, so look at where the write happens, for example with a write that is made slow or to fail).
-- The storage list: no `id` before the admin has seen the message, an `id` after.
-- `EXPLAIN` for moving the mark in a conversation of 100,000 messages with few lifetimes: no scan of the messages. Moving the mark is one of the commonest requests there is.
+- Somebody with more than 100 unread messages opens the conversation: an older one with an "after seeing" lifetime, not on the page they were given, does not count as seen and does not go, until they scroll up to it.
+- With two members connected live, a message read as it arrives and then given the lifetime goes the chosen time after it was set, with nobody loading the conversation again; the same in a thread.
+- A live message held below what the reader is looking at is not seen until they reach it, in the channel and in a thread.
+- A lifetime set long after everybody read the message does not remove it at once; replacing a lifetime does not lengthen the time.
+- A member who has not seen it holds it, as today; a member who blocked the sender does not, as today.
+- An existing view keeps its time; ids from another conversation or thread record nothing; a mark without ids records nothing.
+- A page's views are stored when its answer arrives, and a page whose views cannot be stored is still answered.
+- The storage list: no id before the admin has seen the message, an id after, for both kinds that go by reading.
 
 **Commit:** plain sentences, for example "Count a message read as it arrives as seen, so it goes on time".
 
