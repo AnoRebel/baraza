@@ -978,7 +978,12 @@ export const shots: Shot[] = [
     guide: "hosting",
     name: "server-settings",
     async take(studio) {
-      return window(await open(studio, "neema", "/admin"));
+      const page = await open(studio, "neema", "/admin");
+      // The server notes how many are connected every fifteen seconds.
+      await page.waitForTimeout(16_000);
+      await page.reload();
+      await settle(page);
+      return window(page);
     },
   },
   {

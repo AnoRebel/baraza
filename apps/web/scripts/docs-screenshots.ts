@@ -38,7 +38,7 @@
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { SQL } from "bun";
@@ -71,6 +71,8 @@ const DISGUISES: [string, string][] = [
   [`arusha.localhost:${ELSEWHERE_PORT}`, "arusha.example"],
   ["community.localhost", "community.example"],
   ["arusha.localhost", "arusha.example"],
+  // How the server settings name the machine a server runs on.
+  [`${hostname()} 127.0.0.1:${PORT}`, "community-1 0.0.0.0:8080"],
 ];
 
 /*
