@@ -423,3 +423,55 @@ Kept in `localStorage` as `baraza.media.loading` and `baraza.media.loading.rooms
 - [ ] **Step 3: Check the desktop app** by hand: photos, download, delete and the panel in a built app against a local server, including "This device can't tell when it is on mobile data." on Linux.
 - [ ] **Step 4: Run everything:** `openspec validate --specs`, both sets of checks, `bun run build`, and the whole Playwright suite. Expected: PASS.
 - [ ] **Step 5: Commit** "Describe media and files in the guides and specifications".
+
+### Task 11b: Pictures in the desktop app, the first load, and red text in dark Warm
+
+Found by Task 11's check of the real app and its browser runs.
+
+**Part A. Photos, video, sound and event covers show in the desktop app.**
+
+Today `useMediaUrl` gives `<img>`, `<video>` and `<audio>` the server's own address. The session is in the Go client's cookie jar, not in the webview, so the server answers 401 and every picture is broken. The same code is on `main`.
+
+Requirements:
+- The app's own asset handler (`Assets` in `apps/desktop/main.go`, today `AssetFileServerFS`) passes requests for attachments on to the chosen server with the session, and streams the answer. The media base (`mediaBaseKey` in `media.client.ts`) then points at the app itself. No change to the components in `packages/ui`.
+- Only GET and HEAD, and only the attachment addresses the interface uses (`/api/attachments/...`; check whether any other media path goes through `mediaUrl`). Everything else keeps going where it goes today: this must not become a way to call the rest of the API with the session.
+- The path is cleaned before it is checked; the server is always the chosen one, never taken from the request. A redirect to another host is not followed with the session. Session and Set-Cookie headers from the server do not reach the webview.
+- Range requests and their answers (206, Content-Range, Accept-Ranges, Content-Length) pass through, so video can be moved about in. The body is streamed, never held whole. The client's two-minute limit must not cut off a long video; closing the viewer stops the request to the server.
+- Keep the server's Content-Type, Content-Disposition, X-Content-Type-Options, Content-Security-Policy and Cache-Control on the answer. An uploaded HTML or SVG file must not run as part of the app: it now shares the app's own origin, which it did not before. This is the most important thing to get right; write a test for it.
+- Signed out, or no server chosen: a plain 401 or 404, not the app's index page.
+- "Download" keeps going through Go's save dialog. Where a link opens a file by its address, make sure it still does what it did.
+- Changing server or person does not show the previous one's pictures from the webview's store.
+
+Check first how Wails 3.2.0 serves `Assets.Handler` on WebKitGTK (does it stream, does it pass Range on, can `<video>` play from the app's scheme at all) in the module's source and by trying it. If video or sound cannot play from the app's scheme on Linux, report DONE_WITH_CONCERNS with what you saw rather than building a local web server.
+
+Tests: Go tests of the handler (allowed and refused paths, methods, path tricks, Range, headers kept and dropped, cancelled request, no server). Then the real app off-screen, set up as Task 11 did (its report says how): photos in a conversation, the files panel, the viewer, the Files tab, an event cover, a video moved about in, a sound. Screenshots in the scratch folder. Nothing on the real screen; no real camera, notifications, tray or keychain.
+
+**Part B. The first load is over its limit.**
+
+`bun run --cwd apps/web budget` fails: 223.6 KB of 223 KB (`main` is 219.9 KB). Find what this branch made load first that need not, and load it when it is needed. If nothing reasonable can move, raise the limit by the smallest round amount, with the reason beside it as earlier commits did. Do not remove a feature for it. Say which you did and the numbers before and after.
+
+One commit for each part.
+
+**Part C. Red text in the dark Warm colours is too weak.**
+
+Found when the browser checks ran twice on one server: 3.42:1 on "Delete" buttons and 4.32:1 on red text, where 4.5:1 is needed. The colours are the same on `main`. Correct the red in the dark Warm palette (`packages/ui/app/assets/css/main.css`), keeping it recognisably the same red, and check the text on it and the text in it, on every surface it is used on. Look at the other palettes, light and dark, the same way, and correct only what fails. Do not make the tests avoid it: `theme.spec.ts` leaves the founder on Warm, and that is how it was found. Add a check that measures it directly, beside the existing colour tests if there are any.
+
+Run the accessibility checks once with the founder on dark Warm.
+
+### Task 11c: The in-app introduction, and the guides' screenshots
+
+After Task 11b, so that the pictures show the corrected colours.
+
+**The introduction** (`packages/ui/app/lib/chattour.ts`, `tours.ts`, `useTour.ts`, `layouts/app.vue`, `settings.vue`, `tour.*` in both language files):
+1. The four steps there are kept, and each is checked against the interface as it now is; words that are no longer true are corrected in English and Swahili.
+2. A second, short introduction to files, offered once per account, the first time somebody is in a conversation with the first introduction finished or skipped. So people who had the first one before this release get it too, and nobody gets two at once. At most three steps, each pointing at something on the screen: where the photos and files shared here are found; where to choose whether this conversation downloads by itself; and, only if it can be pointed at from there, where one's own files and the space they take are.
+3. It is skipped, finished, resumed and shown again from Settings exactly as the first is, and is recorded the same way. Progress saved by older versions still reads.
+4. A step whose target is not on the screen (a phone, a narrow window) is passed over rather than pointing at nothing. Works with the keyboard and a screen reader as the first does.
+5. Nothing is offered while a message is being written, a call is on, or a dialog or panel is open.
+
+**The screenshots** (`apps/web/scripts/docs-screenshots.ts`, `docs-shots.ts`, `docs/images`):
+6. Take them all with the script into a scratch folder first, compare each with the one in `docs/images`, and replace only those whose interface has changed. List which and why.
+7. Add pictures where the new text of the guides is easier to follow with one: the files panel, the Files tab in Settings, storage for admins. Invented people and files only, as the others have. Each with a text description that says what it shows.
+8. The README's animated picture stays unless something in it is now wrong.
+
+**Tests:** `tours.test.ts`, `tour.test.ts`, `tour.spec.ts`, the documentation site's tests, both language files in step.
