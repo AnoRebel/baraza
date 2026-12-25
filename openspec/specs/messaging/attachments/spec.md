@@ -101,6 +101,8 @@ The default configuration MUST work with no additional service beyond the server
 
 Retrieving an attachment or its preview SHALL require being a member of the conversation it is in. Being able to read a public channel without joining it MUST NOT be enough. There is one exception: the cover of an event SHALL be retrievable by whoever may see the event. A file not sent yet MUST be retrievable by its uploader alone, who must also still be a member, unless it is such a cover. Knowledge of an attachment's location MUST NOT by itself grant access.
 
+A file on a message that was deleted, or whose time has run out, MUST be refused to everybody from that moment, other servers sharing the conversation included, as a file that does not exist. This MUST NOT wait for its bytes to be removed.
+
 Where the server issues time-limited direct-download links, those links MUST expire and MUST be bound to the authorized user.
 
 #### Scenario: Non-member cannot retrieve
@@ -117,6 +119,11 @@ Where the server issues time-limited direct-download links, those links MUST exp
 
 - **WHEN** an unauthorized party requests an attachment by its storage location
 - **THEN** the request is denied
+
+#### Scenario: The file of a deleted message
+
+- **WHEN** a member, a moderator or another server requests a file whose message was deleted a moment ago
+- **THEN** it is answered as a file that does not exist, whether or not its bytes are still stored
 
 #### Scenario: Download link expires
 
@@ -141,6 +148,23 @@ A file set as an event's cover SHALL be readable by whoever may see the event, w
 
 - **WHEN** a scheduled message with a file is sent
 - **THEN** the members of the conversation can open the file
+
+### Requirement: Removed files give back their space
+
+The bytes of a file and of its preview SHALL be removed from storage once nothing refers to them, however the file went: on its own, with its message, with an application's messages, or with a whole conversation. A removal that fails MUST be remembered and tried again, and MUST NOT keep other files from being removed. Bytes that anything else still refers to MUST be kept.
+
+Files whose message is gone, and files nobody sent, SHALL be cleaned up in batches of limited size. A file that is sent, scheduled or made an event's cover while a clean-up or a deletion is under way MUST NOT be lost. No clean-up may run while the server is in maintenance.
+
+#### Scenario: Storage fails while a message is deleted
+
+- **WHEN** a message with several files is deleted and storage refuses to remove one of them
+- **THEN** the other files are removed
+- **AND** the one that failed is removed once storage works again, without anybody asking
+
+#### Scenario: A file is sent as it is cleaned up
+
+- **WHEN** somebody sends an upload at the moment it is old enough to be cleaned up
+- **THEN** either the file is sent and stays, or sending it is refused
 
 ### Requirement: Finding the files of a conversation
 

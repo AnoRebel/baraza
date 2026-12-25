@@ -97,10 +97,18 @@ An administrator holding `server.restore` SHALL be able to restore settings, or 
 
 A selective restore MUST only add what is missing and MUST NOT overwrite existing rows, except settings, where the archive's value replaces the current one and the server's signing key is never changed. Rows whose required references are missing MUST be skipped, and the number skipped reported. Accounts, projects, the directory, integrations and the audit log MUST NOT be restorable partially into a server that already holds any of that part, and the interface MUST say so and why.
 
-#### Scenario: A deleted message comes back
+What was deleted on the server MUST stay deleted. For a message that is deleted here, a restore MUST NOT bring back its words, its files or their bytes, its place in search, or the presses of its buttons, nor may it bring back a file that was deleted from a message that stays.
 
-- **WHEN** a channel's messages are restored from an archive taken before one was deleted
-- **THEN** the deleted message is present again and no existing message has changed
+#### Scenario: A message that is missing comes back
+
+- **WHEN** a channel's messages are restored from an archive that holds one the server no longer has any trace of
+- **THEN** that message is present again and no existing message has changed
+
+#### Scenario: A deleted message stays deleted
+
+- **WHEN** a channel's messages are restored from an archive taken before one was deleted, and before a file was deleted from another
+- **THEN** the deleted message still says nothing, has no files and is not found by searching
+- **AND** the other message is without that file, and neither file's bytes are written
 
 #### Scenario: Restoring accounts alone is refused
 

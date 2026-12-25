@@ -285,7 +285,8 @@ the thread, and is no longer counted.
 A conversation that deletes its own contents after a period the creator sets.
 The expiry is enforced by the server, so a client that was offline through the
 whole lifetime of a message never receives it — the content is gone, not merely
-hidden by whatever happened to be displaying it.
+hidden by whatever happened to be displaying it. If the chat is shared with
+another baraza, the copies there may stay.
 
 ## Messages
 
@@ -375,7 +376,10 @@ pick when:
 - **A set time after sending.** It goes when the time is up, whether or not
   anybody read it.
 - **Once everyone has read it.** It goes as soon as everybody else has read the
-  conversation as far as that message.
+  conversation as far as that message. Opening the conversation counts as
+  reading all of it, so the message can go before somebody with many new
+  messages has scrolled up to it. If everybody has to see it first, choose the
+  next one.
 - **A set time after each person reads it.** Everybody gets the same time from
   when they first see it. The message goes when the last person's time is up.
 
@@ -391,7 +395,9 @@ the conversation can see that the message will go. You can make the time
 go, no change makes it stay past that. Somebody who sent something meaning it to
 disappear in an hour should not find that it now lasts a week.
 
-When the message goes, its photos and other files go with it.
+When the message goes, its photos and other files go with it. **That is on your
+own baraza.** In a channel shared with another baraza, the copy there is not told
+to go, so people there may still have the message and its files.
 
 ### Messages that ask you something
 
@@ -1214,7 +1220,8 @@ between the two of you.
 Blocking somebody is a personal boundary rather than an exercise of authority,
 so it needs no permission and **the person blocked is never told**. They cannot
 start a conversation with you, and in channels you no longer see their messages,
-their files or the threads they started. What you already said to each other in
+their files or the threads they started. They go from the conversation you have
+open as soon as you block. What you already said to each other in
 a direct conversation stays there, and so do the files.
 
 Moderators keep their full view, because a moderation problem that can be hidden

@@ -280,6 +280,11 @@ Expiry MUST be enforced by the server rather than relying on clients to hide exp
 - **WHEN** a client with cached content reconnects after expiry
 - **THEN** the expired content is no longer served and the client discards it
 
+#### Scenario: What was kept to read offline
+
+- **WHEN** a client with no connection shows a conversation it kept, and a message in it has been deleted while it was watching or has since run out of time
+- **THEN** the message's place is shown without what it said
+
 ### Requirement: Disappearing messages
 
 A participant SHALL be able to give an individual message a lifetime, independently of whether the conversation itself is disposable, and the server MUST remove the message when that lifetime elapses.

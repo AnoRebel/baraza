@@ -40,6 +40,8 @@ The application MUST NOT reload itself and discard the user's work without their
 
 The application SHALL remain usable when connectivity is lost, keeping previously loaded conversations readable and clearly indicating that it is offline.
 
+What is kept to read offline, and messages somebody was writing, belong to that person. They MUST be removed from the device when the person signs out, when the server says that their session has ended, and before somebody else is let in. A server that is busy, failing or out of reach has not said so. Messages waiting to be sent MUST stay until their author can send them, and MUST NOT be sent by or shown to anybody else.
+
 Real-time and interactive paths MUST always reach the network and MUST NOT be served from a cached application shell.
 
 #### Scenario: Previously loaded content remains readable
@@ -52,6 +54,16 @@ Real-time and interactive paths MUST always reach the network and MUST NOT be se
 
 - **WHEN** the application is offline
 - **THEN** requests to interactive and real-time endpoints are not answered from the cached application shell
+
+#### Scenario: A session that ended by itself
+
+- **WHEN** the application is opened and the server says that the session has ended
+- **THEN** the kept conversations and unfinished messages are gone from the device, and messages waiting to be sent are still there for their author
+
+#### Scenario: A server that is busy
+
+- **WHEN** the application is opened and the server asks it to wait, or fails
+- **THEN** the person stays signed in and nothing kept is removed
 
 #### Scenario: Composed messages are not silently lost
 

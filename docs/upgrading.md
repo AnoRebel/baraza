@@ -58,6 +58,13 @@ reversible, and the dump is what makes going back possible at all. It takes
 seconds on a community-sized database, and the one time it is needed it is the
 only thing that helps.
 
+### And a new one afterwards
+
+An archive from the application can be restored only into a server at the schema
+version it was made at. Once an upgrade has changed that version, the ones you
+have are for going back and not for the server you now run. Take a new one from
+Settings → More → Administration → Backups as soon as the upgrade is done.
+
 ## Skipping releases
 
 **Upgrading across several releases at once is supported and needs nothing

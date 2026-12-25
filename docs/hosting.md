@@ -2061,7 +2061,8 @@ with the ones in the archive.
 
 **Add what is missing** puts back settings, or channels (all in the archive, or
 chosen ones) with their files, beside what is there. Nothing existing is
-overwritten: a deleted message comes back, an edited one keeps its edit. A row
+overwritten: a message or a file deleted since stays deleted, and an edited
+message keeps its edit. A row
 that needs something no longer there — a message whose sender's account was
 deleted — is skipped, and the preview counts it. A channel whose name another
 has taken since is skipped with everything in it. Settings are the exception:
@@ -2214,6 +2215,9 @@ docker compose pull && docker compose up -d
 Migrations run at startup, before the server answers anything, so there is no
 separate step. A skipped release is fine — every pending migration is applied in
 order.
+
+Take a backup before, and **a new one from the application afterwards**: an
+archive made before the upgrade cannot be restored into the upgraded server.
 
 [The upgrade guide](upgrading.md) covers what happens when that is not the whole
 story: rolling back, skipped releases, a migration that fails partway, and the
