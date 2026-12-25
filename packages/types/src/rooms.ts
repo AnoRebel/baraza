@@ -19,6 +19,11 @@ export interface Room {
    */
   member: boolean;
   /**
+   * Whether the requester may delete anybody's message here. Absent from a list
+   * of rooms: only the answer about one room says.
+   */
+  mayDeleteAny?: boolean;
+  /**
    * The other person's address, in a direct conversation between two, so
    * their picture can be shown beside it. Absent for anything else.
    */

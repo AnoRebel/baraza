@@ -123,8 +123,18 @@ export function useRooms() {
     return api.patch<Message>(`/api/rooms/${roomId}/messages/${messageId}`, { body });
   }
 
-  function remove(roomId: string, messageId: string): Promise<Message> {
-    return api.delete<Message>(`/api/rooms/${roomId}/messages/${messageId}`);
+  /**
+   * Deletes a message, and its replies too when asked, which only somebody who
+   * may delete anybody's message there can. Answers with the deletion, or
+   * nothing where none was written.
+   */
+  function remove(
+    roomId: string,
+    messageId: string,
+    withReplies = false,
+  ): Promise<Message | undefined> {
+    const path = `/api/rooms/${roomId}/messages/${messageId}`;
+    return api.delete<Message | undefined>(withReplies ? `${path}?replies=true` : path);
   }
 
   /** A thread's root message and its replies. */

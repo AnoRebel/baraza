@@ -386,16 +386,16 @@ func (s *Service) DeleteMessage(
 		return dbgen.Event{}, ErrNotTheAuthor
 	}
 
-	if err := s.store.RedactEvent(ctx, dbgen.RedactEventParams{
-		ID:         targetEventID,
-		RedactedBy: &actorID,
-	}); err != nil {
-		return dbgen.Event{}, fmt.Errorf("redact message: %w", err)
-	}
-
 	actor, err := s.store.GetUserByID(ctx, actorID)
 	if err != nil {
 		return dbgen.Event{}, fmt.Errorf("read actor: %w", err)
+	}
+
+	redact := func() error {
+		if err := s.store.RedactEvent(ctx, dbgen.RedactEventParams{ID: targetEventID, RedactedBy: &actorID}); err != nil {
+			return fmt.Errorf("redact message: %w", err)
+		}
+		return nil
 	}
 
 	/*
@@ -413,6 +413,9 @@ func (s *Service) DeleteMessage(
 		moderator their decision travelled when it did not.
 	*/
 	if room.HomeServer != "" && !strings.EqualFold(room.HomeServer, s.serverName) {
+		if err := redact(); err != nil {
+			return dbgen.Event{}, err
+		}
 		return target, ErrRedactedLocally
 	}
 
@@ -426,7 +429,13 @@ func (s *Service) DeleteMessage(
 		return dbgen.Event{}, fmt.Errorf("encode deletion: %w", err)
 	}
 
-	return s.appendIn(ctx, room, actor, events.TypeMessageDeleted, content, "", target.ThreadRootID)
+	// The event first: failing between the two leaves a message that is still
+	// there to delete, and not one that went with nobody told.
+	deletion, err := s.appendIn(ctx, room, actor, events.TypeMessageDeleted, content, "", target.ThreadRootID)
+	if err != nil {
+		return dbgen.Event{}, err
+	}
+	return deletion, redact()
 }
 
 // Timeline returns a room's most recent events, without the messages of people

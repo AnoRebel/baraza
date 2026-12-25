@@ -749,7 +749,7 @@ const live = useLiveConnection({
     // matters here: the thread's reply count, and what is new in it, change.
     if (payload.threadRoot) {
       applyEvent(arrived);
-      void refreshThreadCounts();
+      void countRepliesSoon();
       return;
     }
 
@@ -1550,14 +1550,18 @@ function confirmDelete(message: { id: string; body: string }) {
   pendingDelete.value = { id: message.id, body: message.body };
 }
 
-async function remove(messageId: string) {
+async function remove(messageId: string, withReplies: boolean) {
   pendingDelete.value = null;
   try {
-    const deletion = await roomsApi.remove(roomId.value, messageId);
-    applyEvent(deletion);
+    const deletion = await roomsApi.remove(roomId.value, messageId, withReplies);
+    if (deletion) applyEvent(deletion);
+    // Gone from here only, or already gone, with no event to say so.
+    else await Promise.all([refresh(), threadPanel.value?.reload()]);
   } catch (cause) {
     error.value = isApiError(cause) ? cause.message : $ts("room.couldNotDelete");
   }
+  // Some of the replies may have gone even where the rest could not.
+  void countRepliesSoon();
 }
 
 async function join() {
@@ -1646,8 +1650,11 @@ provideMessageContext({
   toggleSelected,
 });
 
-/** A thread just read, so the unread count beside it is stale. */
-const threadRead = useDebounceFn(() => void refreshThreadCounts(), 300);
+/**
+ * Reply counts are stale: a thread was read, or something in one changed. Asked
+ * for once when many change together, as when a whole thread is deleted.
+ */
+const countRepliesSoon = useDebounceFn(() => void refreshThreadCounts(), 300, { maxWait: 1000 });
 
 watch(roomId, () => {
   // A thread belongs to its conversation; moving to another closes it. So do
@@ -2203,13 +2210,13 @@ defineExpose({ jumpTo });
       @filed="issueLinks.refresh()"
     />
 
-    <ConfirmDialog
+    <DeleteMessageDialog
       v-if="pendingDelete"
-      :title="$ts('room.deleteThisMessage')"
-      :detail="plainText(pendingDelete.body)"
-      :confirm-label="$ts('action.delete')"
+      :text="plainText(pendingDelete.body)"
+      :replies="threadSummaries[pendingDelete.id]?.replyCount ?? 0"
+      :may-delete-replies="room?.mayDeleteAny ?? can('message.delete.any')"
       @cancel="pendingDelete = null"
-      @confirm="remove(pendingDelete.id)"
+      @confirm="(withReplies) => remove(pendingDelete!.id, withReplies)"
     />
 
     <DeleteFileDialog
@@ -2288,7 +2295,7 @@ defineExpose({ jumpTo });
         :highlight="threadHighlight"
         @close="openThreadId = null"
         @replied="refreshThreadCounts"
-        @read="threadRead"
+        @read="countRepliesSoon"
       />
       <LazyFilesPanel
         v-else-if="filesOpen"

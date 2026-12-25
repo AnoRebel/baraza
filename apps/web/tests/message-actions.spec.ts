@@ -1,4 +1,10 @@
-import { expect, test } from "@playwright/test";
+import {
+  type APIRequestContext,
+  expect,
+  type Page,
+  request as playwrightRequest,
+  test,
+} from "@playwright/test";
 
 import { png } from "./media.helpers";
 
@@ -208,4 +214,166 @@ test("one file is deleted from its message, by keyboard", async ({ page, request
   await expect(removed.last()).toBeFocused();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(message.getByText(body)).toBeVisible();
+});
+
+/*
+ * What becomes of a message's replies when it is deleted.
+ *
+ * The founder moderates everywhere, and is who the stored session is signed in
+ * as, so asking as them needs no headers. The author holds what any member
+ * does, and reads with a session of their own.
+ */
+test.describe("deleting a message that has replies", () => {
+  const password = "correct horse battery staple";
+  type Headers = Record<string, string>;
+  const moderator: Headers = {};
+  let author: Headers;
+  let authorState: Awaited<ReturnType<APIRequestContext["storageState"]>>;
+  let room: { id: string };
+
+  test.beforeAll(async ({ baseURL, request }) => {
+    const theirs = await playwrightRequest.newContext({
+      baseURL: baseURL!,
+      storageState: { cookies: [], origins: [] },
+    });
+    const username = "replier";
+    const signIn = () => theirs.post("/api/auth/signin", { data: { username, password } });
+    let signedIn = await signIn();
+    if (!signedIn.ok()) {
+      await theirs.post("/api/auth/register", { data: { username, password } });
+      signedIn = await signIn();
+    }
+    expect(signedIn.ok(), "the author could not sign in").toBeTruthy();
+    author = { Authorization: `Bearer ${(await signedIn.json()).token}` };
+    // A first visit is offered the tour, which would cover the conversation.
+    await theirs.put("/api/me/preferences/tours", {
+      headers: author,
+      data: { seen: ["chat"], reached: {} },
+    });
+    authorState = await theirs.storageState();
+
+    room = await ourChannel(request, moderator);
+    await theirs.post(`/api/rooms/${room.id}/join`, { headers: author, data: {} });
+    await theirs.dispose();
+  });
+
+  async function say(request: APIRequestContext, headers: Headers, body: string, root?: string) {
+    const path = root ? `threads/${encodeURIComponent(root)}/replies` : "messages";
+    const sent = await request.post(`/api/rooms/${room.id}/${path}`, { headers, data: { body } });
+    expect(sent.ok(), `"${body}" was refused`).toBeTruthy();
+    return (await sent.json()).id as string;
+  }
+
+  /** A message and as many replies, all by the other person. */
+  async function thread(request: APIRequestContext, by: Headers, replies: number) {
+    const body = `Thread ${Date.now().toString(36)}`;
+    const root = await say(request, by, body);
+    const answers: string[] = [];
+    for (let n = 1; n <= replies; n += 1) {
+      answers.push(
+        await say(request, by === author ? moderator : author, `${body} reply ${n}`, root),
+      );
+    }
+    return { body, root, answers };
+  }
+
+  async function ask(page: Page, root: string) {
+    await page.goto(`/rooms/${room.id}`);
+    const message = page.locator(`[id="message-${root}"]`);
+    await message.getByRole("button", { name: "Delete message", exact: true }).press("Enter");
+    const question = page.getByRole("dialog", { name: "Delete this message?" });
+    await expect(question.getByRole("button", { name: "Cancel" })).toBeFocused();
+    return { message, question };
+  }
+
+  test("its author is told they stay, and they do", async ({ browser, request }) => {
+    const { root, answers } = await thread(request, author, 2);
+    const page = await browser.newPage({ storageState: authorState });
+    const { message, question } = await ask(page, root);
+
+    await expect(question).toContainText("Its 2 replies will stay.");
+    await expect(question.getByRole("checkbox")).toHaveCount(0);
+    await question.getByRole("button", { name: "Cancel" }).press("Enter");
+
+    // One fewer, counted as the button under the message counts.
+    await request.delete(`/api/rooms/${room.id}/messages/${answers[0]}`, { headers: moderator });
+    const replies = message.getByRole("button", { name: /\d repl/ });
+    await expect(replies).toContainText("1 reply");
+    await message.getByRole("button", { name: "Delete message", exact: true }).press("Enter");
+    await expect(question).toContainText("Its reply will stay.");
+    await question.getByRole("button", { name: "Delete" }).press("Enter");
+    await expect(message).toContainText("This message was removed");
+    await expect(replies).toContainText("1 reply");
+
+    // And the thread takes another. The deleted reply keeps its place.
+    await replies.press("Enter");
+    const panel = page.getByRole("complementary", { name: "Thread" });
+    await expect(panel.getByText("This message was removed")).toHaveCount(2);
+    await panel.getByRole("textbox").fill("still open");
+    await panel.getByRole("textbox").press("Enter");
+    await expect(replies).toContainText("2 replies");
+    await expect(panel.locator("header")).toContainText("2 replies");
+    await page.close();
+  });
+
+  test("a moderator deletes them too, by keyboard", async ({ page, request }) => {
+    const { root, body } = await thread(request, moderator, 2);
+    const { message, question } = await ask(page, root);
+    const replies = message.getByRole("button", { name: /\d repl/ });
+    await expect(replies).toContainText("2 replies");
+
+    const too = question.getByRole("checkbox", { name: "Delete the replies too" });
+    await expect(too).not.toBeChecked();
+    await expect(question).toContainText("Its 2 replies will stay.");
+    await page.keyboard.press("Shift+Tab");
+    await expect(too).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(too).toBeChecked();
+    await expect(question).not.toContainText("will stay");
+    await question.getByRole("button", { name: "Delete" }).press("Enter");
+
+    await expect(message).toContainText("This message was removed");
+    await expect(replies).toHaveCount(0);
+    const left = await request.get(`/api/rooms/${room.id}/threads/${encodeURIComponent(root)}`, {
+      headers: moderator,
+    });
+    expect(await left.text()).not.toContain(body);
+  });
+
+  test("the replies button goes with the last reply", async ({ page, request }) => {
+    const { root, answers } = await thread(request, moderator, 1);
+    await page.goto(`/rooms/${room.id}`);
+    const message = page.locator(`[id="message-${root}"]`);
+    const replies = message.getByRole("button", { name: /\d repl/ });
+    await replies.press("Enter");
+    const panel = page.getByRole("complementary", { name: "Thread" });
+    await expect(panel.locator("header")).toContainText("1 reply");
+
+    await request.delete(`/api/rooms/${room.id}/messages/${answers[0]}`, { headers: moderator });
+    await expect(replies).toHaveCount(0);
+    await expect(panel.locator("header")).toContainText("0 replies");
+    await expect(panel.getByText("This message was removed")).toBeVisible();
+    // Its place is still shown, so the thread is not one nobody answered.
+    await expect(panel.getByText("No replies yet")).toHaveCount(0);
+
+    // With nothing left to say about replies, the question says nothing.
+    await message.getByRole("button", { name: "Delete message", exact: true }).press("Enter");
+    const question = page.getByRole("dialog", { name: "Delete this message?" });
+    await expect(question).not.toContainText("stay");
+    await expect(question.getByRole("checkbox")).toHaveCount(0);
+  });
+
+  test("the box follows the permission in this channel", async ({ page, request }) => {
+    const { root } = await thread(request, moderator, 1);
+    await page.route(`**/api/rooms/${room.id}`, async (route) => {
+      const answer = await route.fetch();
+      await route.fulfill({
+        response: answer,
+        json: { ...(await answer.json()), mayDeleteAny: false },
+      });
+    });
+    const { question } = await ask(page, root);
+    await expect(question).toContainText("Its reply will stay.");
+    await expect(question.getByRole("checkbox")).toHaveCount(0);
+  });
 });

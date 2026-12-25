@@ -37,6 +37,9 @@ type roomResponse struct {
 	// Member says whether the requester is in this room, so a client can
 	// distinguish a room it can read from one it must join first.
 	Member bool `json:"member"`
+	// MayDeleteAny says whether the requester may delete anybody's message
+	// here. Only where one room is asked for or joined.
+	MayDeleteAny *bool `json:"mayDeleteAny,omitempty"`
 	// Counterpart is the other person's address, in a direct conversation
 	// between two people, so a client can show their picture beside it.
 	Counterpart string `json:"counterpart,omitempty"`
@@ -361,7 +364,15 @@ func (s *Server) handleGetRoom(c *echo.Context) error {
 	}
 
 	_, membershipErr := s.rooms.RequireMembership(ctx, roomID, user.ID)
-	return c.JSON(http.StatusOK, s.roomResponse(room, membershipErr == nil))
+	return c.JSON(http.StatusOK, s.openedRoomResponse(c, room, membershipErr == nil))
+}
+
+// openedRoomResponse is roomResponse with what the requester may do there.
+func (s *Server) openedRoomResponse(c *echo.Context, room dbgen.Room, member bool) roomResponse {
+	response := s.roomResponse(room, member)
+	decision := currentPermissions(c).AllowsChannel(authz.PermMessageDeleteAny, room.ID)
+	response.MayDeleteAny = &decision.Allowed
+	return response
 }
 
 func (s *Server) handleJoinRoom(c *echo.Context) error {
@@ -391,7 +402,7 @@ func (s *Server) handleJoinRoom(c *echo.Context) error {
 
 	s.notifyOfJoin(ctx, roomID, user)
 
-	return c.JSON(http.StatusOK, s.roomResponse(room, true))
+	return c.JSON(http.StatusOK, s.openedRoomResponse(c, room, true))
 }
 
 func (s *Server) handleLeaveRoom(c *echo.Context) error {
@@ -708,20 +719,33 @@ func (s *Server) handleEditMessage(c *echo.Context) error {
 	return c.JSON(http.StatusCreated, messageResponseOf(event))
 }
 
+/*
+handleDeleteMessage deletes a message, and with replies=true its replies too.
+
+Without it the replies stay, and the thread stays open to more.
+*/
 func (s *Server) handleDeleteMessage(c *echo.Context) error {
 	user, _ := currentUser(c)
-	ctx := c.Request().Context()
 
 	roomID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "no such room")
 	}
+	eventID := c.Param("eventId")
 
 	// Deleting someone else's message needs the moderation permission; the
 	// service enforces authorship when it is absent.
-	moderator := currentPermissions(c).AllowsChannel(authz.PermMessageDeleteAny, roomID).Allowed
+	decision := currentPermissions(c).AllowsChannel(authz.PermMessageDeleteAny, roomID)
 
-	event, err := s.rooms.DeleteMessage(ctx, roomID, user.ID, c.Param("eventId"), moderator)
+	if c.QueryParam("replies") == "true" {
+		// Even for whoever started the thread: the replies are other people's.
+		if !decision.Allowed {
+			return echo.NewHTTPError(http.StatusForbidden, decision.Error())
+		}
+		return s.deleteThread(c, user, roomID, eventID)
+	}
+
+	event, err := s.deleteMessage(c.Request().Context(), roomID, user.ID, eventID, decision.Allowed)
 
 	/*
 		A redaction on a replica removes the content and writes no event,
@@ -733,18 +757,15 @@ func (s *Server) handleDeleteMessage(c *echo.Context) error {
 		the only account of what happened is the one kept here.
 	*/
 	if errors.Is(err, rooms.ErrRedactedLocally) {
-		if moderator {
-			s.recordModeration(c, user, audit.ActionMessageRemoved, "event", c.Param("eventId"), nil)
+		if decision.Allowed {
+			s.recordModeration(c, user, audit.ActionMessageRemoved, "event", eventID, nil)
 		}
-		s.forgetMessage(ctx, c.Param("eventId"))
 		return c.NoContent(http.StatusNoContent)
 	}
 
 	if err != nil {
 		return roomError(err)
 	}
-
-	s.forgetMessage(ctx, c.Param("eventId"))
 
 	/*
 		Recorded when it was a moderator's doing, not when somebody removed
@@ -775,8 +796,78 @@ func (s *Server) handleDeleteMessage(c *echo.Context) error {
 		s.recordModeration(c, user, audit.ActionMessageRemoved, "event", deletion.Redacts, nil)
 	}
 
-	s.publishEvent(ctx, event)
 	return c.JSON(http.StatusCreated, messageResponseOf(event))
+}
+
+/*
+deleteMessage deletes one message with everything kept of it, and tells whoever
+is there. It returns the deletion, or rooms.ErrRedactedLocally where the room is
+another server's and there is none.
+*/
+func (s *Server) deleteMessage(
+	ctx context.Context,
+	roomID, actorID uuid.UUID,
+	eventID string,
+	moderator bool,
+) (dbgen.Event, error) {
+	event, err := s.rooms.DeleteMessage(ctx, roomID, actorID, eventID, moderator)
+	if err != nil && !errors.Is(err, rooms.ErrRedactedLocally) {
+		return dbgen.Event{}, err
+	}
+	s.forgetMessage(ctx, eventID)
+	if err == nil {
+		s.publishEvent(ctx, event)
+	}
+	return event, err
+}
+
+/*
+deleteThread deletes a message's replies and then the message, for somebody who
+moderates the room.
+
+The message goes last, so one that failed half way is still there to ask about
+again; what has already gone is passed over. One entry in the audit log says how
+many replies went, also when it stopped half way.
+*/
+func (s *Server) deleteThread(c *echo.Context, moderator dbgen.User, roomID uuid.UUID, rootID string) error {
+	// Finished even if whoever asked has gone.
+	ctx := context.WithoutCancel(c.Request().Context())
+	c.SetRequest(c.Request().WithContext(ctx))
+
+	root, replies, err := s.rooms.RepliesToDelete(ctx, roomID, moderator.ID, rootID)
+	if err != nil {
+		return roomError(err)
+	}
+
+	record := func(removed int) {
+		s.recordModeration(c, moderator, audit.ActionMessageRemoved, "event", rootID, map[string]any{"replies": removed})
+	}
+	for removed, id := range replies {
+		if _, err := s.deleteMessage(ctx, roomID, moderator.ID, id, true); err != nil && !errors.Is(err, rooms.ErrRedactedLocally) {
+			if removed > 0 {
+				record(removed)
+			}
+			return roomError(err)
+		}
+	}
+
+	if root.RedactedAt != nil {
+		if len(replies) > 0 {
+			record(len(replies))
+		}
+		return c.NoContent(http.StatusNoContent)
+	}
+	deletion, err := s.deleteMessage(ctx, roomID, moderator.ID, rootID, true)
+	if err == nil || errors.Is(err, rooms.ErrRedactedLocally) || len(replies) > 0 {
+		record(len(replies))
+	}
+	if errors.Is(err, rooms.ErrRedactedLocally) {
+		return c.NoContent(http.StatusNoContent)
+	}
+	if err != nil {
+		return roomError(err)
+	}
+	return c.JSON(http.StatusCreated, messageResponseOf(deletion))
 }
 
 /*
@@ -1000,6 +1091,7 @@ func roomError(err error) error {
 		errors.Is(err, actions.ErrUnknownCapability),
 		errors.Is(err, actions.ErrURLRequired),
 		errors.Is(err, actions.ErrURLNotAllowed),
+		errors.Is(err, rooms.ErrIsAReply),
 		// Menus and fields, whose refusals all wrap this one.
 		errors.Is(err, actions.ErrInvalidElement):
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())

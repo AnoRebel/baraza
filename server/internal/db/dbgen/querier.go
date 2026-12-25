@@ -250,6 +250,8 @@ type Querier interface {
 	// Nor are a project's stream or an issue's discussion, which exist because
 	// somebody filed work rather than because anybody added a channel.
 	CountRooms(ctx context.Context) (int64, error)
+	// The replies there are to read: one deleted is not counted, nor one whose time
+	// has come, whether or not ExpireMessagesByLifetime has been round to it.
 	CountThreadReplies(ctx context.Context, threadRootID *string) (int64, error)
 	// Messages after the member's read position, excluding their own: a person's
 	// own messages are not unread to them.
@@ -995,6 +997,9 @@ type Querier interface {
 	// state, for showing them.
 	ListRelationsOfIssue(ctx context.Context, issueID uuid.UUID) ([]ListRelationsOfIssueRow, error)
 	ListRemovedFiles(ctx context.Context, eventID string) ([]ListRemovedFilesRow, error)
+	// The replies that still hold something, oldest first. One whose time has come
+	// is among them until its content has gone.
+	ListRepliesToDelete(ctx context.Context, threadRootID *string) ([]string, error)
 	ListReportsForRoom(ctx context.Context, arg ListReportsForRoomParams) ([]Report, error)
 	// Every revision of an engagement's agreement with how it ended, if it has.
 	ListRevisions(ctx context.Context, engagementID uuid.UUID) ([]ListRevisionsRow, error)
@@ -1070,7 +1075,8 @@ type Querier interface {
 	// channel showing a badge would be a badge nobody reads.
 	//
 	// Replies by people the reader has blocked are not counted when they are
-	// hidden, or the count would promise replies the thread does not show.
+	// hidden, or the count would promise replies the thread does not show. Nor are
+	// deleted and expired ones, as in CountThreadReplies.
 	ListRoomThreadSummaries(ctx context.Context, arg ListRoomThreadSummariesParams) ([]ListRoomThreadSummariesRow, error)
 	// The main timeline: replies live in their thread, not in the channel, unless
 	// explicitly surfaced. Messages of people the reader has blocked, and edits of
@@ -1105,8 +1111,9 @@ type Querier interface {
 	// Without the messages of people the reader has blocked, when asked to hide
 	// them, and without the edits of those messages, as in ListRoomEvents.
 	ListThreadReplies(ctx context.Context, arg ListThreadRepliesParams) ([]Event, error)
-	// How many replies each of a set of messages has, and when the latest arrived,
-	// so a timeline can show "3 replies" without fetching them.
+	// How many replies each of a set of messages has, counted as in
+	// CountThreadReplies, and when the latest arrived, so a timeline can show
+	// "3 replies" without fetching them.
 	ListThreadSummaries(ctx context.Context, dollar_1 []string) ([]ListThreadSummariesRow, error)
 	ListTransitions(ctx context.Context, engagementID uuid.UUID) ([]EngagementTransition, error)
 	ListTranslationConnections(ctx context.Context, userID uuid.UUID) ([]TranslationConnection, error)

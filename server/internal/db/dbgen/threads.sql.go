@@ -31,9 +31,13 @@ func (q *Queries) ChooseThreadFollowing(ctx context.Context, arg ChooseThreadFol
 }
 
 const countThreadReplies = `-- name: CountThreadReplies :one
-SELECT COUNT(*) FROM events WHERE thread_root_id = $1 AND type = 'message.sent'
+SELECT COUNT(*) FROM events
+WHERE thread_root_id = $1 AND type = 'message.sent' AND redacted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM message_lifetimes l WHERE l.event_id = events.id AND l.expires_at <= now())
 `
 
+// The replies there are to read: one deleted is not counted, nor one whose time
+// has come, whether or not ExpireMessagesByLifetime has been round to it.
 func (q *Queries) CountThreadReplies(ctx context.Context, threadRootID *string) (int64, error) {
 	row := q.db.QueryRow(ctx, countThreadReplies, threadRootID)
 	var count int64
@@ -278,6 +282,34 @@ func (q *Queries) ListDirectRoomsForUser(ctx context.Context, userID uuid.UUID) 
 	return items, nil
 }
 
+const listRepliesToDelete = `-- name: ListRepliesToDelete :many
+SELECT id FROM events
+WHERE thread_root_id = $1 AND type = 'message.sent' AND redacted_at IS NULL
+ORDER BY sequence
+`
+
+// The replies that still hold something, oldest first. One whose time has come
+// is among them until its content has gone.
+func (q *Queries) ListRepliesToDelete(ctx context.Context, threadRootID *string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listRepliesToDelete, threadRootID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRoomMessagesAfter = `-- name: ListRoomMessagesAfter :many
 SELECT id, room_id, sequence, sender_id, sender_address, room_address, origin_server, type, content, created_at, signature, key_id, redacted_at, redacted_by, nonce, thread_root_id, content_hash FROM events
 WHERE room_id = $1 AND thread_root_id IS NULL
@@ -429,6 +461,8 @@ SELECT e.thread_root_id,
 FROM events e
 LEFT JOIN thread_reads r ON r.root_event_id = e.thread_root_id AND r.user_id = $1::uuid
 WHERE e.room_id = $2::uuid AND e.thread_root_id IS NOT NULL AND e.type = 'message.sent'
+  AND e.redacted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM message_lifetimes l WHERE l.event_id = e.id AND l.expires_at <= now())
   AND NOT EXISTS (
       SELECT 1 FROM user_blocks b
       WHERE $3::boolean AND b.blocker_id = $1::uuid AND b.blocked_id = e.sender_id
@@ -460,7 +494,8 @@ type ListRoomThreadSummariesRow struct {
 // channel showing a badge would be a badge nobody reads.
 //
 // Replies by people the reader has blocked are not counted when they are
-// hidden, or the count would promise replies the thread does not show.
+// hidden, or the count would promise replies the thread does not show. Nor are
+// deleted and expired ones, as in CountThreadReplies.
 func (q *Queries) ListRoomThreadSummaries(ctx context.Context, arg ListRoomThreadSummariesParams) ([]ListRoomThreadSummariesRow, error) {
 	rows, err := q.db.Query(ctx, listRoomThreadSummaries, arg.UserID, arg.RoomID, arg.HideBlocked)
 	if err != nil {
@@ -656,7 +691,8 @@ func (q *Queries) ListThreadReplies(ctx context.Context, arg ListThreadRepliesPa
 const listThreadSummaries = `-- name: ListThreadSummaries :many
 SELECT thread_root_id, COUNT(*)::bigint AS reply_count, MAX(created_at)::bigint AS last_reply_at
 FROM events
-WHERE thread_root_id = ANY($1::text[]) AND type = 'message.sent'
+WHERE thread_root_id = ANY($1::text[]) AND type = 'message.sent' AND redacted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM message_lifetimes l WHERE l.event_id = events.id AND l.expires_at <= now())
 GROUP BY thread_root_id
 `
 
@@ -666,8 +702,9 @@ type ListThreadSummariesRow struct {
 	LastReplyAt  int64
 }
 
-// How many replies each of a set of messages has, and when the latest arrived,
-// so a timeline can show "3 replies" without fetching them.
+// How many replies each of a set of messages has, counted as in
+// CountThreadReplies, and when the latest arrived, so a timeline can show
+// "3 replies" without fetching them.
 func (q *Queries) ListThreadSummaries(ctx context.Context, dollar_1 []string) ([]ListThreadSummariesRow, error) {
 	rows, err := q.db.Query(ctx, listThreadSummaries, dollar_1)
 	if err != nil {

@@ -21,15 +21,28 @@ WHERE events.thread_root_id = @thread_root_id
 ORDER BY events.sequence;
 
 -- name: CountThreadReplies :one
-SELECT COUNT(*) FROM events WHERE thread_root_id = $1 AND type = 'message.sent';
+-- The replies there are to read: one deleted is not counted, nor one whose time
+-- has come, whether or not ExpireMessagesByLifetime has been round to it.
+SELECT COUNT(*) FROM events
+WHERE thread_root_id = $1 AND type = 'message.sent' AND redacted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM message_lifetimes l WHERE l.event_id = events.id AND l.expires_at <= now());
 
 -- name: ListThreadSummaries :many
--- How many replies each of a set of messages has, and when the latest arrived,
--- so a timeline can show "3 replies" without fetching them.
+-- How many replies each of a set of messages has, counted as in
+-- CountThreadReplies, and when the latest arrived, so a timeline can show
+-- "3 replies" without fetching them.
 SELECT thread_root_id, COUNT(*)::bigint AS reply_count, MAX(created_at)::bigint AS last_reply_at
 FROM events
-WHERE thread_root_id = ANY($1::text[]) AND type = 'message.sent'
+WHERE thread_root_id = ANY($1::text[]) AND type = 'message.sent' AND redacted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM message_lifetimes l WHERE l.event_id = events.id AND l.expires_at <= now())
 GROUP BY thread_root_id;
+
+-- name: ListRepliesToDelete :many
+-- The replies that still hold something, oldest first. One whose time has come
+-- is among them until its content has gone.
+SELECT id FROM events
+WHERE thread_root_id = $1 AND type = 'message.sent' AND redacted_at IS NULL
+ORDER BY sequence;
 
 -- name: ListRoomTimelineExcludingReplies :many
 -- The main timeline: replies live in their thread, not in the channel, unless
@@ -123,7 +136,8 @@ GROUP BY room_members.room_id;
 -- channel showing a badge would be a badge nobody reads.
 --
 -- Replies by people the reader has blocked are not counted when they are
--- hidden, or the count would promise replies the thread does not show.
+-- hidden, or the count would promise replies the thread does not show. Nor are
+-- deleted and expired ones, as in CountThreadReplies.
 SELECT e.thread_root_id,
        COUNT(*)::bigint AS reply_count,
        MAX(e.created_at)::bigint AS last_reply_at,
@@ -135,6 +149,8 @@ SELECT e.thread_root_id,
 FROM events e
 LEFT JOIN thread_reads r ON r.root_event_id = e.thread_root_id AND r.user_id = @user_id::uuid
 WHERE e.room_id = @room_id::uuid AND e.thread_root_id IS NOT NULL AND e.type = 'message.sent'
+  AND e.redacted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM message_lifetimes l WHERE l.event_id = e.id AND l.expires_at <= now())
   AND NOT EXISTS (
       SELECT 1 FROM user_blocks b
       WHERE @hide_blocked::boolean AND b.blocker_id = @user_id::uuid AND b.blocked_id = e.sender_id

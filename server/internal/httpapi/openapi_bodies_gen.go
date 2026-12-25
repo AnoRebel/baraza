@@ -293,6 +293,7 @@ var routeBodies = map[string]routeBodySet{
 		},
 	},
 	"DELETE /api/rooms/:id/messages/:eventId": {
+		Query: []string{"replies"},
 		Responses: []responseBody{
 			{Status: 201, Type: reflect.TypeFor[messageResponse]()},
 			{Status: 204, Type: nil},

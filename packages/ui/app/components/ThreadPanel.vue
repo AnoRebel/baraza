@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useDropZone, useIntervalFn } from "@vueuse/core";
+import { useDropZone, useIntervalFn, useNow } from "@vueuse/core";
 import type { Message, Room, TypingPerson } from "@baraza/types";
 import { isApiError } from "@baraza/types";
 import { Bell, BellOff, Paperclip, X } from "lucide-vue-next";
@@ -80,7 +80,18 @@ const newerRuns = computed(() =>
 );
 const rootRun = computed(() => (root.value ? groupMessages([root.value], mine)[0] : undefined));
 
-const replyCount = computed(() => replies.value.length);
+/*
+ * Counted as the button under the message counts them: not the deleted ones,
+ * nor those whose time has come and which nothing has removed yet.
+ */
+const now = useNow({ scheduler: (tick) => useIntervalFn(tick, 30_000) });
+const replyCount = computed(
+  () =>
+    replies.value.filter(({ removed, lifetime }) => {
+      const until = lifetime?.expiresAt;
+      return !removed && !(until && new Date(until) <= now.value);
+    }).length,
+);
 
 const typingLabel = computed(() => {
   const names = typingNow.value.map((person) => person.displayName);
@@ -308,10 +319,15 @@ useIntervalFn(() => {
           <TimelineGroup :run="rootRun" in-thread :reactions="reactions" id-prefix="thread-" />
         </div>
 
+        <!-- With no number where only the places of deleted replies are left. -->
         <Separator
-          v-if="replyCount"
+          v-if="replies.length"
           :label="
-            replyCount === 1 ? $ts('room.oneReply') : $ts('room.manyReplies', { count: replyCount })
+            replyCount === 0
+              ? undefined
+              : replyCount === 1
+                ? $ts('room.oneReply')
+                : $ts('room.manyReplies', { count: replyCount })
           "
         />
         <p v-else class="py-6 text-center text-xs text-muted-foreground">

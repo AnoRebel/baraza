@@ -129,6 +129,13 @@ func TestThreadSummariesCountReplies(t *testing.T) {
 			t.Fatalf("ReplyInThread: %v", err)
 		}
 	}
+	deleted, err := service.ReplyInThread(ctx, room.ID, author.ID, busy.ID, "taken back", "")
+	if err != nil {
+		t.Fatalf("ReplyInThread: %v", err)
+	}
+	if _, err := service.DeleteMessage(ctx, room.ID, author.ID, deleted.ID, false); err != nil {
+		t.Fatalf("DeleteMessage: %v", err)
+	}
 
 	summaries, err := service.ThreadSummaries(ctx, []string{busy.ID, quiet.ID})
 	if err != nil {
@@ -136,6 +143,9 @@ func TestThreadSummariesCountReplies(t *testing.T) {
 	}
 	if summaries[busy.ID].ReplyCount != 4 {
 		t.Errorf("reply count = %d, want 4", summaries[busy.ID].ReplyCount)
+	}
+	if count, err := queries.CountThreadReplies(ctx, &busy.ID); err != nil || count != 4 {
+		t.Errorf("the thread counts %d replies (%v), want 4", count, err)
 	}
 	// A message with no replies has no summary, rather than one saying zero.
 	if _, present := summaries[quiet.ID]; present {

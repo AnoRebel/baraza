@@ -196,7 +196,7 @@ var documentation = map[string]entry{
 	"POST /api/rooms/:id/messages":                          {Summary: "Send message", Authentication: "session or token"},
 	"POST /api/rooms/:id/remote/join":                       {Summary: "Join a room another server owns", Authentication: "session or token"},
 	"POST /api/rooms/:id/remote/messages":                   {Summary: "Post into a room another server owns", Authentication: "session or token"},
-	"DELETE /api/rooms/:id/messages/:eventId":               {Summary: "Delete message", Authentication: "session or token"},
+	"DELETE /api/rooms/:id/messages/:eventId":               {Summary: "Delete a message; with replies=true its replies too, for whoever holds message.delete.any there", Authentication: "session or token"},
 	"PATCH /api/rooms/:id/messages/:eventId":                {Summary: "Edit message", Authentication: "session or token"},
 	"POST /api/rooms/:id/messages/:eventId/forward":         {Summary: "Forward", Authentication: "session or token"},
 	"PUT /api/rooms/:id/messages/:eventId/lifetime":         {Summary: "Set message lifetime", Authentication: "session or token"},

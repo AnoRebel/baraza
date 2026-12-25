@@ -20,6 +20,10 @@ import (
 // ErrNotAThreadRoot reports a reply to something that cannot start a thread.
 var ErrNotAThreadRoot = errors.New("only a message can start a thread")
 
+// ErrIsAReply refuses for a reply what is asked of the message its thread
+// hangs from.
+var ErrIsAReply = errors.New("a reply has no replies of its own")
+
 // ReplyInThread posts a reply under a message.
 //
 // A thread inherits the permissions and visibility of the channel holding its
@@ -176,6 +180,30 @@ func (s *Service) Thread(
 		return dbgen.Event{}, nil, fmt.Errorf("read thread replies: %w", err)
 	}
 
+	return root, replies, nil
+}
+
+// RepliesToDelete returns a message and the identifiers of its replies that
+// have not been deleted, oldest first, for a member about to delete them.
+func (s *Service) RepliesToDelete(
+	ctx context.Context,
+	roomID, userID uuid.UUID,
+	rootEventID string,
+) (dbgen.Event, []string, error) {
+	if _, err := s.RequireMembership(ctx, roomID, userID); err != nil {
+		return dbgen.Event{}, nil, err
+	}
+	root, err := s.EventInRoom(ctx, roomID, rootEventID)
+	if err != nil {
+		return dbgen.Event{}, nil, err
+	}
+	if root.ThreadRootID != nil {
+		return dbgen.Event{}, nil, ErrIsAReply
+	}
+	replies, err := s.store.ListRepliesToDelete(ctx, &root.ID)
+	if err != nil {
+		return dbgen.Event{}, nil, fmt.Errorf("read the replies of %s: %w", root.ID, err)
+	}
 	return root, replies, nil
 }
 
