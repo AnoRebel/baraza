@@ -587,6 +587,7 @@
     "whyHidden": "Why the name is hidden",
     "notMember": "You are not in this conversation, so its files are not shown to you.",
     "disappearing": "This file is on a message that disappears once read, so it is not shown to you.",
+    "unsent": "This file has not been sent yet, so it is not shown to you.",
     "cannotRemove": "Cannot be removed here",
     "mayNotRemove": "You can look at what is stored, but not remove it. That takes permission to delete anybody's messages.",
     "frees": "This frees up to {size}.",

@@ -131,6 +131,8 @@ export interface StoredFile extends SharedFile {
    * date and who sent it are then given; the rest is empty.
    */
   hidden?: boolean;
+  /** Whether that is because somebody else has not sent it yet. */
+  unsent?: boolean;
   /** Where it is, whether or not it may be shown. */
   conversation: StoragePlace & {
     /** Whether the reader is in it. */

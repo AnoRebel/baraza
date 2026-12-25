@@ -191,7 +191,7 @@ test("a file nobody named is removed from a channel the admin is not in", async 
   await expect(
     main(page)
       .getByRole("row", { name: /file\.removed/ })
-      .first(),
+      .filter({ hasText: `the disk is full ${run}` }),
   ).toBeVisible();
   const log = (await send(founder, "get", "/api/admin/audit?limit=100&action=file.removed")) as {
     targetId: string;
@@ -293,6 +293,69 @@ test("what cannot be removed says so, and the others go", async ({ page }) => {
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText("Cannot be removed here");
   await expect(rows.getByRole("checkbox")).toHaveCount(0);
+});
+
+test("a file not sent yet is hidden from an admin in its channel, for its own reason", async ({
+  page,
+}) => {
+  const room = await channel(founder, "drafts", "public");
+  await send(keeper, "post", `/api/rooms/${room.id}/join`);
+  await upload(keeper, room.id, `secret-draft-${run}.pdf`, document(3 * megabyte));
+  await upload(founder, room.id, `mine-${run}.pdf`, document(2 * megabyte));
+
+  await page.goto(`/storage?by=conversation&of=${room.id}`);
+  const rows = files(page).getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.last()).toContainText(`mine-${run}.pdf`);
+  await expect(rows.first()).toContainText("Name hidden");
+  await rows
+    .first()
+    .getByRole("button", { name: /^Why the name is hidden/ })
+    .click();
+  await expect(question(page)).toHaveText(
+    "This file has not been sent yet, so it is not shown to you.",
+  );
+});
+
+test("the reason is as wide as the question", async ({ page }) => {
+  const room = await channel(keeper, "wide");
+  await share(keeper, room.id, `secret-wide-${run}.pdf`, document(1 * megabyte));
+  await page.goto(`/storage?by=conversation&of=${room.id}`);
+  await files(page).getByRole("checkbox").check();
+  await remove(page).click();
+  const reason = (await why(page).boundingBox())!;
+  const button = (await question(page).getByRole("button", { name: "Delete" }).boundingBox())!;
+  // The button ends where the room for words does.
+  expect(Math.abs(reason.x + reason.width - (button.x + button.width))).toBeLessThan(3);
+});
+
+test("a file already gone is not said to be kept somewhere else", async ({ page }) => {
+  const room = await channel(keeper, "gone");
+  const one = await share(keeper, room.id, `secret-one-${run}.pdf`, document(3 * megabyte));
+  const two = await share(keeper, room.id, `secret-two-${run}.pdf`, document(2 * megabyte));
+  await share(keeper, room.id, `secret-three-${run}.pdf`, document(1 * megabyte));
+
+  await page.goto(`/storage?by=conversation&of=${room.id}`);
+  const rows = files(page).getByRole("listitem");
+  await rows.first().getByRole("checkbox").check();
+  await remove(page).click();
+  await send(keeper, "delete", `/api/attachments/${one}`);
+  await why(page).fill("too large");
+  await question(page).getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText("This file was already gone.")).toBeVisible();
+  await expect(page.getByText("still kept somewhere else")).toHaveCount(0);
+  await expect(rows).toHaveCount(2);
+
+  // Among others it is named, and they are counted without it.
+  for (const box of await rows.getByRole("checkbox").all()) await box.check();
+  await remove(page).click();
+  await send(keeper, "delete", `/api/attachments/${two}`);
+  await why(page).fill("too large");
+  await question(page).getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText("File removed. 1.0 MB freed.")).toBeVisible();
+  await expect(main(page).getByRole("alert")).toHaveText(
+    "Name hidden, Document, 2.0 MB: This file was already gone.",
+  );
 });
 
 test("somebody who does not administer the baraza is told so", async ({ page, baseURL }) => {

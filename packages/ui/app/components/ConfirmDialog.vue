@@ -22,6 +22,8 @@ const props = defineProps<{
   title: string;
   /** What will be lost. Shown verbatim, so the person recognises it. */
   detail?: string;
+  /** What will happen, a line for each thing, where that takes more to say. */
+  outcome?: string[];
   /** The wording on the destructive button, e.g. "Delete". Defaults to that. */
   confirmLabel?: string;
   /** Defaults to "Cancel". */
@@ -33,7 +35,7 @@ const props = defineProps<{
 }>();
 
 defineSlots<{
-  /** What will happen, where that takes more than the detail to say. */
+  /** What else the question needs: which things it is about, or a field. */
   default?: () => unknown;
 }>();
 
@@ -89,7 +91,7 @@ onKeyStroke("Escape", () => emit("cancel"));
             <AlertTriangle class="size-4 text-destructive" />
           </span>
 
-          <div :id="about" class="min-w-0">
+          <div :id="about" class="min-w-0 flex-1">
             <h2 class="text-sm font-semibold">{{ props.title }}</h2>
             <!-- Named rather than described: someone confirming a deletion
                  needs to see which thing they are about to lose. -->
@@ -99,6 +101,9 @@ onKeyStroke("Escape", () => emit("cancel"));
             >
               {{ props.detail }}
             </p>
+            <div v-if="props.outcome?.length" class="mt-1 space-y-1 text-sm">
+              <p v-for="line in props.outcome" :key="line">{{ line }}</p>
+            </div>
             <slot />
             <p v-if="props.error" class="mt-2 text-sm text-destructive" role="alert">
               {{ props.error }}

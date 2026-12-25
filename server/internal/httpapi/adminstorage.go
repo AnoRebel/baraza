@@ -60,7 +60,10 @@ type storedFileResponse struct {
 	listedFileResponse
 	// Hidden says that this reader may not know what the file is, and that its
 	// name and everything else that would say so are left out.
-	Hidden       bool                 `json:"hidden,omitempty"`
+	Hidden bool `json:"hidden,omitempty"`
+	// Unsent says that it is hidden for not having been sent yet, and is left
+	// out where the reader is not in the conversation, which is why already.
+	Unsent       bool                 `json:"unsent,omitempty"`
 	Conversation conversationResponse `json:"conversation"`
 }
 
@@ -228,9 +231,10 @@ handleStoredFiles lists the files of one conversation or of one person, largest
 first or newest first.
 
 A file is shown to whoever could download it by being in its conversation, which
-administering the server does not stand in for, and not where its message
-disappears once it is read. Any other is there with its size, type, date,
-uploader and conversation, and nothing of what it is.
+administering the server does not stand in for. It is not shown where its
+message disappears once it is read, nor before somebody else has sent it. Any
+file not shown is there with its size, type, date, uploader and conversation,
+and nothing of what it is.
 */
 func (s *Server) handleStoredFiles(c *echo.Context) error {
 	user, _ := currentUser(c)
@@ -271,10 +275,9 @@ func (s *Server) handleStoredFiles(c *echo.Context) error {
 			places[file.RoomID] = place
 		}
 
-		stored := storedFileResponse{
-			Conversation: place,
-			Hidden:       !place.Member || file.State == attachments.FileDisappearing,
-		}
+		waiting := file.State == attachments.FileUnsent || file.State == attachments.FileScheduled
+		stored := storedFileResponse{Conversation: place, Unsent: place.Member && waiting && file.UploaderID != user.ID}
+		stored.Hidden = !place.Member || stored.Unsent || file.State == attachments.FileDisappearing
 		mayDelete := !file.InUse && mayRemoveStored(permissions, file.RoomID)
 		full := s.listedFileResponse(ctx, names, file, mayDelete)
 		if stored.Hidden {

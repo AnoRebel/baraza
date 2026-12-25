@@ -92,7 +92,8 @@ func (s *Server) withinStorageLimit(ctx context.Context, adding int64) error {
 
 // storageUsed is what every file here occupies, with the uploads in progress.
 // They have reserved their declared size: counting them is what stops several
-// at once together passing a limit each would pass.
+// at once together passing a limit each would pass. Where they cannot be read,
+// what is stored still counts.
 func (s *Server) storageUsed(ctx context.Context) (int64, error) {
 	stored, err := s.queries.TotalAttachmentBytes(ctx)
 	if err != nil {
@@ -100,7 +101,7 @@ func (s *Server) storageUsed(ctx context.Context) (int64, error) {
 	}
 	pending, err := s.queries.PendingUploadBytes(ctx)
 	if err != nil {
-		return 0, err
+		s.log.Warn("cannot total the uploads in progress", "error", err)
 	}
 	return stored + pending, nil
 }

@@ -379,13 +379,13 @@ watch(asking, async (now) => {
           : $ts('files.mine.deleteTitle', { count: asking.length })
       "
       :confirm-label="$ts('action.delete')"
+      :outcome="outcome"
       :busy="busy"
       @cancel="stop"
       @confirm="remove"
     >
-      <FileNames :names="asking.map(calledExactly)" />
+      <FileNames class="mt-2" :names="asking.map(calledExactly)" />
       <div class="mt-2 space-y-1 text-sm">
-        <p v-for="line in outcome" :key="line">{{ line }}</p>
         <p v-if="busy && asking.length > 1" role="status">
           {{ $t("files.mine.deleting", { done: at, count: asking.length }) }}
         </p>

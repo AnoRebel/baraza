@@ -587,6 +587,7 @@
     "whyHidden": "Kwa nini jina limefichwa",
     "notMember": "Haupo kwenye mazungumzo haya, kwa hiyo huonyeshwi mafaili yake.",
     "disappearing": "Faili hili lipo kwenye ujumbe unaotoweka baada ya kusomwa, kwa hiyo huonyeshwi.",
+    "unsent": "Faili hili bado halijatumwa, kwa hiyo huonyeshwi.",
     "cannotRemove": "Haliwezi kuondolewa hapa",
     "mayNotRemove": "Unaweza kuona kilichohifadhiwa, lakini si kukiondoa. Unahitaji ruhusa ya kufuta ujumbe wa mtu yeyote.",
     "frees": "Utapata nafasi ya hadi {size}.",

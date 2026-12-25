@@ -88,6 +88,11 @@ const names = computed(() => {
 });
 const calledExactly = (file: StoredFile) => names.value.get(file.id) ?? typeOf(file);
 
+function whyHidden({ conversation, unsent }: StoredFile) {
+  if (!conversation.member) return "storage.notMember";
+  return unsent ? "storage.unsent" : "storage.disappearing";
+}
+
 const viewing = ref<StoredFile | null>(null);
 function open(file: StoredFile) {
   if (covered(file)) reveal(file);
@@ -151,6 +156,7 @@ async function remove() {
   failed.value = undefined;
   let freed = 0;
   let removed = 0;
+  const gone: string[] = [];
   const refused: { file: StoredFile; name: string; code: string }[] = [];
   let problem: unknown;
   for (let from = 0; from < about.length && !problem; from += atOnce) {
@@ -164,13 +170,15 @@ async function remove() {
       freed += answer.freedBytes;
       for (const file of some) {
         const code = codes.get(file.id);
-        // Gone already is what was wanted.
-        if (code && code !== "file_gone") {
+        if (code === "file_gone") {
+          gone.push(calledExactly(file));
+        } else if (code) {
           refused.push({ file, name: calledExactly(file), code });
           if (isFinal(code)) choose(file, false);
           continue;
+        } else {
+          removed += 1;
         }
-        removed += 1;
         choose(file, false);
         note({ eventId: file.eventId, attachmentId: file.id, group: groupOf(file) });
       }
@@ -190,9 +198,12 @@ async function remove() {
       ? $ts("storage.freed", { size: readableSize(freed) })
       : $ts("storage.nothingFreed");
     say(`${what}. ${space}`);
-    emit("removed");
   }
+  if (removed || gone.length) emit("removed");
   problems.value = refused.map(({ name, code }) => `${name}: ${whyNot(code)}`);
+  // What was wanted, though not by this: said, and by name among others.
+  if (gone.length && about.length === 1) say($ts("files.alreadyGone"));
+  else problems.value.push(...gone.map((name) => `${name}: ${$ts("files.alreadyGone")}`));
   // What may still be removed, and what others have removed since.
   await list.reread();
   busy.value = false;
@@ -295,7 +306,7 @@ watch(asking, async (now) => {
                 v-if="file.hidden"
                 :label="`${$ts('storage.whyHidden')}: ${calledExactly(file)}`"
               >
-                {{ $t(file.conversation.member ? "storage.disappearing" : "storage.notMember") }}
+                {{ $t(whyHidden(file)) }}
               </InfoTip>
               <Button
                 v-else-if="file.eventId"
@@ -338,15 +349,13 @@ watch(asking, async (now) => {
           : $ts('files.mine.deleteTitle', { count: asking.length })
       "
       :confirm-label="$ts('action.delete')"
+      :outcome="outcome"
       :busy="busy"
       :error="failed"
       @cancel="busy || (asking = null)"
       @confirm="remove"
     >
-      <FileNames :names="asking.map(calledExactly)" />
-      <div class="mt-2 space-y-1 text-sm">
-        <p v-for="line in outcome" :key="line">{{ line }}</p>
-      </div>
+      <FileNames class="mt-2" :names="asking.map(calledExactly)" />
       <label for="storage-reason" class="mt-3 mb-1 block text-sm font-medium">
         {{ $t("moderation.reason") }}
       </label>

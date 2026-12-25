@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -41,6 +42,7 @@ type storedFile struct {
 	listedFile
 	Size         int64 `json:"size"`
 	Hidden       bool  `json:"hidden"`
+	Unsent       bool  `json:"unsent"`
 	Conversation struct {
 		ID     string   `json:"id"`
 		Name   string   `json:"name"`
@@ -106,7 +108,15 @@ func TestAnAdminDoesNotSeeNamesOutsideTheirConversations(t *testing.T) {
 	open := captioned(b.roomID, "open.png")
 	sendFiles(t, b.handler, b.asha, b.roomID, "", open)
 
-	hidden := map[string]string{private: privateID, unsent: privateID, direct: directID, brief: b.roomID}
+	// Nobody else is shown a file before it is sent, a member no more than others.
+	draft := captioned(b.roomID, "secret-draft.png")
+	later := captioned(b.roomID, "secret-later.png")
+	mustCall(t, b.handler, http.MethodPost, "/api/rooms/"+b.roomID+"/scheduled",
+		map[string]any{"body": "later", "sendAt": whenSoon(), "attachments": []string{later}}, b.asha, http.StatusCreated)
+
+	hidden := map[string]string{
+		private: privateID, unsent: privateID, direct: directID, brief: b.roomID, draft: b.roomID, later: b.roomID,
+	}
 	seen := map[string]bool{}
 	for _, scope := range []string{
 		"conversation=" + privateID, "conversation=" + directID, "conversation=" + b.roomID,
@@ -134,14 +144,18 @@ func TestAnAdminDoesNotSeeNamesOutsideTheirConversations(t *testing.T) {
 				}
 				sender, _ := file["sender"].(string)
 				if file["hidden"] != true || file["size"] != float64(len(data)) || file["kind"] != "image" ||
-					file["senderName"] != "asha" || !strings.HasPrefix(sender, "asha@") || file["mayDelete"] != true ||
+					file["senderName"] != "asha" || !strings.HasPrefix(sender, "asha@") || file["mayDelete"] != (id != later) ||
 					file["createdAt"] == nil || room["id"] != hidden[id] {
 					t.Errorf("a hidden file is %v, want its size, type, date, uploader and conversation", file)
+				}
+				// Which of the reasons it is, where the reader is in the conversation.
+				if waits := id == draft || id == later; (file["unsent"] == true) != waits {
+					t.Errorf("unsent is %v of a file for which it is %v", file["unsent"], waits)
 				}
 				for field, value := range file {
 					switch field {
 					case "id", "size", "contentType", "kind", "createdAt", "sender", "senderName",
-						"conversation", "hidden", "mayDelete":
+						"conversation", "hidden", "unsent", "mayDelete":
 					default:
 						if value != "" && value != false {
 							t.Errorf("a hidden file says that its %s is %v", field, value)
@@ -151,8 +165,24 @@ func TestAnAdminDoesNotSeeNamesOutsideTheirConversations(t *testing.T) {
 			}
 		}
 	}
-	if len(seen) != 5 {
-		t.Errorf("%d files were listed, want all five", len(seen))
+	if len(seen) != 7 {
+		t.Errorf("%d files were listed, want all seven", len(seen))
+	}
+
+	// The admin's own are theirs to know, sent or not.
+	uploadedIDOf(t, b.handler, b.admin, b.roomID, "own-draft.png", fileOf(t, 700))
+	ownLater := uploadedIDOf(t, b.handler, b.admin, b.roomID, "own-later.png", fileOf(t, 800))
+	mustCall(t, b.handler, http.MethodPost, "/api/rooms/"+b.roomID+"/scheduled",
+		map[string]any{"body": "later", "sendAt": whenSoon(), "attachments": []string{ownLater}}, b.admin, http.StatusCreated)
+	own := []string{}
+	for _, file := range readStoredFiles(t, b.handler, b.admin, "person="+accountID(t, b.handler, b.admin)) {
+		if file.Hidden || file.Unsent {
+			t.Errorf("one of the admin's own files is %+v, want it shown", file)
+		}
+		own = append(own, file.Filename)
+	}
+	if !slices.Equal(own, []string{"own-later.png", "own-draft.png"}) {
+		t.Errorf("the admin's own files are %v, want both by name", own)
 	}
 
 	room := readStoredFiles(t, b.handler, b.admin, "conversation="+directID)[0].Conversation
@@ -457,5 +487,27 @@ func TestRemovingFilesRefusesOnlyThoseThatCannotGo(t *testing.T) {
 	}
 	if again := removeStored(t, b.handler, b.admin, "too large", picture); len(again.Refused) != 1 || again.Refused[0].Code != "file_gone" {
 		t.Errorf("removing it again answered %+v, want that it has gone", again)
+	}
+}
+
+// Not knowing what is still arriving is no reason to let everything in.
+func TestTheStorageLimitHoldsWithoutTheUploadsInProgress(t *testing.T) {
+	handler := newTestAPI(t)
+	token := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, token, "general", "public")
+	uploadedIDOf(t, handler, token, roomID, "stored.png", fileOf(t, 900))
+	setSetting(t, handler, token, "limits.max_storage_bytes", "1000")
+
+	pool := scheduledDatabase(t)
+	rename := func(from, to string) {
+		if _, err := pool.Exec(context.Background(), "ALTER TABLE "+from+" RENAME TO "+to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rename("file_uploads", "file_uploads_away")
+	defer rename("file_uploads_away", "file_uploads")
+
+	if got := uploadFile(t, handler, token, roomID, "more.png", fileOf(t, 200)).Code; got != http.StatusInsufficientStorage {
+		t.Errorf("a file past the limit answered %d, want 507", got)
 	}
 }
