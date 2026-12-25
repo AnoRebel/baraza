@@ -197,6 +197,35 @@ func TestLimitsRefuseBeforeAnyPieceIsSent(t *testing.T) {
 	})
 }
 
+// A backup being put back can need the bytes a sweep would remove, so nothing is
+// swept until it is done.
+func TestNothingIsSweptDuringMaintenance(t *testing.T) {
+	handler := newTestAPI(t)
+	token := completeSetup(t, handler)
+	room := makeRoom(t, handler, token, "files", "public")
+	unsent := uploadedID(t, handler, token, room, "unsent.png")
+	exec := func(statement string) {
+		t.Helper()
+		if _, err := poolForTest.Exec(context.Background(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE attachments SET created_at = now() - interval '2 days'`)
+
+	exec(`UPDATE maintenance SET active = TRUE, reason = 'test'`)
+	// Longer than a node remembers whether it is.
+	time.Sleep(2100 * time.Millisecond)
+	serverOf(handler).SweepFiles(context.Background())
+	var left int
+	if err := poolForTest.QueryRow(context.Background(), `SELECT count(*) FROM attachments`).Scan(&left); err != nil || left != 1 {
+		t.Errorf("%d files are left after a sweep during maintenance (%v), want the one", left, err)
+	}
+
+	mustCall(t, handler, http.MethodDelete, "/api/admin/maintenance", nil, token, http.StatusNoContent)
+	serverOf(handler).SweepFiles(context.Background())
+	mustCall(t, handler, http.MethodGet, "/api/attachments/"+unsent, nil, token, http.StatusNotFound)
+}
+
 // Finishing takes the file through the same checks a single upload does: an
 // executable is refused for what it is, however it arrived.
 func TestFinishingChecksTheFileItself(t *testing.T) {

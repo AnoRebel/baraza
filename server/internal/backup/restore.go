@@ -563,6 +563,22 @@ func (r *restoreRun) rows(ctx context.Context, info *tableInfo, spec tableSpec, 
 }
 
 /*
+stayDeleted keeps a merge from bringing back what somebody deleted since the
+backup: what is kept of a message outside the log, and a file deleted from a
+message that stayed. Refused as the rows go in, so that the bytes of a file
+that stays deleted are never written either.
+*/
+var stayDeleted = map[string][]string{
+	"attachments": {messageNotDeleted,
+		"NOT EXISTS (SELECT 1 FROM removed_files f WHERE f.event_id = r.event_id)"},
+	"message_search":       {messageNotDeleted},
+	"message_interactions": {messageNotDeleted},
+	"removed_files":        {messageNotDeleted},
+}
+
+const messageNotDeleted = "NOT EXISTS (SELECT 1 FROM events e WHERE e.id = r.event_id AND e.redacted_at IS NOT NULL)"
+
+/*
 statements builds what restoring one table takes.
 
 	insert:   the rows, with each reference checked against what is there
@@ -594,6 +610,9 @@ func (r *restoreRun) statements(info *tableInfo, spec tableSpec, narrow bool) (i
 	if narrow {
 		selection = restoreFilter(spec)
 		conditions = append(conditions, selection)
+	}
+	if r.opts.Mode == ModeMerge {
+		conditions = append(conditions, stayDeleted[info.name]...)
 	}
 
 	names := make([]string, len(info.columns))

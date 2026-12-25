@@ -11,6 +11,8 @@ import (
 	"uuid"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/AnoRebel/baraza/server/internal/storage"
 )
 
 // tablesOf lists the tables a set of parts holds.
@@ -289,6 +291,83 @@ func TestSelectiveChannelRestore(t *testing.T) {
 	}
 	if _, err := store.Stat(ctx, f.attachmentKey); err != nil {
 		t.Errorf("the file did not come back: %v", err)
+	}
+}
+
+/*
+What was deleted since the backup stays deleted when the backup is merged: a
+message's file, its bytes, its words in search and the buttons it offered, and
+a file deleted from a message that stayed. A file merely lost comes back.
+*/
+func TestMergingKeepsWhatWasDeletedDeleted(t *testing.T) {
+	pool := connect(t, "backup_source")
+	ctx := context.Background()
+
+	empty(t, pool)
+	store := localStore(t)
+	f := seed(t, pool, store)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func(sql string, args ...any) (n int) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, sql, args...).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	attach := func(eventID, key string) {
+		t.Helper()
+		exec(`INSERT INTO attachments (id, storage_key, uploader_id, uploader_address, room_id, event_id, filename, content_type, size_bytes)
+			VALUES ($1, $2, $3, 'alice@localhost', $4, $5, 'beach.png', 'image/png', 5)`,
+			uuid.New(), key, f.alice, f.general, eventID)
+		if err := store.Put(ctx, key, strings.NewReader("bytes"), 5, "image/png"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE events SET type = 'message.sent' WHERE room_id = $1`, f.general)
+	exec(`DELETE FROM removed_files`)
+	attach(f.reply, "of-a-deleted-message")
+	attach(f.rootEvent, "deleted-by-itself")
+	for _, id := range []string{f.rootEvent, f.reply} {
+		exec(`INSERT INTO message_search (event_id, room_id, sender_address, body, sent_at) VALUES ($1, $2, 'alice@localhost', 'words', 1)`, id, f.general)
+		exec(`INSERT INTO message_interactions (event_id, room_id, version, body) VALUES ($1, $2, 1, 'words')`, id, f.general)
+	}
+	archive, _, _ := export(t, pool, store, Selection{Parts: Parts})
+
+	exec(`UPDATE events SET content = '{}', redacted_at = NOW() WHERE id = $1`, f.reply)
+	exec(`DELETE FROM attachments WHERE storage_key IN ('of-a-deleted-message', 'deleted-by-itself')`)
+	exec(`INSERT INTO removed_files (event_id, file_group) VALUES ($1, 'photos')`, f.rootEvent)
+	for _, key := range []string{"of-a-deleted-message", "deleted-by-itself", f.attachmentKey} {
+		if err := store.Delete(ctx, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := Restore(ctx, pool, store, bytes.NewReader(archive), RestoreOptions{
+		Mode: ModeMerge, Passphrase: passphrase, Parts: []Part{PartChannels, PartFiles}, Rooms: []uuid.UUID{f.general},
+	}); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	for _, table := range []string{"attachments", "message_search", "message_interactions"} {
+		if n := count("SELECT COUNT(*) FROM "+table+" WHERE event_id = $1", f.reply); n != 0 {
+			t.Errorf("%s: %d rows of a deleted message came back", table, n)
+		}
+	}
+	if n := count("SELECT COUNT(*) FROM attachments WHERE storage_key = 'deleted-by-itself'"); n != 0 {
+		t.Error("a file deleted from a message that stayed came back")
+	}
+	for _, key := range []string{"of-a-deleted-message", "deleted-by-itself"} {
+		if _, err := store.Stat(ctx, key); !errors.Is(err, storage.ErrNotFound) {
+			t.Errorf("the bytes of %s came back: %v", key, err)
+		}
+	}
+	if _, err := store.Stat(ctx, f.attachmentKey); err != nil {
+		t.Errorf("a file that was lost did not come back: %v", err)
 	}
 }
 

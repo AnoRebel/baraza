@@ -316,6 +316,10 @@ called it, so every file somebody picked and then thought better of stayed on
 disk for good.
 */
 func (s *Server) SweepFiles(ctx context.Context) {
+	// A backup being put back can need the bytes this would remove.
+	if s.backups != nil && s.backups.Maintenance(ctx).Active {
+		return
+	}
 	// Lapsed direct transfers too. Each client counts down its own offer, so
 	// this only has to tidy up, not be prompt.
 	if s.queries != nil {

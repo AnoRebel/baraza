@@ -300,7 +300,7 @@ func run() (restartRequest, error) {
 	// lapsed presence: a policy nothing enforces is a policy that misleads the
 	// people it was disclosed to.
 	go expirePeriodically(ctx, moderationService, settingsService,
-		attachmentService, auditRecorder, pushService, log)
+		attachmentService, auditRecorder, pushService, backups, log)
 
 	/*
 		Passkeys, or nothing.
@@ -692,6 +692,7 @@ func expirePeriodically(
 	attachmentService *attachments.Service,
 	auditRecorder *audit.Recorder,
 	pushService *push.Service,
+	backups *backup.Service,
 	log *slog.Logger,
 ) {
 	ticker := time.NewTicker(retentionInterval)
@@ -712,6 +713,10 @@ func expirePeriodically(
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			// A backup being put back can need what this would remove.
+			if backups.Maintenance(ctx).Active {
+				continue
+			}
 			// Read each pass rather than held, so an operator's change takes
 			// effect without a restart.
 			defaultSeconds := int32(settingsService.Int(ctx, settings.RetentionSeconds))
