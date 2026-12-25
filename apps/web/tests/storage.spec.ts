@@ -392,9 +392,10 @@ async function sendBriefly(roomId: string, body: string, path = "messages") {
 }
 async function seen(roomId: string) {
   const list = await send(founder, "get", `/api/admin/storage/files?conversation=${roomId}`);
-  // The largest first, which is the one sent briefly.
-  expect(list.files[0]?.size).toBeGreaterThan(megabyte / 2);
-  return Boolean(list.files[0].id);
+  // Beside any picture there, which is far smaller.
+  const brief = list.files.filter(({ size }: { size: number }) => size > megabyte / 2);
+  expect(brief).not.toHaveLength(0);
+  return brief.every(({ id }: { id: string }) => id);
 }
 const marked = (page: Page, path: string) =>
   page.waitForResponse((answer) => answer.url().endsWith(`${path}/read`));
@@ -624,15 +625,84 @@ test("beside a thread, on a wide screen, the channel is still seen", async ({ pa
   await nowSeen(room.id);
 });
 
-test("what arrives behind an engagement's other tab is seen on going back", async ({ page }) => {
+/** Runs a check with a feature on, and leaves it as it was. */
+async function withFeature(feature: string, check: () => Promise<void>) {
   const features: { name: string; enabled: boolean }[] = await send(
     founder,
     "get",
     "/api/admin/features",
   );
-  const wasOn = features.find(({ name }) => name === "directory")!.enabled;
-  await send(founder, "put", "/api/admin/features/directory", { enabled: true });
+  const wasOn = features.find(({ name }) => name === feature)!.enabled;
+  await send(founder, "put", `/api/admin/features/${feature}`, { enabled: true });
   try {
+    await check();
+  } finally {
+    if (!wasOn) await send(founder, "put", `/api/admin/features/${feature}`, { enabled: false });
+  }
+}
+
+test("what arrives behind an expanded call is seen once it is small", async ({ page }) => {
+  // A microphone that hears nothing, in whichever engine this is.
+  await page.addInitScript(() => {
+    if (!navigator.mediaDevices) return;
+    navigator.mediaDevices.getUserMedia = async () =>
+      new AudioContext().createMediaStreamDestination().stream;
+  });
+  await withFeature("calls", async () => {
+    const { room, opened, open } = await covered(page, "behind-call");
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await open();
+    await opened;
+    const webrtc = await page.evaluate(() => typeof RTCPeerConnection === "function");
+    test.skip(!webrtc, "this engine build has no WebRTC");
+
+    await page.getByRole("button", { name: "Start a call" }).click();
+    const call = page.locator("[data-call-window]");
+    await call.getByRole("button", { name: "Expand" }).click();
+    await arrivesUnseen(page, room.id);
+    await call.getByRole("button", { name: "Make smaller" }).click();
+    await nowSeen(room.id);
+
+    // In a corner of a wide screen it hides nothing that matters.
+    await sendBriefly(room.id, "beside the call");
+    await expect(page.getByText("beside the call", { exact: true })).toBeInViewport();
+    await nowSeen(room.id);
+    await call.getByRole("button", { name: "Leave", exact: true }).click();
+  });
+});
+
+test("on a phone, what arrives behind a new channel's form is seen once it is closed", async ({
+  page,
+}) => {
+  const { room, opened, open } = await covered(page, "behind-form");
+  await open();
+  await opened;
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.getByRole("dialog").getByRole("textbox").fill("new channel");
+  await page.keyboard.press("Enter");
+  const form = page
+    .getByRole("complementary")
+    .filter({ has: page.locator("form") })
+    .last();
+  await expect(form).toBeInViewport();
+  await arrivesUnseen(page, room.id);
+  await form.getByRole("button", { name: "Cancel" }).click();
+  await nowSeen(room.id);
+});
+
+test("on a phone, a message is seen as it arrives, with a notice showing", async ({ page }) => {
+  const { room, open } = await covered(page, "in-sight");
+  await open("?at=%24nothing");
+  const notice = page.getByText("That message is no longer here");
+  await expect(notice).toBeVisible();
+  await sendBriefly(room.id, "in front of them");
+  await expect(page.getByText("in front of them", { exact: true })).toBeInViewport();
+  await nowSeen(room.id);
+  await expect(notice).toBeVisible();
+});
+
+test("what arrives behind an engagement's other tab is seen on going back", async ({ page }) => {
+  await withFeature("directory", async () => {
     const profile = { visibility: "public", acceptsEnquiries: true };
     await send(keeper, "put", "/api/directory/me", profile);
     const enquiry = await send(founder, "post", `/api/directory/profiles/${person}/enquiries`, {
@@ -653,9 +723,7 @@ test("what arrives behind an engagement's other tab is seen on going back", asyn
     await page.getByRole("tab", { name: "Conversation" }).click();
     await nowSeen(engagement.roomId);
     await expect(page.getByText("behind it", { exact: true })).toBeInViewport();
-  } finally {
-    if (!wasOn) await send(founder, "put", "/api/admin/features/directory", { enabled: false });
-  }
+  });
 });
 
 test("somebody only looking in sends no read mark", async ({ page }) => {
