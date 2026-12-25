@@ -434,7 +434,11 @@ func TestTheServerCannotLoosenThePolicy(t *testing.T) {
 		"a document":              {[]string{"application/pdf"}, []string{"default-src *"}, "application/pdf", own},
 		"a page, then a picture":  {[]string{"text/html", "image/png"}, nil, "application/octet-stream", own},
 		"a picture, then a page":  {[]string{"image/png", "text/html"}, []string{"img-src 'self'"}, "image/png", "img-src 'self'"},
-		"a picture, two policies": {[]string{"image/png"}, []string{"img-src *", "sandbox"}, "image/png", "img-src * + sandbox"},
+		"a picture, two policies": {[]string{"image/png"}, []string{"img-src *", "sandbox"}, "image/png", "img-src *, sandbox"},
+		"a picture, no policy": {
+			[]string{"image/png"}, []string{""}, "image/png", "default-src 'none'; frame-ancestors 'none'",
+		},
+		"a picture, one of two empty": {[]string{"image/png"}, []string{"", "sandbox"}, "image/png", "sandbox"},
 	} {
 		service, _ := signedInTo(t, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header()["Content-Type"] = given.types

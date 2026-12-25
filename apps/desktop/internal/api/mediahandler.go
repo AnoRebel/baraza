@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -188,14 +189,17 @@ func setInert(header, from http.Header) {
 		header.Set("Content-Disposition", disposition)
 	}
 
-	// What is shown keeps every policy the server gave it. What is saved has
-	// this application's, whatever the server's allows.
+	// What is shown keeps every policy the server gave it, as one value, since
+	// a webview may be handed only the first. What is saved has this
+	// application's, whatever the server's allows.
 	const policy = "default-src 'none'; frame-ancestors 'none'"
-	switch given := from.Values("Content-Security-Policy"); {
+	given := slices.DeleteFunc(slices.Clone(from.Values("Content-Security-Policy")),
+		func(each string) bool { return strings.TrimSpace(each) == "" })
+	switch {
 	case !shown:
 		header.Set("Content-Security-Policy", policy+"; sandbox")
 	case len(given) > 0:
-		header["Content-Security-Policy"] = given
+		header.Set("Content-Security-Policy", strings.Join(given, ", "))
 	default:
 		header.Set("Content-Security-Policy", policy)
 	}
