@@ -92,8 +92,8 @@ function attach(element: unknown, media: MediaStream | null) {
     <Button
       v-else-if="can('moderation.restrict')"
       size="small"
-      variant="outline"
-      class="absolute top-1.5 right-1.5 h-6 bg-black/40 px-2 text-xs text-white"
+      variant="destructive"
+      class="absolute top-1.5 right-1.5 h-6 px-2 text-xs"
       @click="c.clearStage()"
     >
       <MonitorX class="size-3" aria-hidden="true" />
