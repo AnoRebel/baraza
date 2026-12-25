@@ -356,7 +356,7 @@ func TestAReplicaTakesNothingOfAnotherProjects(t *testing.T) {
 	last := stream[len(stream)-1]
 	state := here.states(t, own)[0].ID.String()
 	var log bytes.Buffer
-	r.projects = projects.NewService(r.pool, rooms.NewService(r.queries, nil, replicaServerName, dbtest.Logger()),
+	r.projects = projects.NewService(r.pool, rooms.NewService(r.pool, nil, replicaServerName, dbtest.Logger()),
 		slog.New(slog.NewTextHandler(&log, nil)))
 	for name, named := range map[string]struct {
 		kind    string

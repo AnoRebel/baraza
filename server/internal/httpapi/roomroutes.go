@@ -733,6 +733,10 @@ func (s *Server) handleDeleteMessage(c *echo.Context) error {
 	}
 	eventID := c.Param("eventId")
 
+	// Finished even if whoever asked has gone.
+	ctx := context.WithoutCancel(c.Request().Context())
+	c.SetRequest(c.Request().WithContext(ctx))
+
 	// Deleting someone else's message needs the moderation permission; the
 	// service enforces authorship when it is absent.
 	decision := currentPermissions(c).AllowsChannel(authz.PermMessageDeleteAny, roomID)
@@ -745,7 +749,7 @@ func (s *Server) handleDeleteMessage(c *echo.Context) error {
 		return s.deleteThread(c, user, roomID, eventID)
 	}
 
-	event, err := s.deleteMessage(c.Request().Context(), roomID, user.ID, eventID, decision.Allowed)
+	event, err := s.deleteMessage(ctx, roomID, user.ID, eventID, decision.Allowed)
 
 	/*
 		A redaction on a replica removes the content and writes no event,
@@ -827,25 +831,27 @@ moderates the room.
 
 The message goes last, so one that failed half way is still there to ask about
 again; what has already gone is passed over. One entry in the audit log says how
-many replies went, also when it stopped half way.
+many replies went, and says so when it stopped half way.
 */
 func (s *Server) deleteThread(c *echo.Context, moderator dbgen.User, roomID uuid.UUID, rootID string) error {
-	// Finished even if whoever asked has gone.
-	ctx := context.WithoutCancel(c.Request().Context())
-	c.SetRequest(c.Request().WithContext(ctx))
+	ctx := c.Request().Context()
 
 	root, replies, err := s.rooms.RepliesToDelete(ctx, roomID, moderator.ID, rootID)
 	if err != nil {
 		return roomError(err)
 	}
 
-	record := func(removed int) {
-		s.recordModeration(c, moderator, audit.ActionMessageRemoved, "event", rootID, map[string]any{"replies": removed})
+	record := func(removed int, complete bool) {
+		detail := map[string]any{"replies": removed}
+		if !complete {
+			detail["complete"] = false
+		}
+		s.recordModeration(c, moderator, audit.ActionMessageRemoved, "event", rootID, detail)
 	}
 	for removed, id := range replies {
 		if _, err := s.deleteMessage(ctx, roomID, moderator.ID, id, true); err != nil && !errors.Is(err, rooms.ErrRedactedLocally) {
 			if removed > 0 {
-				record(removed)
+				record(removed, false)
 			}
 			return roomError(err)
 		}
@@ -853,13 +859,14 @@ func (s *Server) deleteThread(c *echo.Context, moderator dbgen.User, roomID uuid
 
 	if root.RedactedAt != nil {
 		if len(replies) > 0 {
-			record(len(replies))
+			record(len(replies), true)
 		}
 		return c.NoContent(http.StatusNoContent)
 	}
 	deletion, err := s.deleteMessage(ctx, roomID, moderator.ID, rootID, true)
-	if err == nil || errors.Is(err, rooms.ErrRedactedLocally) || len(replies) > 0 {
-		record(len(replies))
+	complete := err == nil || errors.Is(err, rooms.ErrRedactedLocally)
+	if complete || len(replies) > 0 {
+		record(len(replies), complete)
 	}
 	if errors.Is(err, rooms.ErrRedactedLocally) {
 		return c.NoContent(http.StatusNoContent)

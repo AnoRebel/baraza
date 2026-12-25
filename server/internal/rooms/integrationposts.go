@@ -145,16 +145,5 @@ func (s *Service) RemoveAsOperator(ctx context.Context, eventID string, operator
 		return dbgen.Event{}, fmt.Errorf("read room: %w", err)
 	}
 
-	if err := s.store.RedactEvent(ctx, dbgen.RedactEventParams{ID: eventID, RedactedBy: &operator.ID}); err != nil {
-		return dbgen.Event{}, fmt.Errorf("redact message: %w", err)
-	}
-	if room.HomeServer != "" && !strings.EqualFold(room.HomeServer, s.serverName) {
-		return target, ErrRedactedLocally
-	}
-
-	content, err := json.Marshal(map[string]any{"redacts": eventID, "byModerator": true})
-	if err != nil {
-		return dbgen.Event{}, fmt.Errorf("encode deletion: %w", err)
-	}
-	return s.append(ctx, room, operator, events.TypeMessageDeleted, content, "")
+	return s.writeDeletion(ctx, room, operator, target, true)
 }

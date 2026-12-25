@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 type threadCounts struct {
@@ -263,8 +264,8 @@ func TestDeletingAThreadCanBeFinishedAfterAFailure(t *testing.T) {
 	if !emptied(t, replies[0]) || emptied(t, replies[1]) || emptied(t, replies[2]) || emptied(t, rootID) {
 		t.Error("stopping at the second reply did not leave it, the third and the message")
 	}
-	if entries := threadRemovals(t, handler, owner); len(entries) != 1 {
-		t.Errorf("one reply went and the audit log holds %d entries, want one", len(entries))
+	if detail := auditDetail(t, handler, owner, "message.removed", rootID); detail["replies"] != float64(1) || detail["complete"] != false {
+		t.Errorf("one reply went and the audit log says %v, want that and that it is not complete", detail)
 	}
 
 	run("DROP FUNCTION refuse_for_test CASCADE")
@@ -273,6 +274,106 @@ func TestDeletingAThreadCanBeFinishedAfterAFailure(t *testing.T) {
 		if !emptied(t, id) || deletionsOf(t, id) != 1 {
 			t.Errorf("%s is emptied: %v, with %d deletions written, want one", id, emptied(t, id), deletionsOf(t, id))
 		}
+	}
+	if entries := threadRemovals(t, handler, owner); len(entries) != 2 {
+		t.Errorf("the audit log holds %d entries, want one for each request", len(entries))
+	}
+	detail := auditDetail(t, handler, owner, "message.removed", rootID)
+	if _, said := detail["complete"]; detail["replies"] != float64(2) || said {
+		t.Errorf("once finished the audit log says %v, want the other two replies and no more", detail)
+	}
+}
+
+// A message that could not be emptied is not said to be deleted: it is whole,
+// and can be deleted again.
+func TestADeletionThatFailsLeavesTheMessageWhole(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "general", "public")
+	other := registerAndSignIn(t, handler, "amina")
+	joinRoom(t, handler, other, roomID)
+	photo := uploadedIDOf(t, handler, owner, roomID, "beach.png", testPNG)
+	message := sendFiles(t, handler, owner, roomID, "nyangumi", photo).ID
+
+	for _, statement := range []string{
+		`CREATE OR REPLACE FUNCTION refuse_for_test() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'refused for the test'; END $$ LANGUAGE plpgsql`,
+		`CREATE OR REPLACE TRIGGER refuse_for_test BEFORE UPDATE OF redacted_at ON events FOR EACH ROW
+			WHEN (NEW.id = '` + message + `') EXECUTE FUNCTION refuse_for_test()`,
+	} {
+		if _, err := poolForTest.Exec(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		_, _ = poolForTest.Exec(context.Background(), "DROP FUNCTION IF EXISTS refuse_for_test CASCADE")
+	})
+
+	path := "/api/rooms/" + roomID + "/messages/" + message
+	mustCall(t, handler, http.MethodDelete, path, nil, owner, http.StatusInternalServerError)
+	if written := deletionsOf(t, message); written != 0 || emptied(t, message) {
+		t.Errorf("a deletion that failed wrote %d events, and the message is emptied: %v", written, emptied(t, message))
+	}
+	if found := searchHits(t, handler, other, "nyangumi"); !slices.Equal(found, []string{message}) {
+		t.Errorf("search finds %v, want the message", found)
+	}
+	mustCall(t, handler, http.MethodGet, "/api/attachments/"+photo, nil, other, http.StatusOK)
+
+	if _, err := poolForTest.Exec(t.Context(), "DROP FUNCTION refuse_for_test CASCADE"); err != nil {
+		t.Fatal(err)
+	}
+	mustCall(t, handler, http.MethodDelete, path, nil, owner, http.StatusCreated)
+	if written := deletionsOf(t, message); written != 1 || !emptied(t, message) {
+		t.Errorf("deleted again, %d events are written and the message is emptied: %v", written, emptied(t, message))
+	}
+}
+
+// Somebody who asks and goes away has still asked, for the files as for the
+// words.
+func TestADeletionIsFinishedForSomebodyWhoHasGone(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "general", "public")
+	photo := uploadedIDOf(t, handler, owner, roomID, "beach.png", testPNG)
+	message := sendFiles(t, handler, owner, roomID, "nyangumi", photo).ID
+
+	holding, err := poolForTest.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holding.Rollback(context.Background()) }()
+	if _, err := holding.Exec(t.Context(), "SELECT id FROM events WHERE id = $1 FOR UPDATE", message); err != nil {
+		t.Fatal(err)
+	}
+
+	asking, leave := context.WithCancel(t.Context())
+	defer leave()
+	request := httptest.NewRequest(http.MethodDelete, "/api/rooms/"+roomID+"/messages/"+message, nil).WithContext(asking)
+	request.Header.Set("Authorization", "Bearer "+owner)
+	recorder := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		handler.ServeHTTP(recorder, request)
+	}()
+	for until := time.Now().Add(10 * time.Second); countOf(t,
+		"SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") == 0; {
+		if time.Now().After(until) {
+			t.Fatal("the deletion never came to the message")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	leave()
+	time.Sleep(100 * time.Millisecond)
+	if err := holding.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+
+	if written := deletionsOf(t, message); written != 1 || !emptied(t, message) {
+		t.Errorf("%d events are written and the message is emptied: %v (answered %d)", written, emptied(t, message), recorder.Code)
+	}
+	if files := countOf(t, "SELECT count(*) FROM attachments WHERE id = $1", photo); files != 0 {
+		t.Error("its file is still kept")
 	}
 }
 

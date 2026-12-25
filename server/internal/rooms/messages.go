@@ -80,10 +80,16 @@ func (s *Service) AppendIn(
 	eventType events.Type,
 	content json.RawMessage,
 ) (dbgen.Event, error) {
+	return s.within(q).appendAs(ctx, room, senderID, senderAddress, eventType, content, "", nil)
+}
+
+// within is the service working in a transaction, telling nobody of what it
+// appends.
+func (s *Service) within(q Store) *Service {
 	within := *s
 	within.store = q
 	within.appended = nil
-	return within.appendAs(ctx, room, senderID, senderAddress, eventType, content, "", nil)
+	return &within
 }
 
 /*
@@ -391,12 +397,22 @@ func (s *Service) DeleteMessage(
 		return dbgen.Event{}, fmt.Errorf("read actor: %w", err)
 	}
 
-	redact := func() error {
-		if err := s.store.RedactEvent(ctx, dbgen.RedactEventParams{ID: targetEventID, RedactedBy: &actorID}); err != nil {
-			return fmt.Errorf("redact message: %w", err)
-		}
-		return nil
-	}
+	return s.writeDeletion(ctx, room, actor, target, !authored)
+}
+
+/*
+writeDeletion empties a message and writes the event that says so, together or
+not at all: an event alone would tell everybody a message had gone that was
+still served, and an emptied message alone would have gone with nobody told.
+
+The event is written first, as an edit's is. Both then take the room's place in
+the order before the message, so one waits for the other and never each for
+the other.
+*/
+func (s *Service) writeDeletion(
+	ctx context.Context, room dbgen.Room, actor dbgen.User, target dbgen.Event, byModerator bool,
+) (dbgen.Event, error) {
+	redaction := dbgen.RedactEventParams{ID: target.ID, RedactedBy: &actor.ID}
 
 	/*
 		On a replica, the redaction is complete and stays here.
@@ -413,29 +429,41 @@ func (s *Service) DeleteMessage(
 		moderator their decision travelled when it did not.
 	*/
 	if room.HomeServer != "" && !strings.EqualFold(room.HomeServer, s.serverName) {
-		if err := redact(); err != nil {
-			return dbgen.Event{}, err
+		if err := s.store.RedactEvent(ctx, redaction); err != nil {
+			return dbgen.Event{}, fmt.Errorf("redact message: %w", err)
 		}
 		return target, ErrRedactedLocally
 	}
 
 	content, err := json.Marshal(map[string]any{
-		"redacts": targetEventID,
+		"redacts": target.ID,
 		// Recorded because a moderator removing someone else's message is a
 		// different act from an author removing their own.
-		"byModerator": !authored,
+		"byModerator": byModerator,
 	})
 	if err != nil {
 		return dbgen.Event{}, fmt.Errorf("encode deletion: %w", err)
 	}
 
-	// The event first: failing between the two leaves a message that is still
-	// there to delete, and not one that went with nobody told.
-	deletion, err := s.appendIn(ctx, room, actor, events.TypeMessageDeleted, content, "", target.ThreadRootID)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return dbgen.Event{}, fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	within := s.within(dbgen.New(tx))
+	deletion, err := within.appendIn(ctx, room, actor, events.TypeMessageDeleted, content, "", target.ThreadRootID)
 	if err != nil {
 		return dbgen.Event{}, err
 	}
-	return deletion, redact()
+	if err := within.store.RedactEvent(ctx, redaction); err != nil {
+		return dbgen.Event{}, fmt.Errorf("redact message: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return dbgen.Event{}, fmt.Errorf("commit: %w", err)
+	}
+	s.told(ctx, deletion)
+	return deletion, nil
 }
 
 // Timeline returns a room's most recent events, without the messages of people

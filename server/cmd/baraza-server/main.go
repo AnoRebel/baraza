@@ -400,7 +400,7 @@ func run() (restartRequest, error) {
 		// Everything the web client does is an HTTP call somebody else can
 		// make; this is what lets them make it.
 		APITokens: apitokens.NewService(queries),
-		Rooms: rooms.NewService(queries, events.NewKeyring(signingKey),
+		Rooms: rooms.NewService(pool, events.NewKeyring(signingKey),
 			serverName(cfg), log),
 		Attachments: attachmentService,
 		Search:      search.NewService(pool),

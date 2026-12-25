@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/AnoRebel/baraza/server/internal/db"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/events"
 	"github.com/AnoRebel/baraza/server/internal/rooms"
@@ -251,6 +252,7 @@ server and somebody on a third in it.
 */
 type relay struct {
 	service  *rooms.Service
+	pool     *db.Pool
 	queries  *dbgen.Queries
 	room     dbgen.Room
 	keys     authorKeys
@@ -261,8 +263,8 @@ const relayHome, relayElsewhere = "a.example.org", "b.example.org"
 
 func newRelay(t *testing.T) *relay {
 	t.Helper()
-	service, queries, _ := newTestService(t)
-	r := &relay{service: service, queries: queries, keys: authorKeys{}}
+	service, queries, pool := newTestService(t)
+	r := &relay{service: service, pool: pool, queries: queries, keys: authorKeys{}}
 	r.room = r.adopt(t, "townsquare")
 	for _, server := range []string{relayHome, relayElsewhere} {
 		key, err := events.NewKeyPair(server)
@@ -411,7 +413,7 @@ does, by the same rule.
 func TestAnEventIsJudgedWhenTheMessageItNamesArrives(t *testing.T) {
 	r := newRelay(t)
 	var log bytes.Buffer
-	r.service = rooms.NewService(r.queries, nil, testServerName, slog.New(slog.NewTextHandler(&log, nil)))
+	r.service = rooms.NewService(r.pool, nil, testServerName, slog.New(slog.NewTextHandler(&log, nil)))
 	elsewhere := r.adopt(t, "harbour")
 	homes := r.from(t, relayHome, "townsquare", events.TypeMessageSent, `{"body":"the home's"}`)
 	members := r.from(t, relayElsewhere, "townsquare", events.TypeMessageSent, `{"body":"a member's"}`)

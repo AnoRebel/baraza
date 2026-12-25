@@ -220,6 +220,8 @@ const contextMenu = useContextMenu();
 
 /** The message awaiting confirmation, if any. Deleting cannot be undone. */
 const pendingDelete = ref<{ id: string; body: string } | null>(null);
+/** Whether anybody's messages may be deleted here, and so a thread's replies. */
+const mayDeleteAny = computed(() => room.value?.mayDeleteAny ?? can("message.delete.any"));
 
 const openThreadId = ref<string | null>(null);
 /** A reply to bring into view when the thread opens, for a jump to one. */
@@ -1423,15 +1425,16 @@ function menuFor(
   if (!message.removed) items.push(...fileDeletion.menuItems(message, mine));
 
   if (mine && !message.removed) {
-    items.push(
-      { label: $ts("action.edit"), icon: Pencil, action: () => startEditing(message) },
-      {
-        label: $ts("room.deleteMessage"),
-        icon: Trash2,
-        destructive: true,
-        action: () => confirmDelete(message),
-      },
-    );
+    items.push({ label: $ts("action.edit"), icon: Pencil, action: () => startEditing(message) });
+  }
+
+  if ((mine || mayDeleteAny.value) && !message.removed) {
+    items.push({
+      label: $ts("room.deleteMessage"),
+      icon: Trash2,
+      destructive: true,
+      action: () => confirmDelete(message),
+    });
   }
 
   return items;
@@ -2214,7 +2217,7 @@ defineExpose({ jumpTo });
       v-if="pendingDelete"
       :text="plainText(pendingDelete.body)"
       :replies="threadSummaries[pendingDelete.id]?.replyCount ?? 0"
-      :may-delete-replies="room?.mayDeleteAny ?? can('message.delete.any')"
+      :may-delete-replies="mayDeleteAny"
       @cancel="pendingDelete = null"
       @confirm="(withReplies) => remove(pendingDelete!.id, withReplies)"
     />

@@ -1,6 +1,7 @@
 import {
   type APIRequestContext,
   expect,
+  type Locator,
   type Page,
   request as playwrightRequest,
   test,
@@ -286,6 +287,32 @@ test.describe("deleting a message that has replies", () => {
     return { message, question };
   }
 
+  /** Opens a message's menu with the keys for it, from a button of its own. */
+  async function menuOf(page: Page, message: Locator) {
+    await message.getByRole("button").first().focus();
+    await page.keyboard.press("Shift+F10");
+    const menu = page.getByRole("menu");
+    await expect(menu.getByRole("menuitem", { name: "Copy text" })).toBeVisible();
+    return menu;
+  }
+
+  /** Chooses "Delete message" with the arrow keys. */
+  async function askFromMenu(page: Page, message: Locator) {
+    const menu = await menuOf(page, message);
+    const item = menu.getByRole("menuitem", { name: "Delete message", exact: true });
+    await expect(item).toBeVisible();
+    const id = await item.getAttribute("id");
+    for (let n = 0; n < 20; n += 1) {
+      if ((await menu.getAttribute("aria-activedescendant")) === id) break;
+      await page.keyboard.press("ArrowDown");
+    }
+    await expect(menu).toHaveAttribute("aria-activedescendant", id!);
+    await page.keyboard.press("Enter");
+    const question = page.getByRole("dialog", { name: "Delete this message?" });
+    await expect(question.getByRole("button", { name: "Cancel" })).toBeFocused();
+    return question;
+  }
+
   test("its author is told they stay, and they do", async ({ browser, request }) => {
     const { root, answers } = await thread(request, author, 2);
     const page = await browser.newPage({ storageState: authorState });
@@ -316,9 +343,11 @@ test.describe("deleting a message that has replies", () => {
     await page.close();
   });
 
-  test("a moderator deletes them too, by keyboard", async ({ page, request }) => {
-    const { root, body } = await thread(request, moderator, 2);
-    const { message, question } = await ask(page, root);
+  test("a moderator deletes somebody else's with them, by keyboard", async ({ page, request }) => {
+    const { root, body } = await thread(request, author, 2);
+    await page.goto(`/rooms/${room.id}`);
+    const message = page.locator(`[id="message-${root}"]`);
+    const question = await askFromMenu(page, message);
     const replies = message.getByRole("button", { name: /\d repl/ });
     await expect(replies).toContainText("2 replies");
 
@@ -334,6 +363,11 @@ test.describe("deleting a message that has replies", () => {
 
     await expect(message).toContainText("This message was removed");
     await expect(replies).toHaveCount(0);
+    // Gone already, so it is not offered again.
+    await message.click({ button: "right" });
+    await expect(page.getByRole("menuitem", { name: "Delete message", exact: true })).toHaveCount(
+      0,
+    );
     const left = await request.get(`/api/rooms/${room.id}/threads/${encodeURIComponent(root)}`, {
       headers: moderator,
     });
@@ -349,7 +383,10 @@ test.describe("deleting a message that has replies", () => {
     const panel = page.getByRole("complementary", { name: "Thread" });
     await expect(panel.locator("header")).toContainText("1 reply");
 
-    await request.delete(`/api/rooms/${room.id}/messages/${answers[0]}`, { headers: moderator });
+    // Somebody else's reply, from its menu in the thread.
+    const reply = panel.locator(`[data-message-id="${answers[0]}"]`);
+    const asked = await askFromMenu(page, reply);
+    await asked.getByRole("button", { name: "Delete" }).press("Enter");
     await expect(replies).toHaveCount(0);
     await expect(panel.locator("header")).toContainText("0 replies");
     await expect(panel.getByText("This message was removed")).toBeVisible();
@@ -363,17 +400,50 @@ test.describe("deleting a message that has replies", () => {
     await expect(question.getByRole("checkbox")).toHaveCount(0);
   });
 
-  test("the box follows the permission in this channel", async ({ page, request }) => {
-    const { root } = await thread(request, moderator, 1);
-    await page.route(`**/api/rooms/${room.id}`, async (route) => {
-      const answer = await route.fetch();
-      await route.fulfill({
-        response: answer,
-        json: { ...(await answer.json()), mayDeleteAny: false },
-      });
+  test("both follow the permission in this channel", async ({ browser, request }) => {
+    const theirs = (await thread(request, moderator, 1)).root;
+    const own = (await thread(request, author, 1)).root;
+    const asAuthor = await browser.newPage({ storageState: authorState });
+    const somebodyElses = asAuthor.locator(`[id="message-${theirs}"]`);
+    const offered = asAuthor.getByRole("menuitem", { name: "Delete message", exact: true });
+
+    await asAuthor.goto(`/rooms/${room.id}`);
+    await menuOf(asAuthor, somebodyElses);
+    await expect(offered).toHaveCount(0);
+    await asAuthor.keyboard.press("Escape");
+    // Nor on a reply, in the thread.
+    await asAuthor
+      .locator(`[id="message-${own}"]`)
+      .getByRole("button", { name: /\d repl/ })
+      .press("Enter");
+    const panel = asAuthor.getByRole("complementary", { name: "Thread" });
+    await menuOf(asAuthor, panel.locator("[data-message-id]").last());
+    await expect(offered).toHaveCount(0);
+
+    // A role that may, in this channel only.
+    const made = await request.post("/api/admin/roles", {
+      data: { name: `keeper-${Date.now().toString(36)}` },
     });
-    const { question } = await ask(page, root);
-    await expect(question).toContainText("Its reply will stay.");
-    await expect(question.getByRole("checkbox")).toHaveCount(0);
+    expect(made.ok()).toBeTruthy();
+    const role = `/api/admin/roles/${(await made.json()).id}`;
+    const me = await (await request.get("/api/me", { headers: author })).json();
+    try {
+      const granted = await request.put(`${role}/permissions`, {
+        data: { permission: "message.delete.any", channel: room.id, granted: true },
+      });
+      expect(granted.ok()).toBeTruthy();
+      const given = await request.post(`${role}/members`, { data: { user: me.id } });
+      expect(given.ok()).toBeTruthy();
+
+      await asAuthor.reload();
+      const question = await askFromMenu(asAuthor, somebodyElses);
+      await expect(question).toContainText("Its reply will stay.");
+      await expect(question.getByRole("checkbox")).not.toBeChecked();
+      await question.getByRole("button", { name: "Delete" }).press("Enter");
+      await expect(somebodyElses).toContainText("This message was removed");
+    } finally {
+      await request.delete(role);
+      await asAuthor.close();
+    }
   });
 });

@@ -348,7 +348,7 @@ func newTestAPIConfigured(
 		Audit:     audit.NewRecorder(queries, logger),
 		Limiter:   cache.NewLimiter(memory),
 		APITokens: apitokens.NewService(queries),
-		Rooms:     rooms.NewService(queries, events.NewKeyring(signingKey), "baraza.test", logger),
+		Rooms:     rooms.NewService(pool, events.NewKeyring(signingKey), "baraza.test", logger),
 		// The local store, in a directory the test framework removes: the
 		// object-store backends have their own tests, and what matters here is
 		// the behaviour above the interface.

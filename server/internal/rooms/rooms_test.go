@@ -11,8 +11,6 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/AnoRebel/baraza/server/internal/db"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/dbtest"
@@ -22,7 +20,7 @@ import (
 
 const testServerName = "baraza.test"
 
-func newTestService(t *testing.T) (*rooms.Service, *dbgen.Queries, *pgxpool.Pool) {
+func newTestService(t *testing.T) (*rooms.Service, *dbgen.Queries, *db.Pool) {
 	t.Helper()
 
 	url := dbtest.URL(t, "rooms")
@@ -61,8 +59,8 @@ func newTestService(t *testing.T) (*rooms.Service, *dbgen.Queries, *pgxpool.Pool
 	}
 
 	queries := dbgen.New(pool)
-	service := rooms.NewService(queries, events.NewKeyring(key), testServerName, logger)
-	return service, queries, pool.Pool
+	service := rooms.NewService(pool, events.NewKeyring(key), testServerName, logger)
+	return service, queries, pool
 }
 
 func makeUser(t *testing.T, queries *dbgen.Queries, name string) dbgen.User {
