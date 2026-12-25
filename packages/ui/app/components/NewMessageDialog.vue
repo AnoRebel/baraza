@@ -81,11 +81,12 @@ watch(
         // Starts empty instead; the people can be chosen by hand.
       }
     }
-    await nextTick();
-    field.value?.focus();
   },
   { immediate: true },
 );
+
+// As the field appears, which the first time is later than the next tick.
+watch(field, (appeared) => appeared?.focus());
 
 function close() {
   state.value = { open: false };

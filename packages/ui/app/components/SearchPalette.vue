@@ -75,18 +75,12 @@ watch(entries, () => {
   active.value = 0;
 });
 
-watch(
-  open,
-  async (isOpen) => {
-    if (!isOpen) {
-      clear();
-      return;
-    }
-    await nextTick();
-    field.value?.focus();
-  },
-  { immediate: true },
-);
+watch(open, (isOpen) => {
+  if (!isOpen) clear();
+});
+
+// As the field appears, which the first time is later than the next tick.
+watch(field, (appeared) => appeared?.focus());
 
 function onInput(event: Event) {
   search((event.target as HTMLInputElement).value);

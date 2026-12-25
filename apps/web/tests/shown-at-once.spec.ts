@@ -358,3 +358,15 @@ test("somebody who has left is not offered to edit or delete", async ({ browser,
   await expect(page.getByRole("menuitem", { name: "Delete message" })).toHaveCount(0);
   await context.close();
 });
+
+test("search and a new message are ready to type in as they open", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Search/ }).waitFor();
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByPlaceholder("Search channels, people and messages")).toBeFocused();
+  await page.keyboard.type("new mess");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("dialog", { name: /new message/i }).getByRole("combobox"),
+  ).toBeFocused();
+});
