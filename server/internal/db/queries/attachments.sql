@@ -28,8 +28,25 @@ WHERE id = ANY(@attachment_ids::uuid[])
   AND room_id = $3
   AND event_id IS NULL;
 
--- name: DeleteAttachment :one
-DELETE FROM attachments WHERE id = $1 RETURNING event_id;
+-- name: DeleteAttachment :execrows
+DELETE FROM attachments WHERE id = $1;
+
+-- Holds a file, so that nothing can start using it before it is deleted.
+-- name: LockAttachment :one
+SELECT id FROM attachments WHERE id = $1 FOR UPDATE;
+
+-- Deletes a file unless an event or a scheduled message needs it, asked again
+-- here because either can have begun to since the caller looked.
+-- name: DeleteUnheldAttachment :one
+DELETE FROM attachments WHERE attachments.id = $1
+  AND NOT EXISTS (SELECT 1 FROM calendar_events covers WHERE covers.cover_attachment_id = attachments.id)
+  AND NOT EXISTS (
+      SELECT 1 FROM scheduled_messages waiting
+      WHERE attachments.id = ANY(waiting.attachment_ids)
+        AND waiting.sender_id = attachments.uploader_id
+        AND waiting.sent_event_id IS NULL AND waiting.failed_reason = ''
+  )
+RETURNING event_id;
 
 -- Remembers that a file was deleted from a message that stays. Waits for a
 -- deletion of the message itself, which leaves nothing to remember.
@@ -61,14 +78,18 @@ SELECT EXISTS (
       AND s.sent_event_id IS NULL AND s.failed_reason = ''
 );
 
--- Counts what still points at a stored object, so the bytes are only removed
--- once nothing references them.
--- name: CountAttachmentsWithStorageKey :one
-SELECT count(*) FROM attachments WHERE storage_key = $1;
+-- Whether any file still points at a stored object, as its bytes or as its
+-- preview's, so the object is only removed once none does.
+-- name: StoredObjectInUse :one
+SELECT (EXISTS (SELECT 1 FROM attachments WHERE storage_key = @key::text)
+     OR EXISTS (SELECT 1 FROM attachments WHERE preview_key = @key::text))::boolean AS in_use;
 
--- Attachments that never became part of a message, oldest first.
--- name: ListOrphanedAttachments :many
-SELECT * FROM attachments
+-- Deletes files that never became part of a message, oldest first. Decided and
+-- deleted at once, and passing over one somebody else holds, so a file that is
+-- being sent is not taken for one that was not.
+-- name: DeleteOrphanedAttachments :many
+WITH orphans AS MATERIALIZED (
+SELECT attachments.id FROM attachments
 WHERE attachments.event_id IS NULL AND attachments.created_at < $1
   -- An event's cover is held by the event rather than by a message.
   AND NOT EXISTS (SELECT 1 FROM calendar_events covers WHERE covers.cover_attachment_id = attachments.id)
@@ -82,12 +103,24 @@ WHERE attachments.event_id IS NULL AND attachments.created_at < $1
         AND waiting.sent_event_id IS NULL AND waiting.failed_reason = ''
   )
 ORDER BY attachments.created_at
-LIMIT $2;
+LIMIT $2
+FOR UPDATE SKIP LOCKED
+)
+DELETE FROM attachments USING orphans WHERE attachments.id = orphans.id
+RETURNING attachments.storage_key, attachments.preview_key;
 
--- Counts what still points at a stored preview, so its bytes are only removed
--- once nothing references them.
--- name: CountAttachmentsWithPreviewKey :one
-SELECT count(*) FROM attachments WHERE preview_key = $1;
+-- Deletes files left on messages that were deleted or have expired: whatever
+-- removed the message removes its files next, and may be stopped before it has.
+-- name: DeleteAttachmentsOfDeletedMessages :many
+WITH left_behind AS MATERIALIZED (
+SELECT attachments.id FROM attachments
+JOIN events ON events.id = attachments.event_id
+WHERE events.redacted_at IS NOT NULL
+LIMIT $1
+FOR UPDATE OF attachments SKIP LOCKED
+)
+DELETE FROM attachments USING left_behind WHERE attachments.id = left_behind.id
+RETURNING attachments.storage_key, attachments.preview_key;
 
 -- name: SetAttachmentCaption :execrows
 -- Scoped to the uploader and to attachments not yet sent: a caption is written
@@ -192,9 +225,12 @@ RETURNING *;
 
 -- The file a sent message in a room carries, by its digest: what a peer asks
 -- for. A copy held here is preferred over a description of one not yet copied.
+-- Not one whose message was deleted or has expired, which waits to be removed.
 -- name: RoomFileByKey :one
 SELECT * FROM attachments
-WHERE room_id = $1 AND storage_key = $2 AND event_id IS NOT NULL
+WHERE attachments.room_id = $1 AND attachments.storage_key = $2
+  AND EXISTS (SELECT 1 FROM events e WHERE e.id = attachments.event_id AND e.redacted_at IS NULL)
+  AND NOT EXISTS (SELECT 1 FROM message_lifetimes l WHERE l.event_id = attachments.event_id AND l.expires_at <= now())
 ORDER BY (origin_server IS NULL OR fetched_at IS NOT NULL) DESC, created_at
 LIMIT 1;
 

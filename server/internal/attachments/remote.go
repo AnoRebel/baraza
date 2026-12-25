@@ -289,11 +289,7 @@ func (s *Service) markCopied(ctx context.Context, attachment *Attachment) error 
 	// Deleted while it was being copied, by somebody who found no bytes to
 	// remove yet.
 	if described == 0 {
-		previewKey := ""
-		if preview.key != nil {
-			previewKey = *preview.key
-		}
-		s.releaseBytes(ctx, attachment.StorageKey, previewKey)
+		s.discardStored(ctx, attachment.StorageKey, keyOrNone(preview.key))
 	}
 	return nil
 }

@@ -192,12 +192,6 @@ type Querier interface {
 	// How many times a button has been pressed by anybody, for a single-use
 	// action, on the version of the controls that offered it.
 	CountActionPresses(ctx context.Context, arg CountActionPressesParams) (int64, error)
-	// Counts what still points at a stored preview, so its bytes are only removed
-	// once nothing references them.
-	CountAttachmentsWithPreviewKey(ctx context.Context, previewKey *string) (int64, error)
-	// Counts what still points at a stored object, so the bytes are only removed
-	// once nothing references them.
-	CountAttachmentsWithStorageKey(ctx context.Context, storageKey string) (int64, error)
 	// How much a retention pass would remove, and the span it covers.
 	//
 	// Read before deleting so the entry recording the removal can say what went:
@@ -338,7 +332,10 @@ type Querier interface {
 	CreateTOTPCredential(ctx context.Context, arg CreateTOTPCredentialParams) (Credential, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateWebhookSubscription(ctx context.Context, arg CreateWebhookSubscriptionParams) (WebhookSubscription, error)
-	DeleteAttachment(ctx context.Context, id uuid.UUID) (*string, error)
+	DeleteAttachment(ctx context.Context, id uuid.UUID) (int64, error)
+	// Deletes files left on messages that were deleted or have expired: whatever
+	// removed the message removes its files next, and may be stopped before it has.
+	DeleteAttachmentsOfDeletedMessages(ctx context.Context, limit int32) ([]DeleteAttachmentsOfDeletedMessagesRow, error)
 	DeleteAuditEntriesBefore(ctx context.Context, occurredAt time.Time) (int64, error)
 	DeleteAutomaticReply(ctx context.Context, arg DeleteAutomaticReplyParams) (int64, error)
 	DeleteBackup(ctx context.Context, id uuid.UUID) error
@@ -373,6 +370,10 @@ type Querier interface {
 	// rows rather than changing any answer.
 	DeleteLapsedBans(ctx context.Context) (int64, error)
 	DeleteMilestone(ctx context.Context, id uuid.UUID) error
+	// Deletes files that never became part of a message, oldest first. Decided and
+	// deleted at once, and passing over one somebody else holds, so a file that is
+	// being sent is not taken for one that was not.
+	DeleteOrphanedAttachments(ctx context.Context, arg DeleteOrphanedAttachmentsParams) ([]DeleteOrphanedAttachmentsRow, error)
 	// Everything the owner did not send back, which is how an item is removed.
 	DeletePortfolioItemsExcept(ctx context.Context, arg DeletePortfolioItemsExceptParams) error
 	DeleteProfileSkillsExcept(ctx context.Context, arg DeleteProfileSkillsExceptParams) error
@@ -399,15 +400,20 @@ type Querier interface {
 	// when it is about to arrive.
 	DeleteScheduledMessage(ctx context.Context, arg DeleteScheduledMessageParams) (int64, error)
 	DeleteServerConfigValue(ctx context.Context, key string) error
-	DeleteStorageDeletion(ctx context.Context, key string) error
 	DeleteTOTPCredential(ctx context.Context, userID uuid.UUID) error
 	DeleteTranslationConnection(ctx context.Context, arg DeleteTranslationConnectionParams) error
 	DeleteTranslationRoomRule(ctx context.Context, arg DeleteTranslationRoomRuleParams) error
+	// Deletes a file unless an event or a scheduled message needs it, asked again
+	// here because either can have begun to since the caller looked.
+	DeleteUnheldAttachment(ctx context.Context, id uuid.UUID) (*string, error)
 	// Scoped to its owner, so a subscription cannot be removed by guessing.
 	DeleteWebhookSubscription(ctx context.Context, arg DeleteWebhookSubscriptionParams) (WebhookSubscription, error)
 	// A server that accepted a project is a peer of its room and of every issue's
 	// discussion, the new ones included.
 	DeliverToOfferedReplicas(ctx context.Context) error
+	// Takes objects off the queue, leaving any that a file being deleted at this
+	// moment is adding: whoever is deleting it sees to its bytes afterwards.
+	DequeueStorageDeletions(ctx context.Context, keys []string) error
 	// For each direct conversation somebody is in, everybody else in it: a
 	// username here (address empty), or the address of somebody elsewhere.
 	DirectCounterparts(ctx context.Context, userID uuid.UUID) ([]DirectCounterpartsRow, error)
@@ -925,8 +931,6 @@ type Querier interface {
 	// newer arrivals.
 	ListOpenReports(ctx context.Context, limit int32) ([]Report, error)
 	ListOperations(ctx context.Context, limit int32) ([]Operation, error)
-	// Attachments that never became part of a message, oldest first.
-	ListOrphanedAttachments(ctx context.Context, arg ListOrphanedAttachmentsParams) ([]Attachment, error)
 	// Somebody's own skills, proposals included, so they can see what is waiting.
 	ListOwnProfileSkills(ctx context.Context, userID uuid.UUID) ([]ListOwnProfileSkillsRow, error)
 	ListPasskeysForUser(ctx context.Context, userID uuid.UUID) ([]Credential, error)
@@ -1161,6 +1165,8 @@ type Querier interface {
 	// A subscription's recent attempts, newest first, with what each was for.
 	ListWebhookHistory(ctx context.Context, arg ListWebhookHistoryParams) ([]ListWebhookHistoryRow, error)
 	ListWebhookSubscriptionsForOwner(ctx context.Context, ownerID uuid.UUID) ([]WebhookSubscription, error)
+	// Holds a file, so that nothing can start using it before it is deleted.
+	LockAttachment(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	// Held for the length of an answer, so two people taking the last place
 	// serialise here and the second finds it gone.
 	LockCalendarEvent(ctx context.Context, id uuid.UUID) (CalendarEvent, error)
@@ -1287,6 +1293,7 @@ type Querier interface {
 	PublishedProjects(ctx context.Context, max int32) ([]PublishedProjectsRow, error)
 	PublishedRooms(ctx context.Context, limit int32) ([]PublishedRoomsRow, error)
 	PutIntegrationContext(ctx context.Context, arg PutIntegrationContextParams) (IntegrationContext, error)
+	QueueStorageDeletions(ctx context.Context, keys []string) error
 	RecentlyNotifiedInRoom(ctx context.Context, arg RecentlyNotifiedInRoomParams) (bool, error)
 	// The press, recorded before it is announced.
 	//
@@ -1430,6 +1437,7 @@ type Querier interface {
 	RingRemoteCall(ctx context.Context, arg RingRemoteCallParams) error
 	// The file a sent message in a room carries, by its digest: what a peer asks
 	// for. A copy held here is preferred over a description of one not yet copied.
+	// Not one whose message was deleted or has expired, which waits to be removed.
 	RoomFileByKey(ctx context.Context, arg RoomFileByKeyParams) (Attachment, error)
 	// One peer's participation, which is also the check for whether a peer may
 	// read a room at all.
@@ -1663,6 +1671,9 @@ type Querier interface {
 	// Older translations of the same message, of a body it no longer has, go:
 	// an edited message's earlier words should not stay behind in the cache.
 	StoreMessageTranslation(ctx context.Context, arg StoreMessageTranslationParams) error
+	// Whether any file still points at a stored object, as its bytes or as its
+	// preview's, so the object is only removed once none does.
+	StoredObjectInUse(ctx context.Context, key string) (bool, error)
 	SuspendUser(ctx context.Context, arg SuspendUserParams) error
 	// Taking the authorization consumes it: the row is deleted as it is read, so a
 	// state value cannot be presented twice even if two callbacks arrive at once.

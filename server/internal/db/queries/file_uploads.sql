@@ -53,5 +53,14 @@ FROM (
 -- name: ListStorageDeletions :many
 SELECT key FROM storage_deletions ORDER BY queued_at LIMIT $1;
 
--- name: DeleteStorageDeletion :exec
-DELETE FROM storage_deletions WHERE key = $1;
+-- Takes objects off the queue, leaving any that a file being deleted at this
+-- moment is adding: whoever is deleting it sees to its bytes afterwards.
+-- name: DequeueStorageDeletions :exec
+DELETE FROM storage_deletions WHERE key IN (
+    SELECT queued.key FROM storage_deletions queued WHERE queued.key = ANY(@keys::text[]) FOR UPDATE SKIP LOCKED
+);
+
+-- name: QueueStorageDeletions :exec
+INSERT INTO storage_deletions (key)
+SELECT DISTINCT key FROM unnest(@keys::text[]) AS held (key) WHERE key <> ''
+ON CONFLICT DO NOTHING;

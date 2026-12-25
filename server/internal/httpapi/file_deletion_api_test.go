@@ -10,8 +10,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/httpapi"
 )
 
 // shownMessage is what a message says about its files, wherever it is read.
@@ -382,4 +384,85 @@ func TestFileDeletionOfAFileFromElsewhere(t *testing.T) {
 	if message := messageIn(t, handler, founder, room, file.EventID); !slices.Equal(message.RemovedFiles, []string{"videos"}) {
 		t.Errorf("the message says %v were removed, want a video", message.RemovedFiles)
 	}
+}
+
+/*
+A file on a message that was deleted, or whose time has come, is refused to
+everybody from that moment, though the pass that removes it has still to come,
+and another server is refused it too. The message says nothing about it either.
+*/
+func TestTheFilesOfADeletedMessageAreRefusedAtOnce(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "general", "public")
+	member := registerAndSignIn(t, handler, "amina")
+	joinRoom(t, handler, member, roomID)
+
+	deleted := uploadedIDOf(t, handler, member, roomID, "deleted.png", testPNG)
+	gone := sendFiles(t, handler, member, roomID, "deleted", deleted)
+	expired := uploadedIDOf(t, handler, member, roomID, "expired.wav", testWAV())
+	due := sendFiles(t, handler, member, roomID, "expired", expired)
+	for _, id := range []string{deleted, expired} {
+		mustCall(t, handler, http.MethodGet, "/api/attachments/"+id, nil, owner, http.StatusOK)
+	}
+
+	exec := func(statement, id string) {
+		t.Helper()
+		if _, err := poolForTest.Exec(context.Background(), statement, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE events SET content = '{}', redacted_at = now() WHERE id = $1`, gone.ID)
+	setLifetime(t, handler, member, roomID, due.ID, "after_sending", 60)
+	exec(`UPDATE message_lifetimes SET expires_at = now() - interval '1 second' WHERE event_id = $1`, due.ID)
+
+	for _, reader := range []string{owner, member} {
+		for _, id := range []string{deleted, expired} {
+			for _, path := range []string{"", "/preview", "/preview?reveal=1"} {
+				if got := call(t, handler, http.MethodGet, "/api/attachments/"+id+path, nil, reader).Code; got != http.StatusNotFound {
+					t.Errorf("a file of a message that is gone answers %d at %q, want 404", got, path)
+				}
+			}
+		}
+	}
+	if left := messageIn(t, handler, owner, roomID, gone.ID); len(left.Attachments) != 0 {
+		t.Errorf("a deleted message still lists %v", left.files())
+	}
+}
+
+// A file something else holds on to is given up on, and is still there.
+func TestAFileDeletionThatIsStuckIsGivenUp(t *testing.T) {
+	previous := httpapi.SetDeletionLimit(500 * time.Millisecond)
+	t.Cleanup(func() { httpapi.SetDeletionLimit(previous) })
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "general", "public")
+	photo := uploadedIDOf(t, handler, owner, roomID, "beach.png", testPNG)
+	sendFiles(t, handler, owner, roomID, "from the trip", photo)
+
+	holding, err := poolForTest.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holding.Rollback(context.Background()) }()
+	if _, err := holding.Exec(t.Context(), "SELECT id FROM attachments WHERE id = $1 FOR UPDATE", photo); err != nil {
+		t.Fatal(err)
+	}
+	answered := make(chan int, 1)
+	go func() { answered <- call(t, handler, http.MethodDelete, "/api/attachments/"+photo, nil, owner).Code }()
+	select {
+	case code := <-answered:
+		if code != http.StatusInternalServerError {
+			t.Errorf("a deletion that was given up answered %d", code)
+		}
+	case <-time.After(5 * time.Second):
+		_ = holding.Rollback(t.Context())
+		<-answered
+		t.Fatal("a deletion that is stuck is never given up")
+	}
+	if err := holding.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	mustCall(t, handler, http.MethodGet, "/api/attachments/"+photo, nil, owner, http.StatusOK)
+	deleteFile(t, handler, owner, photo)
 }

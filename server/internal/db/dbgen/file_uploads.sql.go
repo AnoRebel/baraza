@@ -136,12 +136,16 @@ func (q *Queries) DeleteFileUpload(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-const deleteStorageDeletion = `-- name: DeleteStorageDeletion :exec
-DELETE FROM storage_deletions WHERE key = $1
+const dequeueStorageDeletions = `-- name: DequeueStorageDeletions :exec
+DELETE FROM storage_deletions WHERE key IN (
+    SELECT queued.key FROM storage_deletions queued WHERE queued.key = ANY($1::text[]) FOR UPDATE SKIP LOCKED
+)
 `
 
-func (q *Queries) DeleteStorageDeletion(ctx context.Context, key string) error {
-	_, err := q.db.Exec(ctx, deleteStorageDeletion, key)
+// Takes objects off the queue, leaving any that a file being deleted at this
+// moment is adding: whoever is deleting it sees to its bytes afterwards.
+func (q *Queries) DequeueStorageDeletions(ctx context.Context, keys []string) error {
+	_, err := q.db.Exec(ctx, dequeueStorageDeletions, keys)
 	return err
 }
 
@@ -260,4 +264,15 @@ func (q *Queries) PendingUploadsBy(ctx context.Context, uploaderID uuid.UUID) (P
 	var i PendingUploadsByRow
 	err := row.Scan(&i.Files, &i.Bytes)
 	return i, err
+}
+
+const queueStorageDeletions = `-- name: QueueStorageDeletions :exec
+INSERT INTO storage_deletions (key)
+SELECT DISTINCT key FROM unnest($1::text[]) AS held (key) WHERE key <> ''
+ON CONFLICT DO NOTHING
+`
+
+func (q *Queries) QueueStorageDeletions(ctx context.Context, keys []string) error {
+	_, err := q.db.Exec(ctx, queueStorageDeletions, keys)
+	return err
 }

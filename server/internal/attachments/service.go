@@ -27,6 +27,9 @@ import (
 // ErrNotFound is returned when no attachment has the given identifier.
 var ErrNotFound = errors.New("attachments: not found")
 
+// ErrHeld is returned when deleting a file an event or a scheduled message needs.
+var ErrHeld = errors.New("attachments: something else needs that file")
+
 // Attachment is a stored file and what is known about it.
 type Attachment struct {
 	ID         uuid.UUID
@@ -298,9 +301,8 @@ func (s *Service) ingest(
 		return err
 	})
 	if err != nil {
-		// The bytes are already stored. Leaving them costs a little disk until
-		// orphan reclamation runs, which is better than deleting an object a
-		// concurrent upload of identical content is also using.
+		// The bytes are already stored, and no record says so.
+		s.discardStored(ctx, key, keyOrNone(preview.key))
 		return nil, fmt.Errorf("attachments: recording the upload: %w", err)
 	}
 
@@ -717,19 +719,20 @@ func (s *Service) delete(ctx context.Context, id uuid.UUID, remember bool) (int6
 
 	// The record goes first. Once it is gone the attachment is unreachable,
 	// which is what the requirement asks for; the bytes are housekeeping, and
-	// must not go while this could still be undone.
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		queries := s.queries.WithTx(tx)
-		eventID, err := queries.DeleteAttachment(ctx, id)
-		if err != nil || eventID == nil || !remember {
-			return err
-		}
-		return queries.RememberRemovedFile(ctx, dbgen.RememberRemovedFileParams{
-			EventID: *eventID, FileGroup: string(GroupOf(Kind(attachment.ContentType, attachment.Filename))),
+	// must not go while this could still be undone. The database queues them as
+	// it goes, so they are removed even if this stops here.
+	if remember {
+		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			return removeUnheld(ctx, s.queries.WithTx(tx), attachment)
 		})
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, ErrNotFound
+	} else {
+		var deleted int64
+		if deleted, err = s.queries.DeleteAttachment(ctx, id); err == nil && deleted == 0 {
+			err = ErrNotFound
+		}
+	}
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrHeld) {
+		return 0, err
 	}
 	if err != nil {
 		return 0, fmt.Errorf("attachments: deleting %s: %w", id, err)
@@ -740,6 +743,27 @@ func (s *Service) delete(ctx context.Context, id uuid.UUID, remember bool) (int6
 	return 0, nil
 }
 
+// removeUnheld deletes a file nothing else needs, and has its message remember
+// it. The file is locked before what needs it is asked, so nothing can begin to
+// in between.
+func removeUnheld(ctx context.Context, queries *dbgen.Queries, attachment *Attachment) error {
+	if _, err := queries.LockAttachment(ctx, attachment.ID); errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	} else if err != nil {
+		return err
+	}
+	eventID, err := queries.DeleteUnheldAttachment(ctx, attachment.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrHeld
+	}
+	if err != nil || eventID == nil {
+		return err
+	}
+	return queries.RememberRemovedFile(ctx, dbgen.RememberRemovedFileParams{
+		EventID: *eventID, FileGroup: string(GroupOf(Kind(attachment.ContentType, attachment.Filename))),
+	})
+}
+
 // releaseTimeout bounds removing bytes nothing uses, which no longer stops
 // when whoever asked goes away.
 const releaseTimeout = time.Minute
@@ -748,59 +772,92 @@ const releaseTimeout = time.Minute
 releaseBytes removes a file's bytes and its preview's where nothing points at
 them any more, saying whether this is what removed the file's.
 
-Counted and removed under the lock recordStored takes, so a file recorded
-meanwhile is either counted here or finds the bytes gone and stores them again.
+Asked and removed under the lock recordStored takes, so a file recorded
+meanwhile is either found here or finds the bytes gone and stores them again.
 Asking the store under the lock is also what lets only one of several deletions
 at once say that it freed them.
 
 Failures are logged rather than returned. The attachment is already gone as far
-as anyone can tell; an object left behind costs disk and is far better than an
-error on a deletion that did in fact happen.
+as anyone can tell, and its bytes stay on the queue they are taken off here, for
+ReclaimQueued to try again.
 */
 func (s *Service) releaseBytes(ctx context.Context, key, previewKey string) (freed bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
 	defer cancel()
 
-	release := func(key string, used int64) (bool, error) {
-		if used > 0 {
-			return false, nil
-		}
-		if _, err := s.store.Stat(ctx, key); errors.Is(err, storage.ErrNotFound) {
-			return false, nil
-		} else if err != nil {
-			return false, err
-		}
-		return true, s.store.Delete(ctx, key)
-	}
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		queries := s.queries.WithTx(tx)
 		if err := lockStored(ctx, queries, key, previewKey); err != nil {
 			return err
 		}
-		used, err := queries.CountAttachmentsWithStorageKey(ctx, key)
-		if err != nil {
+		if err := queries.DequeueStorageDeletions(ctx, []string{key, previewKey}); err != nil {
 			return err
 		}
-		removed, err := release(key, used)
+		removed, err := s.removeUnused(ctx, queries, key)
 		if err != nil {
 			return err
 		}
 		freed = removed
 		// A preview is content-addressed too, and two attachments of the same
-		// image share one, so it needs the same count.
-		if previewKey == "" {
-			return nil
+		// image share one, so it is asked about in the same way.
+		if previewKey != "" {
+			_, err = s.removeUnused(ctx, queries, previewKey)
 		}
-		if used, err = queries.CountAttachmentsWithPreviewKey(ctx, &previewKey); err != nil {
-			return err
-		}
-		_, err = release(previewKey, used)
 		return err
 	})
 	if err != nil {
 		s.log.Error("cannot remove a stored file nothing uses", "key", key, "error", err)
 	}
 	return freed
+}
+
+// discardStored removes bytes that were stored and never recorded, unless
+// something else uses them. Queued first, as a deleted record's are.
+func (s *Service) discardStored(ctx context.Context, key, previewKey string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+	defer cancel()
+	if err := s.queries.QueueStorageDeletions(ctx, []string{key, previewKey}); err != nil {
+		s.log.Error("cannot queue a stored file nothing uses", "key", key, "error", err)
+	}
+	s.releaseBytes(ctx, key, previewKey)
+}
+
+// removeUnused removes one stored object unless a file points at it, saying
+// whether there was one to remove. The caller holds the object.
+func (s *Service) removeUnused(ctx context.Context, queries *dbgen.Queries, key string) (bool, error) {
+	if used, err := queries.StoredObjectInUse(ctx, key); err != nil || used {
+		return false, err
+	}
+	if _, err := s.store.Stat(ctx, key); errors.Is(err, storage.ErrNotFound) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	err := s.store.Delete(ctx, key)
+	return err == nil, err
+}
+
+/*
+ReclaimQueued removes stored objects whose record went without them: the bytes
+of a file that could not be removed when it was deleted, and the pieces of
+uploads that went with an account or a room. Each leaves the queue once it is
+gone, so a store having a bad moment is tried again next time.
+*/
+func (s *Service) ReclaimQueued(ctx context.Context, limit int32) (int, error) {
+	keys, err := s.queries.ListStorageDeletions(ctx, limit)
+	if err != nil {
+		return 0, fmt.Errorf("attachments: listing queued objects: %w", err)
+	}
+	removed := 0
+	for _, key := range keys {
+		if err := ctx.Err(); err != nil {
+			return removed, err
+		}
+		if s.releaseBytes(ctx, key, "") {
+			removed++
+		}
+	}
+	return removed, nil
 }
 
 // lockStored holds a file's bytes and its preview's until the transaction ends.
@@ -838,10 +895,7 @@ func (s *Service) recordStored(
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		queries := s.queries.WithTx(tx)
-		previewKey := ""
-		if preview.key != nil {
-			previewKey = *preview.key
-		}
+		previewKey := keyOrNone(preview.key)
 		if err := lockStored(ctx, queries, key, previewKey); err != nil {
 			return err
 		}
@@ -879,14 +933,23 @@ func (s *Service) DeleteForEvent(ctx context.Context, eventID string) error {
 	if err != nil {
 		return err
 	}
+	ids := make([]uuid.UUID, 0, len(files))
+	for _, file := range files {
+		ids = append(ids, file.ID)
+	}
+	return s.DeleteAll(ctx, ids)
+}
 
-	for _, attachment := range files {
-		if _, err := s.Delete(ctx, attachment.ID); err != nil && !errors.Is(err, ErrNotFound) {
-			return err
+// DeleteAll deletes several files, going on past one that cannot be. One that
+// has gone already is what was wanted.
+func (s *Service) DeleteAll(ctx context.Context, ids []uuid.UUID) error {
+	var failed []error
+	for _, id := range ids {
+		if _, err := s.Delete(ctx, id); err != nil && !errors.Is(err, ErrNotFound) {
+			failed = append(failed, err)
 		}
 	}
-
-	return nil
+	return errors.Join(failed...)
 }
 
 // ReclaimOrphans removes uploads that never became part of a message.
@@ -902,25 +965,36 @@ func (s *Service) DeleteForEvent(ctx context.Context, eventID string) error {
 // person taking their time: reclaiming an attachment somebody is about to send
 // would lose it. Returns how many were removed.
 func (s *Service) ReclaimOrphans(ctx context.Context, olderThan time.Duration, limit int32) (int, error) {
-	cutoff := time.Now().Add(-olderThan)
-
-	orphans, err := s.queries.ListOrphanedAttachments(ctx, dbgen.ListOrphanedAttachmentsParams{
-		CreatedAt: cutoff,
+	orphans, err := s.queries.DeleteOrphanedAttachments(ctx, dbgen.DeleteOrphanedAttachmentsParams{
+		CreatedAt: time.Now().Add(-olderThan),
 		Limit:     limit,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("attachments: listing orphans: %w", err)
+		return 0, fmt.Errorf("attachments: removing orphans: %w", err)
 	}
-
-	removed := 0
-	for _, row := range orphans {
-		if _, err := s.Delete(ctx, row.ID); err != nil {
-			// One failure must not stop the sweep; the rest are still worth
-			// reclaiming and this one is retried next time.
-			continue
-		}
-		removed++
+	for _, orphan := range orphans {
+		s.releaseBytes(ctx, orphan.StorageKey, keyOrNone(orphan.PreviewKey))
 	}
+	return len(orphans), nil
+}
 
-	return removed, nil
+// ReclaimDeleted removes files left on messages that were deleted or have
+// expired, up to a limit, returning how many. A message is emptied before its
+// files are removed, so a server that stops in between leaves them.
+func (s *Service) ReclaimDeleted(ctx context.Context, limit int32) (int, error) {
+	left, err := s.queries.DeleteAttachmentsOfDeletedMessages(ctx, limit)
+	if err != nil {
+		return 0, fmt.Errorf("attachments: removing the files of deleted messages: %w", err)
+	}
+	for _, file := range left {
+		s.releaseBytes(ctx, file.StorageKey, keyOrNone(file.PreviewKey))
+	}
+	return len(left), nil
+}
+
+func keyOrNone(key *string) string {
+	if key == nil {
+		return ""
+	}
+	return *key
 }

@@ -221,6 +221,9 @@ A file on a message is governed by its conversation. One on no message, not sent
 yet or waiting for its time, is its uploader's alone, and to anybody else is
 answered as an id that names nothing. An event's cover is on no message either,
 and is seen by whoever sees the event.
+
+One on a message that was deleted or has expired is nobody's from that moment,
+though its removal may still be to come.
 */
 func (s *Server) fileToServe(c *echo.Context) (*attachments.Attachment, error) {
 	user, _ := currentUser(c)
@@ -240,6 +243,13 @@ func (s *Server) fileToServe(c *echo.Context) (*attachments.Attachment, error) {
 	}
 	if _, err := s.rooms.RequireMembership(ctx, attachment.RoomID, user.ID); err != nil && !s.coverVisible(c, id) {
 		return nil, roomError(err)
+	}
+	if attachment.EventID != "" {
+		if gone, err := s.messageGone(ctx, attachment.EventID); err != nil {
+			return nil, err
+		} else if gone {
+			return nil, attachmentError(attachments.ErrNotFound)
+		}
 	}
 	return s.copiedHere(ctx, attachment)
 }

@@ -293,8 +293,8 @@ func uploadError(err error) error {
 // fileSweepInterval is how often abandoned uploads and unsent files are looked for.
 const fileSweepInterval = 10 * time.Minute
 
-// RunFileSweeps releases the storage of abandoned uploads and unsent files,
-// until ctx ends. Every node may run it: each removal is idempotent.
+// RunFileSweeps releases the storage of abandoned uploads, unsent files and files
+// left on deleted messages, until ctx ends. Every node may run it: each removal is idempotent.
 func (s *Server) RunFileSweeps(ctx context.Context) {
 	ticker := time.NewTicker(fileSweepInterval)
 	defer ticker.Stop()
@@ -339,12 +339,17 @@ func (s *Server) SweepFiles(ctx context.Context) {
 	} else if removed > 0 {
 		s.log.Info("removed abandoned uploads", "count", removed)
 	}
-	if _, err := s.attachments.ReclaimQueuedPieces(ctx, 500); err != nil && ctx.Err() == nil {
-		s.log.Error("sweeping the pieces of removed uploads failed", slog.String("error", err.Error()))
+	if removed, err := s.attachments.ReclaimDeleted(ctx, 200); err != nil && ctx.Err() == nil {
+		s.log.Error("sweeping the files of deleted messages failed", slog.String("error", err.Error()))
+	} else if removed > 0 {
+		s.log.Info("removed files left on deleted messages", "count", removed)
 	}
 	if removed, err := s.attachments.ReclaimOrphans(ctx, age, 200); err != nil && ctx.Err() == nil {
 		s.log.Error("sweeping unsent files failed", slog.String("error", err.Error()))
 	} else if removed > 0 {
 		s.log.Info("removed files that were never sent", "count", removed)
+	}
+	if _, err := s.attachments.ReclaimQueued(ctx, 500); err != nil && ctx.Err() == nil {
+		s.log.Error("sweeping stored files that nothing uses failed", slog.String("error", err.Error()))
 	}
 }

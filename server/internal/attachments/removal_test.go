@@ -24,6 +24,8 @@ type watchedStore struct {
 	storage.Store
 	stored   func(key string)
 	removing func(key string)
+	// refusing, when set, may fail a removal.
+	refusing func(key string) error
 }
 
 func (w *watchedStore) Put(ctx context.Context, key string, r io.Reader, size int64, contentType string) error {
@@ -37,6 +39,11 @@ func (w *watchedStore) Put(ctx context.Context, key string, r io.Reader, size in
 func (w *watchedStore) Delete(ctx context.Context, key string) error {
 	if w.removing != nil {
 		w.removing(key)
+	}
+	if w.refusing != nil {
+		if err := w.refusing(key); err != nil {
+			return err
+		}
 	}
 	return w.Store.Delete(ctx, key)
 }
@@ -207,6 +214,213 @@ func TestACopyOfAFileDeletedMeanwhileIsNotKept(t *testing.T) {
 		if _, err := store.Stat(t.Context(), key); !errors.Is(err, storage.ErrNotFound) {
 			t.Errorf("%s was left behind with nothing using it", key)
 		}
+	}
+}
+
+// Bytes that could not be removed when their file was deleted are removed later,
+// unless something has come to use them since.
+func TestBytesThatCouldNotBeRemovedAreTriedAgain(t *testing.T) {
+	s := newShelf(t)
+	store := s.withStore()
+	s.exec("DELETE FROM storage_deletions")
+	data, other := photo(t, 60), photo(t, 61)
+	gone, err := s.upload(t.Context(), data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.upload(t.Context(), other)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	store.refusing = func(string) error { return errors.New("the store is having a bad moment") }
+	for _, file := range []*attachments.Attachment{gone, again} {
+		if _, err := s.files.Delete(t.Context(), file.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store.refusing = nil
+	used, err := s.upload(t.Context(), other)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.files.ReclaimQueued(t.Context(), 100); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{gone.StorageKey, gone.PreviewKey} {
+		if _, err := store.Stat(t.Context(), key); !errors.Is(err, storage.ErrNotFound) {
+			t.Errorf("%s is still stored: %v", key, err)
+		}
+	}
+	s.downloads(used, other)
+	s.nothingQueued()
+}
+
+// The bytes of files that went with their conversation go too.
+func TestTheBytesOfADeletedConversationAreRemoved(t *testing.T) {
+	s := newShelf(t)
+	store := s.withStore()
+	s.exec("DELETE FROM storage_deletions")
+	file, err := s.upload(t.Context(), photo(t, 70))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.exec("DELETE FROM rooms WHERE id = $1", s.room)
+	if _, err := s.files.ReclaimQueued(t.Context(), 100); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Stat(t.Context(), file.StorageKey); !errors.Is(err, storage.ErrNotFound) {
+		t.Errorf("the file is still stored: %v", err)
+	}
+	s.nothingQueued()
+}
+
+// nothingQueued checks that no stored object is left waiting to be removed.
+func (s *shelf) nothingQueued() {
+	s.t.Helper()
+	var queued int
+	if err := s.pool.QueryRow(s.t.Context(), "SELECT count(*) FROM storage_deletions").Scan(&queued); err != nil || queued != 0 {
+		s.t.Errorf("%d objects are still waiting to be removed (%v)", queued, err)
+	}
+}
+
+// The files of deleted messages are removed a limited number at a time, and one
+// that cannot be removed does not keep the others.
+func TestTheFilesOfDeletedMessagesAreRemovedInBatches(t *testing.T) {
+	s := newShelf(t)
+	store := s.withStore()
+	deleted, kept := s.message(s.room, s.asha), s.message(s.room, s.asha)
+	var files []*attachments.Attachment
+	for shade := range uint8(3) {
+		file, err := s.upload(t.Context(), photo(t, 200+shade))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.exec("UPDATE attachments SET event_id = $1 WHERE id = $2", deleted, file.ID)
+		files = append(files, file)
+	}
+	stays := s.file("stays.png", "stays", s.room, s.asha, kept, 5)
+	s.exec("UPDATE events SET redacted_at = now() WHERE id = $1", deleted)
+	store.refusing = func(key string) error {
+		if key == files[0].StorageKey {
+			return errors.New("the store is having a bad moment")
+		}
+		return nil
+	}
+
+	if removed, err := s.files.ReclaimDeleted(t.Context(), 2); err != nil || removed != 2 {
+		t.Errorf("the first pass removed %d files (%v), want 2", removed, err)
+	}
+	if removed, err := s.files.ReclaimDeleted(t.Context(), 2); err != nil || removed != 1 {
+		t.Errorf("the second pass removed %d files (%v), want the one left", removed, err)
+	}
+	for _, file := range files[1:] {
+		if _, err := store.Stat(t.Context(), file.StorageKey); !errors.Is(err, storage.ErrNotFound) {
+			t.Errorf("a file of a deleted message is still stored: %v", err)
+		}
+	}
+	if _, err := s.files.Get(t.Context(), stays); err != nil {
+		t.Errorf("a file on a message that stays was removed: %v", err)
+	}
+}
+
+// Another server is refused a file once its message is gone, unless the same file
+// is on another message there.
+func TestAnotherServerIsRefusedTheFileOfADeletedMessage(t *testing.T) {
+	s := newShelf(t)
+	deleted, expired, there := s.message(s.room, s.asha), s.message(s.room, s.asha), s.message(s.room, s.asha)
+	s.file("one.png", "shared", s.room, s.asha, deleted, 5)
+	s.file("two.png", "shared", s.room, s.asha, expired, 5)
+	if _, err := s.files.RoomFile(t.Context(), s.room, "shared"); err != nil {
+		t.Fatal(err)
+	}
+	s.exec("UPDATE events SET redacted_at = now() WHERE id = $1", deleted)
+	s.exec(`INSERT INTO message_lifetimes (event_id, room_id, kind, seconds, expires_at)
+		VALUES ($1, $2, 'after_sending', 60, now())`, expired, s.room)
+	if _, err := s.files.RoomFile(t.Context(), s.room, "shared"); !errors.Is(err, attachments.ErrNotFound) {
+		t.Errorf("the file of messages that are gone: %v, want not found", err)
+	}
+	s.file("three.png", "shared", s.room, s.asha, there, 5)
+	if file, err := s.files.RoomFile(t.Context(), s.room, "shared"); err != nil || file.EventID != there {
+		t.Errorf("the file still on a message: %v, %v", file, err)
+	}
+}
+
+// A file sent while the sweep of unsent files is running is not one of them.
+func TestTheSweepKeepsAFileBeingSent(t *testing.T) {
+	s := newShelf(t)
+	s.withStore()
+	file, err := s.upload(t.Context(), photo(t, 80))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.exec("UPDATE attachments SET created_at = now() - interval '2 days'")
+	message := s.message(s.room, s.asha)
+
+	sending, err := s.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sending.Rollback(context.Background()) }()
+	if _, err := sending.Exec(t.Context(), "UPDATE attachments SET event_id = $1 WHERE id = $2", message, file.ID); err != nil {
+		t.Fatal(err)
+	}
+	swept := make(chan error, 1)
+	go func() {
+		_, err := s.files.ReclaimOrphans(context.WithoutCancel(t.Context()), time.Hour, 100)
+		swept <- err
+	}()
+	// Either it finishes, or it waits for the file to be sent.
+	select {
+	case err := <-swept:
+		swept <- err
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := sending.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-swept; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.files.Get(t.Context(), file.ID); err != nil {
+		t.Errorf("a file that was being sent was removed: %v", err)
+	}
+}
+
+// Nor is a file deleted while it is being made an event's cover.
+func TestAFileBecomingACoverIsNotDeleted(t *testing.T) {
+	s := newShelf(t)
+	s.withStore()
+	file, err := s.upload(t.Context(), photo(t, 81))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.exec(`INSERT INTO calendar_events (id, uid, kind, visibility, title, starts_at, ends_at, time_zone)
+		VALUES ($1, 'one', 'meetup', 'public', 'A meeting', now(), now() + interval '1 hour', 'UTC')`, s.other)
+
+	planning, err := s.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = planning.Rollback(context.Background()) }()
+	if _, err := planning.Exec(t.Context(), "UPDATE calendar_events SET cover_attachment_id = $1", file.ID); err != nil {
+		t.Fatal(err)
+	}
+	deleted := make(chan error, 1)
+	go func() {
+		_, err := s.files.Remove(context.WithoutCancel(t.Context()), file.ID)
+		deleted <- err
+	}()
+	time.Sleep(300 * time.Millisecond)
+	if err := planning.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-deleted; !errors.Is(err, attachments.ErrHeld) {
+		t.Errorf("deleting an event's cover: %v, want it refused", err)
+	}
+	if _, err := s.files.Get(t.Context(), file.ID); err != nil {
+		t.Errorf("an event's cover was deleted: %v", err)
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/audit"
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/events"
 	"github.com/AnoRebel/baraza/server/internal/identity"
 	"github.com/AnoRebel/baraza/server/internal/moderation"
 	"github.com/AnoRebel/baraza/server/internal/notify"
@@ -207,17 +208,20 @@ carry none, and the common case should not pay for the rare one.
 A message whose files cannot be read is still a message. The text is what
 matters most, and hiding it because a file is missing would be the worse
 failure.
+
+Only a message somebody sent carries files, so nothing else is asked about, and
+one that was deleted says nothing about those it had.
 */
 func filesOn(ctx context.Context, service *attachments.Service, event dbgen.Event) messageFiles {
+	if event.Type != string(events.TypeMessageSent) || event.RedactedAt != nil {
+		return messageFiles{}
+	}
 	files, err := service.ForEvent(ctx, event.ID)
 	if err != nil {
 		return messageFiles{}
 	}
 	var shown messageFiles
-	// A message that was deleted says nothing about its files.
-	if event.RedactedAt == nil {
-		shown.removed, _ = service.RemovedFrom(ctx, event.ID)
-	}
+	shown.removed, _ = service.RemovedFrom(ctx, event.ID)
 	for _, file := range files {
 		shown.held = append(shown.held, attachmentResponseOf(file))
 	}

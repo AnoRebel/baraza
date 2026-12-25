@@ -96,15 +96,24 @@ func (s *Server) handleDeleteAttachment(c *echo.Context) error {
 
 	// Finished even if whoever asked has gone, or a file would be deleted with
 	// nobody told and nothing written in the audit log.
-	ctx = context.WithoutCancel(ctx)
-	c.SetRequest(c.Request().WithContext(ctx))
 	freed, err := s.removeFile(ctx, file)
+	if errors.Is(err, attachments.ErrHeld) {
+		// Something came to need it since that was asked.
+		if held, err = s.fileHeld(ctx, file); held != nil {
+			return c.JSON(http.StatusConflict, *held)
+		} else if err == nil {
+			err = echo.NewHTTPError(http.StatusConflict, "something else has begun to use this file; try again")
+		}
+	}
 	if err != nil {
 		return attachmentError(err)
 	}
 
 	// Somebody deleting their own file is ordinary use, and not recorded.
 	if !own {
+		ctx, cancel := detached(ctx, deletionLimit)
+		defer cancel()
+		c.SetRequest(c.Request().WithContext(ctx))
 		s.recordModeration(c, user, audit.ActionFileRemoved, "attachment", id.String(), map[string]any{
 			"uploader": file.UploaderAddress, "size": file.Size, "room": file.RoomID.String(),
 		})
@@ -162,15 +171,20 @@ returning how much room that made.
 
 Who may is for the caller to have decided. Only this node's connections are
 told: anybody else sees it the next time they read the message, which says what
-was removed from it. ctx should outlast the request, so that they are told even
-where whoever asked has gone.
+was removed from it. They are told even where whoever asked has gone. One that
+something else holds on to is given up on, as a message's deletion is.
 */
 func (s *Server) removeFile(ctx context.Context, file *attachments.Attachment) (freed int64, err error) {
-	freed, err = s.attachments.Remove(ctx, file.ID)
+	limited, cancel := detached(ctx, deletionLimit)
+	defer cancel()
+	freed, err = s.attachments.Remove(limited, file.ID)
 	if err != nil || file.EventID == "" || s.hub == nil {
 		return freed, err
 	}
 
+	// What follows has as long again: it cannot be asked for a second time.
+	ctx, cancel = detached(ctx, deletionLimit)
+	defer cancel()
 	event, err := s.rooms.Event(ctx, file.EventID)
 	if err != nil {
 		// The file is gone, and saying otherwise because nobody could be told

@@ -46,32 +46,6 @@ func (q *Queries) AttachToEvent(ctx context.Context, arg AttachToEventParams) (i
 	return result.RowsAffected(), nil
 }
 
-const countAttachmentsWithPreviewKey = `-- name: CountAttachmentsWithPreviewKey :one
-SELECT count(*) FROM attachments WHERE preview_key = $1
-`
-
-// Counts what still points at a stored preview, so its bytes are only removed
-// once nothing references them.
-func (q *Queries) CountAttachmentsWithPreviewKey(ctx context.Context, previewKey *string) (int64, error) {
-	row := q.db.QueryRow(ctx, countAttachmentsWithPreviewKey, previewKey)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countAttachmentsWithStorageKey = `-- name: CountAttachmentsWithStorageKey :one
-SELECT count(*) FROM attachments WHERE storage_key = $1
-`
-
-// Counts what still points at a stored object, so the bytes are only removed
-// once nothing references them.
-func (q *Queries) CountAttachmentsWithStorageKey(ctx context.Context, storageKey string) (int64, error) {
-	row := q.db.QueryRow(ctx, countAttachmentsWithStorageKey, storageKey)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createAttachment = `-- name: CreateAttachment :one
 INSERT INTO attachments (
     id, storage_key, uploader_id, uploader_address, room_id,
@@ -217,12 +191,129 @@ func (q *Queries) CreateRemoteAttachment(ctx context.Context, arg CreateRemoteAt
 	return i, err
 }
 
-const deleteAttachment = `-- name: DeleteAttachment :one
-DELETE FROM attachments WHERE id = $1 RETURNING event_id
+const deleteAttachment = `-- name: DeleteAttachment :execrows
+DELETE FROM attachments WHERE id = $1
 `
 
-func (q *Queries) DeleteAttachment(ctx context.Context, id uuid.UUID) (*string, error) {
-	row := q.db.QueryRow(ctx, deleteAttachment, id)
+func (q *Queries) DeleteAttachment(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteAttachment, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteAttachmentsOfDeletedMessages = `-- name: DeleteAttachmentsOfDeletedMessages :many
+WITH left_behind AS MATERIALIZED (
+SELECT attachments.id FROM attachments
+JOIN events ON events.id = attachments.event_id
+WHERE events.redacted_at IS NOT NULL
+LIMIT $1
+FOR UPDATE OF attachments SKIP LOCKED
+)
+DELETE FROM attachments USING left_behind WHERE attachments.id = left_behind.id
+RETURNING attachments.storage_key, attachments.preview_key
+`
+
+type DeleteAttachmentsOfDeletedMessagesRow struct {
+	StorageKey string
+	PreviewKey *string
+}
+
+// Deletes files left on messages that were deleted or have expired: whatever
+// removed the message removes its files next, and may be stopped before it has.
+func (q *Queries) DeleteAttachmentsOfDeletedMessages(ctx context.Context, limit int32) ([]DeleteAttachmentsOfDeletedMessagesRow, error) {
+	rows, err := q.db.Query(ctx, deleteAttachmentsOfDeletedMessages, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeleteAttachmentsOfDeletedMessagesRow{}
+	for rows.Next() {
+		var i DeleteAttachmentsOfDeletedMessagesRow
+		if err := rows.Scan(&i.StorageKey, &i.PreviewKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteOrphanedAttachments = `-- name: DeleteOrphanedAttachments :many
+WITH orphans AS MATERIALIZED (
+SELECT attachments.id FROM attachments
+WHERE attachments.event_id IS NULL AND attachments.created_at < $1
+  -- An event's cover is held by the event rather than by a message.
+  AND NOT EXISTS (SELECT 1 FROM calendar_events covers WHERE covers.cover_attachment_id = attachments.id)
+  -- And a file on its uploader's scheduled message is waiting to be sent,
+  -- however long that is. A message being sent has neither gone nor failed yet,
+  -- so it counts; one that failed cannot be sent again, so it does not.
+  AND NOT EXISTS (
+      SELECT 1 FROM scheduled_messages waiting
+      WHERE attachments.id = ANY(waiting.attachment_ids)
+        AND waiting.sender_id = attachments.uploader_id
+        AND waiting.sent_event_id IS NULL AND waiting.failed_reason = ''
+  )
+ORDER BY attachments.created_at
+LIMIT $2
+FOR UPDATE SKIP LOCKED
+)
+DELETE FROM attachments USING orphans WHERE attachments.id = orphans.id
+RETURNING attachments.storage_key, attachments.preview_key
+`
+
+type DeleteOrphanedAttachmentsParams struct {
+	CreatedAt time.Time
+	Limit     int32
+}
+
+type DeleteOrphanedAttachmentsRow struct {
+	StorageKey string
+	PreviewKey *string
+}
+
+// Deletes files that never became part of a message, oldest first. Decided and
+// deleted at once, and passing over one somebody else holds, so a file that is
+// being sent is not taken for one that was not.
+func (q *Queries) DeleteOrphanedAttachments(ctx context.Context, arg DeleteOrphanedAttachmentsParams) ([]DeleteOrphanedAttachmentsRow, error) {
+	rows, err := q.db.Query(ctx, deleteOrphanedAttachments, arg.CreatedAt, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeleteOrphanedAttachmentsRow{}
+	for rows.Next() {
+		var i DeleteOrphanedAttachmentsRow
+		if err := rows.Scan(&i.StorageKey, &i.PreviewKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteUnheldAttachment = `-- name: DeleteUnheldAttachment :one
+DELETE FROM attachments WHERE attachments.id = $1
+  AND NOT EXISTS (SELECT 1 FROM calendar_events covers WHERE covers.cover_attachment_id = attachments.id)
+  AND NOT EXISTS (
+      SELECT 1 FROM scheduled_messages waiting
+      WHERE attachments.id = ANY(waiting.attachment_ids)
+        AND waiting.sender_id = attachments.uploader_id
+        AND waiting.sent_event_id IS NULL AND waiting.failed_reason = ''
+  )
+RETURNING event_id
+`
+
+// Deletes a file unless an event or a scheduled message needs it, asked again
+// here because either can have begun to since the caller looked.
+func (q *Queries) DeleteUnheldAttachment(ctx context.Context, id uuid.UUID) (*string, error) {
+	row := q.db.QueryRow(ctx, deleteUnheldAttachment, id)
 	var event_id *string
 	err := row.Scan(&event_id)
 	return event_id, err
@@ -609,73 +700,6 @@ func (q *Queries) ListFiles(ctx context.Context, arg ListFilesParams) ([]ListFil
 	return items, nil
 }
 
-const listOrphanedAttachments = `-- name: ListOrphanedAttachments :many
-SELECT id, storage_key, uploader_id, uploader_address, room_id, event_id, filename, content_type, size_bytes, created_at, preview_key, preview_type, preview_width, preview_height, width, height, caption, animated, sensitive_by, sensitive_source, origin_server, fetched_at FROM attachments
-WHERE attachments.event_id IS NULL AND attachments.created_at < $1
-  -- An event's cover is held by the event rather than by a message.
-  AND NOT EXISTS (SELECT 1 FROM calendar_events covers WHERE covers.cover_attachment_id = attachments.id)
-  -- And a file on its uploader's scheduled message is waiting to be sent,
-  -- however long that is. A message being sent has neither gone nor failed yet,
-  -- so it counts; one that failed cannot be sent again, so it does not.
-  AND NOT EXISTS (
-      SELECT 1 FROM scheduled_messages waiting
-      WHERE attachments.id = ANY(waiting.attachment_ids)
-        AND waiting.sender_id = attachments.uploader_id
-        AND waiting.sent_event_id IS NULL AND waiting.failed_reason = ''
-  )
-ORDER BY attachments.created_at
-LIMIT $2
-`
-
-type ListOrphanedAttachmentsParams struct {
-	CreatedAt time.Time
-	Limit     int32
-}
-
-// Attachments that never became part of a message, oldest first.
-func (q *Queries) ListOrphanedAttachments(ctx context.Context, arg ListOrphanedAttachmentsParams) ([]Attachment, error) {
-	rows, err := q.db.Query(ctx, listOrphanedAttachments, arg.CreatedAt, arg.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []Attachment{}
-	for rows.Next() {
-		var i Attachment
-		if err := rows.Scan(
-			&i.ID,
-			&i.StorageKey,
-			&i.UploaderID,
-			&i.UploaderAddress,
-			&i.RoomID,
-			&i.EventID,
-			&i.Filename,
-			&i.ContentType,
-			&i.SizeBytes,
-			&i.CreatedAt,
-			&i.PreviewKey,
-			&i.PreviewType,
-			&i.PreviewWidth,
-			&i.PreviewHeight,
-			&i.Width,
-			&i.Height,
-			&i.Caption,
-			&i.Animated,
-			&i.SensitiveBy,
-			&i.SensitiveSource,
-			&i.OriginServer,
-			&i.FetchedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listRemovedFiles = `-- name: ListRemovedFiles :many
 SELECT file_group, files FROM removed_files WHERE event_id = $1 ORDER BY file_group
 `
@@ -703,6 +727,18 @@ func (q *Queries) ListRemovedFiles(ctx context.Context, eventID string) ([]ListR
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockAttachment = `-- name: LockAttachment :one
+SELECT id FROM attachments WHERE id = $1 FOR UPDATE
+`
+
+// Holds a file, so that nothing can start using it before it is deleted.
+func (q *Queries) LockAttachment(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockAttachment, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
 const lockMessageForFiles = `-- name: LockMessageForFiles :one
@@ -823,7 +859,9 @@ func (q *Queries) RememberRemovedFile(ctx context.Context, arg RememberRemovedFi
 
 const roomFileByKey = `-- name: RoomFileByKey :one
 SELECT id, storage_key, uploader_id, uploader_address, room_id, event_id, filename, content_type, size_bytes, created_at, preview_key, preview_type, preview_width, preview_height, width, height, caption, animated, sensitive_by, sensitive_source, origin_server, fetched_at FROM attachments
-WHERE room_id = $1 AND storage_key = $2 AND event_id IS NOT NULL
+WHERE attachments.room_id = $1 AND attachments.storage_key = $2
+  AND EXISTS (SELECT 1 FROM events e WHERE e.id = attachments.event_id AND e.redacted_at IS NULL)
+  AND NOT EXISTS (SELECT 1 FROM message_lifetimes l WHERE l.event_id = attachments.event_id AND l.expires_at <= now())
 ORDER BY (origin_server IS NULL OR fetched_at IS NOT NULL) DESC, created_at
 LIMIT 1
 `
@@ -835,6 +873,7 @@ type RoomFileByKeyParams struct {
 
 // The file a sent message in a room carries, by its digest: what a peer asks
 // for. A copy held here is preferred over a description of one not yet copied.
+// Not one whose message was deleted or has expired, which waits to be removed.
 func (q *Queries) RoomFileByKey(ctx context.Context, arg RoomFileByKeyParams) (Attachment, error) {
 	row := q.db.QueryRow(ctx, roomFileByKey, arg.RoomID, arg.StorageKey)
 	var i Attachment
@@ -1008,6 +1047,20 @@ func (q *Queries) StorageByPerson(ctx context.Context, arg StorageByPersonParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const storedObjectInUse = `-- name: StoredObjectInUse :one
+SELECT (EXISTS (SELECT 1 FROM attachments WHERE storage_key = $1::text)
+     OR EXISTS (SELECT 1 FROM attachments WHERE preview_key = $1::text))::boolean AS in_use
+`
+
+// Whether any file still points at a stored object, as its bytes or as its
+// preview's, so the object is only removed once none does.
+func (q *Queries) StoredObjectInUse(ctx context.Context, key string) (bool, error) {
+	row := q.db.QueryRow(ctx, storedObjectInUse, key)
+	var in_use bool
+	err := row.Scan(&in_use)
+	return in_use, err
 }
 
 const totalAttachmentBytes = `-- name: TotalAttachmentBytes :one

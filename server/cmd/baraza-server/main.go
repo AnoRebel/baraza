@@ -698,16 +698,6 @@ func expirePeriodically(
 	ticker := time.NewTicker(retentionInterval)
 	defer ticker.Stop()
 
-	removeAttachments := func(ctx context.Context, ids []uuid.UUID) error {
-		for _, id := range ids {
-			// One its uploader deleted a moment ago is already what was wanted.
-			if _, err := attachmentService.Delete(ctx, id); err != nil && !errors.Is(err, attachments.ErrNotFound) {
-				return err
-			}
-		}
-		return nil
-	}
-
 	for {
 		select {
 		case <-ctx.Done():
@@ -722,7 +712,7 @@ func expirePeriodically(
 			defaultSeconds := int32(settingsService.Int(ctx, settings.RetentionSeconds))
 
 			removed, err := moderationService.ExpireDue(
-				ctx, defaultSeconds, retentionBatch, removeAttachments)
+				ctx, defaultSeconds, retentionBatch, attachmentService.DeleteAll)
 			if err != nil && ctx.Err() == nil {
 				// Logged rather than fatal: a failed pass means content goes
 				// on the next one, not that the server cannot serve.
@@ -741,7 +731,7 @@ func expirePeriodically(
 				rather than two doing the same kind of work.
 			*/
 			byLifetime, err := moderationService.ExpireLifetimes(
-				ctx, retentionBatch, removeAttachments)
+				ctx, retentionBatch, attachmentService.DeleteAll)
 			if err != nil && ctx.Err() == nil {
 				log.Error("expiring messages by lifetime failed",
 					slog.String("error", err.Error()))
