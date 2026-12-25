@@ -487,7 +487,7 @@ func (s *Server) messagesFor(ctx context.Context, readerID uuid.UUID, page []dbg
 			from the moment they have the page. Failing to must not keep them
 			from reading.
 		*/
-		if err := s.moderation.RecordViews(ctx, readerID, eventIDs); err != nil {
+		if err := s.recordViews(ctx, readerID, page[0].RoomID, nil, eventIDs); err != nil {
 			s.log.Error("cannot record message views", "error", err)
 		}
 	}

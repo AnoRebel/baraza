@@ -1218,9 +1218,7 @@ type Querier interface {
 	MarkScheduledMessageFailed(ctx context.Context, arg MarkScheduledMessageFailedParams) error
 	MarkScheduledMessageSent(ctx context.Context, arg MarkScheduledMessageSentParams) error
 	// Never backwards: a view that is behind cannot resurface replies already read.
-	//
-	// Records what it passed in the thread as seen, as SetReadPosition does in the
-	// channel.
+	// A mark that stays where it is writes nothing.
 	MarkThreadRead(ctx context.Context, arg MarkThreadReadParams) error
 	// A moderator replacing what a profile says — in practice, clearing it. The
 	// visibility can be lowered in the same change, so abusive content can be
@@ -1320,16 +1318,17 @@ type Querier interface {
 	// Who accepted, for the audit trail. ON CONFLICT DO NOTHING because somebody
 	// accepting twice is one person, not two.
 	RecordInvitationUser(ctx context.Context, arg RecordInvitationUserParams) error
-	// Notes that somebody has seen a page of messages.
+	// Notes that somebody has been shown messages: a page of them, or those that
+	// arrived while they had the conversation open.
 	//
 	// First view only: the clock starts when they first read it, and a second
-	// look does not restart it. A message deleted for good meanwhile is passed over
-	// rather than costing the others their view.
+	// look does not restart it. A message that is not in the conversation, or not a
+	// reply in the thread when one is given, is passed over, as is one deleted for
+	// good meanwhile, rather than costing the others their view.
 	RecordMessageViews(ctx context.Context, arg RecordMessageViewsParams) error
 	RecordPushFailure(ctx context.Context, endpoint string) error
 	RecordPushSuccess(ctx context.Context, endpoint string) error
 	RecordTransition(ctx context.Context, arg RecordTransitionParams) error
-	RecordViewsByReadMarks(ctx context.Context, eventID string) error
 	RecordWebhookAccessLost(ctx context.Context, id uuid.UUID) error
 	RecordWebhookAttempt(ctx context.Context, arg RecordWebhookAttemptParams) error
 	RecordWebhookRateLimited(ctx context.Context, id uuid.UUID) error
@@ -1571,6 +1570,9 @@ type Querier interface {
 	//
 	// expires_at is supplied by the caller for 'after_sending', which knows it at
 	// once, and left null for the seen-based kinds until reading decides it.
+	//
+	// created_at stays when one is replaced: ResolveAfterSeeingLifetimes counts from
+	// it, and a shorter time must not start again.
 	SetMessageLifetime(ctx context.Context, arg SetMessageLifetimeParams) (MessageLifetime, error)
 	SetMilestoneDue(ctx context.Context, arg SetMilestoneDueParams) error
 	SetNotificationDigest(ctx context.Context, arg SetNotificationDigestParams) (NotificationDigest, error)
@@ -1585,7 +1587,7 @@ type Querier interface {
 	// Cycles and milestones.
 	SetProjectPlanning(ctx context.Context, arg SetProjectPlanningParams) (Project, error)
 	SetProjectPriorityRank(ctx context.Context, arg SetProjectPriorityRankParams) error
-	// As it was: nothing here sees the change above.
+	// Never backwards, and a mark that stays where it is writes nothing.
 	SetReadPosition(ctx context.Context, arg SetReadPositionParams) error
 	SetReplicaError(ctx context.Context, arg SetReplicaErrorParams) error
 	// The conflict target matches the unique index, which COALESCEs a NULL scope

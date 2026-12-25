@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useDropZone, useIntervalFn, useNow } from "@vueuse/core";
+import { useDropZone, useIntervalFn, useNow, useScroll } from "@vueuse/core";
 import type { Message, Room, TypingPerson } from "@baraza/types";
 import { isApiError } from "@baraza/types";
 import { Bell, BellOff, Paperclip, X } from "lucide-vue-next";
@@ -51,6 +51,11 @@ const typingNow = ref<TypingPerson[]>([]);
 
 const panel = ref<HTMLElement | null>(null);
 const scroller = ref<HTMLElement | null>(null);
+/*
+ * Whether the reader is at the end is as of their last scroll, as in the
+ * channel: a reply or a picture that makes the thread longer has not moved them.
+ */
+const { arrivedState, measure } = useScroll(scroller, { offset: { bottom: 80 } });
 const composer = ref<{
   focus: () => void;
   addFiles: (files: File[]) => void;
@@ -101,10 +106,14 @@ const typingLabel = computed(() => {
   return $ts("room.typingCount", { count: names.length });
 });
 
+/** Goes to the end, where everything shown is read. */
 function scrollToEnd() {
   void nextTick(() => {
     const element = scroller.value;
-    if (element) element.scrollTop = element.scrollHeight;
+    if (!element) return;
+    element.scrollTop = element.scrollHeight;
+    measure();
+    markRead();
   });
 }
 
@@ -116,6 +125,8 @@ function bringIntoView(messageId: string) {
     );
     if (!element) return scrollToEnd();
     element.scrollIntoView({ block: "center" });
+    measure();
+    markRead();
     element.classList.add("just-found");
     setTimeout(() => element.classList.remove("just-found"), 2000);
   });
@@ -130,21 +141,36 @@ async function loadTyping() {
   }
 }
 
+const shownLive = useShownLive();
+/** The last position read to since the thread was opened. */
+let readTo = 0;
+
 /**
  * Records that everything shown has been read, so the count beside the
  * message in the channel stops saying there is something new.
+ *
+ * Only at the end of the thread: from further up, there are replies below that
+ * the reader has not got to.
  */
 function markRead() {
-  if (!member.value || document.hidden) return;
+  if (!member.value || loading.value || document.hidden || !arrivedState.bottom) return;
+  // Not this thread's, when it could not be opened.
+  if (!root.value) return;
+  const { roomId, rootId } = props;
   const latest = Math.max(0, ...events.value.map((event) => event.sequence));
-  if (!latest) return;
-  void roomsApi
-    .markThreadRead(props.roomId, props.rootId, latest)
-    .then(() => emit("read"))
+  const moved = latest > readTo;
+  if (moved) readTo = latest;
+  void shownLive
+    .report(events.value, moved, (shown) => roomsApi.markThreadRead(roomId, rootId, latest, shown))
+    .then((sent) => sent && emit("read"))
     .catch(() => {
       // Unread state is a convenience, not worth interrupting anybody over.
     });
 }
+watch(
+  () => arrivedState.bottom,
+  () => markRead(),
+);
 
 async function load() {
   loading.value = true;
@@ -154,9 +180,9 @@ async function load() {
     events.value = [thread.root, ...thread.replies];
     following.value = thread.following;
     readAtOpen.value = thread.readSequence;
+    readTo = 0;
     void reactions.refresh();
     void loadTyping();
-    markRead();
   } catch (cause) {
     error.value = isApiError(cause) ? cause.message : $ts("room.couldNotOpenThread");
   } finally {
@@ -187,13 +213,10 @@ function receive(event: Message) {
   if (!concernsThisThread(event)) return;
   if (events.value.some((existing) => existing.id === event.id)) return;
 
-  const element = scroller.value;
-  const atEnd = !element || element.scrollHeight - element.scrollTop - element.clientHeight < 80;
-
+  shownLive.arrived(event);
   events.value = [...events.value, event];
   if (event.type === "message.sent") {
-    if (atEnd || mine(event.sender)) scrollToEnd();
-    markRead();
+    if (arrivedState.bottom || mine(event.sender)) scrollToEnd();
     void loadTyping();
   }
 }

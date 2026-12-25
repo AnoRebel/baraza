@@ -1045,16 +1045,25 @@ useIntervalFn(() => {
  * after it that nobody has seen. The read position never moves backwards on
  * the server, so sending it from a view that is behind cannot resurface
  * messages already read elsewhere.
+ *
+ * What came live is reported with it only from the end of the list, in a tab
+ * that is on screen: anywhere else the reader has been shown none of it. It goes
+ * on getting there, whether or not the position moves.
  */
 function markCaughtUp() {
   const latest = messages.value.at(-1)?.sequence;
-  if (typeof latest === "number" && !hasNewer.value && latest > readTo.value) {
-    readTo.value = latest;
-    void roomsApi.markRead(roomId.value, latest).catch(() => {
-      // Unread state is a convenience; failing to record it is not worth
-      // interrupting the person.
-    });
-  }
+  if (typeof latest !== "number" || hasNewer.value) return;
+
+  const room = roomId.value;
+  const moved = latest > readTo.value;
+  if (moved) readTo.value = latest;
+  const mark = (shown: string[]) => roomsApi.markRead(room, latest, shown);
+  const inView = atLatest.value && !document.hidden;
+  if (!inView && !moved) return;
+  void (inView ? timeline.reportShown(moved, mark) : mark([])).catch(() => {
+    // Unread state is a convenience; failing to record it is not worth
+    // interrupting the person.
+  });
 }
 
 /** The last position read to, here and now. */
@@ -1534,6 +1543,8 @@ async function togglePin(messageId: string) {
  */
 function onVisibilityChange() {
   live.viewing(document.hidden ? null : roomId.value);
+  // What arrived meanwhile is only now in front of them.
+  if (!document.hidden && atLatest.value && !loading.value) markCaughtUp();
 }
 
 onMounted(() => {

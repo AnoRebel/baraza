@@ -3,6 +3,9 @@
 --
 -- expires_at is supplied by the caller for 'after_sending', which knows it at
 -- once, and left null for the seen-based kinds until reading decides it.
+--
+-- created_at stays when one is replaced: ResolveAfterSeeingLifetimes counts from
+-- it, and a shorter time must not start again.
 INSERT INTO message_lifetimes (event_id, room_id, sender_id, kind, seconds, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (event_id) DO UPDATE
@@ -20,59 +23,19 @@ SELECT * FROM message_lifetimes WHERE event_id = $1;
 SELECT * FROM message_lifetimes WHERE event_id = ANY(@event_ids::text[]);
 
 -- name: RecordMessageViews :exec
--- Notes that somebody has seen a page of messages.
+-- Notes that somebody has been shown messages: a page of them, or those that
+-- arrived while they had the conversation open.
 --
 -- First view only: the clock starts when they first read it, and a second
--- look does not restart it. A message deleted for good meanwhile is passed over
--- rather than costing the others their view.
+-- look does not restart it. A message that is not in the conversation, or not a
+-- reply in the thread when one is given, is passed over, as is one deleted for
+-- good meanwhile, rather than costing the others their view.
 INSERT INTO message_views (event_id, viewer_id)
 SELECT id, @viewer_id::uuid FROM events
 WHERE id = ANY(@event_ids::text[])
+  AND room_id = @room_id
+  AND (sqlc.narg(thread_root_id)::text IS NULL OR thread_root_id = sqlc.narg(thread_root_id))
 ORDER BY id
-ON CONFLICT (event_id, viewer_id) DO NOTHING;
-
--- name: RecordViewsByReadMarks :exec
-/*
-Notes that everybody whose read mark is already past a message has seen it, for
-one just given a time that starts when each person reads it. Theirs starts now:
-nothing says when they did. A reply is read by its thread's mark.
-
-Somebody who has blocked the sender is left out in a channel, as in
-ResolveOnceSeenLifetimes: their mark goes past what they are not shown.
-
-The marks are locked first, which waits for any being moved at this moment, and
-reads them as they then are. Whoever moves theirs later finds the lifetime. It
-must already be stored for others to see, so this is not for the transaction
-that stores it.
-*/
-WITH message AS (
-    SELECT event.id, event.room_id, event.sender_id, event.sequence, event.thread_root_id, room.kind
-    FROM events event JOIN rooms room ON room.id = event.room_id
-    WHERE event.id = @event_id
-),
-in_channel AS MATERIALIZED (
-    SELECT member.user_id, member.read_sequence
-    FROM message JOIN room_members member ON member.room_id = message.room_id
-    WHERE message.thread_root_id IS NULL
-    FOR SHARE OF member
-),
-in_thread AS MATERIALIZED (
-    SELECT mark.user_id, mark.read_sequence
-    FROM message
-    JOIN room_members member ON member.room_id = message.room_id
-    JOIN thread_reads mark ON mark.user_id = member.user_id AND mark.root_event_id = message.thread_root_id
-    FOR SHARE OF mark
-)
-INSERT INTO message_views (event_id, viewer_id)
-SELECT message.id, mark.user_id
-FROM message, (SELECT * FROM in_channel UNION ALL SELECT * FROM in_thread) AS mark
-WHERE mark.read_sequence >= message.sequence
-  AND mark.user_id IS DISTINCT FROM message.sender_id
-  AND NOT EXISTS (
-      SELECT 1 FROM user_blocks b
-      WHERE b.blocker_id = mark.user_id AND b.blocked_id = message.sender_id
-        AND message.kind <> 'direct'
-  )
 ON CONFLICT (event_id, viewer_id) DO NOTHING;
 
 -- name: ResolveOnceSeenLifetimes :exec
@@ -125,7 +88,9 @@ Sets an expiry on messages that expire a while after each recipient first sees
 them.
 
 The message goes when the last recipient's own clock has run out, so the expiry
-is the latest first-view time plus the duration. Nobody may still be owed a look:
+is the latest first-view time plus the duration, counted from when the message
+was first given a lifetime if everybody had seen it by then: a day-old look would
+otherwise remove it at once. Nobody may still be owed a look:
 a participant who has not seen it could still open it, and expiring before they
 do would be the message vanishing unread. Asked person by person rather than by
 counting views, since the sender's own view stands for nobody else's.
@@ -134,7 +99,7 @@ Somebody who has blocked the sender is owed none in a channel, and is in a
 direct conversation; see ResolveOnceSeenLifetimes, moderators included.
 */
 UPDATE message_lifetimes AS lifetime
-SET expires_at = ready.last_seen + make_interval(secs => lifetime.seconds)
+SET expires_at = GREATEST(ready.last_seen, lifetime.created_at) + make_interval(secs => lifetime.seconds)
 FROM (
     /*
         Which messages nobody is still owed a look at, and when the last of them

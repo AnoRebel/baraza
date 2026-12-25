@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -15,9 +16,9 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/moderation"
 )
 
-// readTo moves somebody's read mark to a message, as a page does when it is
-// shown one: the channel's mark, or that of the thread named.
-func (b blockingChannel) readTo(t *testing.T, token, threadID, eventID string) {
+// readTo moves somebody's read mark to a message: the channel's mark, or that of
+// the thread named. With it go the messages they were shown as they arrived.
+func (b blockingChannel) readTo(t *testing.T, token, threadID, eventID string, shown ...string) {
 	t.Helper()
 
 	var sequence int64
@@ -28,7 +29,7 @@ func (b blockingChannel) readTo(t *testing.T, token, threadID, eventID string) {
 	if threadID != "" {
 		path += "/threads/" + threadID
 	}
-	mustCall(t, b.handler, http.MethodPost, path+"/read", map[string]any{"sequence": sequence}, token, http.StatusNoContent)
+	mustCall(t, b.handler, http.MethodPost, path+"/read", map[string]any{"sequence": sequence, "shown": shown}, token, http.StatusNoContent)
 }
 
 // viewsOf is when each person first saw a message, by username.
@@ -105,8 +106,52 @@ func newLiveChannel(t *testing.T) blockingChannel {
 	return b
 }
 
-// Somebody with the conversation open is sent the message and moves their mark
-// past it, and never asks for the conversation again.
+/*
+Opening a conversation gives its latest hundred messages and moves the mark to
+the last. An older unread one was never sent to that reader, and waits until it
+is.
+*/
+func TestAnUnreadMessageOffThePageIsNotSeen(t *testing.T) {
+	b := newLiveChannel(t)
+	old := sendMessage(t, b.handler, b.asha, b.roomID, "far back")
+	b.afterSeeing(t, b.asha, old)
+	b.read(t, b.admin, "/api/rooms/"+b.roomID+"/timeline")
+	var last string
+	for range 101 {
+		last = sendMessage(t, b.handler, b.asha, b.roomID, "said since")
+	}
+
+	page := b.read(t, b.juma, "/api/rooms/"+b.roomID+"/messages")
+	if strings.Contains(page, "far back") {
+		t.Fatal("the message is on the page, so this would not notice")
+	}
+	b.readTo(t, b.juma, "", last)
+	// Nor does giving it the lifetime again go by the mark.
+	b.afterSeeing(t, b.asha, old)
+	if views := viewsOf(t, old); !views["juma"].IsZero() {
+		t.Errorf("a message never sent to juma counts as seen: %v", views)
+	}
+	if at := goesAt(t, old); at != nil {
+		t.Fatalf("the message goes at %s, unseen by juma", at)
+	}
+	if expireNow(t, b.roomID, old) {
+		t.Fatal("the message went unseen by juma")
+	}
+
+	var first int64
+	if err := poolForTest.QueryRow(t.Context(),
+		"SELECT min(sequence) FROM events WHERE room_id = $1 AND content->>'body' = 'said since'", b.roomID).Scan(&first); err != nil {
+		t.Fatal(err)
+	}
+	from := time.Now()
+	if page := b.read(t, b.juma, fmt.Sprintf("/api/rooms/%s/messages?before=%d", b.roomID, first+1)); !strings.Contains(page, "far back") {
+		t.Fatalf("the page above is %s, want the message", truncate(page))
+	}
+	goesAfter(t, old, from, time.Now())
+}
+
+// Somebody with the conversation open is sent the message, reports it with
+// their mark, and never asks for the conversation again.
 func TestAMessageReadAsItArrivesGoesOnTime(t *testing.T) {
 	b := newLiveChannel(t)
 	server := httptest.NewServer(b.handler)
@@ -115,18 +160,18 @@ func TestAMessageReadAsItArrivesGoesOnTime(t *testing.T) {
 	admin := listen(t, server.URL, b.admin, b.roomID, -1)
 
 	said := sendMessage(t, b.handler, b.asha, b.roomID, "read this")
-	b.afterSeeing(t, b.asha, said)
 	for _, live := range []liveChannel{juma, admin} {
 		for live.next(t)["type"] != "event" {
 		}
 	}
 
-	b.readTo(t, b.juma, "", said)
+	b.readTo(t, b.juma, "", said, said)
+	b.afterSeeing(t, b.asha, said)
 	if at := goesAt(t, said); at != nil {
 		t.Fatalf("the message goes at %s, before the administrator has read it", at)
 	}
 	from := time.Now()
-	b.readTo(t, b.admin, "", said)
+	b.readTo(t, b.admin, "", said, said)
 	goesAfter(t, said, from, time.Now())
 	if len(viewsOf(t, said)) != 2 {
 		t.Errorf("the views are %v, want one from each of the two who read it", viewsOf(t, said))
@@ -136,155 +181,123 @@ func TestAMessageReadAsItArrivesGoesOnTime(t *testing.T) {
 	}
 }
 
-// A thread has a mark of its own, and the channel's says nothing of a reply,
-// nor a thread's of the channel.
 func TestAReplyReadAsItArrivesGoesOnTime(t *testing.T) {
 	b := newLiveChannel(t)
 	root := sendMessage(t, b.handler, b.asha, b.roomID, "a question")
 	reply, _ := replyIn(t, b.handler, b.asha, b.roomID, root, map[string]any{"body": "read this"})["id"].(string)
+
+	// The thread may be named by a reply as well.
+	b.readTo(t, b.juma, root, reply, reply)
+	b.readTo(t, b.admin, reply, reply, reply)
+	from := time.Now()
 	b.afterSeeing(t, b.asha, reply)
-	between := sendMessage(t, b.handler, b.asha, b.roomID, "in the channel")
-	b.afterSeeing(t, b.asha, between)
-	last, _ := replyIn(t, b.handler, b.asha, b.roomID, root, map[string]any{"body": "and this"})["id"].(string)
-
-	b.readTo(t, b.admin, "", last)
-	b.readTo(t, b.juma, "", last)
-	if views := viewsOf(t, reply); len(views) != 0 {
-		t.Fatalf("the channel's mark counts as seeing a reply: %v", views)
-	}
-	if at := goesAt(t, reply); at != nil {
-		t.Fatalf("the reply goes at %s, and nobody has opened the thread", at)
-	}
-	if views := viewsOf(t, between); len(views) != 2 {
-		t.Errorf("the message between has views %v, want two", views)
-	}
-
-	later := sendMessage(t, b.handler, b.asha, b.roomID, "in the channel again")
-	b.afterSeeing(t, b.asha, later)
-	b.readTo(t, b.admin, root, later)
-	from := time.Now()
-	b.readTo(t, b.juma, root, later)
 	goesAfter(t, reply, from, time.Now())
-	if views := viewsOf(t, later); len(views) != 0 {
-		t.Errorf("a thread's mark counts as seeing a message in the channel: %v", views)
-	}
 }
 
-// Whoever has read it already starts their time when it is given one.
-func TestALifetimeSetAfterReadingStartsThen(t *testing.T) {
+// The time starts when the lifetime is set, if everybody has read the message
+// long before, and is not started again by setting a shorter one.
+func TestALifetimeSetLongAfterReadingGivesTheWholeTime(t *testing.T) {
 	b := newLiveChannel(t)
-	root := sendMessage(t, b.handler, b.asha, b.roomID, "read this")
-	reply, _ := replyIn(t, b.handler, b.asha, b.roomID, root, map[string]any{"body": "and this"})["id"].(string)
-	unread := sendMessage(t, b.handler, b.asha, b.roomID, "not read")
+	said := sendMessage(t, b.handler, b.asha, b.roomID, "read this")
 	for _, token := range []string{b.juma, b.admin} {
-		b.readTo(t, token, "", reply)
+		b.readTo(t, token, "", said, said)
 	}
-	b.readTo(t, b.juma, root, reply)
-
+	if _, err := poolForTest.Exec(t.Context(), "UPDATE message_views SET seen_at = now() - interval '1 day'"); err != nil {
+		t.Fatal(err)
+	}
 	from := time.Now()
-	for _, id := range []string{root, reply, unread} {
-		if views := viewsOf(t, id); len(views) != 0 {
-			t.Fatalf("a message without a lifetime has views from the marks: %v", views)
-		}
-		b.afterSeeing(t, b.asha, id)
+	b.afterSeeing(t, b.asha, said)
+	goesAfter(t, said, from, time.Now())
+
+	if _, err := poolForTest.Exec(t.Context(),
+		"UPDATE message_lifetimes SET created_at = created_at - interval '40 seconds'"); err != nil {
+		t.Fatal(err)
 	}
-	goesAfter(t, root, from, time.Now())
-	if views := viewsOf(t, reply); len(views) != 1 || views["juma"].IsZero() {
-		t.Errorf("the reply's views are %v, want juma's, who alone read the thread", views)
+	if got := setLifetime(t, b.handler, b.asha, b.roomID, said, "after_seeing", 50); got.Code != http.StatusOK {
+		t.Fatalf("setting a shorter one answered %d: %s", got.Code, got.Body)
 	}
-	if views := viewsOf(t, unread); len(views) != 0 {
-		t.Errorf("a message nobody has read has views %v", views)
+	at := goesAt(t, said)
+	if at == nil {
+		t.Fatal("the message waits for somebody, though everybody has read it")
 	}
-	if at := goesAt(t, unread); at != nil {
-		t.Errorf("a message nobody has read goes at %s", at)
+	if left := at.Sub(from); left > 15*time.Second {
+		t.Errorf("a shorter lifetime leaves it %s, want the ten seconds left of the first", left)
 	}
 }
 
-// A mark being moved while the lifetime is set is waited for, whichever of the
-// two is first.
-func TestALifetimeSetWhileAMarkMovesCountsIt(t *testing.T) {
+// Whoever has not seen it is waited for, except where a block hides it.
+func TestOnlyWhoeverMaySeeAMessageIsWaitedFor(t *testing.T) {
 	b := newLiveChannel(t)
 	said := sendMessage(t, b.handler, b.asha, b.roomID, "read this")
-
-	moving, err := poolForTest.Begin(t.Context())
-	if err != nil {
-		t.Fatal(err)
+	b.afterSeeing(t, b.asha, said)
+	b.readTo(t, b.admin, "", said, said)
+	b.readTo(t, b.juma, "", said)
+	if at := goesAt(t, said); at != nil {
+		t.Fatalf("the message goes at %s, unseen by juma", at)
 	}
-	defer func() { _ = moving.Rollback(context.Background()) }()
-	if _, err := moving.Exec(t.Context(), `
-		UPDATE room_members SET read_sequence = (SELECT sequence FROM events WHERE id = $1)
-		WHERE room_id = $2 AND user_id = (SELECT id FROM users WHERE username = 'juma')`, said, b.roomID); err != nil {
-		t.Fatal(err)
-	}
-	set := make(chan int, 1)
-	go func() {
-		set <- setLifetime(t, b.handler, b.asha, b.roomID, said, "after_seeing", 60).Code
-	}()
-	select {
-	case <-set:
-	case <-time.After(300 * time.Millisecond):
-		if err := moving.Commit(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		if code := <-set; code != http.StatusOK {
-			t.Fatalf("setting the lifetime answered %d", code)
-		}
-	}
-	if views := viewsOf(t, said); len(views) != 1 || views["juma"].IsZero() {
-		t.Errorf("the views are %v, want juma's, whose mark was moving", views)
-	}
-}
-
-// What a block hides is not seen by a mark that goes past it, and counts for
-// nothing once the block is lifted.
-func TestAMarkPastAHiddenMessageIsNoView(t *testing.T) {
-	b := newLiveChannel(t)
 	block(t, b.handler, b.juma, b.asha)
-	early := sendMessage(t, b.handler, b.asha, b.roomID, "given its lifetime before")
-	b.afterSeeing(t, b.asha, early)
-	late := sendMessage(t, b.handler, b.asha, b.roomID, "given its lifetime after")
-
-	b.readTo(t, b.juma, "", late)
-	b.afterSeeing(t, b.asha, late)
-	from := time.Now()
-	b.readTo(t, b.admin, "", late)
-	for _, id := range []string{early, late} {
-		if views := viewsOf(t, id); len(views) != 1 || views["founder"].IsZero() {
-			t.Errorf("the views are %v, want the administrator's alone", views)
-		}
-	}
-	goesAfter(t, late, from, time.Now())
-
-	second := sendMessage(t, b.handler, b.asha, b.roomID, "another")
-	b.afterSeeing(t, b.asha, second)
-	b.readTo(t, b.juma, "", second)
-	b.readTo(t, b.admin, "", second)
-	mustCall(t, b.handler, http.MethodDelete, "/api/me/blocks/"+accountID(t, b.handler, b.asha), nil, b.juma, http.StatusNoContent)
-	third := sendMessage(t, b.handler, b.admin, b.roomID, "somebody else")
-	b.readTo(t, b.juma, "", third)
-	if at := goesAt(t, second); at != nil {
-		t.Errorf("the message goes at %s, unread by somebody it was hidden from and is not now", at)
+	if at := goesAt(t, said); at == nil {
+		t.Error("the message waits for somebody it is hidden from")
 	}
 }
 
-// The first look is what counts, however it was recorded, and one's own message
-// is not something one sees.
-func TestAMarkKeepsAnEarlierView(t *testing.T) {
+// The first look is what counts, however it was recorded.
+func TestAnEarlierViewIsKept(t *testing.T) {
 	b := newLiveChannel(t)
 	said := sendMessage(t, b.handler, b.asha, b.roomID, "read this")
-	b.read(t, b.juma, "/api/rooms/"+b.roomID+"/timeline")
+	b.readTo(t, b.juma, "", said, said)
 	first := time.Now().Add(-time.Hour).Truncate(time.Second)
 	if _, err := poolForTest.Exec(t.Context(), "UPDATE message_views SET seen_at = $1", first); err != nil {
 		t.Fatal(err)
 	}
 
-	b.afterSeeing(t, b.asha, said)
-	b.readTo(t, b.juma, "", said)
-	b.afterSeeing(t, b.asha, said)
-	b.readTo(t, b.asha, "", said)
+	b.readTo(t, b.juma, "", said, said)
+	b.read(t, b.juma, "/api/rooms/"+b.roomID+"/timeline")
 	if views := viewsOf(t, said); len(views) != 1 || !views["juma"].Equal(first) {
 		t.Errorf("the views are %v, want juma's of %s and no other", views, first)
 	}
+}
+
+// A mark records views of what it names, there and nowhere else.
+func TestAMarkRecordsOnlyWhatItNamesThere(t *testing.T) {
+	b := newLiveChannel(t)
+	root := sendMessage(t, b.handler, b.asha, b.roomID, "a question")
+	reply, _ := replyIn(t, b.handler, b.asha, b.roomID, root, map[string]any{"body": "an answer"})["id"].(string)
+	otherRoot := sendMessage(t, b.handler, b.asha, b.roomID, "another question")
+	otherReply, _ := replyIn(t, b.handler, b.asha, b.roomID, otherRoot, map[string]any{"body": "another answer"})["id"].(string)
+	elsewhere := sendMessage(t, b.handler, b.asha, makeRoom(t, b.handler, b.asha, "plans", "private"), "not for juma")
+	nobodyHasSeen := func(ids ...string) {
+		t.Helper()
+		for _, id := range ids {
+			if views := viewsOf(t, id); len(views) != 0 {
+				t.Errorf("a message has views it should not: %v", views)
+			}
+		}
+	}
+
+	b.readTo(t, b.juma, "", otherReply)
+	b.readTo(t, b.juma, root, otherReply)
+	nobodyHasSeen(root, reply, otherRoot, otherReply)
+
+	b.readTo(t, b.juma, root, reply, reply, otherReply, otherRoot, elsewhere, "$nothing")
+	nobodyHasSeen(otherRoot, otherReply, elsewhere)
+	if len(viewsOf(t, reply)) != 1 {
+		t.Error("the reply was not seen beside ids that are not in its thread")
+	}
+	b.readTo(t, b.juma, "", root, root, elsewhere)
+	nobodyHasSeen(elsewhere)
+	if len(viewsOf(t, root)) != 1 {
+		t.Error("the message was not seen beside one from another conversation")
+	}
+
+	// Somebody who is not in the conversation has not read it there.
+	for _, path := range []string{"/read", "/threads/" + otherRoot + "/read"} {
+		mustCall(t, b.handler, http.MethodPost, "/api/rooms/"+b.roomID+path,
+			map[string]any{"sequence": 1, "shown": []string{otherRoot, otherReply}}, b.neema, http.StatusForbidden)
+		mustCall(t, b.handler, http.MethodPost, "/api/rooms/"+b.roomID+path,
+			map[string]any{"sequence": 1, "shown": make([]string, 501)}, b.juma, http.StatusBadRequest)
+	}
+	nobodyHasSeen(otherRoot, otherReply)
 }
 
 // A mark that does not move changes nothing at all.
@@ -392,6 +405,39 @@ func TestAPageIsAnsweredThoughItsViewsAreNotStored(t *testing.T) {
 	}
 }
 
+// Nor does being kept waiting to.
+func TestAPageDoesNotWaitLongToStoreItsViews(t *testing.T) {
+	b := newLiveChannel(t)
+	sendMessage(t, b.handler, b.asha, b.roomID, "read this")
+	holding, err := poolForTest.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holding.Rollback(context.Background()) }()
+	if _, err := holding.Exec(t.Context(), "LOCK TABLE message_views IN EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+
+	page := make(chan string, 1)
+	go func() {
+		request := httptest.NewRequest(http.MethodGet, "/api/rooms/"+b.roomID+"/timeline", nil)
+		request.Header.Set("Authorization", "Bearer "+b.juma)
+		answer := httptest.NewRecorder()
+		b.handler.ServeHTTP(answer, request)
+		page <- answer.Body.String()
+	}()
+	select {
+	case answer := <-page:
+		if !strings.Contains(answer, "read this") {
+			t.Errorf("the page is %s, want the message", truncate(answer))
+		}
+	case <-time.After(10 * time.Second):
+		_ = holding.Rollback(context.Background())
+		<-page
+		t.Error("the page was held up for as long as its views were")
+	}
+}
+
 /*
 A file on a message that disappears is not given its id until whoever asks has
 seen the message, where they are in its conversation. Elsewhere nothing changes.
@@ -406,7 +452,7 @@ func TestAStoredFileOnADisappearingMessageIsRemovedOnceSeen(t *testing.T) {
 	b.afterSeeing(t, b.asha, said)
 	// One as large, so that the page ends between two alike.
 	otherID, other := send(b.roomID, "other.png", 900)
-	b.afterSeeing(t, b.asha, other)
+	setLifetime(t, b.handler, b.asha, b.roomID, other, "once_seen", 0)
 
 	query := "/api/admin/storage/files?conversation=" + b.roomID
 	for _, page := range []string{query, query + "&limit=1", query + "&sort=newest&limit=1"} {
@@ -429,6 +475,10 @@ func TestAStoredFileOnADisappearingMessageIsRemovedOnceSeen(t *testing.T) {
 	}
 
 	b.readTo(t, b.admin, "", said)
+	if files := readStoredFiles(t, b.handler, b.admin, "conversation="+b.roomID); files[0].ID != "" || files[1].ID != "" {
+		t.Errorf("a mark alone gives a file on a message not seen: %+v", files)
+	}
+	b.readTo(t, b.admin, "", said, said)
 	withID := 0
 	for _, file := range readStoredFiles(t, b.handler, b.admin, "conversation="+b.roomID) {
 		if file.ID == "" {

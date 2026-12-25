@@ -27,6 +27,7 @@ function merge(...lists: Message[][]): Message[] {
 export function useTimeline(roomId: Ref<string>) {
   const rooms = useRooms();
   const { user } = useAuth();
+  const shownLive = useShownLive();
 
   const events = ref<Message[]>([]);
   const hasOlder = ref(false);
@@ -182,6 +183,7 @@ export function useTimeline(roomId: Ref<string>) {
     position = Math.max(position, event.sequence);
     const known = (one: Message) => one.id === event.id;
     if (events.value.some(known) || held.value.some(known)) return false;
+    shownLive.arrived(event);
 
     if (hasNewer.value && !isChange(event)) {
       held.value = [...held.value, event];
@@ -202,6 +204,9 @@ export function useTimeline(roomId: Ref<string>) {
     newer,
     around,
     receive,
+    /** Sends a read mark with what is in the list and came live; see useShownLive. */
+    reportShown: (moved: boolean, mark: (ids: string[]) => Promise<void>) =>
+      shownLive.report(events.value, moved, mark),
     cancel,
     /** Which list this is: another number, another list. */
     list: () => lists,

@@ -162,35 +162,12 @@ SELECT * FROM thread_reads WHERE user_id = $1 AND root_event_id = $2;
 
 -- name: MarkThreadRead :exec
 -- Never backwards: a view that is behind cannot resurface replies already read.
---
--- Records what it passed in the thread as seen, as SetReadPosition does in the
--- channel.
-WITH moved AS (
-    INSERT INTO thread_reads (user_id, root_event_id, read_sequence)
-    VALUES (@user_id, @root_event_id, @read_sequence)
-    ON CONFLICT (user_id, root_event_id)
-    DO UPDATE SET read_sequence = EXCLUDED.read_sequence
-    WHERE thread_reads.read_sequence < EXCLUDED.read_sequence
-    RETURNING user_id, root_event_id, read_sequence
-)
-INSERT INTO message_views (event_id, viewer_id)
-SELECT event.id, moved.user_id
-FROM moved
-LEFT JOIN thread_reads before ON before.user_id = moved.user_id AND before.root_event_id = moved.root_event_id
-JOIN rooms room ON room.id = @room_id
-JOIN message_lifetimes lifetime ON lifetime.room_id = @room_id
-JOIN events event ON event.id = lifetime.event_id
-WHERE lifetime.kind = 'after_seeing' AND lifetime.expires_at IS NULL
-  AND event.thread_root_id = moved.root_event_id
-  AND event.sequence > COALESCE(before.read_sequence, 0) AND event.sequence <= moved.read_sequence
-  AND event.sender_id IS DISTINCT FROM moved.user_id
-  AND NOT EXISTS (
-      SELECT 1 FROM user_blocks b
-      WHERE b.blocker_id = moved.user_id AND b.blocked_id = event.sender_id
-        AND room.kind <> 'direct'
-  )
-ORDER BY event.id
-ON CONFLICT (event_id, viewer_id) DO NOTHING;
+-- A mark that stays where it is writes nothing.
+INSERT INTO thread_reads (user_id, root_event_id, read_sequence)
+VALUES ($1, $2, $3)
+ON CONFLICT (user_id, root_event_id)
+DO UPDATE SET read_sequence = EXCLUDED.read_sequence
+WHERE thread_reads.read_sequence < EXCLUDED.read_sequence;
 
 -- name: ChooseThreadFollowing :exec
 -- Somebody deciding for themselves, which participation never overrides.

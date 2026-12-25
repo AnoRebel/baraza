@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
+	"strconv"
 	"time"
 	"uuid"
 
@@ -100,9 +102,17 @@ func (s *Server) handleMarkThreadRead(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
 
-	if err := s.rooms.MarkThreadRead(c.Request().Context(), roomID, user.ID,
-		c.Param("eventId"), request.Sequence); err != nil {
+	if err := request.check(); err != nil {
+		return err
+	}
+
+	ctx := c.Request().Context()
+	rootID, err := s.rooms.MarkThreadRead(ctx, roomID, user.ID, c.Param("eventId"), request.Sequence)
+	if err != nil {
 		return roomError(err)
+	}
+	if err := s.recordViews(ctx, user.ID, roomID, &rootID, request.Shown); err != nil {
+		return err
 	}
 	return c.NoContent(http.StatusNoContent)
 }
@@ -219,6 +229,35 @@ func (s *Server) handleListDirect(c *echo.Context) error {
 
 type markReadRequest struct {
 	Sequence int64 `json:"sequence"`
+	// Shown is which messages the reader was shown as they arrived, and so on
+	// no page they asked for. The mark says nothing of that: opening a
+	// conversation moves it past older messages the reader was never sent.
+	Shown []string `json:"shown,omitempty"`
+}
+
+// maxShown is how many messages one read mark may say were shown.
+const maxShown = 500
+
+func (r markReadRequest) check() error {
+	if len(r.Shown) > maxShown {
+		return echo.NewHTTPError(http.StatusBadRequest,
+			"at most "+strconv.Itoa(maxShown)+" messages can be reported at once")
+	}
+	return nil
+}
+
+/*
+recordViews stores that somebody was shown messages of a conversation, or of one
+thread in it. Given little time of its own, so that a table that cannot be
+written to holds up nobody's reading.
+*/
+func (s *Server) recordViews(ctx context.Context, viewer, roomID uuid.UUID, threadRoot *string, eventIDs []string) error {
+	if s.moderation == nil || len(eventIDs) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	return s.moderation.RecordViews(ctx, viewer, roomID, threadRoot, eventIDs)
 }
 
 func (s *Server) handleMarkRead(c *echo.Context) error {
@@ -235,10 +274,18 @@ func (s *Server) handleMarkRead(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
 
+	if err := request.check(); err != nil {
+		return err
+	}
+
 	if _, err := s.rooms.RequireMembership(ctx, roomID, user.ID); err != nil {
 		return roomError(err)
 	}
 	if err := s.rooms.MarkRead(ctx, roomID, user.ID, request.Sequence); err != nil {
+		return err
+	}
+	// Refused when it fails, so that they are reported again.
+	if err := s.recordViews(ctx, user.ID, roomID, nil, request.Shown); err != nil {
 		return err
 	}
 

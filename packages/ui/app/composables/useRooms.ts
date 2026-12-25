@@ -270,9 +270,14 @@ export function useRooms() {
     });
   }
 
-  /** Records how far the person has read one thread. */
-  function markThreadRead(roomId: string, rootId: string, sequence: number): Promise<void> {
-    return api.post(`/api/rooms/${roomId}/threads/${rootId}/read`, { sequence });
+  /** Records how far the person has read one thread, and which replies they saw arrive. */
+  function markThreadRead(
+    roomId: string,
+    rootId: string,
+    sequence: number,
+    shown: string[],
+  ): Promise<void> {
+    return api.post(`/api/rooms/${roomId}/threads/${rootId}/read`, { sequence, shown });
   }
 
   /** Follows a thread, or stops following it. */
@@ -290,9 +295,12 @@ export function useRooms() {
     return api.get<Room[]>("/api/direct");
   }
 
-  /** Records how far the person has read, so unread counts clear. */
-  function markRead(roomId: string, sequence: number): Promise<void> {
-    return api.post(`/api/rooms/${roomId}/read`, { sequence });
+  /**
+   * Records how far the person has read, so unread counts clear, and which
+   * messages they saw arrive.
+   */
+  function markRead(roomId: string, sequence: number, shown: string[]): Promise<void> {
+    return api.post(`/api/rooms/${roomId}/read`, { sequence, shown });
   }
 
   function unread(): Promise<UnreadCounts> {

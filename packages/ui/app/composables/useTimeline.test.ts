@@ -4,6 +4,7 @@ import { ApiError } from "@baraza/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { computed, nextTick, ref, watch } from "vue";
 
+import { useShownLive } from "./useShownLive";
 import { useTimelinePlace } from "./useTimelinePlace";
 
 /*
@@ -78,6 +79,7 @@ vi.stubGlobal("ref", ref);
 vi.stubGlobal("computed", computed);
 vi.stubGlobal("watch", watch);
 vi.stubGlobal("nextTick", nextTick);
+vi.stubGlobal("useShownLive", useShownLive);
 vi.stubGlobal("useAuth", () => ({ user: ref({ address: "me@baraza.example" }) }));
 vi.stubGlobal("useRooms", () => ({
   async messages(room: string, ask: Record<string, unknown> = {}) {
@@ -453,5 +455,78 @@ describe("a move overtaken by another", () => {
     expect(await again).toBe(true);
     expect(sequences(timeline.events.value)).toEqual([3, 4, 5, 11]);
     list.remove();
+  });
+});
+
+describe("saying what was shown as it arrived", () => {
+  /** Sends a mark, and answers with the ids that went with each request. */
+  async function mark(
+    timeline: ReturnType<typeof useTimeline>,
+    moved = false,
+    answer = () => Promise.resolve(),
+  ) {
+    const sent: string[][] = [];
+    await timeline.reportShown(moved, (ids) => {
+      sent.push(ids);
+      return answer();
+    });
+    return sent;
+  }
+
+  it("names what came live, once, and nothing from a page", async () => {
+    const timeline = useTimeline(ref("a"));
+    await timeline.latest();
+    expect(await mark(timeline, true)).toEqual([[]]);
+    say(timeline, 11);
+    say(timeline, 12);
+    say(timeline, 12);
+    expect(await mark(timeline, true)).toEqual([["a11", "a12"]]);
+    // Nothing new, and a mark that is there already: nothing is sent.
+    expect(await mark(timeline)).toEqual([]);
+  });
+
+  it("leaves out the reader's own, and changes to messages", async () => {
+    const timeline = useTimeline(ref("a"));
+    await timeline.latest();
+    timeline.receive({ ...event(11), sender: "me@baraza.example" });
+    timeline.receive(event(12, "message.edited", { replaces: "a10" }));
+    expect(await mark(timeline)).toEqual([]);
+  });
+
+  it("keeps back what is held below an old page until it joins the list", async () => {
+    const timeline = useTimeline(ref("a"));
+    await timeline.around("a8");
+    timeline.receive(event(11));
+    expect(timeline.waiting.value).toBe(1);
+    expect(await mark(timeline)).toEqual([]);
+    await timeline.newer();
+    expect(await mark(timeline)).toEqual([["a11"]]);
+  });
+
+  it("goes even when the mark is there already", async () => {
+    const timeline = useTimeline(ref("a"));
+    await timeline.latest();
+    say(timeline, 11);
+    expect(await mark(timeline, false)).toEqual([["a11"]]);
+  });
+
+  it("says again with the next mark what could not be said", async () => {
+    const timeline = useTimeline(ref("a"));
+    await timeline.latest();
+    say(timeline, 11);
+    await expect(
+      mark(timeline, true, () => Promise.reject(new Error("no connection"))),
+    ).rejects.toThrow();
+    say(timeline, 12);
+    expect(await mark(timeline, true)).toEqual([["a11", "a12"]]);
+  });
+
+  it("goes in parts when there is more than one mark can say", async () => {
+    const timeline = useTimeline(ref("a"));
+    await timeline.latest();
+    for (let sequence = 11; sequence <= 520; sequence += 1) timeline.receive(event(sequence));
+    const sent = await mark(timeline, true);
+    expect(sent.map((ids) => ids.length)).toEqual([500, 10]);
+    expect(new Set(sent.flat()).size).toBe(510);
   });
 });

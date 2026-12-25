@@ -374,6 +374,153 @@ test("a file on a message that disappears is removed once the admin has seen it"
   await expect(rows).toHaveCount(2);
 });
 
+/*
+ * What counts as the admin having seen a message is what the page has shown
+ * them, which the list tells: the file on it has an id from then on.
+ */
+async function sendBriefly(roomId: string, body: string, path = "messages") {
+  const file = await upload(keeper, roomId, `brief-${run}.pdf`, document(1 * megabyte));
+  const { id } = await send(keeper, "post", `/api/rooms/${roomId}/${path}`, {
+    body,
+    attachmentIds: [file],
+  });
+  await send(keeper, "put", `/api/rooms/${roomId}/messages/${id}/lifetime`, {
+    kind: "after_seeing",
+    seconds: 3600,
+  });
+  return id as string;
+}
+async function seen(roomId: string) {
+  const list = await send(founder, "get", `/api/admin/storage/files?conversation=${roomId}`);
+  expect(list.files).toHaveLength(1);
+  return Boolean(list.files[0].id);
+}
+const marked = (page: Page, path: string) =>
+  page.waitForResponse((answer) => answer.url().endsWith(`${path}/read`));
+
+test("an older message is not seen until the reader scrolls up to it", async ({ page }) => {
+  test.setTimeout(120_000);
+  const room = await channel(founder, "far", "public");
+  await send(keeper, "post", `/api/rooms/${room.id}/join`);
+  await sendBriefly(room.id, "far back");
+  for (let n = 0; n < 130; n += 1) {
+    await send(keeper, "post", `/api/rooms/${room.id}/messages`, { body: `since then ${n}` });
+  }
+
+  const opened = marked(page, room.id);
+  await page.goto(`/rooms/${room.id}`);
+  expect((await opened).ok()).toBeTruthy();
+  await expect(page.getByText("since then 129", { exact: true })).toBeInViewport();
+  await expect(page.getByText("far back", { exact: true })).toHaveCount(0);
+  expect(await seen(room.id)).toBe(false);
+
+  const timeline = page.locator("[aria-busy]").filter({ has: page.locator("time") });
+  await expect(async () => {
+    await timeline.evaluate((element) => (element.scrollTop = 0));
+    await expect(page.getByText("far back", { exact: true })).toBeInViewport({ timeout: 500 });
+  }).toPass();
+  expect(await seen(room.id)).toBe(true);
+});
+
+test("a message that arrives below the reader is not seen until they reach it", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const room = await channel(founder, "below", "public");
+  await send(keeper, "post", `/api/rooms/${room.id}/join`);
+  for (let n = 0; n < 40; n += 1) {
+    await send(keeper, "post", `/api/rooms/${room.id}/messages`, { body: `before ${n}` });
+  }
+  const opened = marked(page, room.id);
+  await page.goto(`/rooms/${room.id}`);
+  await opened;
+  await expect(page.getByText("before 39", { exact: true })).toBeInViewport();
+  const timeline = page.locator("[aria-busy]").filter({ has: page.locator("time") });
+  await timeline.evaluate((element) => (element.scrollTop = 0));
+  await expect(page.getByText("before 0", { exact: true })).toBeInViewport();
+
+  await sendBriefly(room.id, "arrives below");
+  const back = page.getByRole("button", { name: /back to latest/i });
+  await expect(back).toContainText("1 new");
+  await page.waitForTimeout(500);
+  expect(await seen(room.id)).toBe(false);
+
+  const reached = marked(page, room.id);
+  await back.click();
+  await reached;
+  expect(await seen(room.id)).toBe(true);
+});
+
+test("a message that arrives in a tab out of sight is seen on coming back", async ({ page }) => {
+  const room = await channel(founder, "away", "public");
+  await send(keeper, "post", `/api/rooms/${room.id}/join`);
+  await send(keeper, "post", `/api/rooms/${room.id}/messages`, { body: "before" });
+  const opened = marked(page, room.id);
+  await page.goto(`/rooms/${room.id}`);
+  await opened;
+  const inSight = (yes: boolean) =>
+    page.evaluate((hidden) => {
+      Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, !yes);
+
+  await inSight(false);
+  await sendBriefly(room.id, "while away");
+  await expect(page.getByText("while away", { exact: true })).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await seen(room.id)).toBe(false);
+
+  const returned = marked(page, room.id);
+  await inSight(true);
+  await returned;
+  expect(await seen(room.id)).toBe(true);
+});
+
+test("a reply that arrives below the reader is not seen until they reach it", async ({ page }) => {
+  test.setTimeout(120_000);
+  const room = await channel(founder, "thread", "public");
+  await send(keeper, "post", `/api/rooms/${room.id}/join`);
+  const { id: root } = await send(keeper, "post", `/api/rooms/${room.id}/messages`, {
+    body: "a question",
+  });
+  const thread = `threads/${encodeURIComponent(root)}`;
+  let first = "";
+  for (let n = 0; n < 40; n += 1) {
+    const { id } = await send(keeper, "post", `/api/rooms/${room.id}/${thread}/replies`, {
+      body: `answer ${n}`,
+    });
+    first ||= id;
+  }
+  const marks: string[] = [];
+  page.on("request", (request) => {
+    if (/\/threads\/.*\/read$/.test(request.url())) marks.push(request.url());
+  });
+
+  // Opened at its first reply, so with the rest still below.
+  await page.goto(`/rooms/${room.id}?at=${encodeURIComponent(first)}`);
+  const panel = page.getByRole("complementary", { name: "Thread" });
+  await expect(panel.getByText("answer 0", { exact: true })).toBeInViewport();
+  await sendBriefly(room.id, "an answer below", `${thread}/replies`);
+  const reply = panel.getByText("an answer below", { exact: true });
+  await expect(reply).toHaveCount(1);
+  await page.waitForTimeout(500);
+  await expect(reply).not.toBeInViewport();
+  expect(marks).toHaveLength(0);
+  expect(await seen(room.id)).toBe(false);
+
+  const threadMarked = () => page.waitForResponse(/\/threads\/.*\/read$/);
+  const reached = threadMarked();
+  await reply.scrollIntoViewIfNeeded();
+  await reached;
+  expect(await seen(room.id)).toBe(true);
+
+  // At the end by now, where what arrives is followed and read.
+  const followed = threadMarked();
+  await send(keeper, "post", `/api/rooms/${room.id}/${thread}/replies`, { body: "one more" });
+  await followed;
+  await expect(panel.getByText("one more", { exact: true })).toBeInViewport();
+});
+
 test("the reason is as wide as the question", async ({ page }) => {
   const room = await channel(keeper, "wide");
   await share(keeper, room.id, `secret-wide-${run}.pdf`, document(1 * megabyte));

@@ -316,18 +316,19 @@ func (s *Service) threadRootIn(ctx context.Context, roomID, userID uuid.UUID, ev
 	return event.ID, nil
 }
 
-// MarkThreadRead records how far a member has read a thread. Never backwards.
-func (s *Service) MarkThreadRead(ctx context.Context, roomID, userID uuid.UUID, eventID string, sequence int64) error {
+// MarkThreadRead records how far a member has read a thread, and answers with
+// the thread's root. Never backwards.
+func (s *Service) MarkThreadRead(ctx context.Context, roomID, userID uuid.UUID, eventID string, sequence int64) (string, error) {
 	rootID, err := s.threadRootIn(ctx, roomID, userID, eventID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := s.store.MarkThreadRead(ctx, dbgen.MarkThreadReadParams{
-		RoomID: roomID, UserID: userID, RootEventID: rootID, ReadSequence: sequence,
+		UserID: userID, RootEventID: rootID, ReadSequence: sequence,
 	}); err != nil {
-		return fmt.Errorf("record thread position: %w", err)
+		return "", fmt.Errorf("record thread position: %w", err)
 	}
-	return nil
+	return rootID, nil
 }
 
 // SetThreadFollowing is a member's own decision to follow a thread or not,
