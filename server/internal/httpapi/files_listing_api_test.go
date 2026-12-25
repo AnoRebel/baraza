@@ -651,6 +651,29 @@ func TestADisappearingFileDoesNotSayWhatItIs(t *testing.T) {
 	deleteFile(t, handler, token, id)
 }
 
+// Deleting it is refused for as long as the event shows it, so it is not offered.
+func TestADisappearingCoverIsNotOfferedForDeletion(t *testing.T) {
+	handler := newTestAPI(t)
+	token := completeSetup(t, handler)
+	event, _ := makeEvent(t, handler, token, nil)["id"].(string)
+	cover := uploadedIDOf(t, handler, token, event, "cover.png", testPNG)
+	mustCall(t, handler, http.MethodPut, "/api/events/"+event+"/cover",
+		map[string]any{"attachmentId": cover}, token, http.StatusOK)
+	sent := sendFiles(t, handler, token, event, "look", cover)
+	setLifetime(t, handler, token, event, sent.ID, "once_seen", 0)
+
+	files := readMyFiles(t, handler, token, "").Files
+	if len(files) != 1 || files[0].State != "disappearing" {
+		t.Fatalf("the files are %+v, want one that disappears", files)
+	}
+	if files[0].MayDelete {
+		t.Error("deleting it is offered, and would be refused")
+	}
+	if code := refusedWith(t, handler, token, cover, http.StatusConflict); code != "file_is_cover" {
+		t.Errorf("deleting it was refused with %q, want file_is_cover", code)
+	}
+}
+
 func TestMyFilesAfterLeaving(t *testing.T) {
 	b := newBlockingChannel(t)
 	privateID := makeRoom(t, b.handler, b.asha, "plans", "private")

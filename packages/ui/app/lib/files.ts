@@ -67,6 +67,33 @@ export function spaceFreed(files: MyFile[]): { bytes: number; copiesStay: boolea
   return { bytes, copiesStay: waiting > 0 };
 }
 
+/**
+ * What to call each file, by ID, told apart from others called the same: by as
+ * many of its words as that takes, of which the first is its name, and by a
+ * number where none of them differ.
+ */
+export function toldApart(files: { id: string; words: string[] }[]): Map<string, string> {
+  const alike = new Map<string, number>();
+  const upTo = (words: string[], count: number) => words.slice(0, count).join(", ");
+  const count = (key: string) => alike.set(key, (alike.get(key) ?? 0) + 1);
+  for (const { words } of files) words.forEach((_, at) => count(upTo(words, at + 1)));
+
+  const numbered = new Map<string, number>();
+  const names = new Map<string, string>();
+  for (const { id, words } of files) {
+    const enough = words.findIndex((_, at) => alike.get(upTo(words, at + 1)) === 1);
+    if (enough >= 0) {
+      names.set(id, upTo(words, enough + 1));
+      continue;
+    }
+    const all = upTo(words, words.length);
+    const number = (numbered.get(all) ?? 0) + 1;
+    numbered.set(all, number);
+    names.set(id, `${all}, ${number}`);
+  }
+  return names;
+}
+
 /** The type a file is listed under, as the server decides it. */
 export function groupOf({ kind }: Attachment): FileGroup {
   switch (kind) {

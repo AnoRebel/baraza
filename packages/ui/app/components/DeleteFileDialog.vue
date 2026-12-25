@@ -29,6 +29,7 @@ const api = useApi();
 const { user } = useAuth();
 const { say } = useNotice();
 const { groups, note } = useRemovedFiles();
+const { whyNot } = useFileRefusal();
 
 const group = computed(() => groupOf(props.file));
 
@@ -84,15 +85,6 @@ async function remove() {
   } finally {
     busy.value = false;
   }
-}
-
-function whyNot(cause: unknown): string {
-  if (isApiError(cause)) {
-    if (cause.reason === "file_scheduled") return $ts("files.deleteScheduled");
-    if (cause.reason === "file_is_cover") return $ts("files.deleteCover");
-    if (cause.code === "forbidden") return $ts("files.deleteRefused");
-  }
-  return $ts("files.deleteFailed");
 }
 
 // Deleted here, or by somebody else while this was asking.

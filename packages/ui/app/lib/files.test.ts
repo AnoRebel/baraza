@@ -2,7 +2,7 @@ import type { MyFile, SharedFile } from "@baraza/types";
 import { describe, expect, it } from "vitest";
 
 import { dayOfMonth } from "./dates";
-import { byMonth, inRuns, readableSize, spaceFreed } from "./files";
+import { byMonth, inRuns, readableSize, spaceFreed, toldApart } from "./files";
 
 function file(id: string, createdAt: string): SharedFile {
   return { id, createdAt } as SharedFile;
@@ -99,5 +99,32 @@ describe("the space deleting files gives back", () => {
   it("promises nothing for a disappearing file that has copies", () => {
     expect(spaceFreed([mine(100, 2), mine(100, 2, "a")])).toEqual({ bytes: 0, copiesStay: true });
     expect(spaceFreed([mine(100, 1)])).toEqual({ bytes: 100, copiesStay: false });
+  });
+});
+
+describe("telling files of the same name apart", () => {
+  const said = (...files: string[][]) =>
+    toldApart(files.map((words, index) => ({ id: `${index}`, words })));
+
+  it("says no more than it takes", () => {
+    const names = said(
+      ["plan.pdf", "#general", "1 KB"],
+      ["plan.pdf", "#travel", "1 KB"],
+      ["plan.pdf", "#travel", "2 KB"],
+      ["other.pdf", "#travel", "2 KB"],
+    );
+    expect([...names.values()]).toEqual([
+      "plan.pdf, #general",
+      "plan.pdf, #travel, 1 KB",
+      "plan.pdf, #travel, 2 KB",
+      "other.pdf",
+    ]);
+  });
+
+  it("numbers those that nothing tells apart", () => {
+    expect([...said(["a.pdf", "1 KB"], ["a.pdf", "1 KB"]).values()]).toEqual([
+      "a.pdf, 1 KB, 1",
+      "a.pdf, 1 KB, 2",
+    ]);
   });
 });

@@ -9,8 +9,8 @@ import { MoreDetails } from "#layers/ui/app/components/ui/details";
 import { Select } from "#layers/ui/app/components/ui/select";
 import { Skeleton } from "#layers/ui/app/components/ui/skeleton";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";
-import { dayOfMonth } from "#layers/ui/app/lib/dates";
-import { groupOf, readableSize, spaceFreed } from "#layers/ui/app/lib/files";
+import { dayOfMonth, fully } from "#layers/ui/app/lib/dates";
+import { groupOf, readableSize, spaceFreed, toldApart } from "#layers/ui/app/lib/files";
 import { nameOf } from "#layers/ui/app/lib/names";
 import { otherParticipants } from "#layers/ui/app/lib/sidebar";
 
@@ -28,6 +28,7 @@ const { user } = useAuth();
 const { say } = useNotice();
 const { note } = useRemovedFiles();
 const { covered, reveal } = useSensitiveMedia();
+const { whyNot, isFinal } = useFileRefusal();
 const scheduled = useScheduled();
 
 const sort = ref<"size" | "newest">("size");
@@ -61,17 +62,29 @@ const announcement = computed(() => {
   });
 });
 
-/** What a file is called here: only its type, where its name is kept back. */
+/**
+ * What a file is called here. Marked sensitive or not: whoever uploaded it has
+ * to know which one it is. Only its type, where its name is kept back.
+ */
 function called(file: MyFile): string {
-  if (file.state === "disappearing") return $ts(`files.mine.${groupOf(file)}`);
-  return covered(file) ? $ts("attachment.markedSensitive") : file.filename;
+  return file.state === "disappearing" ? $ts(`files.mine.${groupOf(file)}`) : file.filename;
 }
 
 /** The same, told apart from others called the same. */
-function calledExactly(file: MyFile): string {
-  const alone = file.state !== "disappearing" && !covered(file);
-  return alone ? file.filename : `${called(file)}, ${readableSize(file.size)}`;
-}
+const names = computed(() => {
+  // Those being asked about too, which leave the list one by one.
+  const all = new Map([...(asking.value ?? []), ...files.value].map((file) => [file.id, file]));
+  return toldApart(
+    [...all.values()].map((file) => ({
+      id: file.id,
+      words:
+        file.state === "disappearing"
+          ? [`${called(file)}, ${readableSize(file.size)}`, where(file), fully(file.createdAt)]
+          : [called(file), where(file), readableSize(file.size), fully(file.createdAt)],
+    })),
+  );
+});
+const calledExactly = (file: MyFile) => names.value.get(file.id) ?? called(file);
 
 function where({ room }: MyFile): string {
   if (!room) return $ts("files.mine.left");
@@ -125,7 +138,8 @@ const asking = ref<MyFile[] | null>(null);
 const busy = ref(false);
 /** Which one is being deleted, counted from one. */
 const at = ref(0);
-const error = ref<string>();
+/** What went wrong last time, said in the question or, once that closed, here. */
+const problems = ref<string[]>([]);
 
 const freed = computed(() => spaceFreed(asking.value ?? []));
 const outcome = computed(() => {
@@ -146,7 +160,7 @@ const outcome = computed(() => {
 });
 
 function ask() {
-  error.value = undefined;
+  problems.value = [];
   asking.value = chosen.value;
 }
 
@@ -154,23 +168,18 @@ function ask() {
 function stop() {
   asking.value = null;
 }
-onBeforeUnmount(stop);
-
-function whyNot(cause: unknown): string {
-  if (isApiError(cause)) {
-    if (cause.reason === "file_scheduled") return $ts("files.deleteScheduled");
-    if (cause.reason === "file_is_cover") return $ts("files.deleteCover");
-  }
-  return $ts("files.deleteFailed");
-}
+let here = true;
+onBeforeUnmount(() => {
+  here = false;
+  stop();
+});
 
 async function remove() {
   const about = asking.value!;
-  const failed: MyFile[] = [];
+  const failed: { file: MyFile; name: string; why: unknown }[] = [];
   let removed = 0;
-  let why: unknown;
   busy.value = true;
-  error.value = undefined;
+  problems.value = [];
   for (const [index, file] of about.entries()) {
     if (asking.value !== about) break;
     at.value = index + 1;
@@ -179,8 +188,7 @@ async function remove() {
     } catch (cause) {
       // Not found is gone already, which is what was wanted.
       if (!isApiError(cause) || cause.code !== "not-found") {
-        failed.push(file);
-        why = cause;
+        failed.push({ file, name: calledExactly(file), why: cause });
         continue;
       }
     }
@@ -188,32 +196,45 @@ async function remove() {
     choose(file, false);
     note({ eventId: file.eventId, attachmentId: file.id, group: groupOf(file) });
   }
-  busy.value = false;
 
-  const problem =
-    about.length === 1
-      ? whyNot(why)
-      : failed.length === 1
-        ? $ts("files.mine.failedOne")
-        : $ts("files.mine.failedMany", { count: failed.length });
-  const open = asking.value === about;
-  if (failed.length && open) {
-    // Left open on those that stay, to say so and to try them again.
-    asking.value = failed;
-    error.value = problem;
-  } else {
-    if (open) asking.value = null;
-    if (failed.length) say(problem);
-    else if (removed === 1) say($ts(`files.removed.${groupOf(about[0]!)}`));
+  if (!failed.length) {
+    if (asking.value === about) asking.value = null;
+    if (removed === 1) say($ts(`files.removed.${groupOf(about[0]!)}`));
     else if (removed) say($ts("files.mine.removed", { count: removed }));
   }
-  // The space used, and how many copies are left of what remains, which the
-  // question still open is about too.
+  // The space used, and how many copies are left of what remains, which a
+  // question still open is about too; and what may still be deleted at all.
   await list.reread();
-  if (!asking.value || busy.value) return;
-  const still = new Set(asking.value.map(({ id }) => id));
-  const now = files.value.filter(({ id }) => still.has(id));
-  asking.value = now.length ? now : null;
+  busy.value = false;
+  if (!failed.length) return;
+
+  const now = new Map(files.value.map((file) => [file.id, file]));
+  const said: string[] = [];
+  const again: MyFile[] = [];
+  for (const { file, name, why } of failed) {
+    const still = now.get(file.id);
+    if (still?.mayDelete && !isFinal(why)) {
+      again.push(still);
+      continue;
+    }
+    choose(file, false);
+    // Gone after all, whatever was answered.
+    if (!still && !isFinal(why)) continue;
+    const reason = whyNot(still?.state === "scheduled" ? "file_scheduled" : why);
+    said.push(about.length === 1 ? reason : `${name}: ${reason}`);
+  }
+  if (again.length && about.length === 1) said.push(whyNot(failed[0]!.why));
+  else if (again.length === 1) said.push($ts("files.mine.failedOne"));
+  else if (again.length) said.push($ts("files.mine.failedMany", { count: again.length }));
+
+  // Left, or asking about others by now.
+  if (!here || (asking.value && asking.value !== about)) {
+    if (said.length) say(said[0]!);
+    return;
+  }
+  problems.value = said;
+  // Left open on those that can be tried again.
+  if (asking.value === about) asking.value = again.length ? again : null;
 }
 
 const page = ref<HTMLElement | null>(null);
@@ -287,6 +308,10 @@ watch(asking, async (now) => {
 
     <p class="sr-only" role="status">{{ announcement }}</p>
 
+    <ul v-if="problems.length && !asking" class="mt-2 text-sm text-destructive" role="alert">
+      <li v-for="problem in problems" :key="problem" class="break-words">{{ problem }}</li>
+    </ul>
+
     <ul class="mt-2">
       <li v-for="file in files" :key="file.id" class="flex items-center">
         <!-- The whole square answers a finger. -->
@@ -308,13 +333,16 @@ watch(asking, async (now) => {
           :file="file"
           :covered="covered(file)"
           :closed="!mayOpen(file)"
-          :name="file.state === 'disappearing' ? called(file) : undefined"
+          :name="covered(file) || file.state === 'disappearing' ? called(file) : undefined"
           :room-id="file.room?.id"
           @open="open(file)"
         >
           <template #about>
             <span v-if="file.state !== 'sent'" class="block text-xs">
               {{ $t(`files.mine.${file.state}`) }}
+            </span>
+            <span v-if="covered(file)" class="block text-xs">
+              {{ $t("attachment.markedSensitive") }}
             </span>
             <span class="flex text-xs text-muted-foreground">
               <bdi class="truncate">{{ where(file) }}</bdi>
@@ -323,7 +351,12 @@ watch(asking, async (now) => {
               >
             </span>
           </template>
-          <template #size>{{ readableSize(file.size) }}</template>
+          <template #size>
+            <span class="block text-right">{{ readableSize(file.size) }}</span>
+            <span v-if="covered(file) && mayOpen(file)" class="block">
+              {{ $t("attachment.clickToShow") }}
+            </span>
+          </template>
           <template #actions>
             <!-- As wide with nothing in it, so that the sizes line up. -->
             <span class="flex w-11 shrink-0 sm:w-44">
@@ -416,18 +449,20 @@ watch(asking, async (now) => {
           ? $ts(`files.deleteTitle.${groupOf(asking[0]!)}`)
           : $ts('files.mine.deleteTitle', { count: asking.length })
       "
-      :detail="asking.map(calledExactly).join(', ')"
       :confirm-label="$ts('action.delete')"
       :busy="busy"
-      :error="error"
       @cancel="stop"
       @confirm="remove"
     >
+      <FileNames :names="asking.map(calledExactly)" />
       <div class="mt-2 space-y-1 text-sm">
         <p v-for="line in outcome" :key="line">{{ line }}</p>
         <p v-if="busy && asking.length > 1" role="status">
           {{ $t("files.mine.deleting", { done: at, count: asking.length }) }}
         </p>
+        <div v-if="problems.length" class="text-destructive" role="alert">
+          <p v-for="problem in problems" :key="problem" class="break-words">{{ problem }}</p>
+        </div>
       </div>
     </ConfirmDialog>
   </section>

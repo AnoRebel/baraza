@@ -112,7 +112,7 @@ func (s *Server) handleMyFiles(c *echo.Context) error {
 			places[file.RoomID] = place
 		}
 
-		mayDelete := file.State != attachments.FileScheduled && file.State != attachments.FileCover
+		mayDelete := !file.InUse
 		mine := myFileResponse{
 			State: file.State, Room: place.room, Shared: place.shared && file.EventID != "",
 		}

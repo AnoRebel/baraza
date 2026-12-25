@@ -196,6 +196,9 @@ state is the first of these that is true:
   scheduled     held by a message its uploader has still to send
   unsent        none of these
 
+in_use is whether an event or a scheduled message needs the file, whatever its
+state says, so that it cannot be deleted.
+
 For a panel, only files on a message the reader could open there: not deleted
 or expired, as ExpireMessagesByLifetime decides it but without waiting for the
 sweep, and not on a timer that starts when it is read, which listing the file
@@ -216,15 +219,12 @@ SELECT sqlc.embed(a),
                SELECT 1 FROM message_lifetimes l
                WHERE l.event_id = a.event_id AND l.kind IN ('once_seen', 'after_seeing')
            ) THEN 'disappearing'
-           WHEN EXISTS (SELECT 1 FROM calendar_events c WHERE c.cover_attachment_id = a.id) THEN 'cover'
+           WHEN used.as_cover THEN 'cover'
            WHEN a.event_id IS NOT NULL THEN 'sent'
-           WHEN EXISTS (
-               SELECT 1 FROM scheduled_messages s
-               WHERE s.sender_id = a.uploader_id AND a.id = ANY(s.attachment_ids)
-                 AND s.sent_event_id IS NULL AND s.failed_reason = ''
-           ) THEN 'scheduled'
+           WHEN used.in_scheduled THEN 'scheduled'
            ELSE 'unsent'
        END)::text AS state,
+       (used.as_cover OR used.in_scheduled)::boolean AS in_use,
        -- Somebody without an account here is known by address alone.
        (SELECT count(*) FROM attachments same
         WHERE same.storage_key = a.storage_key
@@ -236,6 +236,14 @@ CROSS JOIN LATERAL (
     SELECT lower(translate(a.content_type, 'İK', 'ik') COLLATE "C") AS content_type,
            lower(translate(a.filename, 'İK', 'ik') COLLATE "C") AS filename
 ) lowered
+CROSS JOIN LATERAL (
+    SELECT EXISTS (SELECT 1 FROM calendar_events c WHERE c.cover_attachment_id = a.id) AS as_cover,
+           EXISTS (
+               SELECT 1 FROM scheduled_messages s
+               WHERE s.sender_id = a.uploader_id AND a.id = ANY(s.attachment_ids)
+                 AND s.sent_event_id IS NULL AND s.failed_reason = ''
+           ) AS in_scheduled
+) used
 LEFT JOIN events e ON e.id = a.event_id
 WHERE (sqlc.narg(room_id)::uuid IS NULL OR a.room_id = sqlc.narg(room_id)::uuid)
   AND (sqlc.narg(uploader_id)::uuid IS NULL OR a.uploader_id = sqlc.narg(uploader_id)::uuid)

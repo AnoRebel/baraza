@@ -69,6 +69,9 @@ type Listed struct {
 	// State is one of the constants above. A file whose message has been
 	// deleted, but which has not been removed yet, is still FileSent.
 	State string
+	// InUse says that an event or a scheduled message needs the file, whatever
+	// its state: it cannot be deleted until that is changed.
+	InUse bool
 	// Copies is how many of the uploader's files share its bytes, this one
 	// included: above one, deleting it frees no space.
 	Copies int64
@@ -140,7 +143,7 @@ func (s *Service) List(ctx context.Context, ask Listing) (files []Listed, next s
 
 	files = make([]Listed, 0, len(rows))
 	for _, row := range rows {
-		file := Listed{Attachment: *fromRow(row.Attachment), State: row.State, Copies: row.Copies}
+		file := Listed{Attachment: *fromRow(row.Attachment), State: row.State, InUse: row.InUse, Copies: row.Copies}
 		file.EventID = file.Attachment.EventID
 		if row.ThreadRootID != nil {
 			file.ThreadRoot = *row.ThreadRootID

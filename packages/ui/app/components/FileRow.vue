@@ -14,7 +14,7 @@ const props = defineProps<{
   covered: boolean;
   /** The conversation it is in, which may have its own say in what downloads. */
   roomId?: string;
-  /** What to call it, where that is not its own name. */
+  /** What to call it, covered or not, where that is not decided here. */
   name?: string;
   /** Whether there is nothing to open, for this reader. */
   closed?: boolean;
@@ -65,7 +65,7 @@ const small = computed(() =>
         />
       </span>
       <span class="min-w-0 flex-1">
-        <span v-if="covered" class="block truncate text-sm font-medium">
+        <span v-if="covered && !name" class="block truncate text-sm font-medium">
           {{ $t("attachment.markedSensitive") }}
         </span>
         <!-- Told its own direction, so that a name in Arabic keeps its ending

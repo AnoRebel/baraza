@@ -204,6 +204,101 @@ test("what could not be deleted stays selected, and can be tried again", async (
   await expect(row(page, names[2]!)).toHaveCount(0);
 });
 
+test("what can no longer be deleted says why, and is not kept selected", async ({ page }) => {
+  const [waiting, loose] = [`waiting-to-go-${run}.pdf`, `loose-end-${run}.pdf`];
+  const id = await upload(waiting, document(4 * megabyte));
+  await upload(loose, document(4 * megabyte));
+  await visit(page);
+  await box(page, waiting).check();
+  await box(page, loose).check();
+  await tab(page).getByRole("button", { name: "Delete", exact: true }).click();
+  const plan = await send("post", `/api/rooms/${room.id}/scheduled`, {
+    body: `waiting ${run}`,
+    sendAt: new Date(Date.now() + 86_400_000).toISOString(),
+    attachments: [id],
+  });
+  await question(page).getByRole("button", { name: "Delete" }).click();
+
+  const problem = tab(page).getByRole("alert");
+  await expect(problem).toContainText(waiting);
+  await expect(problem).toContainText("This file is on a message that is waiting to be sent.");
+  await expect(problem).not.toContainText("try again");
+  await expect(question(page)).toHaveCount(0);
+  await expect(row(page, loose)).toHaveCount(0);
+  await expect(row(page, waiting).getByRole("checkbox")).toHaveCount(0);
+  await expect(tab(page).getByText("1 file selected")).toHaveCount(0);
+  await send("delete", `/api/me/scheduled/${plan.id}`);
+});
+
+test("a file marked sensitive is named, and shown only when asked", async ({ page }) => {
+  const [here, left] = [`covered-${run}.png`, `covered-left-${run}.png`];
+  const away = await send("post", "/api/rooms", {
+    slug: `away-${run}`,
+    name: `away-${run}`,
+    topic: "",
+    visibility: "private",
+  });
+  const shades: [string, string, [number, number, number]][] = [
+    [here, room.id, [200, 20, 20]],
+    [left, away.id, [20, 200, 20]],
+  ];
+  for (const [name, roomId, shade] of shades) {
+    const picture = Buffer.concat([png(shade), Buffer.alloc(17 * megabyte, 1)]);
+    const { id } = await share(name, picture, roomId);
+    await send("put", `/api/attachments/${id}/sensitive`, { sensitive: true });
+  }
+  await send("post", `/api/rooms/${away.id}/leave`);
+
+  await visit(page);
+  await expect(row(page, here)).toContainText("Marked sensitive");
+  await expect(row(page, here)).toContainText("Click to show");
+  await expect(row(page, here).locator("img")).toHaveCount(0);
+  // Where it cannot be opened, nothing says that it can.
+  await expect(row(page, left)).toContainText("Marked sensitive");
+  await expect(row(page, left)).not.toContainText("Click to show");
+  await expect(row(page, left).locator("img")).toHaveCount(0);
+
+  await row(page, here)
+    .getByRole("button", { name: /Click to show/ })
+    .click();
+  await expect(row(page, here).locator("img")).toBeVisible();
+  await expect(row(page, here)).not.toContainText("Click to show");
+});
+
+test("files of the same name are told apart, and a long question names them all", async ({
+  page,
+}) => {
+  const name = `same-${run}.pdf`;
+  const other = await send("post", "/api/rooms", { slug: `other-${run}`, name: `other-${run}` });
+  await share(name, document(3 * 1024));
+  await share(name, document(4 * 1024));
+  await share(name, document(5000), other.id);
+  const names: string[] = [];
+  for (let n = 1; n <= 9; n += 1) {
+    names.push(`${n} minutes of the committee meeting before the wedding ${run}.pdf`);
+    await share(names.at(-1)!, document(2000 + n));
+  }
+  await visit(page);
+  await tab(page).getByRole("combobox", { name: "Order" }).click();
+  await page.getByRole("option", { name: "Newest first" }).click();
+  await expect(row(page, names[0]!)).toBeVisible();
+  await expect(box(page, `${name}, #other-${run}`)).toBeVisible();
+  await expect(box(page, `${name}, #${room.name}, 3 KB`)).toBeVisible();
+  await expect(box(page, `${name}, #${room.name}, 4 KB`)).toBeVisible();
+
+  for (const each of names) await box(page, each).check();
+  await box(page, `${name}, #other-${run}`).check();
+  await tab(page).getByRole("button", { name: "Delete", exact: true }).click();
+  const list = question(page).getByRole("list");
+  await expect(list.getByRole("listitem")).toHaveCount(10);
+  await expect(list).toContainText(`${name}, #other-${run}`);
+  // Reached with the keyboard, being more than fits.
+  await list.focus();
+  await page.keyboard.press("End");
+  await expect(list.getByRole("listitem").last()).toBeInViewport({ ratio: 0.9 });
+  expect(await violations(page)).toEqual([]);
+});
+
 test("stopping part way leaves the rest", async ({ page }) => {
   const names = ["going", "staying"].map((name) => `${name}-${run}.pdf`);
   const ids: string[] = [];
@@ -374,7 +469,8 @@ test("a file opens here, and its message where it was sent", async ({ page }) =>
     .getByRole("button", { name: /^Go to message/ })
     .click();
   await expect(page).toHaveURL(new RegExp(`/rooms/${room.id}`));
-  await expect(page.getByText(`${name} is here`)).toBeInViewport();
+  // Exactly, as a message that has just come is also announced.
+  await expect(page.getByText(`${name} is here`, { exact: true })).toBeInViewport();
 });
 
 test("small pictures wait where nothing downloads by itself", async ({ page }) => {
