@@ -43,6 +43,11 @@
 /* ------------------------------------------------------------- controls */
 
 /*
+ * A material's shadow and a focus ring are the same property, so every shadow
+ * here on something the keyboard can reach is drawn beneath the ring rather
+ * than in its place. The ring's two variables are Tailwind's, set by a
+ * component's own ring classes while it has focus and nothing otherwise.
+ *
  * A button rests and presses the material's way: Tactile and Hybrid sink into
  * a hard ink shadow, Signal's extrusion pushes in, the glass materials dim.
  */
@@ -55,7 +60,7 @@
     [data-theme="hybrid"]
   )
   :is(button, [data-control])[data-variant="primary"] {
-  box-shadow: var(--cn-raised);
+  box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--cn-raised);
 }
 
 :is(
@@ -79,7 +84,7 @@
     [data-theme="hybrid"]
   )
   :is(button, [data-control])[data-variant="primary"]:active:not(:disabled) {
-  box-shadow: var(--cn-pressed);
+  box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--cn-pressed);
 }
 
 /* Ink: the boundary of every control is a drawn line, not a tint. */
@@ -93,23 +98,28 @@
 
 :is([data-theme="tactile"], [data-theme="hybrid"])
   :is(button, [data-control])[data-variant="outline"] {
-  box-shadow: var(--cn-raised);
+  box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--cn-raised);
 }
 
 :is([data-theme="tactile"], [data-theme="hybrid"])
   :is(button, [data-control])[data-variant="outline"]:active:not(:disabled) {
-  box-shadow: var(--cn-pressed);
+  box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--cn-pressed);
 }
 
 :is([data-theme="tactile"], [data-theme="hybrid"])
   :is(input, textarea, select):is(.border, .input) {
   border-width: var(--cn-border-width);
+}
+
+/* Until the keyboard is there, when the line is the component's to colour. */
+:is([data-theme="tactile"], [data-theme="hybrid"])
+  :is(input, textarea, select):is(.border, .input):not(:focus-visible) {
   border-color: var(--cn-ink);
 }
 
 /* Signal's fields are pressed into the surface. */
 [data-theme="signal"] :is(input, textarea, select):is(.border, .input) {
-  box-shadow: var(--shadow-xs);
+  box-shadow: var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--shadow-xs);
 }
 
 /* -------------------------------------------------- menus and dialogs */

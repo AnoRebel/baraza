@@ -1,4 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+import { MATERIALS } from "../../../packages/ui/app/lib/theme";
 
 /*
  * What the interface looks like, checked in a browser.
@@ -31,6 +33,72 @@ async function palette(page: Page): Promise<Record<string, string>> {
     ];
     return Object.fromEntries(tokens.map((name) => [name, style.getPropertyValue(name).trim()]));
   });
+}
+
+/*
+ * How far the mark on a focused control stands out from what is beside it, as
+ * a contrast ratio: the ring from the page and from the gap or the control
+ * inside it, or the border where that has changed from what it was. Nothing
+ * where there is no mark.
+ */
+async function markedAt(control: Locator, borderBefore: string): Promise<number> {
+  return control.evaluate((it, before) => {
+    type Colour = number[];
+    const canvas = document.createElement("canvas").getContext("2d", {
+      willReadFrequently: true,
+    })!;
+    /** A colour, however it is written, over an opaque one. */
+    const over = (colour: string, ground: Colour): Colour => {
+      canvas.fillStyle = `rgb(${ground.join()})`;
+      canvas.fillRect(0, 0, 1, 1);
+      canvas.fillStyle = colour;
+      canvas.fillRect(0, 0, 1, 1);
+      return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    };
+    const ground = (element: Element | null): Colour =>
+      element
+        ? over(getComputedStyle(element).backgroundColor, ground(element.parentElement))
+        : [255, 255, 255];
+    const luminance = (colour: Colour) => {
+      const [r, g, b] = colour.map((channel) => {
+        const value = channel / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const contrast = (one: Colour, other: Colour) => {
+      const [dark, light] = [luminance(one), luminance(other)].sort((a, b) => a - b);
+      return (light! + 0.05) / (dark! + 0.05);
+    };
+
+    const style = getComputedStyle(it);
+    const page = ground(it.parentElement);
+    const own = ground(it);
+    const marks = [0];
+
+    if (style.outlineStyle !== "none") {
+      const outline = over(style.outlineColor, page);
+      const inside = parseFloat(style.outlineOffset) > 0 ? page : own;
+      marks.push(Math.min(contrast(outline, page), contrast(outline, inside)));
+    }
+
+    // Rings are the shadows with a spread and nothing else, widest outermost.
+    const rings = style.boxShadow
+      .split(/,(?![^(]*\))/)
+      .map((shadow) => shadow.match(/^\s*(.+\)) 0px 0px 0px ([\d.]+)px$/))
+      .filter((shadow) => shadow && parseFloat(shadow[2]!) > 0)
+      .map((shadow) => ({ colour: over(shadow![1]!, page), width: parseFloat(shadow![2]!) }))
+      .sort((a, b) => b.width - a.width);
+    if (rings[0]) {
+      const inside = rings[1]?.colour ?? own;
+      marks.push(Math.min(contrast(rings[0].colour, page), contrast(rings[0].colour, inside)));
+    }
+
+    if (style.borderTopColor !== before) {
+      marks.push(contrast(over(style.borderTopColor, own), own));
+    }
+    return Math.max(...marks);
+  }, borderBefore);
 }
 
 test.describe("themes", () => {
@@ -108,6 +176,45 @@ test.describe("themes", () => {
       }
     });
   }
+
+  /*
+   * A material draws edges and shadows of its own, and a focus ring is a
+   * shadow or an outline too, so one can take the place of the other. Read from
+   * what the browser computes for a control the keyboard is on.
+   */
+  test("the control the keyboard is on is marked in every palette", async ({ page }) => {
+    // Chosen before the page opens, so that the materials' stylesheet is there.
+    await page.addInitScript(() => localStorage.setItem("baraza-palette", "tactile"));
+    await open(page, "/settings");
+    await page.addStyleTag({ content: "* { transition: none !important }" });
+
+    const main = page.locator("main");
+    const field = main.locator("input.border:visible").first();
+    // Gives the page a solid button that can be used, and saves nothing.
+    await field.fill("Somebody else");
+    const controls = {
+      "a solid button": main.locator('button[data-variant="primary"]:enabled:visible').first(),
+      "an outlined button": main.locator('button[data-variant="outline"]:enabled:visible').first(),
+      "a field": field,
+    };
+
+    for (const [name, control] of Object.entries(controls)) {
+      for (const theme of [null, "congrator", ...MATERIALS]) {
+        for (const appearance of ["light", "dark"] as const) {
+          await wear(page, theme, appearance);
+          await control.focus();
+          await page.keyboard.press("Shift+Tab");
+          const border = await control.evaluate((it) => getComputedStyle(it).borderTopColor);
+          await page.keyboard.press("Tab");
+          await expect(control).toBeFocused();
+          expect(
+            await markedAt(control, border),
+            `${name}, ${theme ?? "default"}, ${appearance}`,
+          ).toBeGreaterThanOrEqual(3);
+        }
+      }
+    }
+  });
 
   /*
    * Both palettes ship. Tailwind removes selectors it believes unused, and a

@@ -228,7 +228,7 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
           <textarea
             ref="editField"
             v-model="context.editDraft.value"
-            class="block w-full min-w-56 resize-y rounded-md border border-current/30 bg-transparent px-2 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-current/40"
+            class="block w-full min-w-56 resize-y rounded-md border border-current/30 bg-transparent px-2 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-current"
             :rows="Math.min(10, context.editDraft.value.split('\n').length)"
             :aria-label="$ts('room.editThisMessage')"
             autofocus
