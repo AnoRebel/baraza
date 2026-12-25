@@ -98,7 +98,12 @@
    */
   --success-text: oklch(0.46 0.14 155);
   --warning: oklch(0.72 0.14 75);
-  --destructive: oklch(0.56 0.19 27);
+  /*
+   * One red for a filled button, for words, and for the tint those words may be
+   * on, so it is as dark as the last of them needs. red.test.ts measures it,
+   * here and in every other palette.
+   */
+  --destructive: oklch(0.52 0.19 27);
   --destructive-foreground: oklch(0.99 0 0);
 
   --ring: oklch(0.53 0.16 269);
@@ -145,7 +150,7 @@
      colour is the fill. */
   --success-text: oklch(0.7 0.15 155);
   --warning: oklch(0.78 0.14 78);
-  --destructive: oklch(0.66 0.18 25);
+  --destructive: oklch(0.695 0.18 25);
   --destructive-foreground: oklch(0.16 0.01 265);
 
   --ring: oklch(0.66 0.16 268);
@@ -194,7 +199,8 @@
   --success: oklch(0.6 0.13 150);
   --success-text: oklch(0.45 0.13 150);
   --warning: oklch(0.7 0.14 70);
-  --destructive: oklch(0.581 0.238 28);
+  /* Darkened from the source palette's 0.581, for words on a tint of it. */
+  --destructive: oklch(0.51 0.21 28);
   --destructive-foreground: oklch(0.989 0.01 82);
 
   --ring: oklch(0.65 0.12 40);
@@ -241,14 +247,13 @@
   /*
    * Lightened from the source palette, which was 0.56.
    *
-   * This colour is used as text as well as a fill — a destructive button on
-   * this surface is transparent with the word in this colour — and at 0.56 it
-   * managed 3.4:1 against the dark surface behind it. The accessibility pass
-   * caught it, which is the reason for having one: a value copied from a
-   * palette designed against different surfaces is not thereby right here.
+   * This colour is used as text as well as a fill, and the surfaces behind it
+   * here are lighter than the default's: a dialog is at 0.25. Light enough to
+   * be read there is too light to have near-white words on it, so a filled
+   * button has dark ones, as the accent does.
    */
-  --destructive: oklch(0.64 0.215 25);
-  --destructive-foreground: oklch(0.971 0.01 87);
+  --destructive: oklch(0.71 0.18 25);
+  --destructive-foreground: oklch(0.151 0.02 26);
 
   --ring: oklch(0.649 0.15 50);
 
