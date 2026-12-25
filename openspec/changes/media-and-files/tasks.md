@@ -310,6 +310,30 @@ Kept in `localStorage` as `baraza.media.loading` and `baraza.media.loading.rooms
 - [ ] **Step 4: Run** both sets of checks and `bunx playwright test files message-actions`. Expected: PASS.
 - [ ] **Step 5: Commit** "Delete one file and keep its message".
 
+### Task 8b: Replies of deleted messages
+
+**Today:** a deleted thread root keeps its placeholder ("This message was removed"), its "N replies" button and its thread, which still takes replies. That stays. Deleted replies still count in the total and as unread, and the question before deleting says nothing of replies.
+
+**Files:**
+- Modify: `server/internal/db/queries/threads.sql` (`CountThreadReplies`, `ListThreadSummaries`, `ListRoomThreadSummaries`), `server/internal/rooms/messages.go` or a new file beside it, `server/internal/httpapi/roomroutes.go` (`handleDeleteMessage`), `documentation.go`, `packages/ui/app/composables/useRooms.ts`, `ChatRoom.vue` (`confirmDelete`, `remove`), `ThreadPanel.vue` (`replyCount`), both locales
+- Test: beside the existing thread and deletion checks in `server/internal/httpapi`; `apps/web/tests/message-actions.spec.ts`
+
+**Behaviour:**
+1. Deleting a message leaves its replies, and the thread stays open to new ones.
+2. A deleted or expired reply counts in neither the total, the unread count nor the time of the last reply. Its placeholder stays in the thread. With no replies left that count, the replies button under the message goes. `ThreadPanel` counts the same way, and says "No replies yet" only when the thread shows nothing at all.
+3. The question before deleting a message with replies adds "Its reply will stay." or "Its {count} replies will stay." Swahili: "Jibu lake litabaki." and "Majibu yake {count} yatabaki."
+4. Somebody with `message.delete.any` in that channel also gets a checkbox, off by default, "Delete the replies too" ("Futa na majibu yake pia"), in that question, when the message is a thread's root with replies. While it is on, the sentence in 3 is not shown.
+
+**Interfaces — produces:**
+- `DELETE /api/rooms/:id/messages/:eventId?replies=true` (use the route as it is now, with this query parameter). Without `message.delete.any` there: 403, and nothing is deleted, even for the root's own author. For a message that is itself a reply: 400.
+- Each reply goes exactly as one deleted by itself: redacted, its files deleted through `attachments.Service`, out of the search index, a deletion event written and sent live and to other barazas, or redacted only here on a replica. Share that code; do not copy it.
+- Replies go before the root, already deleted ones are skipped, and a failure half way answers an error with the root still there, so the same request can be made again.
+- One audit entry for the thread, with the number of replies removed and never any text, rather than one per reply.
+
+- [ ] **Step 1: Write the failing tests:** counts and unread leave out a deleted reply; with every reply deleted there is no summary; a deleted root still takes a reply; the author without the permission is refused with `replies=true` and nothing is gone; a moderator's removal takes every reply, its files and its search entry; repeating it is harmless; one audit entry. In the browser: the sentence in the question, the checkbox only for a moderator, by keyboard, and the replies button going.
+
+- [ ] **Step 2: Implement, run every check, and commit** "Leave deleted replies out of the count, and let moderators delete a whole thread".
+
 ### Task 9: My files
 
 **Files:**
@@ -360,7 +384,7 @@ Kept in `localStorage` as `baraza.media.loading` and `baraza.media.loading.rooms
 **Files:**
 - Modify: `openspec/specs/messaging/{attachments,channels}/spec.md`, `openspec/specs/platform/operations/spec.md`, `openspec/specs/clients/web/spec.md`, `docs/using-baraza.md`, `docs/hosting.md`, `packages/ui/app/lib/guide-content.ts`
 
-- [ ] **Step 1: Write the requirements** the proposal lists into the specifications, each with at least one scenario taken from the tests above. Leave the moderation requirement as it is: it is now met.
+- [ ] **Step 1: Write the requirements** the proposal lists into the specifications, each with at least one scenario taken from the tests above. Include replies of deleted messages in the Threads requirement of messaging/channels. Leave the moderation requirement as it is: it is now met.
 - [ ] **Step 2: Add the guides:** finding a file, freeing space and saving mobile data for everybody; storage and removing files for admins. Both languages where the guides have both.
 - [ ] **Step 3: Check the desktop app** by hand: photos, download, delete and the panel in a built app against a local server, including "This device can't tell when it is on mobile data." on Linux.
 - [ ] **Step 4: Run everything:** `openspec validate --specs`, both sets of checks, `bun run build`, and the whole Playwright suite. Expected: PASS.
