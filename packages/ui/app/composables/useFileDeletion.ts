@@ -5,22 +5,17 @@ import { groupOf } from "#layers/ui/app/lib/files";
 
 /**
  * Deleting files from the messages of a conversation: who is offered it, and
- * which file they are being asked about.
+ * which file they are being asked about. `mayDeleteAny` is the conversation's.
  */
-export function useFileDeletion() {
-  const { can } = useAuth();
+export function useFileDeletion(mayDeleteAny: Ref<boolean>) {
   const { covered } = useSensitiveMedia();
   const { $ts } = useI18n();
 
   /** What DeleteFileDialog is asking about, if anything. */
   const asking = ref<{ eventId: string; file: Attachment; covered: boolean } | null>(null);
 
-  /**
-   * Whether to offer it on a message. The server decides again, and also lets
-   * somebody who moderates this one conversation, which is not known here: the
-   * list of its files offers it to them.
-   */
-  const mayDelete = (mine: boolean) => mine || can("message.delete.any");
+  /** Whether to offer it on a message. The server decides again. */
+  const mayDelete = (mine: boolean) => mine || mayDeleteAny.value;
 
   function ask(eventId: string, file: Attachment, isCovered = false) {
     asking.value = { eventId, file, covered: isCovered };

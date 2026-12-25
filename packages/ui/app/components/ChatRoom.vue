@@ -221,7 +221,7 @@ const contextMenu = useContextMenu();
 /** The message awaiting confirmation, if any. Deleting cannot be undone. */
 const pendingDelete = ref<{ id: string; body: string } | null>(null);
 /** Whether anybody's messages may be deleted here, and so a thread's replies. */
-const mayDeleteAny = computed(() => room.value?.mayDeleteAny ?? can("message.delete.any"));
+const mayDeleteAny = computed(() => room.value?.mayDeleteAny ?? false);
 
 const openThreadId = ref<string | null>(null);
 /** A reply to bring into view when the thread opens, for a jump to one. */
@@ -700,7 +700,7 @@ const typingLabel = computed(() => {
 /** What the channel shows: its messages with their edits and deletions folded in. */
 const { groups: removedFiles } = useRemovedFiles();
 const visible = computed(() => foldMessages(messages.value, removedFiles));
-const fileDeletion = useFileDeletion();
+const fileDeletion = useFileDeletion(mayDeleteAny);
 
 /**
  * Runs of messages from one sender, so a run reads as one turn, with a call's

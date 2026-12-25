@@ -446,4 +446,41 @@ test.describe("deleting a message that has replies", () => {
       await asAuthor.close();
     }
   });
+
+  test("a moderator is offered it once they have joined", async ({ page, request }) => {
+    const slug = `unjoined-${Date.now().toString(36)}`;
+    const made = await request.post("/api/rooms", { data: { slug, name: slug, topic: "" } });
+    const { id } = await made.json();
+    await request.post(`/api/rooms/${id}/join`, { headers: author, data: {} });
+    const uploaded = await request.post(`/api/rooms/${id}/attachments`, {
+      headers: author,
+      multipart: {
+        file: { name: "stage.png", mimeType: "image/png", buffer: png([90, 40, 20]) },
+      },
+    });
+    const sent = await request.post(`/api/rooms/${id}/messages`, {
+      headers: author,
+      data: { body: "somebody else's", attachmentIds: [(await uploaded.json()).id] },
+    });
+    expect(sent.ok()).toBeTruthy();
+    expect((await request.post(`/api/rooms/${id}/leave`, { data: {} })).ok()).toBeTruthy();
+
+    await page.goto(`/rooms/${id}`);
+    const message = page.locator(`[id="message-${(await sent.json()).id}"]`);
+    const whole = page.getByRole("menuitem", { name: "Delete message", exact: true });
+    const photo = page.getByRole("menuitem", { name: "Delete photo", exact: true });
+    await menuOf(page, message);
+    await expect(whole).toHaveCount(0);
+    await expect(photo).toHaveCount(0);
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: "Join", exact: true }).press("Enter");
+    await expect(page.getByRole("textbox", { name: /message/i })).toBeVisible();
+    await menuOf(page, message);
+    await expect(photo).toBeVisible();
+    await page.keyboard.press("Escape");
+    const question = await askFromMenu(page, message);
+    await question.getByRole("button", { name: "Delete" }).press("Enter");
+    await expect(message).toContainText("This message was removed");
+  });
 });

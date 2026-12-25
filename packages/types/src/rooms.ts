@@ -19,8 +19,9 @@ export interface Room {
    */
   member: boolean;
   /**
-   * Whether the requester may delete anybody's message here. Absent from a list
-   * of rooms: only the answer about one room says.
+   * Whether the requester may delete anybody's message here: a member who holds
+   * the permission for it. Absent from a list of rooms: only the answer about
+   * one room says.
    */
   mayDeleteAny?: boolean;
   /**

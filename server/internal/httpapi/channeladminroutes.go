@@ -170,7 +170,7 @@ func (s *Server) handleRenameChannel(c *echo.Context) error {
 			})
 	}
 
-	return c.JSON(http.StatusOK, s.roomResponse(updated, true))
+	return c.JSON(http.StatusOK, s.openedRoomResponse(c, updated, true))
 }
 
 type channelVisibilityRequest struct {
@@ -223,7 +223,7 @@ func (s *Server) handleSetChannelVisibility(c *echo.Context) error {
 			map[string]any{"from": current.Visibility, "to": updated.Visibility})
 	}
 
-	return c.JSON(http.StatusOK, s.roomResponse(updated, true))
+	return c.JSON(http.StatusOK, s.openedRoomResponse(c, updated, true))
 }
 
 func (s *Server) handleArchiveChannel(c *echo.Context) error {
@@ -271,7 +271,7 @@ func (s *Server) archiveOrRestore(c *echo.Context, archive bool) error {
 	if err != nil {
 		return roomError(err)
 	}
-	return c.JSON(http.StatusOK, s.roomResponse(room, true))
+	return c.JSON(http.StatusOK, s.openedRoomResponse(c, room, true))
 }
 
 /*

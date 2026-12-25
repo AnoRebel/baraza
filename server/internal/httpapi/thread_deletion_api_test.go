@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AnoRebel/baraza/server/internal/httpapi"
 )
 
 type threadCounts struct {
@@ -131,7 +133,12 @@ func TestOnlyAModeratorDeletesAThread(t *testing.T) {
 	mustCall(t, handler, http.MethodDelete, thread, nil, author, http.StatusForbidden)
 	// Holding the permission is not being in the conversation.
 	mustCall(t, handler, http.MethodDelete, thread, nil, keeper, http.StatusForbidden)
-	joinRoom(t, handler, keeper, roomID)
+	if room := decode(t, mustCall(t, handler, http.MethodGet, "/api/rooms/"+roomID, nil, keeper, http.StatusOK)); room["mayDeleteAny"] != false {
+		t.Errorf("before joining mayDeleteAny is %v, want false", room["mayDeleteAny"])
+	}
+	if room := decode(t, mustCall(t, handler, http.MethodPost, "/api/rooms/"+roomID+"/join", nil, keeper, http.StatusOK)); room["mayDeleteAny"] != true {
+		t.Errorf("on joining mayDeleteAny is %v, want true", room["mayDeleteAny"])
+	}
 	mustCall(t, handler, http.MethodDelete, "/api/rooms/"+roomID+"/messages/"+reply+"?replies=true", nil, keeper, http.StatusBadRequest)
 	elsewhere := makeRoom(t, handler, owner, "elsewhere", "public")
 	mustCall(t, handler, http.MethodDelete, "/api/rooms/"+elsewhere+"/messages/"+rootID+"?replies=true", nil, owner, http.StatusNotFound)
@@ -148,6 +155,11 @@ func TestOnlyAModeratorDeletesAThread(t *testing.T) {
 	}
 	if room := decode(t, mustCall(t, handler, http.MethodGet, "/api/rooms/"+elsewhere, nil, keeper, http.StatusOK)); room["mayDeleteAny"] != false {
 		t.Errorf("mayDeleteAny is %v in a conversation they do not moderate", room["mayDeleteAny"])
+	}
+
+	// So does changing it, whose answer takes the place of the one held.
+	if room := decode(t, mustCall(t, handler, http.MethodPatch, "/api/rooms/"+roomID, map[string]string{"topic": "tea"}, owner, http.StatusOK)); room["mayDeleteAny"] != true {
+		t.Errorf("after a change mayDeleteAny is %v, want true", room["mayDeleteAny"])
 	}
 
 	mustCall(t, handler, http.MethodDelete, thread, nil, keeper, http.StatusCreated)
@@ -375,6 +387,91 @@ func TestADeletionIsFinishedForSomebodyWhoHasGone(t *testing.T) {
 	if files := countOf(t, "SELECT count(*) FROM attachments WHERE id = $1", photo); files != 0 {
 		t.Error("its file is still kept")
 	}
+}
+
+/*
+A message something else holds on to is given up on, and is whole. The reply
+before it has gone, and the conversation goes on meanwhile.
+*/
+func TestADeletionThatIsStuckIsGivenUp(t *testing.T) {
+	previous := httpapi.SetDeletionLimit(500 * time.Millisecond)
+	t.Cleanup(func() { httpapi.SetDeletionLimit(previous) })
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "general", "public")
+	rootID := sendMessage(t, handler, owner, roomID, "question")
+	free := replyID(t, handler, owner, roomID, rootID, "first")
+	held := replyID(t, handler, owner, roomID, rootID, "second")
+
+	holding, err := poolForTest.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holding.Rollback(context.Background()) }()
+	if _, err := holding.Exec(t.Context(), "SELECT id FROM events WHERE id = $1 FOR UPDATE", held); err != nil {
+		t.Fatal(err)
+	}
+
+	messages := "/api/rooms/" + roomID + "/messages/"
+	for _, path := range []string{messages + held, messages + rootID + "?replies=true"} {
+		answered := make(chan int, 1)
+		go func() { answered <- call(t, handler, http.MethodDelete, path, nil, owner).Code }()
+		select {
+		case code := <-answered:
+			if code != http.StatusInternalServerError {
+				t.Errorf("a deletion that was given up answered %d", code)
+			}
+		case <-time.After(5 * time.Second):
+			_ = holding.Rollback(t.Context())
+			<-answered
+			t.Fatal("a deletion that is stuck is never given up")
+		}
+		if emptied(t, held) || emptied(t, rootID) || deletionsOf(t, held) != 0 {
+			t.Fatal("a deletion that was given up left something of itself")
+		}
+	}
+	if !emptied(t, free) {
+		t.Error("the reply before the one held is still there")
+	}
+	if detail := auditDetail(t, handler, owner, "message.removed", rootID); detail["replies"] != float64(1) || detail["complete"] != false {
+		t.Errorf("the audit log says %v", detail)
+	}
+	// Still held, and nobody waits for it.
+	sendMessage(t, handler, owner, roomID, "meanwhile")
+
+	if err := holding.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	mustCall(t, handler, http.MethodDelete, messages+rootID+"?replies=true", nil, owner, http.StatusCreated)
+	if !emptied(t, held) || !emptied(t, rootID) {
+		t.Error("deleted again, something of the thread is left")
+	}
+}
+
+// The limit is for one message: a long thread may take longer than that.
+func TestALongThreadIsNotGivenUp(t *testing.T) {
+	previous := httpapi.SetDeletionLimit(1500 * time.Millisecond)
+	t.Cleanup(func() { httpapi.SetDeletionLimit(previous) })
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "general", "public")
+	rootID := sendMessage(t, handler, owner, roomID, "question")
+	for range 5 {
+		replyID(t, handler, owner, roomID, rootID, "an answer")
+	}
+	for _, statement := range []string{
+		`CREATE OR REPLACE FUNCTION slow_for_test() RETURNS trigger AS $$ BEGIN PERFORM pg_sleep(0.35); RETURN NEW; END $$ LANGUAGE plpgsql`,
+		`CREATE OR REPLACE TRIGGER slow_for_test BEFORE INSERT ON events FOR EACH ROW
+			WHEN (NEW.type = 'message.deleted') EXECUTE FUNCTION slow_for_test()`,
+	} {
+		if _, err := poolForTest.Exec(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		_, _ = poolForTest.Exec(context.Background(), "DROP FUNCTION IF EXISTS slow_for_test CASCADE")
+	})
+	mustCall(t, handler, http.MethodDelete, "/api/rooms/"+roomID+"/messages/"+rootID+"?replies=true", nil, owner, http.StatusCreated)
 }
 
 // Where another server is the home, everything goes here and nothing is

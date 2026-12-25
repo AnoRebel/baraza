@@ -38,7 +38,9 @@ type roomResponse struct {
 	// distinguish a room it can read from one it must join first.
 	Member bool `json:"member"`
 	// MayDeleteAny says whether the requester may delete anybody's message
-	// here. Only where one room is asked for or joined.
+	// here: a member who holds the permission for it, since holding it is not
+	// enough in a room not joined. Only where one room is asked for, joined or
+	// changed.
 	MayDeleteAny *bool `json:"mayDeleteAny,omitempty"`
 	// Counterpart is the other person's address, in a direct conversation
 	// between two people, so a client can show their picture beside it.
@@ -370,8 +372,8 @@ func (s *Server) handleGetRoom(c *echo.Context) error {
 // openedRoomResponse is roomResponse with what the requester may do there.
 func (s *Server) openedRoomResponse(c *echo.Context, room dbgen.Room, member bool) roomResponse {
 	response := s.roomResponse(room, member)
-	decision := currentPermissions(c).AllowsChannel(authz.PermMessageDeleteAny, room.ID)
-	response.MayDeleteAny = &decision.Allowed
+	may := member && currentPermissions(c).AllowsChannel(authz.PermMessageDeleteAny, room.ID).Allowed
+	response.MayDeleteAny = &may
 	return response
 }
 
@@ -804,6 +806,14 @@ func (s *Server) handleDeleteMessage(c *echo.Context) error {
 }
 
 /*
+deletionLimit bounds the deletion of one message, which nobody leaving ends.
+
+Generous, for a handful of writes: one that waits for longer is waiting for
+something stuck, and holds the room's place in the order while it does.
+*/
+var deletionLimit = 30 * time.Second
+
+/*
 deleteMessage deletes one message with everything kept of it, and tells whoever
 is there. It returns the deletion, or rooms.ErrRedactedLocally where the room is
 another server's and there is none.
@@ -814,10 +824,16 @@ func (s *Server) deleteMessage(
 	eventID string,
 	moderator bool,
 ) (dbgen.Event, error) {
-	event, err := s.rooms.DeleteMessage(ctx, roomID, actorID, eventID, moderator)
+	limited, cancel := detached(ctx, deletionLimit)
+	defer cancel()
+	event, err := s.rooms.DeleteMessage(limited, roomID, actorID, eventID, moderator)
 	if err != nil && !errors.Is(err, rooms.ErrRedactedLocally) {
 		return dbgen.Event{}, err
 	}
+
+	// What follows has as long again: it cannot be asked for a second time.
+	ctx, cancel = detached(ctx, deletionLimit)
+	defer cancel()
 	s.forgetMessage(ctx, eventID)
 	if err == nil {
 		s.publishEvent(ctx, event)
