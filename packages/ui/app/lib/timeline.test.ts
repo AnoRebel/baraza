@@ -66,6 +66,20 @@ describe("folding a conversation", () => {
     expect(shown[2]).toMatchObject({ body: "asked", actions: [], controlsVersion: 2 });
   });
 
+  it("takes nothing from a change whose content is gone", () => {
+    const shown = foldMessages([
+      event("message.sent", { body: "kept" }, { id: "a" }),
+      event("message.sent", {}, { id: "b", redacted: true }),
+      ...["message.edited", "message.updated", "message.deleted"].map((type) =>
+        event(type, {}, { redacted: true }),
+      ),
+    ]);
+
+    expect(shown.map((message) => message.id)).toEqual(["a", "b"]);
+    expect(shown[0]).toMatchObject({ body: "kept", edited: false, removed: false });
+    expect(shown[1]).toMatchObject({ body: "", edited: false, removed: true });
+  });
+
   it("keeps the highest version of a program's update, whatever order they arrive in", () => {
     const shown = foldMessages([
       event("message.sent", { body: "q" }, { id: "q" }),

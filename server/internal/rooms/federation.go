@@ -149,7 +149,7 @@ remove what is kept outside the log: their files, and what search holds.
 
 An edit, an update or a deletion that names a message the room's home may not
 change keeps its place in the log and loses its content, so that nothing which
-reads the log has to know not to follow it. See mayChange.
+reads the log has to know not to follow it. See judge.
 
 Every event is verified before any is stored, and a single failure refuses the
 whole batch. Storing the valid prefix of a batch containing a forgery would
@@ -210,7 +210,7 @@ func (s *Service) AcceptForeignEvents(
 
 	// One at a time, so that an event naming one earlier in the batch finds it.
 	for _, event := range batch {
-		follow, err := s.mayChange(ctx, room, origin, event)
+		follow, err := s.mayFollow(ctx, room, origin, event)
 		if err != nil {
 			return stored, nil, err
 		}
@@ -220,7 +220,7 @@ func (s *Service) AcceptForeignEvents(
 		}
 		stored = append(stored, rows...)
 	}
-	deleted, err = s.followDeletions(ctx, room, batch, stored)
+	deleted, err = s.settleChanges(ctx, room, origin, batch, stored)
 	return stored, deleted, err
 }
 

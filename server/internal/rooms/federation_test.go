@@ -1,12 +1,16 @@
 package rooms_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/events"
 	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
@@ -242,77 +246,254 @@ func (k authorKeys) Keys(_ context.Context, server string) (*events.Keyring, err
 }
 
 /*
+relay is a copy held here of a room on another server, with somebody on that
+server and somebody on a third in it.
+*/
+type relay struct {
+	service  *rooms.Service
+	queries  *dbgen.Queries
+	room     dbgen.Room
+	keys     authorKeys
+	sequence int64
+}
+
+const relayHome, relayElsewhere = "a.example.org", "b.example.org"
+
+func newRelay(t *testing.T) *relay {
+	t.Helper()
+	service, queries, _ := newTestService(t)
+	r := &relay{service: service, queries: queries, keys: authorKeys{}}
+	r.room = r.adopt(t, "townsquare")
+	for _, server := range []string{relayHome, relayElsewhere} {
+		key, err := events.NewKeyPair(server)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.keys[server] = events.NewKeyring(key)
+	}
+	return r
+}
+
+func (r *relay) adopt(t *testing.T, slug string) dbgen.Room {
+	t.Helper()
+	room, err := r.service.Adopt(context.Background(), slug, slug, relayHome, "public")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return room
+}
+
+// from is an event signed by one of the two servers, its content as written.
+func (r *relay) from(t *testing.T, server, slug string, kind events.Type, content string) events.Event {
+	t.Helper()
+	r.sequence++
+	nonce, _ := events.NewNonce()
+	event := events.Event{
+		Room: slug + "@" + relayHome, Sender: "someone@" + server, Origin: server, Type: kind,
+		Sequence: r.sequence, CreatedAt: events.Now(), Nonce: nonce, Content: json.RawMessage(content),
+	}
+	if err := r.keys[server].Sign(&event); err != nil {
+		t.Fatal(err)
+	}
+	return event
+}
+
+// deliver hands a batch over as the room's home does.
+func (r *relay) deliver(t *testing.T, room dbgen.Room, batch ...events.Event) []dbgen.Event {
+	t.Helper()
+	stored, _, err := r.service.AcceptForeignEvents(context.Background(), room, relayHome, r.keys[relayHome], r.keys, batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stored
+}
+
+func (r *relay) held(t *testing.T, event events.Event) dbgen.Event {
+	t.Helper()
+	held, err := r.queries.GetEventByID(context.Background(), event.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return held
+}
+
+// emptied is whether an event's content is gone, and is marked so.
+func (r *relay) emptied(t *testing.T, event events.Event) bool {
+	t.Helper()
+	held := r.held(t, event)
+	if (string(held.Content) == "{}") != (held.RedactedAt != nil) {
+		t.Errorf("%s holds %s, marked as emptied at %v", event.Type, held.Content, held.RedactedAt)
+	}
+	return held.RedactedAt != nil
+}
+
+/*
 The home decides about its whole conversation, so what it signs reaches any
 message there. What a member's server signed and the home passed on reaches
 only that member's own.
 */
 func TestWhatAMembersServerSignedReachesOnlyTheirOwnMessages(t *testing.T) {
-	service, queries, _ := newTestService(t)
-	ctx := context.Background()
-	const home, elsewhere = "a.example.org", "b.example.org"
-	replica, err := service.Adopt(ctx, "townsquare", "Town square", home, "public")
-	if err != nil {
-		t.Fatal(err)
+	r := newRelay(t)
+	homes := r.from(t, relayHome, "townsquare", events.TypeMessageSent, `{"body":"the home's"}`)
+	members := r.from(t, relayElsewhere, "townsquare", events.TypeMessageSent, `{"body":"a member's"}`)
+	edit := r.from(t, relayElsewhere, "townsquare", events.TypeMessageEdited, `{"replaces":"`+homes.ID+`","body":"never said"}`)
+	r.deliver(t, r.room, homes, members, edit,
+		r.from(t, relayElsewhere, "townsquare", events.TypeMessageDeleted, `{"redacts":"`+homes.ID+`"}`))
+	if r.emptied(t, homes) || !r.emptied(t, edit) {
+		t.Error("a member's server changed the home's message")
 	}
 
-	keys := authorKeys{}
-	for _, server := range []string{home, elsewhere} {
-		key, err := events.NewKeyPair(server)
-		if err != nil {
-			t.Fatal(err)
-		}
-		keys[server] = events.NewKeyring(key)
-	}
-	sequence := int64(0)
-	from := func(server string, kind events.Type, content map[string]any) events.Event {
-		t.Helper()
-		sequence++
-		nonce, _ := events.NewNonce()
-		encoded, _ := json.Marshal(content)
-		event := events.Event{
-			Room: "townsquare@" + home, Sender: "someone@" + server, Origin: server, Type: kind,
-			Sequence: sequence, CreatedAt: events.Now(), Nonce: nonce, Content: encoded,
-		}
-		if err := keys[server].Sign(&event); err != nil {
-			t.Fatal(err)
-		}
-		return event
-	}
-	says := func(event events.Event) string {
-		t.Helper()
-		held, err := queries.GetEventByID(ctx, event.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(held.Content)
-	}
-
-	homes := from(home, events.TypeMessageSent, map[string]any{"body": "the home's"})
-	members := from(elsewhere, events.TypeMessageSent, map[string]any{"body": "a member's"})
-	edit := from(elsewhere, events.TypeMessageEdited, map[string]any{"replaces": homes.ID, "body": "never said"})
-	accept := func(batch ...events.Event) {
-		t.Helper()
-		if _, _, err := service.AcceptForeignEvents(ctx, replica, home, keys[home], keys, batch); err != nil {
-			t.Fatal(err)
-		}
-	}
-	accept(homes, members, edit,
-		from(elsewhere, events.TypeMessageDeleted, map[string]any{"redacts": homes.ID}))
-	if says(homes) == "{}" || says(edit) != "{}" {
-		t.Errorf("a member's server changed the home's message: it says %s, with the edit %s", says(homes), says(edit))
-	}
-
-	accept(from(home, events.TypeMessageDeleted, map[string]any{"redacts": members.ID, "byModerator": true}),
-		from(home, events.TypeMessageDeleted, map[string]any{"redacts": homes.ID}))
-	if says(members) != "{}" || says(homes) != "{}" {
-		t.Errorf("the home's deletions left %s and %s", says(members), says(homes))
+	r.deliver(t, r.room,
+		r.from(t, relayHome, "townsquare", events.TypeMessageDeleted, `{"redacts":"`+members.ID+`","byModerator":true}`),
+		r.from(t, relayHome, "townsquare", events.TypeMessageDeleted, `{"redacts":"`+homes.ID+`"}`))
+	if !r.emptied(t, members) || !r.emptied(t, homes) {
+		t.Error("the home's deletions left what they name")
 	}
 	// What was signed can still be checked, though the words are gone.
-	held, err := queries.GetEventByID(ctx, homes.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := keys[home].Verify(rooms.Verifiable(held)); err != nil {
+	if err := r.keys[relayHome].Verify(rooms.Verifiable(r.held(t, homes))); err != nil {
 		t.Errorf("the deleted message no longer verifies: %v", err)
+	}
+}
+
+/*
+The message an event names is read as everything that shows a conversation
+reads it: by the exact key of the event's own type. An event that names one
+any other way is followed by nobody.
+*/
+func TestTheMessageAnEventNamesIsReadByItsExactKey(t *testing.T) {
+	r := newRelay(t)
+	const homes, own = "HOMES", "OWN"
+	for name, c := range map[string]struct {
+		kind    events.Type
+		content string
+		follow  bool
+	}{
+		"an edit, the exact key first":          {events.TypeMessageEdited, `{"replaces":"HOMES","Replaces":"OWN","body":"x"}`, false},
+		"an edit, the exact key last":           {events.TypeMessageEdited, `{"Replaces":"OWN","replaces":"HOMES","body":"x"}`, false},
+		"its own, the exact key first":          {events.TypeMessageEdited, `{"replaces":"OWN","Replaces":"HOMES","body":"x"}`, true},
+		"its own, the exact key last":           {events.TypeMessageEdited, `{"Replaces":"HOMES","replaces":"OWN","body":"x"}`, true},
+		"only a key like it":                    {events.TypeMessageEdited, `{"Replaces":"OWN","body":"x"}`, false},
+		"an update, the exact key first":        {events.TypeMessageUpdated, `{"updates":"HOMES","Updates":"OWN","body":"x"}`, false},
+		"a deletion, the exact key first":       {events.TypeMessageDeleted, `{"redacts":"HOMES","Redacts":"OWN"}`, false},
+		"a deletion, the exact key last":        {events.TypeMessageDeleted, `{"Redacts":"OWN","redacts":"HOMES"}`, false},
+		"its own deletion, the exact key first": {events.TypeMessageDeleted, `{"redacts":"OWN","Redacts":"HOMES"}`, true},
+		"its own deletion, the exact key last":  {events.TypeMessageDeleted, `{"Redacts":"HOMES","redacts":"OWN"}`, true},
+		"an edit naming another as a deletion":  {events.TypeMessageEdited, `{"replaces":"OWN","redacts":"HOMES","body":"x"}`, false},
+		"an update naming another as an edit":   {events.TypeMessageUpdated, `{"updates":"OWN","replaces":"HOMES","body":"x"}`, false},
+		"only another type's key":               {events.TypeMessageEdited, `{"updates":"OWN","body":"x"}`, false},
+		"not text":                              {events.TypeMessageDeleted, `{"redacts":["HOMES"]}`, false},
+		"nothing":                               {events.TypeMessageDeleted, `{"redacts":""}`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			theirs := r.from(t, relayHome, "townsquare", events.TypeMessageSent, `{"body":"the home's"}`)
+			mine := r.from(t, relayElsewhere, "townsquare", events.TypeMessageSent, `{"body":"a member's"}`)
+			change := r.from(t, relayElsewhere, "townsquare", c.kind,
+				strings.NewReplacer(homes, theirs.ID, own, mine.ID).Replace(c.content))
+			r.deliver(t, r.room, theirs, mine, change)
+
+			if r.emptied(t, change) == c.follow {
+				t.Errorf("followed: %t, want %t", !c.follow, c.follow)
+			}
+			if r.emptied(t, theirs) {
+				t.Error("the home's message is gone")
+			}
+			if r.emptied(t, mine) != (c.follow && c.kind == events.TypeMessageDeleted) {
+				t.Error("the member's own message is not as its deletion left it")
+			}
+		})
+	}
+}
+
+/*
+An event that arrives before the message it names is judged when the message
+does, by the same rule.
+*/
+func TestAnEventIsJudgedWhenTheMessageItNamesArrives(t *testing.T) {
+	r := newRelay(t)
+	var log bytes.Buffer
+	r.service = rooms.NewService(r.queries, nil, testServerName, slog.New(slog.NewTextHandler(&log, nil)))
+	elsewhere := r.adopt(t, "harbour")
+	homes := r.from(t, relayHome, "townsquare", events.TypeMessageSent, `{"body":"the home's"}`)
+	members := r.from(t, relayElsewhere, "townsquare", events.TypeMessageSent, `{"body":"a member's"}`)
+
+	edit := func(server, room, target string) events.Event {
+		return r.from(t, server, room, events.TypeMessageEdited, `{"replaces":"`+target+`","body":"changed"}`)
+	}
+	notTheirs, theirOwn := edit(relayElsewhere, "townsquare", homes.ID), edit(relayElsewhere, "townsquare", members.ID)
+	byTheHome := edit(relayHome, "townsquare", members.ID)
+	deletion := r.from(t, relayElsewhere, "townsquare", events.TypeMessageDeleted, `{"redacts":"`+homes.ID+`"}`)
+	anotherRooms := edit(relayHome, "harbour", homes.ID)
+	r.deliver(t, elsewhere, anotherRooms)
+	r.deliver(t, r.room, notTheirs, theirOwn, byTheHome, deletion)
+	// Naming what has not arrived is ordinary; a real refusal stands out.
+	if said := log.String(); strings.Contains(said, "level=WARN") || strings.Count(said, "level=INFO") != 5 {
+		t.Errorf("before the messages, the log says %s", said)
+	}
+	log.Reset()
+
+	r.deliver(t, r.room, homes, members)
+	for _, refused := range []events.Event{notTheirs, deletion, anotherRooms} {
+		if said := log.String(); strings.Count(said, "level=WARN") != 3 || !strings.Contains(said, "event="+refused.ID+" named="+homes.ID) {
+			t.Errorf("the log does not say %s was refused: %s", refused.ID, said)
+		}
+	}
+	for name, c := range map[string]struct {
+		event events.Event
+		gone  bool
+	}{
+		"an edit of somebody else's message": {notTheirs, true},
+		"their own edit":                     {theirOwn, false},
+		"the home's edit":                    {byTheHome, false},
+		"a deletion of somebody else's":      {deletion, true},
+		"an edit in another room":            {anotherRooms, true},
+		"the home's message":                 {homes, false},
+		"the member's message":               {members, false},
+	} {
+		if r.emptied(t, c.event) != c.gone {
+			t.Errorf("%s: emptied %t, want %t", name, !c.gone, c.gone)
+		}
+	}
+}
+
+/*
+What a message was changed to goes with it, in whatever order the changes, the
+deletion and the message arrive; and what is handed on to be shown says so.
+*/
+func TestADeletionFromTheHomeEmptiesTheChanges(t *testing.T) {
+	r := newRelay(t)
+	for name, order := range map[string][][]int{
+		"one at a time":       {{0}, {1}, {2}, {3}},
+		"together":            {{0, 1, 2, 3}},
+		"changes after it":    {{0, 3}, {1, 2}},
+		"the message last":    {{1, 2, 3}, {0}},
+		"together, backwards": {{3, 2, 1, 0}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			message := r.from(t, relayElsewhere, "townsquare", events.TypeMessageSent, `{"body":"first"}`)
+			all := []events.Event{
+				message,
+				r.from(t, relayElsewhere, "townsquare", events.TypeMessageEdited, `{"replaces":"`+message.ID+`","body":"second"}`),
+				r.from(t, relayElsewhere, "townsquare", events.TypeMessageUpdated, `{"updates":"`+message.ID+`","body":"third","version":1}`),
+				r.from(t, relayHome, "townsquare", events.TypeMessageDeleted, `{"redacts":"`+message.ID+`"}`),
+			}
+			var last []dbgen.Event
+			for _, batch := range order {
+				var delivery []events.Event
+				for _, which := range batch {
+					delivery = append(delivery, all[which])
+				}
+				last = r.deliver(t, r.room, delivery...)
+			}
+			for _, event := range all[:3] {
+				if !r.emptied(t, event) {
+					t.Errorf("%s still says %s", event.Type, r.held(t, event).Content)
+				}
+			}
+			for _, shown := range last {
+				if shown.Type != string(events.TypeMessageDeleted) && (string(shown.Content) != "{}" || shown.RedactedAt == nil) {
+					t.Errorf("%s is handed on to be shown as %s", shown.Type, shown.Content)
+				}
+			}
+		})
 	}
 }

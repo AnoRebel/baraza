@@ -519,7 +519,7 @@ func (s *Server) arrived(ctx context.Context, room dbgen.Room, batch []events.Ev
 			var content struct {
 				Body string `json:"body"`
 			}
-			if json.Unmarshal(event.Content, &content) == nil {
+			if events.ReadContent(event.Content, &content) == nil {
 				s.inBackground(ctx, "index", func(ctx context.Context) { s.indexForSearch(ctx, event, content.Body) })
 				s.inBackground(ctx, "notify", func(ctx context.Context) { s.notifyRecipients(ctx, event, content.Body, event.RoomID) })
 			}
@@ -548,7 +548,7 @@ func (s *Server) notifyArrivedAssignment(ctx context.Context, event dbgen.Event)
 		Assignee string `json:"assignee"`
 		By       string `json:"by"`
 	}
-	if json.Unmarshal(event.Content, &content) != nil {
+	if events.ReadContent(event.Content, &content) != nil {
 		return
 	}
 	name, server, _ := strings.Cut(content.Assignee, "@")
@@ -1668,7 +1668,7 @@ func (s *Server) refusedByPolicy(ctx context.Context, batch []events.Event) stri
 		var content struct {
 			Body string `json:"body"`
 		}
-		if err := json.Unmarshal(event.Content, &content); err != nil {
+		if err := events.ReadContent(event.Content, &content); err != nil {
 			// Content this server cannot read is content it cannot filter.
 			// Verification has already accepted it, and refusing what we
 			// simply do not understand would refuse every future event type.

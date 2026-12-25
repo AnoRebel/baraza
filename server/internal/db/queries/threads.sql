@@ -14,6 +14,10 @@ WHERE events.thread_root_id = @thread_root_id
             WHEN 'message.updated' THEN events.content->>'updates'
         END
   )
+  -- One whose content is gone no longer says whose message it changed. It holds
+  -- nothing to read either, so it is left out with the rest.
+  AND NOT (@hide_blocked::boolean AND events.redacted_at IS NOT NULL
+           AND events.type IN ('message.edited', 'message.updated'))
 ORDER BY events.sequence;
 
 -- name: CountThreadReplies :one
@@ -45,6 +49,10 @@ WHERE events.room_id = @room_id AND events.thread_root_id IS NULL
             WHEN 'message.updated' THEN events.content->>'updates'
         END
   )
+  -- One whose content is gone no longer says whose message it changed. It holds
+  -- nothing to read either, so it is left out with the rest.
+  AND NOT (@hide_blocked::boolean AND events.redacted_at IS NOT NULL
+           AND events.type IN ('message.edited', 'message.updated'))
 ORDER BY events.sequence DESC
 LIMIT @max_rows;
 

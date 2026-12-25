@@ -351,11 +351,20 @@ An event that fails this is not a reason to refuse the batch. It is stored in
 its position with its content removed, exactly as a redacted event is, so the
 log has no gap and nothing that reads it can follow it by mistake. The receiver
 logs the peer and both identifiers. An event naming a message the receiver does
-not hold is stored as it came.
+not hold is stored as it came, and judged by the same rule when the message
+arrives.
 
-A deletion that is followed empties the message it names, removes its files and
-takes it out of search. The message delivered again later stays empty, and so
-does one that arrives after its own deletion.
+The message is named by a string under the exact key of the event's own type.
+Keys are matched with their case, and an event that names a message under
+another type's key as well, or names none, is not followed. The rest of an
+event's content is read by exact key too, so what a receiver checks is what its
+readers are shown.
+
+A deletion that is followed empties the message it names, empties the edits and
+updates of it, removes its files and takes it out of search. The message
+delivered again later stays empty, as does one that arrives after its own
+deletion, and an edit that arrives after the message was emptied is stored
+empty.
 
 ### Sequences are never reassigned
 

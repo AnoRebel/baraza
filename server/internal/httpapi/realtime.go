@@ -231,12 +231,29 @@ func (s *Server) hiddenFrom(ctx context.Context, event dbgen.Event) []uuid.UUID 
 	})
 }
 
+/*
+emptiedChange is whether an event is an edit or an update whose content is gone.
+
+It is shown to nobody live. There is nothing in it to show, and it no longer says
+whose message it changed, so whom to keep it from cannot be told.
+*/
+func emptiedChange(event dbgen.Event) bool {
+	switch events.Type(event.Type) {
+	case events.TypeMessageEdited, events.TypeMessageUpdated:
+		return event.RedactedAt != nil
+	}
+	return false
+}
+
 // publishEvent delivers a stored event to everyone entitled to see it.
 //
 // Failure to deliver live is logged rather than returned: the event is already
 // in the log, so a client that misses it will receive it on reconnection. The
 // send must not fail because a fanout did.
 func (s *Server) publishEvent(ctx context.Context, event dbgen.Event) {
+	if emptiedChange(event) {
+		return
+	}
 	frame, err := eventFrame(event, filesOn(ctx, s.attachments, event), s.rooms.SenderName(ctx, event))
 	if err != nil {
 		s.log.Error("cannot render event for delivery",
@@ -301,6 +318,9 @@ func (s *Server) deliverAnnounced(ctx context.Context, announcement realtime.Ann
 	if err != nil {
 		s.log.Warn("could not read an event another node announced",
 			"eventId", announcement.EventID, "error", err)
+		return
+	}
+	if emptiedChange(event) {
 		return
 	}
 

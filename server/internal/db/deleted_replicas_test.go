@@ -23,20 +23,7 @@ empties the message it names in its own room, and no other.
 func TestMessagesDeletedElsewhereAreEmptiedByTheUpgrade(t *testing.T) {
 	ctx := context.Background()
 	databaseURL := dbtest.URL(t, "deleted_replicas")
-	source, err := iofs.New(os.DirFS("migrations"), ".")
-	if err != nil {
-		t.Fatalf("read migrations: %v", err)
-	}
-	migrator, err := migrate.NewWithSourceInstance("iofs", source, pgx5(t, databaseURL))
-	if err != nil {
-		t.Fatalf("open migrator: %v", err)
-	}
-	if err := migrator.Migrate(455); err != nil {
-		t.Fatalf("migrating to the version before: %v", err)
-	}
-	if sourceErr, dbErr := migrator.Close(); sourceErr != nil || dbErr != nil {
-		t.Fatalf("closing migrator: %v, %v", sourceErr, dbErr)
-	}
+	migrateTo(t, databaseURL, 455)
 
 	conn, err := pgx.Connect(ctx, databaseURL)
 	if err != nil {
@@ -93,5 +80,24 @@ func TestMessagesDeletedElsewhereAreEmptiedByTheUpgrade(t *testing.T) {
 	var files int
 	if err := conn.QueryRow(ctx, `SELECT count(*) FROM attachments`).Scan(&files); err != nil || files != 4 {
 		t.Errorf("%d file records remain (%v), want all 4 for the sweep to decide about", files, err)
+	}
+}
+
+// migrateTo brings a suite's database to a version, up or down.
+func migrateTo(t *testing.T, databaseURL string, version uint) {
+	t.Helper()
+	source, err := iofs.New(os.DirFS("migrations"), ".")
+	if err != nil {
+		t.Fatalf("read migrations: %v", err)
+	}
+	migrator, err := migrate.NewWithSourceInstance("iofs", source, pgx5(t, databaseURL))
+	if err != nil {
+		t.Fatalf("open migrator: %v", err)
+	}
+	if err := migrator.Migrate(version); err != nil {
+		t.Fatalf("migrating to %d: %v", version, err)
+	}
+	if sourceErr, dbErr := migrator.Close(); sourceErr != nil || dbErr != nil {
+		t.Fatalf("closing migrator: %v, %v", sourceErr, dbErr)
 	}
 }

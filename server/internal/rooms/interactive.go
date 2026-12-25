@@ -88,7 +88,7 @@ func (s *Service) Controls(ctx context.Context, message dbgen.Event) (Controls, 
 	}
 	// A message whose content cannot be read offers nothing, rather than
 	// failing the press with an error that means nothing to whoever pressed.
-	_ = json.Unmarshal(message.Content, &posted)
+	_ = events.ReadContent(message.Content, &posted)
 	return Controls{Version: 0, Body: posted.Body, Actions: posted.Actions}, nil
 }
 

@@ -182,7 +182,7 @@ A server MUST NOT accept an event that claims to originate from a user whose hom
 
 A member's server SHALL send a room's home nothing but messages, and the home MUST refuse any other event from it, storing nothing and saying nothing about whatever the event names.
 
-An event delivered by a room's home that edits, updates or deletes a message MUST take effect only where that message is in the same room, and was sent by the event's own sender or the event was signed by the home. Any other MUST change nothing, MUST be logged with the peer and both identifiers, and MUST NOT prevent the rest of its delivery from being accepted.
+An event delivered by a room's home that edits, updates or deletes a message MUST take effect only where that message is in the same room, and was sent by the event's own sender or the event was signed by the home. Any other MUST change nothing, MUST be logged with the peer and both identifiers, and MUST NOT prevent the rest of its delivery from being accepted. One that arrives before the message it names MUST be judged by the same rule when that message arrives. The message is the one named under the exact key of the event's own type.
 
 A deletion that takes effect SHALL do on the receiving server what a deletion made there does, and a later delivery of the message MUST NOT bring back its text or its files.
 
@@ -202,7 +202,7 @@ A project's stream MUST NOT change anything belonging to another project or room
 #### Scenario: A deletion reaches a replica
 
 - **WHEN** the home of a room deletes a message there
-- **THEN** servers that receive the deletion remove its text, its files and its entry in search
+- **THEN** servers that receive the deletion remove its text, the text of its edits, its files and its entry in search
 - **AND** the message delivered again afterwards stays removed
 
 ### Requirement: Trust and blocking

@@ -140,10 +140,11 @@ namesAnothersOwn is whether rows name what belongs to another project here.
 
 A home chooses the identifiers in its project's stream, and a replica's rows
 are written by them. Without this, one that is already another project's — or
-a conversation's — would have that written over instead.
+a conversation's — would have that written over instead. What was named is for
+this server's log alone: the project's people are told only that something was.
 */
 func (s *Service) namesAnothersOwn(ctx context.Context, room dbgen.Room, rows Rows) (bool, error) {
-	named := dbgen.NamesAnothersOwnParams{
+	named := dbgen.FindAnothersOwnParams{
 		ProjectID: room.ID, Home: strings.ToLower(room.HomeServer),
 		Issues:     slices.Collect(maps.Keys(rows.Issues)),
 		States:     slices.Collect(maps.Keys(rows.States)),
@@ -168,11 +169,16 @@ func (s *Service) namesAnothersOwn(ctx context.Context, room dbgen.Room, rows Ro
 	for _, relation := range rows.Relations {
 		named.Issues = append(named.Issues, relation.From, relation.To)
 	}
-	elsewhere, err := s.queries.NamesAnothersOwn(ctx, named)
+	held, err := s.queries.FindAnothersOwn(ctx, named)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
 	if err != nil {
 		return false, fmt.Errorf("check what a stream names: %w", err)
 	}
-	return elsewhere, nil
+	s.log.Warn("a project from another server names something held here",
+		"project", room.ID, "home", room.HomeServer, "kind", held.Kind, "id", held.ID, "heldBy", held.Project)
+	return true, nil
 }
 
 // replicaPeople resolves the addresses a replica's stream names: somebody

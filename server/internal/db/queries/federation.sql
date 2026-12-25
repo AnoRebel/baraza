@@ -83,6 +83,19 @@ VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
 ON CONFLICT (id) DO NOTHING
 RETURNING *;
 
+-- name: ListChangesArrived :many
+-- The edits, updates and deletions still in effect that have just arrived, or
+-- name a message that has, in whatever room. Uses events_refers_to_idx.
+SELECT * FROM events
+WHERE type IN ('message.edited', 'message.updated', 'message.deleted')
+  AND redacted_at IS NULL
+  AND (id = ANY(@arrived::text[])
+       OR COALESCE(content->>'replaces', content->>'updates', content->>'redacts') = ANY(@arrived::text[]))
+ORDER BY sequence;
+
+-- name: ListEmptiedAmong :many
+SELECT id FROM events WHERE id = ANY(@ids::text[]) AND redacted_at IS NOT NULL;
+
 -- name: FollowForeignDeletions :many
 /*
 Empties the messages a room's deletions name, as RedactEvent does for one made

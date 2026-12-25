@@ -312,6 +312,12 @@ func TestAFederatedEventIsRefusedByTheLocalContentPolicy(t *testing.T) {
 	if refused != "$dirty" {
 		t.Fatalf("the policy refused %q, want $dirty", refused)
 	}
+
+	// What is judged is what readers are shown: the words under the exact key.
+	alike := []events.Event{{ID: "$alike", Content: json.RawMessage(`{"body":"a forbidden thing","Body":"ordinary words"}`)}}
+	if refused := server.RefusedByPolicyForTest(ctx, alike); refused != "$alike" {
+		t.Errorf("the policy refused %q, want $alike", refused)
+	}
 }
 
 /*

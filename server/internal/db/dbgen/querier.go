@@ -488,6 +488,11 @@ type Querier interface {
 	// A federated room with no slug — a project, an issue's discussion — whose
 	// address names its identifier instead.
 	FederatedRoomByID(ctx context.Context, id uuid.UUID) (Room, error)
+	// The first thing a replica's stream names that is already held here as
+	// something else: another project's, or a room that is not a discussion of its
+	// home's. No row where there is none. Identifiers are the home's to choose, so
+	// what each one names is asked before anything is written by it.
+	FindAnothersOwn(ctx context.Context, arg FindAnothersOwnParams) (FindAnothersOwnRow, error)
 	FindDirectRoom(ctx context.Context, participantKey *string) (Room, error)
 	FindIdempotentSubmission(ctx context.Context, arg FindIdempotentSubmissionParams) (string, error)
 	FindInvitationByCodeHash(ctx context.Context, codeHash []byte) (Invitation, error)
@@ -825,6 +830,9 @@ type Querier interface {
 	ListCalendarSessions(ctx context.Context, eventID uuid.UUID) ([]CalendarSession, error)
 	ListCalendarSubscriptions(ctx context.Context) ([]CalendarSubscription, error)
 	ListCallParticipants(ctx context.Context, callID uuid.UUID) ([]ListCallParticipantsRow, error)
+	// The edits, updates and deletions still in effect that have just arrived, or
+	// name a message that has, in whatever room. Uses events_refers_to_idx.
+	ListChangesArrived(ctx context.Context, arrived []string) ([]Event, error)
 	// The edits, updates and deletions that apply to a set of messages, in the
 	// order they happened. Matches the expression of events_refers_to_idx.
 	ListChangesToMessages(ctx context.Context, arg ListChangesToMessagesParams) ([]Event, error)
@@ -837,6 +845,7 @@ type Querier interface {
 	ListCyclesToClose(ctx context.Context, arg ListCyclesToCloseParams) ([]Cycle, error)
 	ListDigestActivity(ctx context.Context, arg ListDigestActivityParams) ([]ListDigestActivityRow, error)
 	ListDirectRoomsForUser(ctx context.Context, userID uuid.UUID) ([]Room, error)
+	ListEmptiedAmong(ctx context.Context, ids []string) ([]string, error)
 	ListEngagementsFor(ctx context.Context, viewer uuid.UUID) ([]Engagement, error)
 	// What an account posted, for removing it with the application it acted for.
 	ListEventIDsBySender(ctx context.Context, senderID *uuid.UUID) ([]ListEventIDsBySenderRow, error)
@@ -885,6 +894,8 @@ type Querier interface {
 	// afterwards: an issue in a private project the reader is not in is never
 	// fetched, so the room's members learn nothing about it — not its title, and
 	// not that it exists.
+	// As text, and of the project whose stream says so: a stream from elsewhere is
+	// kept as it came, whatever it names.
 	ListIssuesFromRoom(ctx context.Context, arg ListIssuesFromRoomParams) ([]ListIssuesFromRoomRow, error)
 	ListIssuesInCycle(ctx context.Context, cycleID uuid.UUID) ([]Issue, error)
 	ListIssuesInMilestone(ctx context.Context, milestoneID uuid.UUID) ([]Issue, error)
@@ -1218,11 +1229,6 @@ type Querier interface {
 	// what they wrote about it. Anybody who already had both keeps the one they
 	// already had.
 	MoveProfileSkills(ctx context.Context, arg MoveProfileSkillsParams) error
-	// Whether anything a replica's stream names is already held here as something
-	// else: another project's, or a room that is not a discussion of its home's.
-	// Identifiers are the home's to choose, so what each one names is asked before
-	// anything is written by it.
-	NamesAnothersOwn(ctx context.Context, arg NamesAnothersOwnParams) (bool, error)
 	// Where unfinished work goes when a cycle ends: the first cycle starting no
 	// earlier than that one ended, that has not itself ended.
 	NextCycleAfter(ctx context.Context, arg NextCycleAfterParams) (Cycle, error)

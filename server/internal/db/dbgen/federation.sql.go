@@ -498,6 +498,79 @@ func (q *Queries) KnownPeers(ctx context.Context) ([]KnownPeersRow, error) {
 	return items, nil
 }
 
+const listChangesArrived = `-- name: ListChangesArrived :many
+SELECT id, room_id, sequence, sender_id, sender_address, room_address, origin_server, type, content, created_at, signature, key_id, redacted_at, redacted_by, nonce, thread_root_id, content_hash FROM events
+WHERE type IN ('message.edited', 'message.updated', 'message.deleted')
+  AND redacted_at IS NULL
+  AND (id = ANY($1::text[])
+       OR COALESCE(content->>'replaces', content->>'updates', content->>'redacts') = ANY($1::text[]))
+ORDER BY sequence
+`
+
+// The edits, updates and deletions still in effect that have just arrived, or
+// name a message that has, in whatever room. Uses events_refers_to_idx.
+func (q *Queries) ListChangesArrived(ctx context.Context, arrived []string) ([]Event, error) {
+	rows, err := q.db.Query(ctx, listChangesArrived, arrived)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Event{}
+	for rows.Next() {
+		var i Event
+		if err := rows.Scan(
+			&i.ID,
+			&i.RoomID,
+			&i.Sequence,
+			&i.SenderID,
+			&i.SenderAddress,
+			&i.RoomAddress,
+			&i.OriginServer,
+			&i.Type,
+			&i.Content,
+			&i.CreatedAt,
+			&i.Signature,
+			&i.KeyID,
+			&i.RedactedAt,
+			&i.RedactedBy,
+			&i.Nonce,
+			&i.ThreadRootID,
+			&i.ContentHash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEmptiedAmong = `-- name: ListEmptiedAmong :many
+SELECT id FROM events WHERE id = ANY($1::text[]) AND redacted_at IS NOT NULL
+`
+
+func (q *Queries) ListEmptiedAmong(ctx context.Context, ids []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listEmptiedAmong, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const publishedRooms = `-- name: PublishedRooms :many
 /*
 The rooms this server offers to a peer browsing it.

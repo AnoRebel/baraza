@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -192,7 +193,7 @@ func searchHits(t *testing.T, handler http.Handler, token, query string) []strin
 	var results []struct {
 		EventID string `json:"eventId"`
 	}
-	decodeInto(t, mustCall(t, handler, http.MethodGet, "/api/search?q="+query, nil, token, http.StatusOK), &results)
+	decodeInto(t, mustCall(t, handler, http.MethodGet, "/api/search?q="+url.QueryEscape(query), nil, token, http.StatusOK), &results)
 	for _, result := range results {
 		ids = append(ids, result.EventID)
 	}

@@ -30,3 +30,5 @@ DELETE FROM message_search WHERE event_id IN (SELECT id FROM emptied_here);
 -- go of rather than deleted: the sweep of files on no message removes it, and
 -- its bytes with it if nothing else uses them.
 UPDATE attachments SET event_id = NULL WHERE event_id IN (SELECT id FROM emptied_here);
+
+DROP TABLE emptied_here;
