@@ -7,13 +7,17 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"maps"
 	"math"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"uuid"
 )
 
 // Real magic bytes, so detection sees what a real file would look like.
@@ -242,9 +246,11 @@ func TestNonMemberCannotUploadOrDownload(t *testing.T) {
 	}
 
 	var uploaded struct {
+		ID  string `json:"id"`
 		URL string `json:"url"`
 	}
 	json.Unmarshal(recorder.Body.Bytes(), &uploaded)
+	sendFiles(t, handler, owner, roomID, "", uploaded.ID)
 
 	// A second person, who is not in that room.
 	outsider := registerAndSignIn(t, handler, "juma")
@@ -925,4 +931,122 @@ func realPNG(t *testing.T) []byte {
 		t.Fatalf("building a test image: %v", err)
 	}
 	return buffer.Bytes()
+}
+
+/*
+A file is its uploader's alone until the message it is on is sent, or it is an
+event's cover. Anybody else, whatever they may do on the server, is answered as
+they are about a file that does not exist.
+*/
+func TestAFileIsItsUploadersUntilItIsSent(t *testing.T) {
+	b := newBlockingChannel(t)
+	outsider := registerAndSignIn(t, b.handler, "outsider")
+	data := realPNG(t)
+	unsent := uploadedIDOf(t, b.handler, b.asha, b.roomID, "unsent.png", data)
+	waiting := uploadedIDOf(t, b.handler, b.asha, b.roomID, "waiting.png", data)
+	scheduled := decode(t, mustCall(t, b.handler, http.MethodPost, "/api/rooms/"+b.roomID+"/scheduled",
+		map[string]any{"body": "later", "sendAt": whenSoon(), "attachments": []string{waiting}}, b.asha, http.StatusCreated))
+
+	paths := func(id string) []string {
+		file := "/api/attachments/" + id
+		return []string{file, file + "/preview", file + "/preview?reveal=1", file + "/preview?cover=1"}
+	}
+	fetch := func(path, token, ranged string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		request.Header.Set("Authorization", "Bearer "+token)
+		if ranged != "" {
+			request.Header.Set("Range", ranged)
+		}
+		recorder := httptest.NewRecorder()
+		b.handler.ServeHTTP(recorder, request)
+		return recorder
+	}
+	refused := func(id string) {
+		t.Helper()
+		unknown := paths(uuid.New().String())
+		for who, token := range map[string]string{"a member": b.juma, "an admin": b.admin, "somebody outside": outsider} {
+			for at, path := range paths(id) {
+				for _, ranged := range []string{"", "bytes=0-9"} {
+					got, want := fetch(path, token, ranged), fetch(unknown[at], token, ranged)
+					if got.Code != http.StatusNotFound || got.Body.String() != want.Body.String() ||
+						!maps.EqualFunc(got.Header(), want.Header(), slices.Equal) {
+						t.Errorf("%s fetching %s (%q) got %d %s, want the answer about no file: %d %s",
+							who, path, ranged, got.Code, truncate(got.Body.String()), want.Code, want.Body)
+					}
+				}
+			}
+		}
+	}
+	served := func(id, token string) {
+		t.Helper()
+		for _, path := range paths(id) {
+			mustCall(t, b.handler, http.MethodGet, path, nil, token, http.StatusOK)
+		}
+	}
+
+	for _, id := range []string{unsent, waiting} {
+		refused(id)
+		served(id, b.asha)
+	}
+
+	sendFiles(t, b.handler, b.asha, b.roomID, "", unsent)
+	served(unsent, b.juma)
+	served(unsent, b.admin)
+	refused(waiting)
+	mustCall(t, b.handler, http.MethodPost, "/api/me/scheduled/"+scheduled["id"].(string)+"/send", nil, b.asha, http.StatusCreated)
+	served(waiting, b.juma)
+}
+
+// A cover is on no message, and shown to whoever sees its event all the same;
+// one uploaded and not made the cover is still its uploader's.
+func TestACoverOpensForWhoeverSeesTheEvent(t *testing.T) {
+	b := newBlockingChannel(t)
+	event := makeEvent(t, b.handler, b.asha, nil)["id"].(string)
+	cover := uploadedIDOf(t, b.handler, b.asha, event, "cover.png", realPNG(t))
+	look := func(want int) {
+		t.Helper()
+		for _, path := range []string{"/api/attachments/" + cover, "/api/attachments/" + cover + "/preview"} {
+			mustCall(t, b.handler, http.MethodGet, path, nil, b.juma, want)
+		}
+	}
+	look(http.StatusNotFound)
+	mustCall(t, b.handler, http.MethodPut, "/api/events/"+event+"/cover",
+		map[string]any{"attachmentId": cover}, b.asha, http.StatusOK)
+	look(http.StatusOK)
+}
+
+// By the time a page is told of a message, its files can be asked for.
+func TestAFileToldOfLiveOpensAtOnce(t *testing.T) {
+	b := newBlockingChannel(t)
+	server := httptest.NewServer(b.handler)
+	defer server.Close()
+	watching := listen(t, server.URL, b.neema, b.roomID, -1)
+
+	first := uploadedIDOf(t, b.handler, b.asha, b.roomID, "first.png", realPNG(t))
+	second := uploadedIDOf(t, b.handler, b.asha, b.roomID, "second.png", realPNG(t))
+	scheduled := decode(t, mustCall(t, b.handler, http.MethodPost, "/api/rooms/"+b.roomID+"/scheduled",
+		map[string]any{"body": "later", "sendAt": whenSoon(), "attachments": []string{second}}, b.asha, http.StatusCreated))
+	// Asked for as soon as the page is told, whether or not the sender has had
+	// their answer yet.
+	var sending sync.WaitGroup
+	defer sending.Wait()
+	for _, sent := range []struct {
+		file, path string
+		body       any
+	}{
+		{first, "/api/rooms/" + b.roomID + "/messages", map[string]any{"body": "now", "attachmentIds": []string{first}}},
+		{second, "/api/me/scheduled/" + scheduled["id"].(string) + "/send", nil},
+	} {
+		sending.Go(func() {
+			if code := call(t, b.handler, http.MethodPost, sent.path, sent.body, b.asha).Code; code != http.StatusCreated {
+				t.Errorf("sending answered %d", code)
+			}
+		})
+		if frame, _ := json.Marshal(watching.next(t)); !strings.Contains(string(frame), sent.file) {
+			t.Fatalf("the page was told %s, want the file", truncate(string(frame)))
+		}
+		if code := call(t, b.handler, http.MethodGet, "/api/attachments/"+sent.file+"/preview", nil, b.neema).Code; code != http.StatusOK {
+			t.Errorf("the file asked for at once answered %d", code)
+		}
+	}
 }

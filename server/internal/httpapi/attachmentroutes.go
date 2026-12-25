@@ -211,28 +211,45 @@ func (s *Server) handleUploadAttachment(c *echo.Context) error {
 	return c.JSON(http.StatusCreated, attachmentResponseOf(attachment))
 }
 
-// handleDownloadAttachment serves an attachment to someone allowed to read it.
-func (s *Server) handleDownloadAttachment(c *echo.Context) error {
+/*
+fileToServe is the file a request names, once whoever asks is known to be
+allowed its bytes. Every way of fetching a file by its id goes through here, on
+every request: knowing an id is not authorisation, and a preview is a smaller
+copy of the same content.
+
+A file on a message is governed by its conversation. One on no message, not sent
+yet or waiting for its time, is its uploader's alone, and to anybody else is
+answered as an id that names nothing. An event's cover is on no message either,
+and is seen by whoever sees the event.
+*/
+func (s *Server) fileToServe(c *echo.Context) (*attachments.Attachment, error) {
 	user, _ := currentUser(c)
 	ctx := c.Request().Context()
 
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
-		return echo.NewHTTPError(http.StatusNotFound, "no such attachment")
+		return nil, attachmentError(attachments.ErrNotFound)
 	}
-
 	attachment, err := s.attachments.Get(ctx, id)
 	if err != nil {
-		return attachmentError(err)
+		return nil, attachmentError(err)
 	}
 
-	// The room's permissions govern the file. Knowing an identifier is not
-	// authorisation, so this is checked on every request rather than trusted
-	// from whoever handed the link on.
-	if _, err := s.rooms.RequireMembership(ctx, attachment.RoomID, user.ID); err != nil && !s.coverVisible(c, attachment.ID) {
-		return roomError(err)
+	if attachment.EventID == "" && attachment.UploaderID != user.ID && !s.coverVisible(c, id) {
+		return nil, attachmentError(attachments.ErrNotFound)
 	}
-	if attachment, err = s.copiedHere(ctx, attachment); err != nil {
+	if _, err := s.rooms.RequireMembership(ctx, attachment.RoomID, user.ID); err != nil && !s.coverVisible(c, id) {
+		return nil, roomError(err)
+	}
+	return s.copiedHere(ctx, attachment)
+}
+
+// handleDownloadAttachment serves an attachment to someone allowed to read it.
+func (s *Server) handleDownloadAttachment(c *echo.Context) error {
+	ctx := c.Request().Context()
+
+	attachment, err := s.fileToServe(c)
+	if err != nil {
 		return err
 	}
 
@@ -436,25 +453,10 @@ func attachmentError(err error) error {
 // costs a few kilobytes each rather than the originals, which is the difference
 // between usable and unusable on metered mobile data.
 func (s *Server) handleAttachmentPreview(c *echo.Context) error {
-	user, _ := currentUser(c)
 	ctx := c.Request().Context()
 
-	id, err := uuid.Parse(c.Param("id"))
+	attachment, err := s.fileToServe(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusNotFound, "no such attachment")
-	}
-
-	attachment, err := s.attachments.Get(ctx, id)
-	if err != nil {
-		return attachmentError(err)
-	}
-
-	// The same authorisation as the original: a preview is a smaller copy of
-	// the same private content.
-	if _, err := s.rooms.RequireMembership(ctx, attachment.RoomID, user.ID); err != nil && !s.coverVisible(c, attachment.ID) {
-		return roomError(err)
-	}
-	if attachment, err = s.copiedHere(ctx, attachment); err != nil {
 		return err
 	}
 

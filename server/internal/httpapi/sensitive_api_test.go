@@ -331,6 +331,7 @@ func TestMarkingIsNotAccessControl(t *testing.T) {
 	joinRoom(t, handler, member, roomID)
 
 	attachmentID := uploadText(t, handler, member, roomID, "picha.txt", "something")
+	sendFiles(t, handler, member, roomID, "", attachmentID)
 	markSensitive(t, handler, member, attachmentID, true)
 
 	fetched := call(t, handler, http.MethodGet, "/api/attachments/"+attachmentID, nil, owner)
@@ -474,6 +475,7 @@ func TestMarkingAfterTheFactObscuresWhatWasAlreadySent(t *testing.T) {
 	joinRoom(t, handler, member, roomID)
 
 	attachmentID := uploadImage(t, handler, member, roomID, "picha.png")
+	sendFiles(t, handler, member, roomID, "", attachmentID)
 
 	before := call(t, handler, http.MethodGet,
 		"/api/attachments/"+attachmentID+"/preview", nil, owner)
