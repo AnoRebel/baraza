@@ -278,6 +278,8 @@
     "expireThisMessage": "Expire this message",
     "unmarkAsSensitive": "Unmark as sensitive",
     "markAsSensitive": "Mark as sensitive",
+    "couldNotMark": "Not everything could be marked as sensitive, so it may still be showing. Try again.",
+    "couldNotUnmark": "Could not remove the sensitive mark from everything. Try again.",
     "report": "Report",
     "blockPerson": "Block {who}",
     "banPersonFromChannel": "Ban {who} from this channel",
@@ -346,7 +348,7 @@
     "repliesStay": "Its {count} replies will stay.",
     "deleteRepliesToo": "Delete the replies too",
     "blockThisPerson": "Block this person?",
-    "blockDetail": "{name} will not be able to start a conversation with you. They are not told.",
+    "blockDetail": "{name} will not be able to start a conversation with you, and you will no longer see their messages in channels. They are not told.",
     "block": "Block",
     "goesWhenRead": "Goes when read",
     "goesWhenReadLeft": "Goes when read, {left}",
@@ -735,7 +737,7 @@
     "showsStatus": "My status",
     "showsStatusHint": "The status you have chosen and the note that goes with it.",
     "unblock": "Unblock",
-    "unblockDetail": "They will be able to start a conversation with you again. They are not told that they were blocked, or that they no longer are.",
+    "unblockDetail": "They will be able to start a conversation with you again, and you will see their messages in channels again. They are not told that they were blocked, or that they no longer are.",
     "unblockTitle": "Unblock {name}?",
     "unknownDevice": "Unknown device",
     "viewAuditLog": "View the audit log",
@@ -868,6 +870,21 @@
       "illegal": "Something illegal",
       "other": "Something else"
     }
+  },
+  "email": {
+    "title": "Email address",
+    "why": "If you forget your password, the link to choose a new one goes to your email address. That works only once you have confirmed it.",
+    "reading": "Loading your email address…",
+    "confirmed": "Confirmed",
+    "notConfirmed": "Not confirmed yet",
+    "none": "You have not added an email address.",
+    "pendingBefore": "Open the link we sent to",
+    "pendingAfter": " to confirm that address.",
+    "sent": "We have sent you a link. Open it to confirm the address.",
+    "changeTo": "Change it to",
+    "addAddress": "Add an email address",
+    "sendConfirmationLink": "Send link to confirm this address",
+    "sendLink": "Send link"
   },
   "admin": {
     "action": "Action",

@@ -211,7 +211,7 @@ onMounted(load);
           >
             <Check v-if="copied" class="size-3.5" aria-hidden="true" />
             <Copy v-else class="size-3.5" aria-hidden="true" />
-            {{ copied ? $t("auth.copied") : $t("action.copy") }}
+            {{ copied ? $t("action.copied") : $t("action.copy") }}
           </Button>
           <Button
             variant="ghost"

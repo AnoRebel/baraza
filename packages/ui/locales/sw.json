@@ -278,6 +278,8 @@
     "expireThisMessage": "Weka ujumbe huu uishe",
     "unmarkAsSensitive": "Ondoa alama ya unyeti",
     "markAsSensitive": "Weka alama ya unyeti",
+    "couldNotMark": "Sio vyote vilivyoweza kuwekewa alama ya unyeti, kwa hiyo huenda bado vinaonekana. Jaribu tena.",
+    "couldNotUnmark": "Imeshindwa kuondoa alama ya unyeti kwenye vyote. Jaribu tena.",
     "report": "Ripoti",
     "blockPerson": "Mzuie {who}",
     "banPersonFromChannel": "Mpige marufuku {who} kwenye kijiwe hiki",
@@ -346,7 +348,7 @@
     "repliesStay": "Majibu yake {count} yatabaki.",
     "deleteRepliesToo": "Futa na majibu yake pia",
     "blockThisPerson": "Umzuie mtu huyu?",
-    "blockDetail": "{name} hataweza kuanzisha mazungumzo nawe. Haambiwi.",
+    "blockDetail": "{name} hataweza kuanzisha mazungumzo nawe, na hutaona tena ujumbe wake kwenye vijiwe. Haambiwi.",
     "block": "Zuia",
     "goesWhenRead": "Huisha ukisomwa",
     "goesWhenReadLeft": "Huisha ukisomwa, {left}",
@@ -436,7 +438,7 @@
     "markedSensitive": "Imewekwa alama ya uangalifu",
     "clickToShow": "Bofya ili kuona",
     "uploading": "Inapakia",
-    "failed": "Faili hiyo imeshindwa kutumwa.",
+    "failed": "Faili hilo limeshindwa kutumwa.",
     "emoji": "Emoji",
     "gifs": "GIF",
     "searchGifs": "Tafuta GIF",
@@ -502,11 +504,11 @@
       "other": "Bado hakuna mafaili mengine hapa"
     },
     "shown": "{type}: {count}",
-    "optionsForSensitive": "Chaguo za faili yenye alama ya uangalifu",
+    "optionsForSensitive": "Chaguo za faili lenye alama ya uangalifu",
     "goToMessage": "Nenda kwenye ujumbe",
     "notMember": "Haupo tena kwenye mazungumzo haya",
     "couldNotLoad": "Tumeshindwa kupakia mafaili haya. Angalia muunganisho wako kisha ujaribu tena.",
-    "couldNotCheck": "Tumeshindwa kuangalia faili hii. Jaribu tena baadaye kidogo.",
+    "couldNotCheck": "Tumeshindwa kuangalia faili hili. Jaribu tena baadaye kidogo.",
     "deleteTitle": {
       "photos": "Ufute picha hii?",
       "videos": "Ufute video hii?",
@@ -735,7 +737,7 @@
     "showsStatus": "Hali yangu",
     "showsStatusHint": "Hali uliyochagua na maelezo yanayoambatana nayo.",
     "unblock": "Fungua",
-    "unblockDetail": "Ataweza kuanzisha mazungumzo nawe tena. Hawaambiwi kuwa walizuiwa, au kuwa hawazuiliwi tena.",
+    "unblockDetail": "Ataweza kuanzisha mazungumzo nawe tena, na utaona tena ujumbe wake kwenye vijiwe. Haambiwi kuwa alizuiwa, au kuwa hazuiliwi tena.",
     "unblockTitle": "Mfungulie {name}?",
     "unknownDevice": "Kifaa kisichojulikana",
     "viewAuditLog": "Angalia kumbukumbu za matukio",
@@ -868,6 +870,21 @@
       "illegal": "Kitu kilicho kinyume cha sheria",
       "other": "Kitu kingine"
     }
+  },
+  "email": {
+    "title": "Anwani ya barua pepe",
+    "why": "Ukisahau nenosiri lako, kiungo cha kuchagua jipya hutumwa kwa anwani yako ya barua pepe. Hilo hufanya kazi tu baada ya kuithibitisha.",
+    "reading": "Inapakia anwani yako ya barua pepe…",
+    "confirmed": "Imethibitishwa",
+    "notConfirmed": "Bado haijathibitishwa",
+    "none": "Hujaongeza anwani ya barua pepe.",
+    "pendingBefore": "Fungua kiungo tulichotuma kwa",
+    "pendingAfter": " ili kuthibitisha anwani hiyo.",
+    "sent": "Tumekutumia kiungo. Kifungue ili kuthibitisha anwani hiyo.",
+    "changeTo": "Ibadilishe iwe",
+    "addAddress": "Ongeza anwani ya barua pepe",
+    "sendConfirmationLink": "Tuma kiungo cha kuthibitisha anwani hii",
+    "sendLink": "Tuma kiungo"
   },
   "admin": {
     "action": "Kitendo",
@@ -3085,7 +3102,7 @@
       "deleteTitle": "Ufute nakala rudufu hii?",
       "deleteDetail": "Kumbukumbu inaondolewa kwenye hifadhi ya seva. Nakala uliyopakua haiathiriwi.",
       "deleteFailed": "Nakala rudufu haikuweza kufutwa.",
-      "uploadFailed": "Upakiaji ulisimama. Kupakia faili hiyo hiyo tena kunaanza upakiaji mpya."
+      "uploadFailed": "Upakiaji ulisimama. Kupakia faili hilohilo tena kunaanza upakiaji mpya."
     },
     "maintenance": {
       "on": "Baraza hili liko katika matengenezo: wanachama hawawezi kulitumia hadi matengenezo yaishe.",
@@ -3532,7 +3549,7 @@
     "expired": "Hakuna aliyejibu kwa wakati",
     "cancelled": "Imesimamishwa",
     "couldNotConnect": "Vifaa vyenu havikuweza kufikiana",
-    "couldNotOffer": "Faili hii haikuweza kutolewa",
+    "couldNotOffer": "Faili hili halikuweza kutolewa",
     "incomplete": "Sehemu ya faili haikufika",
     "sendThroughServer": "Tuma kupitia seva badala yake",
     "uploading": "Inapakia {sent} kati ya {size}",

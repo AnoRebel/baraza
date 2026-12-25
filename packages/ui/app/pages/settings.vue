@@ -845,7 +845,7 @@ function deviceName(userAgent: string): string {
               class="btn btn-outline"
             >
               <SlidersHorizontal class="size-3.5" />
-              {{ $t("settings.serverSettings") }}
+              {{ $t("admin.serverSettings") }}
             </NuxtLink>
             <NuxtLink
               v-if="can('server.configure')"
