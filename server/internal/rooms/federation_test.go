@@ -213,7 +213,7 @@ func TestAHomeServersEventFitsIntoAReplicaAfterALocalJoin(t *testing.T) {
 		t.Fatalf("Sign: %v", err)
 	}
 
-	stored, err := service.AcceptForeignEvents(ctx, replica, "a.example.org", verifying,
+	stored, _, err := service.AcceptForeignEvents(ctx, replica, "a.example.org", verifying,
 		keysOnlyFromDeliverer{}, []events.Event{incoming})
 	if err != nil {
 		t.Fatalf("the home server's sequence 1 was refused: %v", err)
@@ -229,4 +229,90 @@ type keysOnlyFromDeliverer struct{}
 
 func (keysOnlyFromDeliverer) Keys(context.Context, string) (*events.Keyring, error) {
 	return nil, errors.New("no author keys should be needed here")
+}
+
+// authorKeys answers with the keys of whichever server wrote an event.
+type authorKeys map[string]*events.Keyring
+
+func (k authorKeys) Keys(_ context.Context, server string) (*events.Keyring, error) {
+	if keyring, known := k[server]; known {
+		return keyring, nil
+	}
+	return nil, errors.New("no such server")
+}
+
+/*
+The home decides about its whole conversation, so what it signs reaches any
+message there. What a member's server signed and the home passed on reaches
+only that member's own.
+*/
+func TestWhatAMembersServerSignedReachesOnlyTheirOwnMessages(t *testing.T) {
+	service, queries, _ := newTestService(t)
+	ctx := context.Background()
+	const home, elsewhere = "a.example.org", "b.example.org"
+	replica, err := service.Adopt(ctx, "townsquare", "Town square", home, "public")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keys := authorKeys{}
+	for _, server := range []string{home, elsewhere} {
+		key, err := events.NewKeyPair(server)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys[server] = events.NewKeyring(key)
+	}
+	sequence := int64(0)
+	from := func(server string, kind events.Type, content map[string]any) events.Event {
+		t.Helper()
+		sequence++
+		nonce, _ := events.NewNonce()
+		encoded, _ := json.Marshal(content)
+		event := events.Event{
+			Room: "townsquare@" + home, Sender: "someone@" + server, Origin: server, Type: kind,
+			Sequence: sequence, CreatedAt: events.Now(), Nonce: nonce, Content: encoded,
+		}
+		if err := keys[server].Sign(&event); err != nil {
+			t.Fatal(err)
+		}
+		return event
+	}
+	says := func(event events.Event) string {
+		t.Helper()
+		held, err := queries.GetEventByID(ctx, event.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(held.Content)
+	}
+
+	homes := from(home, events.TypeMessageSent, map[string]any{"body": "the home's"})
+	members := from(elsewhere, events.TypeMessageSent, map[string]any{"body": "a member's"})
+	edit := from(elsewhere, events.TypeMessageEdited, map[string]any{"replaces": homes.ID, "body": "never said"})
+	accept := func(batch ...events.Event) {
+		t.Helper()
+		if _, _, err := service.AcceptForeignEvents(ctx, replica, home, keys[home], keys, batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	accept(homes, members, edit,
+		from(elsewhere, events.TypeMessageDeleted, map[string]any{"redacts": homes.ID}))
+	if says(homes) == "{}" || says(edit) != "{}" {
+		t.Errorf("a member's server changed the home's message: it says %s, with the edit %s", says(homes), says(edit))
+	}
+
+	accept(from(home, events.TypeMessageDeleted, map[string]any{"redacts": members.ID, "byModerator": true}),
+		from(home, events.TypeMessageDeleted, map[string]any{"redacts": homes.ID}))
+	if says(members) != "{}" || says(homes) != "{}" {
+		t.Errorf("the home's deletions left %s and %s", says(members), says(homes))
+	}
+	// What was signed can still be checked, though the words are gone.
+	held, err := queries.GetEventByID(ctx, homes.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := keys[home].Verify(rooms.Verifiable(held)); err != nil {
+		t.Errorf("the deleted message no longer verifies: %v", err)
+	}
 }

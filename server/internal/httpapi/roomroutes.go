@@ -736,10 +736,7 @@ func (s *Server) handleDeleteMessage(c *echo.Context) error {
 		if moderator {
 			s.recordModeration(c, user, audit.ActionMessageRemoved, "event", c.Param("eventId"), nil)
 		}
-		if err := s.attachments.DeleteForEvent(ctx, c.Param("eventId")); err != nil {
-			s.log.Error("cannot remove a locally redacted message's attachments",
-				"event", c.Param("eventId"), "error", err)
-		}
+		s.forgetMessage(ctx, c.Param("eventId"))
 		return c.NoContent(http.StatusNoContent)
 	}
 
@@ -747,26 +744,7 @@ func (s *Server) handleDeleteMessage(c *echo.Context) error {
 		return roomError(err)
 	}
 
-	// The files go with the message. Leaving them reachable would mean a
-	// deletion removed the words and kept the photograph, which is not what
-	// anyone deleting a message expects.
-	//
-	// Logged rather than returned: the message is already deleted, and failing
-	// the request now would suggest to the caller that it was not.
-	if err := s.attachments.DeleteForEvent(ctx, c.Param("eventId")); err != nil {
-		s.log.Error("cannot remove a deleted message's attachments",
-			"eventId", c.Param("eventId"), "error", err)
-	}
-
-	// A deleted message that stayed searchable would be a deletion that did
-	// not delete: the placeholder says the content is gone, and search has to
-	// agree.
-	if s.search != nil {
-		if err := s.search.Unindex(ctx, c.Param("eventId")); err != nil {
-			s.log.Error("cannot remove a deleted message from the search index",
-				"eventId", c.Param("eventId"), "error", err)
-		}
-	}
+	s.forgetMessage(ctx, c.Param("eventId"))
 
 	/*
 		Recorded when it was a moderator's doing, not when somebody removed
@@ -799,6 +777,31 @@ func (s *Server) handleDeleteMessage(c *echo.Context) error {
 
 	s.publishEvent(ctx, event)
 	return c.JSON(http.StatusCreated, messageResponseOf(event))
+}
+
+/*
+forgetMessage removes what is kept of a deleted message outside the log, whether
+it was deleted here or by the home of its room.
+
+The files go with it. Leaving them reachable would mean a deletion removed the
+words and kept the photograph, which is not what anyone deleting a message
+expects. And one that stayed searchable would be a deletion that did not
+delete: the placeholder says the content is gone, and search has to agree.
+
+Logged rather than returned: the message is already deleted, and failing now
+would suggest to the caller that it was not.
+*/
+func (s *Server) forgetMessage(ctx context.Context, eventID string) {
+	if s.attachments != nil {
+		if err := s.attachments.DeleteForEvent(ctx, eventID); err != nil {
+			s.log.Error("cannot remove a deleted message's attachments", "eventId", eventID, "error", err)
+		}
+	}
+	if s.search != nil {
+		if err := s.search.Unindex(ctx, eventID); err != nil {
+			s.log.Error("cannot remove a deleted message from the search index", "eventId", eventID, "error", err)
+		}
+	}
 }
 
 /*

@@ -13,28 +13,32 @@ import (
 
 const indexMessage = `-- name: IndexMessage :exec
 INSERT INTO message_search (event_id, room_id, sender_id, sender_address, body, sent_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+SELECT id, $1, $2, $3, $4, $5
+FROM events WHERE id = $6 AND redacted_at IS NULL
+FOR SHARE
 ON CONFLICT (event_id) DO UPDATE
 SET body = EXCLUDED.body
 `
 
 type IndexMessageParams struct {
-	EventID       string
 	RoomID        uuid.UUID
 	SenderID      *uuid.UUID
 	SenderAddress string
 	Body          string
 	SentAt        int64
+	EventID       string
 }
 
+// Never one deleted in the meantime: a message is indexed after it is shown,
+// and waits here for a deletion of it that is under way.
 func (q *Queries) IndexMessage(ctx context.Context, arg IndexMessageParams) error {
 	_, err := q.db.Exec(ctx, indexMessage,
-		arg.EventID,
 		arg.RoomID,
 		arg.SenderID,
 		arg.SenderAddress,
 		arg.Body,
 		arg.SentAt,
+		arg.EventID,
 	)
 	return err
 }

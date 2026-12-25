@@ -497,6 +497,7 @@ type Querier interface {
 	FinishPendingSignIn(ctx context.Context, ticketHash []byte) (PendingSignIn, error)
 	FinishWebhookAttempt(ctx context.Context, arg FinishWebhookAttemptParams) error
 	FirstWaitlisted(ctx context.Context, eventID uuid.UUID) (uuid.UUID, error)
+	FollowForeignDeletions(ctx context.Context, arg FollowForeignDeletionsParams) ([]string, error)
 	// A server following a project is to hold a replica of it, offered afresh if it
 	// was told to discard one. Nothing for a project that may not be followed.
 	FollowProject(ctx context.Context, arg FollowProjectParams) (int64, error)
@@ -665,6 +666,8 @@ type Querier interface {
 	// Writes an issue's searchable text. The issue's own row is read, never
 	// written: rebuilding the index is never a change to the record.
 	IndexIssue(ctx context.Context, arg IndexIssueParams) error
+	// Never one deleted in the meantime: a message is indexed after it is shown,
+	// and waits here for a deletion of it that is under way.
 	IndexMessage(ctx context.Context, arg IndexMessageParams) error
 	// An issue's discussion on a replica reaches its home where the project does.
 	InheritRoomPeers(ctx context.Context, arg InheritRoomPeersParams) error
@@ -1215,6 +1218,11 @@ type Querier interface {
 	// what they wrote about it. Anybody who already had both keeps the one they
 	// already had.
 	MoveProfileSkills(ctx context.Context, arg MoveProfileSkillsParams) error
+	// Whether anything a replica's stream names is already held here as something
+	// else: another project's, or a room that is not a discussion of its home's.
+	// Identifiers are the home's to choose, so what each one names is asked before
+	// anything is written by it.
+	NamesAnothersOwn(ctx context.Context, arg NamesAnothersOwnParams) (bool, error)
 	// Where unfinished work goes when a cycle ends: the first cycle starting no
 	// earlier than that one ended, that has not itself ended.
 	NextCycleAfter(ctx context.Context, arg NextCycleAfterParams) (Cycle, error)

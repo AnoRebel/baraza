@@ -1,6 +1,10 @@
 -- name: IndexMessage :exec
+-- Never one deleted in the meantime: a message is indexed after it is shown,
+-- and waits here for a deletion of it that is under way.
 INSERT INTO message_search (event_id, room_id, sender_id, sender_address, body, sent_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+SELECT id, @room_id, sqlc.narg(sender_id), @sender_address, @body, @sent_at
+FROM events WHERE id = @event_id AND redacted_at IS NULL
+FOR SHARE
 ON CONFLICT (event_id) DO UPDATE
 SET body = EXCLUDED.body;
 

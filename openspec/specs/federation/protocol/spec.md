@@ -178,6 +178,33 @@ A server MUST NOT accept an event that claims to originate from a user whose hom
 - **WHEN** a server presents an event attributed to a user of a different server, not signed by that server
 - **THEN** the event is rejected
 
+### Requirement: A server changes only what is its to change
+
+A member's server SHALL send a room's home nothing but messages, and the home MUST refuse any other event from it, storing nothing and saying nothing about whatever the event names.
+
+An event delivered by a room's home that edits, updates or deletes a message MUST take effect only where that message is in the same room, and was sent by the event's own sender or the event was signed by the home. Any other MUST change nothing, MUST be logged with the peer and both identifiers, and MUST NOT prevent the rest of its delivery from being accepted.
+
+A deletion that takes effect SHALL do on the receiving server what a deletion made there does, and a later delivery of the message MUST NOT bring back its text or its files.
+
+A project's stream MUST NOT change anything belonging to another project or room on the server holding the replica.
+
+#### Scenario: A member's server sends a deletion
+
+- **WHEN** a member's server sends a room's home a deletion or an edit
+- **THEN** it is refused, nothing is stored or removed, and the answer is the same whether or not the message it names exists
+
+#### Scenario: A home names a message of another conversation
+
+- **WHEN** a delivery from a room's home holds a deletion naming a message in another room
+- **THEN** that message and its files are unchanged
+- **AND** the other events of the delivery are stored
+
+#### Scenario: A deletion reaches a replica
+
+- **WHEN** the home of a room deletes a message there
+- **THEN** servers that receive the deletion remove its text, its files and its entry in search
+- **AND** the message delivered again afterwards stays removed
+
 ### Requirement: Trust and blocking
 
 Operators SHALL be able to control which servers they federate with, by allowing only listed servers or by blocking specific ones.

@@ -17,6 +17,28 @@ VALUES ($1, $2, $3, $4, $5, TRUE)
 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, federated = TRUE
 WHERE rooms.home_server = EXCLUDED.home_server AND rooms.kind = EXCLUDED.kind;
 
+-- name: NamesAnothersOwn :one
+-- Whether anything a replica's stream names is already held here as something
+-- else: another project's, or a room that is not a discussion of its home's.
+-- Identifiers are the home's to choose, so what each one names is asked before
+-- anything is written by it.
+SELECT (EXISTS (
+    SELECT 1 FROM rooms WHERE rooms.id = ANY(@issues::uuid[])
+      AND NOT (rooms.kind = 'issue-discussion' AND rooms.home_server = @home)
+) OR EXISTS (
+    SELECT 1 FROM issues WHERE issues.id = ANY(@issues::uuid[]) AND issues.project_id <> @project_id
+) OR EXISTS (
+    SELECT 1 FROM issue_states WHERE issue_states.id = ANY(@states::uuid[]) AND issue_states.project_id <> @project_id
+) OR EXISTS (
+    SELECT 1 FROM project_labels WHERE project_labels.id = ANY(@labels::uuid[]) AND project_labels.project_id <> @project_id
+) OR EXISTS (
+    SELECT 1 FROM project_priorities WHERE project_priorities.id = ANY(@priorities::uuid[]) AND project_priorities.project_id <> @project_id
+) OR EXISTS (
+    SELECT 1 FROM cycles WHERE cycles.id = ANY(@cycles::uuid[]) AND cycles.project_id <> @project_id
+) OR EXISTS (
+    SELECT 1 FROM milestones WHERE milestones.id = ANY(@milestones::uuid[]) AND milestones.project_id <> @project_id
+))::boolean;
+
 -- name: UpsertReplicaProject :exec
 INSERT INTO projects (id, key, key_folded, name, description, visibility, time_zone,
                       cycle_policy, next_issue_number, federated)

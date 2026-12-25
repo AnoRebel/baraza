@@ -475,17 +475,13 @@ func (s *Server) handleFederatedDelivery(c *echo.Context) error {
 			"event "+refused+" was refused by this server's content policy")
 	}
 
-	stored, err := s.rooms.AcceptForeignEvents(c.Request().Context(), room, origin, keyring, peers, delivery.Events)
+	stored, deleted, err := s.rooms.AcceptForeignEvents(c.Request().Context(), room, origin, keyring, peers, delivery.Events)
 	if err != nil {
 		s.log.Warn("refused a federated delivery",
 			"peer", origin, "room", room.ID, "events", len(delivery.Events), "error", err)
 		return echo.NewHTTPError(http.StatusUnprocessableEntity, err.Error())
 	}
-	// Every event verified and is stored: what they say about files follows.
-	for _, event := range delivery.Events {
-		s.recordFederatedFiles(c.Request().Context(), room, event)
-	}
-	s.arrived(c.Request().Context(), room, stored)
+	s.arrived(c.Request().Context(), room, delivery.Events, stored, deleted)
 
 	// How many were new, not how many arrived: a redelivery stores nothing,
 	// and saying otherwise would imply it did something.
@@ -493,13 +489,25 @@ func (s *Server) handleFederatedDelivery(c *echo.Context) error {
 }
 
 /*
-arrived shows the people here what another server has just told this one: each
-newly stored event goes out live, as one written here would, and a project
-held here for that server is brought up to what its stream now says.
+arrived does what follows a batch from another server being verified and
+stored.
 
-Only what is new — a redelivery shows nobody anything twice.
+What the batch says about files is recorded, and what its deletions removed is
+removed from everywhere else, for all of it: an event held before may have
+failed at either, and its delivery again repairs that.
+
+Then the people here are shown it: each newly stored event goes out live, as
+one written here would, and a project held here for that server is brought up
+to what its stream now says. Only what is new — a redelivery shows nobody
+anything twice.
 */
-func (s *Server) arrived(ctx context.Context, room dbgen.Room, stored []dbgen.Event) {
+func (s *Server) arrived(ctx context.Context, room dbgen.Room, batch []events.Event, stored []dbgen.Event, deleted []string) {
+	for _, event := range batch {
+		s.recordFederatedFiles(ctx, room, event)
+	}
+	for _, eventID := range deleted {
+		s.forgetMessage(ctx, eventID)
+	}
 	for _, event := range stored {
 		s.publishEvent(ctx, event)
 		/*
@@ -507,7 +515,7 @@ func (s *Server) arrived(ctx context.Context, room dbgen.Room, stored []dbgen.Ev
 			indexed, and its readers here told according to their own
 			settings. Its author is told nothing, being elsewhere.
 		*/
-		if events.Type(event.Type) == events.TypeMessageSent {
+		if events.Type(event.Type) == events.TypeMessageSent && event.RedactedAt == nil {
 			var content struct {
 				Body string `json:"body"`
 			}
@@ -974,17 +982,13 @@ func (s *Server) catchUp(ctx context.Context, room dbgen.Room) (int, int, error)
 				return fetched, stored, &catchUpRefusedError{http.StatusBadGateway, "the home server publishes no usable keys"}
 			}
 		}
-		accepted, err := s.rooms.AcceptForeignEvents(ctx, room, home.Peer, keyring, discovery, batch)
+		accepted, deleted, err := s.rooms.AcceptForeignEvents(ctx, room, home.Peer, keyring, discovery, batch)
 		if err != nil {
 			s.log.Warn("refused events fetched during catch-up",
 				"room", room.ID, "peer", home.Peer, "error", err)
 			return fetched, stored, &catchUpRefusedError{http.StatusUnprocessableEntity, err.Error()}
 		}
-		// Before anybody is shown them, as for a delivery.
-		for _, event := range batch {
-			s.recordFederatedFiles(ctx, room, event)
-		}
-		s.arrived(ctx, room, accepted)
+		s.arrived(ctx, room, batch, accepted, deleted)
 		fetched, stored = fetched+len(batch), stored+len(accepted)
 		if len(batch) < maxEventsPerBatch || len(accepted) == 0 {
 			break
@@ -1175,6 +1179,8 @@ func federationRefusal(err error) error {
 		return echo.NewHTTPError(http.StatusConflict, "that room is archived")
 	case errors.Is(err, rooms.ErrNotAMember):
 		return echo.NewHTTPError(http.StatusForbidden, "not a member of that room")
+	case errors.Is(err, rooms.ErrNotSentHere):
+		return echo.NewHTTPError(http.StatusForbidden, err.Error())
 	case errors.Is(err, rooms.ErrNotHome):
 		return echo.NewHTTPError(http.StatusConflict, "this server does not own that room")
 	default:

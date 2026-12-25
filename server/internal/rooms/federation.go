@@ -144,6 +144,13 @@ of the batch, so a peer retrying a batch it already sent sees an honest answer
 instead of one implying it did something — and shows only the new ones to the
 people here who are watching.
 
+Returns, too, the messages the batch's deletions emptied, for the caller to
+remove what is kept outside the log: their files, and what search holds.
+
+An edit, an update or a deletion that names a message the room's home may not
+change keeps its place in the log and loses its content, so that nothing which
+reads the log has to know not to follow it. See mayChange.
+
 Every event is verified before any is stored, and a single failure refuses the
 whole batch. Storing the valid prefix of a batch containing a forgery would
 leave the room half-updated from a delivery nobody should have trusted, and
@@ -165,11 +172,11 @@ func (s *Service) AcceptForeignEvents(
 	keyring *events.Keyring,
 	authors AuthorKeys,
 	batch []events.Event,
-) ([]dbgen.Event, error) {
+) (stored []dbgen.Event, deleted []string, err error) {
 	roomAddress := s.RoomAddress(room)
 
 	if !room.Federated {
-		return nil, ErrNotFederated
+		return nil, nil, ErrNotFederated
 	}
 
 	/*
@@ -180,7 +187,7 @@ func (s *Service) AcceptForeignEvents(
 		for — which is the point at which two servers begin to disagree.
 	*/
 	if strings.EqualFold(room.HomeServer, s.serverName) {
-		return nil, ErrNotHome
+		return nil, nil, ErrNotHome
 	}
 
 	/*
@@ -191,31 +198,39 @@ func (s *Service) AcceptForeignEvents(
 	for _, event := range batch {
 		verifier, err := s.keysFor(ctx, event.Origin, origin, keyring, authors)
 		if err != nil {
-			return nil, fmt.Errorf("event %s: %w", event.ID, err)
+			return nil, nil, fmt.Errorf("event %s: %w", event.ID, err)
 		}
 
 		if err := federation.AcceptDelivered(
 			event, verifier, roomAddress, room.HomeServer, origin,
 		); err != nil {
-			return nil, fmt.Errorf("event %s: %w", event.ID, err)
+			return nil, nil, fmt.Errorf("event %s: %w", event.ID, err)
 		}
 	}
 
-	var stored []dbgen.Event
+	// One at a time, so that an event naming one earlier in the batch finds it.
 	for _, event := range batch {
-		rows, err := s.storeForeign(ctx, room, event)
+		follow, err := s.mayChange(ctx, room, origin, event)
 		if err != nil {
-			return stored, err
+			return stored, nil, err
+		}
+		rows, err := s.storeForeign(ctx, room, event, follow)
+		if err != nil {
+			return stored, nil, err
 		}
 		stored = append(stored, rows...)
 	}
-	return stored, nil
+	deleted, err = s.followDeletions(ctx, room, batch, stored)
+	return stored, deleted, err
 }
 
 // storeForeign writes one verified event, keeping the sequence its home server
 // assigned. Writing nothing when the event is already held is what makes
-// redelivery a no-op rather than an error the caller has to interpret.
-func (s *Service) storeForeign(ctx context.Context, room dbgen.Room, event events.Event) ([]dbgen.Event, error) {
+// redelivery a no-op rather than an error the caller has to interpret. An event
+// that is not to be followed is stored without its content.
+func (s *Service) storeForeign(
+	ctx context.Context, room dbgen.Room, event events.Event, follow bool,
+) ([]dbgen.Event, error) {
 	/*
 		The digest of the content as it was signed, recorded alongside it.
 
@@ -225,6 +240,10 @@ func (s *Service) storeForeign(ctx context.Context, room dbgen.Room, event event
 		from the database, on the server that had just verified it.
 	*/
 	digest := events.HashContent(event.Content)
+	content := event.Content
+	if !follow {
+		content = emptied
+	}
 
 	rows, err := s.store.StoreForeignEvent(ctx, dbgen.StoreForeignEventParams{
 		ID:            event.ID,
@@ -234,7 +253,8 @@ func (s *Service) storeForeign(ctx context.Context, room dbgen.Room, event event
 		RoomAddress:   event.Room,
 		OriginServer:  event.Origin,
 		Type:          string(event.Type),
-		Content:       event.Content,
+		Content:       content,
+		Emptied:       !follow,
 		ContentHash:   pointerTo(digest),
 		CreatedAt:     event.CreatedAt,
 		Nonce:         event.Nonce,

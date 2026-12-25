@@ -339,6 +339,24 @@ the signature covers, producing an event that verifies nowhere — including on
 the next server the sender relays it to. So a receiving server refuses or
 accepts; it does not alter.
 
+### An edit or a deletion reaches only its own room
+
+`message.edited`, `message.updated` and `message.deleted` name a message, in
+`replaces`, `updates` and `redacts`. An identifier does not say which room its
+message is in, so a receiver looks it up, and follows the event only when the
+message is **in the room the event was delivered for**, and either the event's
+`origin` is the room's home server or its `sender` also sent the message.
+
+An event that fails this is not a reason to refuse the batch. It is stored in
+its position with its content removed, exactly as a redacted event is, so the
+log has no gap and nothing that reads it can follow it by mistake. The receiver
+logs the peer and both identifiers. An event naming a message the receiver does
+not hold is stored as it came.
+
+A deletion that is followed empties the message it names, removes its files and
+takes it out of search. The message delivered again later stays empty, and so
+does one that arrives after its own deletion.
+
 ### Sequences are never reassigned
 
 A receiving server stores the sequence the home server assigned and orders by
@@ -413,6 +431,9 @@ POST /api/federation/rooms/{slug}/post    {"event": {...}}
 
 All three require a signed request, and **the member named must be on the
 server that signed it**. A server may act for its own users and nobody else's.
+
+`post` takes `message.sent` and nothing else. Any other type is refused with
+`403`, whatever it names and whether or not that exists; nothing is stored.
 
 The room's own rules apply to a remote join exactly as to a local one — public
 rooms only, not archived. The joining server's rules are irrelevant: the room's
@@ -771,6 +792,15 @@ once from each side. Fields naming who did something (`createdBy`, `addedBy`,
 `deletedBy`, an assignee's value) may be empty and are only ever the home's own
 people; a cycle's and a milestone's instants (`startsAt`, `endsAt`, `dueAt`),
 when present, are worked out again from the days and the time zone.
+
+### A stream names only its own project
+
+The identifiers in a stream are its home server's to choose. Before writing
+anything, a replica checks that none of them — issues, states, labels,
+priorities, cycles, milestones — is already something else it holds: another
+project's, or a room that is not a discussion of that home's. If one is, the
+replica stops where it is and says why on the project, as for an event it has
+no rule for.
 
 ### Sharing a project
 

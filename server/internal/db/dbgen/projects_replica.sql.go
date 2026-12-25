@@ -372,6 +372,56 @@ func (q *Queries) InheritRoomPeers(ctx context.Context, arg InheritRoomPeersPara
 	return err
 }
 
+const namesAnothersOwn = `-- name: NamesAnothersOwn :one
+SELECT (EXISTS (
+    SELECT 1 FROM rooms WHERE rooms.id = ANY($1::uuid[])
+      AND NOT (rooms.kind = 'issue-discussion' AND rooms.home_server = $2)
+) OR EXISTS (
+    SELECT 1 FROM issues WHERE issues.id = ANY($1::uuid[]) AND issues.project_id <> $3
+) OR EXISTS (
+    SELECT 1 FROM issue_states WHERE issue_states.id = ANY($4::uuid[]) AND issue_states.project_id <> $3
+) OR EXISTS (
+    SELECT 1 FROM project_labels WHERE project_labels.id = ANY($5::uuid[]) AND project_labels.project_id <> $3
+) OR EXISTS (
+    SELECT 1 FROM project_priorities WHERE project_priorities.id = ANY($6::uuid[]) AND project_priorities.project_id <> $3
+) OR EXISTS (
+    SELECT 1 FROM cycles WHERE cycles.id = ANY($7::uuid[]) AND cycles.project_id <> $3
+) OR EXISTS (
+    SELECT 1 FROM milestones WHERE milestones.id = ANY($8::uuid[]) AND milestones.project_id <> $3
+))::boolean
+`
+
+type NamesAnothersOwnParams struct {
+	Issues     []uuid.UUID
+	Home       string
+	ProjectID  uuid.UUID
+	States     []uuid.UUID
+	Labels     []uuid.UUID
+	Priorities []uuid.UUID
+	Cycles     []uuid.UUID
+	Milestones []uuid.UUID
+}
+
+// Whether anything a replica's stream names is already held here as something
+// else: another project's, or a room that is not a discussion of its home's.
+// Identifiers are the home's to choose, so what each one names is asked before
+// anything is written by it.
+func (q *Queries) NamesAnothersOwn(ctx context.Context, arg NamesAnothersOwnParams) (bool, error) {
+	row := q.db.QueryRow(ctx, namesAnothersOwn,
+		arg.Issues,
+		arg.Home,
+		arg.ProjectID,
+		arg.States,
+		arg.Labels,
+		arg.Priorities,
+		arg.Cycles,
+		arg.Milestones,
+	)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const projectIssueIDs = `-- name: ProjectIssueIDs :many
 SELECT id FROM issues WHERE project_id = $1
 `
