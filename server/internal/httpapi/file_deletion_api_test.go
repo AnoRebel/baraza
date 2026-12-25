@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -107,7 +108,12 @@ func TestFileDeletionKeepsTheMessageAndItsOtherFile(t *testing.T) {
 	// Deleting it again finds nothing to delete.
 	refusedWith(t, handler, token, photo, http.StatusNotFound)
 
-	// A thread says so too, and so does a message found by its position.
+	// So does a message found by its position, and one read in a thread.
+	around := mustCall(t, handler, http.MethodGet,
+		"/api/rooms/"+roomID+"/messages?around="+url.QueryEscape(sent.ID), nil, token, http.StatusOK).Body.String()
+	if !strings.Contains(around, `"removedFiles":["photos"]`) {
+		t.Errorf("the message found by its position does not say a photo was removed: %s", truncate(around))
+	}
 	reply := uploadedIDOf(t, handler, token, roomID, "reply.pdf", []byte("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n"))
 	mustCall(t, handler, http.MethodPost, "/api/rooms/"+roomID+"/threads/"+sent.ID+"/replies",
 		map[string]any{"attachmentIds": []string{reply}}, token, http.StatusCreated)
@@ -120,7 +126,7 @@ func TestFileDeletionKeepsTheMessageAndItsOtherFile(t *testing.T) {
 	}
 }
 
-// Nothing is claimed about files except where one was described and has gone.
+// Nothing is claimed about files except where one was deleted.
 func TestFileDeletionIsNotClaimedWhereNothingWasDeleted(t *testing.T) {
 	handler := newTestAPI(t)
 	token := completeSetup(t, handler)
@@ -128,13 +134,16 @@ func TestFileDeletionIsNotClaimedWhereNothingWasDeleted(t *testing.T) {
 	pool := scheduledDatabase(t)
 	ctx := context.Background()
 
-	// A message from before messages described their files.
+	// What was removed is remembered, whether or not the message describes it.
 	old := uploadedIDOf(t, handler, token, roomID, "old.png", testPNG)
 	legacy := sendFiles(t, handler, token, roomID, "long ago", old)
 	if _, err := pool.Exec(ctx, `UPDATE events SET content = '{"body":"long ago"}' WHERE id = $1`, legacy.ID); err != nil {
 		t.Fatal(err)
 	}
 	deleteFile(t, handler, token, old)
+	if message := messageIn(t, handler, token, roomID, legacy.ID); !slices.Equal(message.RemovedFiles, []string{"photos"}) {
+		t.Errorf("an old message says %v were removed, want a photo", message.RemovedFiles)
+	}
 
 	// One described, whose uploads are still being put on it.
 	binding := uploadedIDOf(t, handler, token, roomID, "slow.png", testPNG)
@@ -143,16 +152,31 @@ func TestFileDeletionIsNotClaimedWhereNothingWasDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// And one deleted whole.
-	whole := sendFiles(t, handler, token, roomID, "", uploadedIDOf(t, handler, token, roomID, "whole.png", fileOf(t, 700)))
+	// One whose files were never recorded.
+	unrecorded := sendFiles(t, handler, token, roomID, "lost", uploadedIDOf(t, handler, token, roomID, "lost.png", fileOf(t, 600)))
+	if _, err := pool.Exec(ctx, `DELETE FROM attachments WHERE event_id = $1`, unrecorded.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// And one deleted whole, after a file of its own was, with nothing kept
+	// about either.
+	first := uploadedIDOf(t, handler, token, roomID, "first.png", fileOf(t, 500))
+	whole := sendFiles(t, handler, token, roomID, "", first,
+		uploadedIDOf(t, handler, token, roomID, "whole.png", fileOf(t, 700)))
+	deleteFile(t, handler, token, first)
 	mustCall(t, handler, http.MethodDelete, "/api/rooms/"+roomID+"/messages/"+whole.ID, nil, token, http.StatusCreated)
 
 	for what, id := range map[string]string{
-		"an old message": legacy.ID, "a message being sent": sending.ID, "a deleted message": whole.ID,
+		"a message being sent": sending.ID, "a message whose files were never recorded": unrecorded.ID,
+		"a deleted message": whole.ID,
 	} {
 		if message := messageIn(t, handler, token, roomID, id); len(message.RemovedFiles) != 0 {
 			t.Errorf("%s says %v were removed, want nothing said", what, message.RemovedFiles)
 		}
+	}
+	var kept int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM removed_files WHERE event_id = $1`, whole.ID).Scan(&kept); err != nil || kept != 0 {
+		t.Errorf("a deleted message leaves %d removals remembered (%v), want none", kept, err)
 	}
 }
 

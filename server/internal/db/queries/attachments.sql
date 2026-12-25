@@ -28,12 +28,27 @@ WHERE id = ANY(@attachment_ids::uuid[])
   AND room_id = $3
   AND event_id IS NULL;
 
--- name: DeleteAttachment :execrows
-DELETE FROM attachments WHERE id = $1;
+-- name: DeleteAttachment :one
+DELETE FROM attachments WHERE id = $1 RETURNING event_id;
 
--- Holds back every other deletion of the same bytes until this transaction
--- ends. Without it two deletions of the last two files sharing them would each
--- count the other's, and neither would remove the bytes.
+-- Remembers that a file was deleted from a message that stays. Waits for a
+-- deletion of the message itself, which leaves nothing to remember.
+-- name: RememberRemovedFile :exec
+INSERT INTO removed_files (event_id, file_group)
+SELECT id, @file_group::text FROM events WHERE id = @event_id AND redacted_at IS NULL FOR SHARE
+ON CONFLICT (event_id, file_group) DO UPDATE SET files = removed_files.files + 1;
+
+-- name: ListRemovedFiles :many
+SELECT file_group, files FROM removed_files WHERE event_id = $1 ORDER BY file_group;
+
+-- Holds a message while its files are recorded, saying whether it was deleted,
+-- so that two deliveries of it at once do not both record them.
+-- name: LockMessageForFiles :one
+SELECT (redacted_at IS NOT NULL)::boolean AS deleted FROM events WHERE id = $1 FOR NO KEY UPDATE;
+
+-- Holds one stored object until this transaction ends, against being removed
+-- while a record that points at it is made, and against such a record being
+-- made while it is removed.
 -- name: LockStoredObject :exec
 SELECT pg_advisory_xact_lock(hashtextextended('attachment:' || @key::text, 0));
 
@@ -144,7 +159,7 @@ LIMIT 1;
 
 -- Every description of a file from elsewhere becomes a copy once its bytes are
 -- here, whichever room it was opened in: the bytes are the same bytes.
--- name: MarkRemoteAttachmentsFetched :exec
+-- name: MarkRemoteAttachmentsFetched :execrows
 UPDATE attachments
 SET fetched_at = now(),
     content_type = @content_type,

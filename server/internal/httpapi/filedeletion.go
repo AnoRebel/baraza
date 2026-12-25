@@ -16,6 +16,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/realtime"
+	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
 
 type fileDeletedResponse struct {
@@ -55,8 +56,12 @@ func (s *Server) handleDeleteAttachment(c *echo.Context) error {
 
 	own := file.UploaderID == user.ID
 	if !own {
-		if _, err := s.rooms.RequireMembership(ctx, file.RoomID, user.ID); err != nil {
+		_, err := s.rooms.RequireMembership(ctx, file.RoomID, user.ID)
+		if errors.Is(err, rooms.ErrNotAMember) || errors.Is(err, rooms.ErrRoomNotFound) {
 			return absent
+		}
+		if err != nil {
+			return err
 		}
 		// Nobody else is shown a file that has not been sent.
 		if file.EventID == "" {
@@ -102,6 +107,10 @@ func (s *Server) handleDeleteAttachment(c *echo.Context) error {
 		})
 	}
 
+	// Finished even if whoever asked has gone, or a file would be deleted with
+	// nobody told and nothing written in the audit log.
+	ctx = context.WithoutCancel(ctx)
+	c.SetRequest(c.Request().WithContext(ctx))
 	freed, err := s.removeFile(ctx, file)
 	if err != nil {
 		return attachmentError(err)
@@ -143,10 +152,11 @@ returning how much room that made.
 
 Who may is for the caller to have decided. Only this node's connections are
 told: anybody else sees it the next time they read the message, which says what
-was removed from it.
+was removed from it. ctx should outlast the request, so that they are told even
+where whoever asked has gone.
 */
 func (s *Server) removeFile(ctx context.Context, file *attachments.Attachment) (freed int64, err error) {
-	freed, err = s.attachments.Delete(ctx, file.ID)
+	freed, err = s.attachments.Remove(ctx, file.ID)
 	if err != nil || file.EventID == "" || s.hub == nil {
 		return freed, err
 	}

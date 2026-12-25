@@ -754,6 +754,23 @@ test("a file deleted from the list leaves its message saying what it was", async
   await expect(removed(page, "Document removed")).toBeVisible();
 });
 
+test("a file never copied here frees nothing by going", async ({ page }) => {
+  const room = await newChannel("elsewhere");
+  const { attachmentIds } = await share(room, "from afar", [["far.png", fresh()]]);
+  // As the server describes one from another baraza that nobody here opened.
+  await page.route(`**/api/rooms/${room.id}/files/${attachmentIds[0]}`, async (route) => {
+    const answer = await route.fetch();
+    await route.fulfill({
+      response: answer,
+      json: { ...(await answer.json()), origin: "elsewhere.example.org", held: false },
+    });
+  });
+  await openPanel(page, room);
+  await choose(page, "far.png", "Delete photo");
+  await expect(question(page)).toHaveAccessibleDescription(/The message stays\./);
+  await expect(question(page)).not.toContainText("This frees");
+});
+
 test("a file deleted from the viewer closes it", async ({ page }) => {
   const room = await newChannel("viewing");
   await share(room, "one", [["one.png", fresh()]]);

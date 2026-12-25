@@ -980,6 +980,10 @@ func (s *Server) catchUp(ctx context.Context, room dbgen.Room) (int, int, error)
 				"room", room.ID, "peer", home.Peer, "error", err)
 			return fetched, stored, &catchUpRefusedError{http.StatusUnprocessableEntity, err.Error()}
 		}
+		// Before anybody is shown them, as for a delivery.
+		for _, event := range batch {
+			s.recordFederatedFiles(ctx, room, event)
+		}
 		s.arrived(ctx, room, accepted)
 		fetched, stored = fetched+len(batch), stored+len(accepted)
 		if len(batch) < maxEventsPerBatch || len(accepted) == 0 {

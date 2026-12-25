@@ -171,7 +171,7 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
         v-if="mine"
         variant="danger"
         size="icon"
-        :label="$ts('action.delete')"
+        :label="$ts('room.deleteMessage')"
         @click="context.confirmDelete(message)"
       >
         <Trash2 class="size-3.5" />

@@ -49,6 +49,8 @@ onMounted(async () => {
 
 const outcome = computed(() => {
   if (now.value === undefined) return "";
+  // Never copied here, so there is nothing of it to free.
+  if (now.value?.held === false) return $ts("files.messageStays");
   if (now.value?.copies === 1) return $ts("files.frees", { size: readableSize(now.value.size) });
   // Only of somebody's own: how often another person sent it is not said.
   if (now.value?.copies && isOwnAddress(user.value, now.value.sender)) {

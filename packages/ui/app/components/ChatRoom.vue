@@ -1426,7 +1426,7 @@ function menuFor(
     items.push(
       { label: $ts("action.edit"), icon: Pencil, action: () => startEditing(message) },
       {
-        label: $ts("action.delete"),
+        label: $ts("room.deleteMessage"),
         icon: Trash2,
         destructive: true,
         action: () => confirmDelete(message),

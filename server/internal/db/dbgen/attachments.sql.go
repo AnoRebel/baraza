@@ -217,16 +217,15 @@ func (q *Queries) CreateRemoteAttachment(ctx context.Context, arg CreateRemoteAt
 	return i, err
 }
 
-const deleteAttachment = `-- name: DeleteAttachment :execrows
-DELETE FROM attachments WHERE id = $1
+const deleteAttachment = `-- name: DeleteAttachment :one
+DELETE FROM attachments WHERE id = $1 RETURNING event_id
 `
 
-func (q *Queries) DeleteAttachment(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteAttachment, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+func (q *Queries) DeleteAttachment(ctx context.Context, id uuid.UUID) (*string, error) {
+	row := q.db.QueryRow(ctx, deleteAttachment, id)
+	var event_id *string
+	err := row.Scan(&event_id)
+	return event_id, err
 }
 
 const getAttachment = `-- name: GetAttachment :one
@@ -651,13 +650,55 @@ func (q *Queries) ListOrphanedAttachments(ctx context.Context, arg ListOrphanedA
 	return items, nil
 }
 
+const listRemovedFiles = `-- name: ListRemovedFiles :many
+SELECT file_group, files FROM removed_files WHERE event_id = $1 ORDER BY file_group
+`
+
+type ListRemovedFilesRow struct {
+	FileGroup string
+	Files     int32
+}
+
+func (q *Queries) ListRemovedFiles(ctx context.Context, eventID string) ([]ListRemovedFilesRow, error) {
+	rows, err := q.db.Query(ctx, listRemovedFiles, eventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRemovedFilesRow{}
+	for rows.Next() {
+		var i ListRemovedFilesRow
+		if err := rows.Scan(&i.FileGroup, &i.Files); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockMessageForFiles = `-- name: LockMessageForFiles :one
+SELECT (redacted_at IS NOT NULL)::boolean AS deleted FROM events WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// Holds a message while its files are recorded, saying whether it was deleted,
+// so that two deliveries of it at once do not both record them.
+func (q *Queries) LockMessageForFiles(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRow(ctx, lockMessageForFiles, id)
+	var deleted bool
+	err := row.Scan(&deleted)
+	return deleted, err
+}
+
 const lockStoredObject = `-- name: LockStoredObject :exec
 SELECT pg_advisory_xact_lock(hashtextextended('attachment:' || $1::text, 0))
 `
 
-// Holds back every other deletion of the same bytes until this transaction
-// ends. Without it two deletions of the last two files sharing them would each
-// count the other's, and neither would remove the bytes.
+// Holds one stored object until this transaction ends, against being removed
+// while a record that points at it is made, and against such a record being
+// made while it is removed.
 func (q *Queries) LockStoredObject(ctx context.Context, key string) error {
 	_, err := q.db.Exec(ctx, lockStoredObject, key)
 	return err
@@ -690,7 +731,7 @@ func (q *Queries) MarkAttachmentSensitive(ctx context.Context, arg MarkAttachmen
 	return result.RowsAffected(), nil
 }
 
-const markRemoteAttachmentsFetched = `-- name: MarkRemoteAttachmentsFetched :exec
+const markRemoteAttachmentsFetched = `-- name: MarkRemoteAttachmentsFetched :execrows
 UPDATE attachments
 SET fetched_at = now(),
     content_type = $1,
@@ -718,8 +759,8 @@ type MarkRemoteAttachmentsFetchedParams struct {
 
 // Every description of a file from elsewhere becomes a copy once its bytes are
 // here, whichever room it was opened in: the bytes are the same bytes.
-func (q *Queries) MarkRemoteAttachmentsFetched(ctx context.Context, arg MarkRemoteAttachmentsFetchedParams) error {
-	_, err := q.db.Exec(ctx, markRemoteAttachmentsFetched,
+func (q *Queries) MarkRemoteAttachmentsFetched(ctx context.Context, arg MarkRemoteAttachmentsFetchedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markRemoteAttachmentsFetched,
 		arg.ContentType,
 		arg.Animated,
 		arg.Width,
@@ -730,6 +771,27 @@ func (q *Queries) MarkRemoteAttachmentsFetched(ctx context.Context, arg MarkRemo
 		arg.PreviewHeight,
 		arg.StorageKey,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const rememberRemovedFile = `-- name: RememberRemovedFile :exec
+INSERT INTO removed_files (event_id, file_group)
+SELECT id, $1::text FROM events WHERE id = $2 AND redacted_at IS NULL FOR SHARE
+ON CONFLICT (event_id, file_group) DO UPDATE SET files = removed_files.files + 1
+`
+
+type RememberRemovedFileParams struct {
+	FileGroup string
+	EventID   string
+}
+
+// Remembers that a file was deleted from a message that stays. Waits for a
+// deletion of the message itself, which leaves nothing to remember.
+func (q *Queries) RememberRemovedFile(ctx context.Context, arg RememberRemovedFileParams) error {
+	_, err := q.db.Exec(ctx, rememberRemovedFile, arg.FileGroup, arg.EventID)
 	return err
 }
 

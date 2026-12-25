@@ -336,7 +336,7 @@ type Querier interface {
 	CreateTOTPCredential(ctx context.Context, arg CreateTOTPCredentialParams) (Credential, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateWebhookSubscription(ctx context.Context, arg CreateWebhookSubscriptionParams) (WebhookSubscription, error)
-	DeleteAttachment(ctx context.Context, id uuid.UUID) (int64, error)
+	DeleteAttachment(ctx context.Context, id uuid.UUID) (*string, error)
 	DeleteAuditEntriesBefore(ctx context.Context, occurredAt time.Time) (int64, error)
 	DeleteAutomaticReply(ctx context.Context, arg DeleteAutomaticReplyParams) (int64, error)
 	DeleteBackup(ctx context.Context, id uuid.UUID) error
@@ -980,6 +980,7 @@ type Querier interface {
 	// An issue's relationships in both directions, with the other issue and its
 	// state, for showing them.
 	ListRelationsOfIssue(ctx context.Context, issueID uuid.UUID) ([]ListRelationsOfIssueRow, error)
+	ListRemovedFiles(ctx context.Context, eventID string) ([]ListRemovedFilesRow, error)
 	ListReportsForRoom(ctx context.Context, arg ListReportsForRoomParams) ([]Report, error)
 	// Every revision of an engagement's agreement with how it ended, if it has.
 	ListRevisions(ctx context.Context, engagementID uuid.UUID) ([]ListRevisionsRow, error)
@@ -1150,14 +1151,17 @@ type Querier interface {
 	// Reads an issue and holds it until the transaction ends, so a change and the
 	// event recording it are decided against a value nobody else is changing.
 	LockIssue(ctx context.Context, id uuid.UUID) (Issue, error)
+	// Holds a message while its files are recorded, saying whether it was deleted,
+	// so that two deliveries of it at once do not both record them.
+	LockMessageForFiles(ctx context.Context, id string) (bool, error)
 	// Holds a project's stream until the transaction ends, without taking a
 	// position in it: the next write to the project waits here, which is what
 	// lets a check against the project's current state stay true until the change
 	// it justifies is written.
 	LockProjectStream(ctx context.Context, roomID uuid.UUID) error
-	// Holds back every other deletion of the same bytes until this transaction
-	// ends. Without it two deletions of the last two files sharing them would each
-	// count the other's, and neither would remove the bytes.
+	// Holds one stored object until this transaction ends, against being removed
+	// while a record that points at it is made, and against such a record being
+	// made while it is removed.
 	LockStoredObject(ctx context.Context, key string) error
 	// Serialises everything that hands out or gives up one name, for the length
 	// of a transaction: a rename away from a name and somebody else claiming it
@@ -1177,7 +1181,7 @@ type Querier interface {
 	MarkProjectStreamComplete(ctx context.Context, id uuid.UUID) (int64, error)
 	// Every description of a file from elsewhere becomes a copy once its bytes are
 	// here, whichever room it was opened in: the bytes are the same bytes.
-	MarkRemoteAttachmentsFetched(ctx context.Context, arg MarkRemoteAttachmentsFetchedParams) error
+	MarkRemoteAttachmentsFetched(ctx context.Context, arg MarkRemoteAttachmentsFetchedParams) (int64, error)
 	// Withdraws notifications for messages read elsewhere.
 	//
 	// Reading a conversation on a phone must clear what a laptop is showing, which
@@ -1311,6 +1315,9 @@ type Querier interface {
 	// mid-attempt. Put back rather than lost; the receiver may see one twice,
 	// which the delivery identifier lets it notice.
 	ReleaseStaleWebhookDeliveries(ctx context.Context, claimedAt *time.Time) (int64, error)
+	// Remembers that a file was deleted from a message that stays. Waits for a
+	// deletion of the message itself, which leaves nothing to remember.
+	RememberRemovedFile(ctx context.Context, arg RememberRemovedFileParams) error
 	RemoteCallOf(ctx context.Context, arg RemoteCallOfParams) (RemoteCall, error)
 	RemoteMember(ctx context.Context, arg RemoteMemberParams) (RemoteMember, error)
 	RemoteMembers(ctx context.Context, roomID uuid.UUID) ([]RemoteMember, error)

@@ -146,6 +146,7 @@ var partTables = map[Part][]tableSpec{
 		childOf("message_views", "event_id", "events"),
 		childOf("thread_reads", "root_event_id", "events"),
 		roomScoped("attachments"),
+		childOf("removed_files", "event_id", "events"),
 		roomScoped("notifications"),
 		roomScoped("notification_preferences"),
 		roomScoped("channel_bans"),

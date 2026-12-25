@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -275,22 +276,26 @@ func (s *Service) ingest(
 
 	preview := s.makePreview(ctx, spooled, contentType, animated)
 
-	record, err := s.queries.CreateAttachment(ctx, dbgen.CreateAttachmentParams{
-		ID:              uuid.New(),
-		StorageKey:      key,
-		UploaderID:      &uploaderID,
-		UploaderAddress: uploaderAddress,
-		RoomID:          roomID,
-		Filename:        safeFilename(declaredName),
-		ContentType:     contentType,
-		SizeBytes:       size,
-		PreviewKey:      preview.key,
-		PreviewType:     preview.contentType,
-		PreviewWidth:    preview.width,
-		PreviewHeight:   preview.height,
-		Width:           preview.sourceWidth,
-		Height:          preview.sourceHeight,
-		Animated:        animated,
+	var record dbgen.Attachment
+	err = s.recordStored(ctx, spooled, key, size, contentType, preview, func(queries *dbgen.Queries) (err error) {
+		record, err = queries.CreateAttachment(ctx, dbgen.CreateAttachmentParams{
+			ID:              uuid.New(),
+			StorageKey:      key,
+			UploaderID:      &uploaderID,
+			UploaderAddress: uploaderAddress,
+			RoomID:          roomID,
+			Filename:        safeFilename(declaredName),
+			ContentType:     contentType,
+			SizeBytes:       size,
+			PreviewKey:      preview.key,
+			PreviewType:     preview.contentType,
+			PreviewWidth:    preview.width,
+			PreviewHeight:   preview.height,
+			Width:           preview.sourceWidth,
+			Height:          preview.sourceHeight,
+			Animated:        animated,
+		})
+		return err
 	})
 	if err != nil {
 		// The bytes are already stored. Leaving them costs a little disk until
@@ -578,7 +583,9 @@ func fromRow(row dbgen.Attachment) *Attachment {
 // previewResult is what preview generation produced, with every field nil when
 // no preview was made.
 type previewResult struct {
-	key          *string
+	key *string
+	// data is the preview itself, for storing it again.
+	data         []byte
 	contentType  *string
 	width        *int32
 	height       *int32
@@ -656,6 +663,7 @@ func (s *Service) makePreview(
 
 	width, height := int32(thumbnail.Width), int32(thumbnail.Height)
 	result.key = &key
+	result.data = thumbnail.Data
 	result.contentType = &thumbnail.ContentType
 	result.width, result.height = &width, &height
 
@@ -679,88 +687,187 @@ func (s *Service) OpenPreview(ctx context.Context, attachment *Attachment) (io.R
 	return reader, nil
 }
 
-// Delete removes an attachment and, when nothing else needs them, its bytes,
-// returning how much room that made.
-//
-// The storage key is content-derived, so two people uploading the same file
-// share one stored object. Deleting one person's attachment must therefore not
-// remove the object another still points at — the reference count is what makes
-// that safe, and it is why this cannot simply delete the key.
-//
-// Nothing is freed while something else points at the bytes, nor for a file
-// from another server whose bytes were never copied here.
+/*
+Delete removes an attachment and, when nothing else needs them, its bytes,
+returning how much room that made.
+
+The storage key is content-derived, so two people uploading the same file share
+one stored object. Deleting one person's attachment must therefore not remove
+the object another still points at, which is why this cannot simply delete the
+key.
+
+Nothing is freed while something else points at the bytes, nor for a file from
+another server whose bytes were never copied here.
+*/
 func (s *Service) Delete(ctx context.Context, id uuid.UUID) (int64, error) {
+	return s.delete(ctx, id, false)
+}
+
+// Remove deletes one file from a message that stays, as Delete does, and has
+// the message remember that it did.
+func (s *Service) Remove(ctx context.Context, id uuid.UUID) (int64, error) {
+	return s.delete(ctx, id, true)
+}
+
+func (s *Service) delete(ctx context.Context, id uuid.UUID, remember bool) (int64, error) {
 	attachment, err := s.Get(ctx, id)
 	if err != nil {
 		return 0, err
 	}
-	// Asked before the record goes, since afterwards the bytes go too.
-	held := attachment.OriginServer == "" || s.HeldHere(ctx, attachment)
 
 	// The record goes first. Once it is gone the attachment is unreachable,
-	// which is what the requirement asks for; the bytes are housekeeping.
-	var unused []string
+	// which is what the requirement asks for; the bytes are housekeeping, and
+	// must not go while this could still be undone.
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		queries := s.queries.WithTx(tx)
-		// The file before its preview, in every deletion, so two of them can
-		// never each hold what the other is waiting for.
-		if err := queries.LockStoredObject(ctx, attachment.StorageKey); err != nil {
+		eventID, err := queries.DeleteAttachment(ctx, id)
+		if err != nil || eventID == nil || !remember {
 			return err
 		}
-		if attachment.PreviewKey != "" {
-			if err := queries.LockStoredObject(ctx, attachment.PreviewKey); err != nil {
-				return err
-			}
-		}
-
-		deleted, err := queries.DeleteAttachment(ctx, id)
-		if err != nil {
-			return err
-		}
-		if deleted == 0 {
-			return ErrNotFound
-		}
-
-		remaining, err := queries.CountAttachmentsWithStorageKey(ctx, attachment.StorageKey)
-		if err != nil {
-			return err
-		}
-		if remaining == 0 {
-			unused = append(unused, attachment.StorageKey)
-		}
-		// A preview is content-addressed too, and two attachments of the same
-		// image share one, so it needs the same count.
-		if attachment.PreviewKey != "" {
-			if remaining, err = queries.CountAttachmentsWithPreviewKey(ctx, &attachment.PreviewKey); err != nil {
-				return err
-			}
-			if remaining == 0 {
-				unused = append(unused, attachment.PreviewKey)
-			}
-		}
-		return nil
+		return queries.RememberRemovedFile(ctx, dbgen.RememberRemovedFileParams{
+			EventID: *eventID, FileGroup: string(GroupOf(Kind(attachment.ContentType, attachment.Filename))),
+		})
 	})
-	if errors.Is(err, ErrNotFound) {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrNotFound
 	}
 	if err != nil {
 		return 0, fmt.Errorf("attachments: deleting %s: %w", id, err)
 	}
-
-	// Failures are logged rather than returned. The attachment is already gone
-	// as far as anyone can tell; an object left behind costs disk and is far
-	// better than an error on a deletion that did in fact happen.
-	var freed int64
-	for _, key := range unused {
-		if err := s.store.Delete(ctx, key); err != nil {
-			s.log.Error("cannot remove a stored file nothing uses", "key", key, "error", err)
-			continue
-		}
-		if key == attachment.StorageKey && held {
-			freed = attachment.Size
-		}
+	if s.releaseBytes(ctx, attachment.StorageKey, attachment.PreviewKey) {
+		return attachment.Size, nil
 	}
-	return freed, nil
+	return 0, nil
+}
+
+// releaseTimeout bounds removing bytes nothing uses, which no longer stops
+// when whoever asked goes away.
+const releaseTimeout = time.Minute
+
+/*
+releaseBytes removes a file's bytes and its preview's where nothing points at
+them any more, saying whether this is what removed the file's.
+
+Counted and removed under the lock recordStored takes, so a file recorded
+meanwhile is either counted here or finds the bytes gone and stores them again.
+Asking the store under the lock is also what lets only one of several deletions
+at once say that it freed them.
+
+Failures are logged rather than returned. The attachment is already gone as far
+as anyone can tell; an object left behind costs disk and is far better than an
+error on a deletion that did in fact happen.
+*/
+func (s *Service) releaseBytes(ctx context.Context, key, previewKey string) (freed bool) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
+	defer cancel()
+
+	release := func(key string, used int64) (bool, error) {
+		if used > 0 {
+			return false, nil
+		}
+		if _, err := s.store.Stat(ctx, key); errors.Is(err, storage.ErrNotFound) {
+			return false, nil
+		} else if err != nil {
+			return false, err
+		}
+		return true, s.store.Delete(ctx, key)
+	}
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		queries := s.queries.WithTx(tx)
+		if err := lockStored(ctx, queries, key, previewKey); err != nil {
+			return err
+		}
+		used, err := queries.CountAttachmentsWithStorageKey(ctx, key)
+		if err != nil {
+			return err
+		}
+		removed, err := release(key, used)
+		if err != nil {
+			return err
+		}
+		freed = removed
+		// A preview is content-addressed too, and two attachments of the same
+		// image share one, so it needs the same count.
+		if previewKey == "" {
+			return nil
+		}
+		if used, err = queries.CountAttachmentsWithPreviewKey(ctx, &previewKey); err != nil {
+			return err
+		}
+		_, err = release(previewKey, used)
+		return err
+	})
+	if err != nil {
+		s.log.Error("cannot remove a stored file nothing uses", "key", key, "error", err)
+	}
+	return freed
+}
+
+// lockStored holds a file's bytes and its preview's until the transaction ends.
+// The file always comes first, so two callers can never each hold what the
+// other is waiting for.
+func lockStored(ctx context.Context, queries *dbgen.Queries, key, previewKey string) error {
+	if err := queries.LockStoredObject(ctx, key); err != nil || previewKey == "" {
+		return err
+	}
+	return queries.LockStoredObject(ctx, previewKey)
+}
+
+/*
+recordStored writes a record that points at bytes already stored.
+
+They were stored some time ago, making a preview being slow, and until the
+record exists nothing here needs them: the last other file using them may have
+been deleted since, and taken them along. Under the lock a deletion removes
+them with, whatever has gone is stored again before the record is written.
+*/
+func (s *Service) recordStored(
+	ctx context.Context,
+	spooled io.ReadSeeker, key string, size int64, contentType string,
+	preview previewResult,
+	record func(*dbgen.Queries) error,
+) error {
+	restore := func(key string, body io.ReadSeeker, size int64, contentType string) error {
+		if _, err := s.store.Stat(ctx, key); !errors.Is(err, storage.ErrNotFound) {
+			return err
+		}
+		if _, err := body.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		return s.store.Put(ctx, key, body, size, contentType)
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		queries := s.queries.WithTx(tx)
+		previewKey := ""
+		if preview.key != nil {
+			previewKey = *preview.key
+		}
+		if err := lockStored(ctx, queries, key, previewKey); err != nil {
+			return err
+		}
+		if err := restore(key, spooled, size, contentType); err != nil {
+			return fmt.Errorf("storing it again: %w", err)
+		}
+		if previewKey != "" {
+			if err := restore(previewKey, bytes.NewReader(preview.data), int64(len(preview.data)), *preview.contentType); err != nil {
+				return fmt.Errorf("storing its preview again: %w", err)
+			}
+		}
+		return record(queries)
+	})
+}
+
+// RemovedFrom is the type of each file deleted from a message that stayed.
+func (s *Service) RemovedFrom(ctx context.Context, eventID string) ([]string, error) {
+	rows, err := s.queries.ListRemovedFiles(ctx, eventID)
+	if err != nil {
+		return nil, fmt.Errorf("attachments: reading what was removed from a message: %w", err)
+	}
+	var removed []string
+	for _, row := range rows {
+		removed = append(removed, slices.Repeat([]string{row.FileGroup}, int(row.Files))...)
+	}
+	return removed, nil
 }
 
 // DeleteForEvent removes every attachment a message carried.

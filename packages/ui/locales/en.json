@@ -340,6 +340,7 @@
     "sendingFullSize": "Sending images at full size. Click to reduce them instead.",
     "reducingImages": "Images are reduced before sending. Click to send them at full size.",
     "archivedPlaceholder": "This conversation is archived",
+    "deleteMessage": "Delete message",
     "deleteThisMessage": "Delete this message?",
     "blockThisPerson": "Block this person?",
     "blockDetail": "{name} will not be able to start a conversation with you. They are not told.",

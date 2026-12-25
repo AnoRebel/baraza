@@ -181,6 +181,8 @@ test("one file is deleted from its message, by keyboard", async ({ page, request
   await message.getByText(body).click({ button: "right" });
   await expect(page.getByRole("menuitem", { name: "Delete crowd.png" })).toBeVisible();
   const stage = page.getByRole("menuitem", { name: "Delete stage.png" });
+  // Nor could the whole message be meant for one of them.
+  await expect(page.getByRole("menuitem", { name: "Delete message", exact: true })).toBeVisible();
   // The menu has the keyboard, and says which of its items is meant.
   const meant = page.getByRole("menu");
   const id = await stage.getAttribute("id");

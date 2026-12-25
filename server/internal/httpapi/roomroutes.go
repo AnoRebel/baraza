@@ -16,7 +16,6 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/audit"
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
-	"github.com/AnoRebel/baraza/server/internal/events"
 	"github.com/AnoRebel/baraza/server/internal/identity"
 	"github.com/AnoRebel/baraza/server/internal/moderation"
 	"github.com/AnoRebel/baraza/server/internal/notify"
@@ -208,55 +207,15 @@ func filesOn(ctx context.Context, service *attachments.Service, event dbgen.Even
 	if err != nil {
 		return messageFiles{}
 	}
-	shown := messageFiles{removed: removedFiles(ctx, service, event, files)}
+	var shown messageFiles
+	// A message that was deleted says nothing about its files.
+	if event.RedactedAt == nil {
+		shown.removed, _ = service.RemovedFrom(ctx, event.ID)
+	}
 	for _, file := range files {
 		shown.held = append(shown.held, attachmentResponseOf(file))
 	}
 	return shown
-}
-
-/*
-removedFiles is the type of each file a message was sent with and no longer has.
-
-The message's own content says what it was sent with, and is never changed, so
-nothing else has to remember. A message whose content describes no files, as
-older ones do not, says nothing; nor does one that was deleted.
-*/
-func removedFiles(
-	ctx context.Context, service *attachments.Service, event dbgen.Event, held []*attachments.Attachment,
-) []string {
-	if event.RedactedAt != nil || events.Type(event.Type) != events.TypeMessageSent {
-		return nil
-	}
-	described := rooms.FilesIn(event.Content)
-	// Files that recordFederatedFiles passed over were never here to remove.
-	if len(described) <= len(held) || len(described) > rooms.MaxFilesPerMessage ||
-		slices.ContainsFunc(described, func(file rooms.FileRef) bool { return file.Check() != nil }) {
-		return nil
-	}
-
-	// Counted rather than looked up: one message may carry the same bytes
-	// twice, and lose one of them.
-	left := make(map[string]int, len(held))
-	for _, file := range held {
-		left[file.StorageKey]++
-	}
-	var removed []string
-	for _, file := range described {
-		if left[file.SHA256] > 0 {
-			left[file.SHA256]--
-			continue
-		}
-		// Uploads are put on a message once it is stored, so one still there
-		// is on its way to it.
-		if id, err := uuid.Parse(file.ID); err == nil {
-			if upload, err := service.Get(ctx, id); err == nil && upload.EventID == "" {
-				continue
-			}
-		}
-		removed = append(removed, string(attachments.GroupOf(attachments.Kind(file.ContentType, file.Filename))))
-	}
-	return removed
 }
 
 // withAttachments fills in a message's files.
