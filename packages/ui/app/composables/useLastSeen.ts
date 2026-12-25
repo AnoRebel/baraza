@@ -56,6 +56,19 @@ export function useLastSeen<T, R = unknown>() {
     }
   }
 
+  /** Changes messages wherever they are kept, leaving when each was last seen. */
+  function amend(change: (message: T) => T) {
+    if (import.meta.server) return;
+
+    try {
+      const store = all();
+      for (const kept of Object.values(store)) kept.messages = kept.messages.map(change);
+      localStorage.setItem(storageKey, JSON.stringify(store));
+    } catch {
+      // As in keep: what is stored goes on being what it was.
+    }
+  }
+
   /** Forgets everything, for signing out. */
   function forget() {
     if (import.meta.server) return;
@@ -73,5 +86,5 @@ export function useLastSeen<T, R = unknown>() {
     }
   }
 
-  return { of, keep, forget };
+  return { of, keep, amend, forget };
 }

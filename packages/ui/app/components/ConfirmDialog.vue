@@ -26,6 +26,15 @@ const props = defineProps<{
   confirmLabel?: string;
   /** Defaults to "Cancel". */
   cancelLabel?: string;
+  /** Why it could not be done, for a dialog that stays open to say so. */
+  error?: string;
+  /** Whether it is being done, when a second press is not a second request. */
+  busy?: boolean;
+}>();
+
+defineSlots<{
+  /** What will happen, where that takes more than the detail to say. */
+  default?: () => unknown;
 }>();
 
 const emit = defineEmits<{ confirm: []; cancel: [] }>();
@@ -35,15 +44,28 @@ const cancelButton = ref<{ $el?: HTMLElement } | null>(null);
 
 // Focus starts on cancel, which is both the safe default and what a plain
 // Enter will therefore activate.
+let opener: HTMLElement | null = null;
+let overflow = "";
 onMounted(async () => {
   await nextTick();
+  // Once whatever menu this was chosen from has given the keyboard back.
+  opener = document.activeElement as HTMLElement | null;
+  overflow = document.body.style.overflow;
   cancelButton.value?.$el?.focus();
   document.body.style.overflow = "hidden";
 });
 
+// To what is under it, which may be a dialog of its own.
 onBeforeUnmount(() => {
-  document.body.style.overflow = "";
+  document.body.style.overflow = overflow;
 });
+onUnmounted(() => opener?.focus?.({ preventScroll: true }));
+
+const about = useId();
+
+function confirm() {
+  if (!props.busy) emit("confirm");
+}
 
 // Escape cancels, as everywhere else.
 onKeyStroke("Escape", () => emit("cancel"));
@@ -56,6 +78,7 @@ onKeyStroke("Escape", () => emit("cancel"));
       role="dialog"
       aria-modal="true"
       :aria-label="props.title"
+      :aria-describedby="about"
       @click.self="emit('cancel')"
     >
       <div
@@ -66,7 +89,7 @@ onKeyStroke("Escape", () => emit("cancel"));
             <AlertTriangle class="size-4 text-destructive" />
           </span>
 
-          <div class="min-w-0">
+          <div :id="about" class="min-w-0">
             <h2 class="text-sm font-semibold">{{ props.title }}</h2>
             <!-- Named rather than described: someone confirming a deletion
                  needs to see which thing they are about to lose. -->
@@ -76,18 +99,28 @@ onKeyStroke("Escape", () => emit("cancel"));
             >
               {{ props.detail }}
             </p>
+            <slot />
+            <p v-if="props.error" class="mt-2 text-sm text-destructive" role="alert">
+              {{ props.error }}
+            </p>
           </div>
         </div>
 
         <!-- Cancel first in the source, so it is what Tab reaches first and
              what a reflexive Enter activates. -->
         <div class="mt-5 flex justify-end gap-2">
-          <Button variant="outline" ref="cancelButton" @click="emit('cancel')">
+          <Button
+            variant="outline"
+            ref="cancelButton"
+            class="pointer-coarse:h-11 pointer-coarse:px-4"
+            @click="emit('cancel')"
+          >
             {{ props.cancelLabel ?? $t("action.cancel") }}
           </Button>
           <Button
-            class="bg-destructive text-destructive-foreground hover:opacity-90"
-            @click="emit('confirm')"
+            class="bg-destructive text-destructive-foreground hover:opacity-90 pointer-coarse:h-11 pointer-coarse:px-4"
+            :aria-disabled="props.busy || undefined"
+            @click="confirm"
           >
             {{ props.confirmLabel ?? $t("action.delete") }}
           </Button>

@@ -154,6 +154,11 @@ const (
 	*/
 	ActionMessageRemoved Action = "message.removed"
 
+	// ActionFileRemoved records somebody deleting a file another person sent,
+	// leaving its message. The entry never says what the file was called, which
+	// can give away as much as the file did.
+	ActionFileRemoved Action = "file.removed"
+
 	// ActionMessageEdited records a moderator changing somebody else's
 	// message, which is the same exercise of authority as removing it and
 	// needs the same trail. An author's own edits are not recorded.

@@ -760,6 +760,42 @@ test.describe("with what is kept to read offline", () => {
     expect(await files()).not.toContain(`/api/attachments/${channel.files["photo.png"]}`);
   });
 
+  test("a file that is deleted is not kept, on any page that hears of it", async ({ page }) => {
+    const { room, path } = await withPhoto("deleted");
+    await prepare(page, "always");
+    await visit(page, room);
+    let listening = 0;
+    page.on("websocket", (socket) =>
+      socket.on("framereceived", ({ payload }) => {
+        if (String(payload).includes('"subscribed"')) listening += 1;
+      }),
+    );
+    await controlled(page);
+    await expect.poll(() => listening).toBeGreaterThan(0);
+    await page.evaluate(
+      (urls) => Promise.all(urls.map((url) => fetch(url).then((answer) => answer.blob()))),
+      [path, `${path}/preview`, `${path}/preview?cover=1`, `${path}/preview?reveal=1`],
+    );
+    const files = () =>
+      page.evaluate(async (path) => {
+        const names = (await caches.keys()).filter((name) => /attachment/.test(name));
+        const all = await Promise.all(names.map(async (name) => (await caches.open(name)).keys()));
+        return all.flat().filter(({ url }) => url.includes(path)).length;
+      }, path);
+    await expect.poll(files).toBeGreaterThanOrEqual(3);
+
+    const gone = await outside.delete(path, { headers: founder });
+    expect(gone.ok()).toBeTruthy();
+    await expect(messages(page).getByText("Photo removed")).toBeVisible();
+    await expect.poll(files).toBe(0);
+    // Nor drawn from what was last seen, with no connection to ask again.
+    await page.context().setOffline(true);
+    await page.reload();
+    await expect(messages(page).locator("[data-file-removed]")).toBeVisible();
+    await expect(photo(page)).toHaveCount(0);
+    await page.context().setOffline(false);
+  });
+
   test("a file still on its way at sign-out is not kept", async ({ page, baseURL }) => {
     // In between, so that one answer can be held back from the worker too.
     const server = new URL(baseURL!);

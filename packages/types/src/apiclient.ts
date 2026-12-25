@@ -55,6 +55,7 @@ function errorFrom(response: ApiResponse): ApiError {
 
   const shape: ApiErrorBody = {
     code: codeFor(response),
+    reason: typeof body.code === "string" && !isErrorCode(body.code) ? body.code : undefined,
     message,
     requiredPermission: permissionNamedIn(message),
     retryAfterSeconds: response.retryAfterSeconds,

@@ -37,6 +37,9 @@ vi.stubGlobal("useLiveSocket", () => (handlers: Handlers) => {
   };
 });
 
+const noted: unknown[] = [];
+vi.stubGlobal("useRemovedFiles", () => ({ note: (file: unknown) => noted.push(file) }));
+
 const { useLiveConnection } = await import("./useLiveConnection");
 
 beforeEach(() => {
@@ -113,6 +116,14 @@ describe("the live connection", () => {
     );
 
     expect(seen).toEqual([{ room: "room-1", sequence: 4 }]);
+  });
+
+  it("notes a file that was deleted, for everything that draws it", () => {
+    useLiveConnection({ onEvent: () => {}, onResync: () => {} });
+    mounted?.();
+    const payload = { eventId: "$a", attachmentId: "one", group: "photos" };
+    opened[0]!.handlers.onMessage(JSON.stringify({ type: "file.removed", roomId: "r", payload }));
+    expect(noted).toEqual([payload]);
   });
 
   // A deliberate close stays closed: no backoff, no new socket.

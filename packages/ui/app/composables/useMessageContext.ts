@@ -1,4 +1,4 @@
-import type { IssueFromMessage, PrivateReply, ThreadSummary } from "@baraza/types";
+import type { Attachment, IssueFromMessage, PrivateReply, ThreadSummary } from "@baraza/types";
 import { inject, provide, type ComputedRef, type InjectionKey, type Ref } from "vue";
 
 import type { MenuItem } from "#layers/ui/app/components/ContextMenu.vue";
@@ -38,6 +38,10 @@ export interface MessageContext {
   startEditing(message: { id: string; body: string }): void;
   saveEdit(messageId: string): Promise<void>;
   confirmDelete(message: { id: string; body: string }): void;
+
+  /** Deleting one file of a message, and whether to offer it. */
+  mayDeleteFiles(mine: boolean): boolean;
+  askToDeleteFile(messageId: string, file: Attachment): void;
 
   pressAction(message: ShownMessage, name: string, value?: string): Promise<void>;
   /** What the last press on each message came to, for the live region. */

@@ -1,4 +1,4 @@
-import type { Attachment, SharedFile } from "@baraza/types";
+import type { Attachment, FileGroup, SharedFile } from "@baraza/types";
 import { FileCode, FileText, Image as ImageIcon, Music, Play } from "lucide-vue-next";
 
 import { inMonth } from "#layers/ui/app/lib/dates";
@@ -37,6 +37,26 @@ export function inRuns(files: SharedFile[]): { tiles: boolean; files: SharedFile
     else runs.push({ tiles, files: [file] });
   }
   return runs;
+}
+
+/** The type a file is listed under, as the server decides it. */
+export function groupOf({ kind }: Attachment): FileGroup {
+  switch (kind) {
+    case "image":
+      return "photos";
+    case "video":
+      return "videos";
+    case "audio":
+      return "audio";
+    case "pdf":
+    case "document":
+    case "markdown":
+    case "text":
+    case "code":
+      return "documents";
+    default:
+      return "other";
+  }
 }
 
 /** The icon for a file with no preview, so the type is legible at a glance. */

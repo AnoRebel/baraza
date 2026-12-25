@@ -33,6 +33,9 @@ type Frame struct {
 const (
 	// FrameEvent carries a room event.
 	FrameEvent = "event"
+	// FrameFileRemoved tells whoever has a conversation open that one file is
+	// gone from a message that stays.
+	FrameFileRemoved = "file.removed"
 	// FrameReady is sent once a connection is established, so a client knows
 	// it may begin.
 	FrameReady = "ready"

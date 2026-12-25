@@ -43,6 +43,7 @@ const { $t, $ts } = useI18n();
 const mediaUrl = useMediaUrl();
 // Saved through the client, which on the desktop is the only one holding the session.
 const download = useDownload();
+const { say } = useNotice();
 
 // Known by what it is rather than where: the list may change around it.
 const shown = ref(props.attachments[props.startAt ?? 0]?.id);
@@ -102,8 +103,12 @@ async function ask() {
 }
 
 // Taken out of the list while it was open: it has gone, or is not to be shown.
+const { groups: removed } = useRemovedFiles();
 watch(current, (attachment) => {
-  if (!attachment) emit("close");
+  if (attachment) return;
+  const group = removed.get(shown.value!);
+  if (group) say($ts(`files.removed.${group}`));
+  emit("close");
 });
 
 // The arrows go when there is one left, and one of them may have the keyboard.
@@ -135,16 +140,17 @@ const previous = () => step(-1);
 
 // Keyboard is the primary way out: a viewer that can only be dismissed by
 // finding a small button is a trap for anyone not using a mouse.
-// A menu open over it has the keys until it closes.
-const unlessMenu = (action: () => void) => () => {
-  if (!document.querySelector(`[role="menu"]`)) action();
+// A menu or a question open over it has the keys until it closes.
+const whenOnTop = (action: () => void) => () => {
+  const over = [...document.querySelectorAll(`[role="menu"], [role="dialog"]`)].at(-1);
+  if (over === dialog.value) action();
 };
 onKeyStroke(
   "Escape",
-  unlessMenu(() => emit("close")),
+  whenOnTop(() => emit("close")),
 );
-onKeyStroke("ArrowRight", unlessMenu(next));
-onKeyStroke("ArrowLeft", unlessMenu(previous));
+onKeyStroke("ArrowRight", whenOnTop(next));
+onKeyStroke("ArrowLeft", whenOnTop(previous));
 
 // Focus moves into the dialog on open and the page behind stops scrolling, so
 // that the conversation does not drift while an image is being looked at. It

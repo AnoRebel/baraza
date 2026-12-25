@@ -21,7 +21,11 @@ import { isTyping } from "#layers/ui/app/lib/shortcuts";
  * whether a file's message is still there is asked before anything is done
  * with the file.
  */
-const props = defineProps<{ roomId: string }>();
+const props = defineProps<{
+  roomId: string;
+  /** Whether other servers have copies of what is in the conversation. */
+  shared?: boolean;
+}>();
 
 const emit = defineEmits<{ close: []; go: [eventId: string]; reply: [rootId: string] }>();
 
@@ -130,6 +134,19 @@ async function save(file: Attachment) {
   if (await stillThere(file as SharedFile)) void download(file.url, file.filename);
 }
 
+/** The file somebody is being asked whether to delete. */
+const deleting = ref<SharedFile | null>(null);
+
+function deleted() {
+  deleting.value = null;
+  void keepFocus();
+}
+
+// Deleted by somebody else, perhaps with the keyboard on it.
+watch(files, () => {
+  if (scroller.value?.contains(document.activeElement)) void keepFocus();
+});
+
 /** Something that has just happened in the conversation. */
 function receive(event: Message) {
   if (event.type === "message.deleted" && event.content.redacts) {
@@ -203,6 +220,7 @@ useShortcutAction("escape", (event) => {
               @go="go(file)"
               @reply="reply(file)"
               @download="save(file)"
+              @remove="deleting = file"
             />
           </li>
         </ul>
@@ -252,8 +270,20 @@ useShortcutAction("escape", (event) => {
           @go="go(attachment as SharedFile)"
           @reply="reply(attachment as SharedFile)"
           @download="save(attachment)"
+          @remove="deleting = attachment as SharedFile"
         />
       </template>
     </AttachmentViewer>
+
+    <DeleteFileDialog
+      v-if="deleting"
+      :file="deleting"
+      :event-id="deleting.eventId"
+      :room-id="roomId"
+      :covered="covered(deleting)"
+      :shared="shared"
+      @cancel="deleting = null"
+      @done="deleted"
+    />
   </aside>
 </template>

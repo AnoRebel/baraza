@@ -30,6 +30,10 @@ type listedFileResponse struct {
 	CreatedAt time.Time `json:"createdAt"`
 	// MayDelete says whether this reader may delete the file.
 	MayDelete bool `json:"mayDelete"`
+	// Copies is how many times its uploader has sent the same file, this one
+	// included, whose room is only freed with the last. For whoever may delete
+	// it alone: the others may be in conversations a reader is not in.
+	Copies int64 `json:"copies,omitempty"`
 }
 
 type filePageResponse struct {
@@ -140,6 +144,9 @@ func (s *Server) listedFiles(
 			Sender:             file.UploaderAddress,
 			CreatedAt:          file.CreatedAt.UTC(),
 			MayDelete:          moderator || file.UploaderID == user.ID,
+		}
+		if listed.MayDelete {
+			listed.Copies = file.Copies
 		}
 		if file.UploaderID != uuid.Nil() {
 			listed.SenderName = names.sender(ctx, dbgen.Event{SenderID: &file.UploaderID})

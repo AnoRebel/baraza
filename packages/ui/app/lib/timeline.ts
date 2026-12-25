@@ -1,4 +1,4 @@
-import type { Attachment, ControlsUpdate, Message, MessageAction } from "@baraza/types";
+import type { Attachment, ControlsUpdate, FileGroup, Message, MessageAction } from "@baraza/types";
 import { learnName } from "./names";
 
 /*
@@ -14,6 +14,7 @@ import { learnName } from "./names";
 /** A message as it is shown: its latest text, its controls, and what happened to it. */
 export type ShownMessage = Message & {
   attachments: Attachment[];
+  removedFiles: FileGroup[];
   body: string;
   edited: boolean;
   removed: boolean;
@@ -23,12 +24,32 @@ export type ShownMessage = Message & {
 };
 
 /**
+ * A message without its files that have been deleted since it was read, saying
+ * what they were.
+ */
+export function withoutRemoved(message: Message, removed: ReadonlyMap<string, FileGroup>): Message {
+  const gone = message.attachments?.filter(({ id }) => removed.has(id));
+  if (!gone?.length) return message;
+  return {
+    ...message,
+    attachments: message.attachments!.filter(({ id }) => !removed.has(id)),
+    removedFiles: [...(message.removedFiles ?? []), ...gone.map(({ id }) => removed.get(id)!)],
+  };
+}
+
+/**
  * Folds edits, deletions and controls updates into the messages they refer to.
  *
  * Each is a separate event rather than a change to the original, so the
  * original keeps its place and its identity and only what is shown changes.
+ *
+ * Files known to be deleted are left out whatever the message says of them,
+ * since it may have been read before they went.
  */
-export function foldMessages(events: Message[]): ShownMessage[] {
+export function foldMessages(
+  events: Message[],
+  removedFiles: ReadonlyMap<string, FileGroup> = new Map(),
+): ShownMessage[] {
   const byId = new Map<string, Message>();
   const replaced = new Map<string, string>();
   const redacted = new Set<string>();
@@ -63,12 +84,14 @@ export function foldMessages(events: Message[]): ShownMessage[] {
   return [...byId.values()]
     .filter((message) => message.type === "message.sent")
     .sort((a, b) => a.sequence - b.sequence)
-    .map((message) => {
+    .map((sent) => {
+      const message = withoutRemoved(sent, removedFiles);
       const update = updated.get(message.id);
       const removed = redacted.has(message.id) || message.redacted;
       return {
         ...message,
         attachments: message.attachments ?? [],
+        removedFiles: message.removedFiles ?? [],
         body: update?.body ?? replaced.get(message.id) ?? message.content.body ?? "",
         edited: replaced.has(message.id),
         removed,

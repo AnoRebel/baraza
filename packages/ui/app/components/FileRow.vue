@@ -55,6 +55,7 @@ const { $t, $getLocale } = useI18n();
       @go="$emit('go')"
       @reply="$emit('reply')"
       @download="$emit('download')"
+      @remove="$emit('remove')"
     />
   </div>
 </template>

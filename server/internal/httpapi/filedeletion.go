@@ -1,0 +1,173 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+	"uuid"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/labstack/echo/v5"
+
+	"github.com/AnoRebel/baraza/server/internal/attachments"
+	"github.com/AnoRebel/baraza/server/internal/audit"
+	"github.com/AnoRebel/baraza/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/realtime"
+)
+
+type fileDeletedResponse struct {
+	// FreedBytes is the room this made: nothing while the same file is still
+	// kept somewhere else.
+	FreedBytes int64 `json:"freedBytes"`
+}
+
+// fileHeldResponse refuses to delete a file something else is using.
+type fileHeldResponse struct {
+	Message string `json:"message"`
+	// Code says what: file_scheduled or file_is_cover.
+	Code string `json:"code"`
+}
+
+/*
+handleDeleteAttachment deletes one file and keeps the message it was sent on.
+
+Whoever uploaded it may, and so may somebody who could delete the message it is
+on, which is the rule listedFileResponse.MayDelete tells a client. An uploader
+may even where they are no longer in the conversation: it is still their file.
+To anybody else outside it, the file does not exist.
+*/
+func (s *Server) handleDeleteAttachment(c *echo.Context) error {
+	user, _ := currentUser(c)
+	ctx := c.Request().Context()
+	absent := echo.NewHTTPError(http.StatusNotFound, "no such attachment")
+
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		return absent
+	}
+	file, err := s.attachments.Get(ctx, id)
+	if err != nil {
+		return attachmentError(err)
+	}
+
+	own := file.UploaderID == user.ID
+	if !own {
+		if _, err := s.rooms.RequireMembership(ctx, file.RoomID, user.ID); err != nil {
+			return absent
+		}
+		// Nobody else is shown a file that has not been sent.
+		if file.EventID == "" {
+			return absent
+		}
+	}
+
+	if file.EventID != "" {
+		gone, err := s.messageGone(ctx, file.EventID)
+		if err != nil {
+			return err
+		}
+		if gone {
+			return absent
+		}
+	}
+
+	if !own {
+		decision := currentPermissions(c).AllowsChannel(authz.PermMessageDeleteAny, file.RoomID)
+		if !decision.Allowed {
+			return echo.NewHTTPError(http.StatusForbidden, decision.Error())
+		}
+	}
+
+	switch _, err := s.queries.IsCalendarCover(ctx, &id); {
+	case err == nil:
+		return c.JSON(http.StatusConflict, fileHeldResponse{
+			Message: "this file is the cover of an event; change the event to remove it", Code: "file_is_cover",
+		})
+	case !errors.Is(err, pgx.ErrNoRows):
+		return err
+	}
+	scheduled, err := s.queries.IsAttachmentScheduled(ctx, dbgen.IsAttachmentScheduledParams{
+		UploaderID: file.UploaderID, AttachmentID: id,
+	})
+	if err != nil {
+		return err
+	}
+	if scheduled {
+		return c.JSON(http.StatusConflict, fileHeldResponse{
+			Message: "this file is on a message that has still to be sent; change that message to remove it",
+			Code:    "file_scheduled",
+		})
+	}
+
+	freed, err := s.removeFile(ctx, file)
+	if err != nil {
+		return attachmentError(err)
+	}
+
+	// Somebody deleting their own file is ordinary use, and not recorded.
+	if !own {
+		s.recordModeration(c, user, audit.ActionFileRemoved, "attachment", id.String(), map[string]any{
+			"uploader": file.UploaderAddress, "size": file.Size, "room": file.RoomID.String(),
+		})
+	}
+	return c.JSON(http.StatusOK, fileDeletedResponse{FreedBytes: freed})
+}
+
+// messageGone reports whether a message was deleted, or has expired and is
+// waiting for the sweep that removes it.
+func (s *Server) messageGone(ctx context.Context, eventID string) (bool, error) {
+	event, err := s.rooms.Event(ctx, eventID)
+	if err != nil {
+		return false, err
+	}
+	if event.RedactedAt != nil {
+		return true, nil
+	}
+	if s.moderation == nil {
+		return false, nil
+	}
+	lifetimes, err := s.moderation.LifetimesFor(ctx, []string{eventID})
+	if err != nil {
+		return false, err
+	}
+	expires := lifetimes[eventID].ExpiresAt
+	return !expires.IsZero() && !expires.After(time.Now()), nil
+}
+
+/*
+removeFile deletes one file and tells whoever has its conversation open,
+returning how much room that made.
+
+Who may is for the caller to have decided. Only this node's connections are
+told: anybody else sees it the next time they read the message, which says what
+was removed from it.
+*/
+func (s *Server) removeFile(ctx context.Context, file *attachments.Attachment) (freed int64, err error) {
+	freed, err = s.attachments.Delete(ctx, file.ID)
+	if err != nil || file.EventID == "" || s.hub == nil {
+		return freed, err
+	}
+
+	event, err := s.rooms.Event(ctx, file.EventID)
+	if err != nil {
+		// The file is gone, and saying otherwise because nobody could be told
+		// would have it asked for again.
+		s.log.Error("cannot tell anybody that a file was removed", "attachment", file.ID, "error", err)
+		return freed, nil
+	}
+	payload, err := json.Marshal(map[string]string{
+		"eventId":      file.EventID,
+		"attachmentId": file.ID.String(),
+		"group":        string(attachments.GroupOf(attachments.Kind(file.ContentType, file.Filename))),
+	})
+	if err != nil {
+		return freed, nil
+	}
+	s.hub.Publish(ctx, file.RoomID, realtime.Frame{
+		Type: realtime.FrameFileRemoved, Room: event.RoomAddress, RoomID: file.RoomID.String(), Payload: payload,
+	}, s.hiddenFrom(ctx, event)...)
+	return freed, nil
+}

@@ -11,7 +11,14 @@ import {
 import { NavigationRoute, registerRoute } from "workbox-routing";
 import { CacheFirst } from "workbox-strategies";
 
-import { attachmentCache, forgetAttachments, formerAttachmentCaches } from "../lib/attachmentCache";
+import {
+  attachmentAt,
+  attachmentCache,
+  dropAttachment,
+  forgetAttachment,
+  forgetAttachments,
+  formerAttachmentCaches,
+} from "../lib/attachmentCache";
 
 /*
  * The service worker.
@@ -115,15 +122,24 @@ function isAsAddressed(address: string, response: Response): boolean {
  */
 let departures = 0;
 
+/** Attachments that were deleted, for the same reason. */
+const deleted = new Set<string>();
+const isDeleted = (address: string) => deleted.has(attachmentAt(address) ?? "");
+
 const onlyWhileTheyAreHere: WorkboxPlugin = {
   handlerWillStart: async ({ state }) => {
     if (state) state.departures = departures;
   },
   cacheWillUpdate: async ({ request, response, state }) =>
-    state?.departures === departures && isAsAddressed(request.url, response) ? response : null,
-  // They may have gone while it was being written.
-  cacheDidUpdate: async ({ cacheName, state }) => {
+    state?.departures === departures &&
+    !isDeleted(request.url) &&
+    isAsAddressed(request.url, response)
+      ? response
+      : null,
+  // They, or it, may have gone while it was being written.
+  cacheDidUpdate: async ({ cacheName, request, state }) => {
     if (state?.departures !== departures) await caches.delete(cacheName);
+    else if (isDeleted(request.url)) await dropAttachment(attachmentAt(request.url)!);
   },
 };
 
@@ -196,6 +212,10 @@ self.addEventListener("message", (event) => {
   if (event.data?.type === forgetAttachments) {
     departures += 1;
     event.waitUntil(caches.delete(attachmentCache));
+  }
+  if (event.data?.type === forgetAttachment) {
+    deleted.add(event.data.id);
+    event.waitUntil(dropAttachment(event.data.id));
   }
 });
 

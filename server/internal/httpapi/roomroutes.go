@@ -12,9 +12,11 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/AnoRebel/baraza/server/internal/actions"
+	"github.com/AnoRebel/baraza/server/internal/attachments"
 	"github.com/AnoRebel/baraza/server/internal/audit"
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/events"
 	"github.com/AnoRebel/baraza/server/internal/identity"
 	"github.com/AnoRebel/baraza/server/internal/moderation"
 	"github.com/AnoRebel/baraza/server/internal/notify"
@@ -51,6 +53,9 @@ type roomResponse struct {
 		elsewhere behaves differently when that server is down.
 	*/
 	HomeServer string `json:"homeServer,omitempty"`
+	// Federated says other servers take part in this channel and keep their
+	// own copies of what is shared in it. Absent where none may.
+	Federated bool `json:"federated,omitempty"`
 
 	/*
 		RetentionSeconds is how long messages here are kept, or absent when
@@ -100,6 +105,7 @@ func (s *Server) roomResponse(room dbgen.Room, member bool) roomResponse {
 	return roomResponse{
 		ID:                   room.ID.String(),
 		HomeServer:           homeServer,
+		Federated:            room.Federated || homeServer != "",
 		RetentionSeconds:     policy.Seconds,
 		RetentionFromChannel: policy.FromChannel,
 		Slug:                 slug,
@@ -127,8 +133,11 @@ type messageResponse struct {
 	// Attachments is absent when a message carries no files, which is most of
 	// them.
 	Attachments []attachmentResponse `json:"attachments,omitempty"`
-	SentAt      time.Time            `json:"sentAt"`
-	Redacted    bool                 `json:"redacted"`
+	// RemovedFiles is the type of each file that was deleted from this
+	// message: photos, videos, audio, documents or other.
+	RemovedFiles []string  `json:"removedFiles,omitempty"`
+	SentAt       time.Time `json:"sentAt"`
+	Redacted     bool      `json:"redacted"`
 
 	/*
 		Lifetime describes when this message will be removed, when its sender
@@ -177,23 +186,83 @@ func messageResponseOf(event dbgen.Event) messageResponse {
 	return response
 }
 
-// withAttachments fills in a message's attachments.
-//
-// Looked up per message rather than joined into the timeline query: most
-// messages carry none, and the common case should not pay for the rare one.
-func (s *Server) withAttachments(ctx context.Context, message messageResponse) messageResponse {
-	files, err := s.attachments.ForEvent(ctx, message.ID)
-	if err != nil || len(files) == 0 {
-		// A message whose attachments cannot be read is still a message. The
-		// text is what matters most, and hiding it because a file is missing
-		// would be the worse failure.
-		return message
+// messageFiles is what a message shows of the files sent on it.
+type messageFiles struct {
+	held []attachmentResponse
+	// removed is the type of each file deleted from it since.
+	removed []string
+}
+
+/*
+filesOn reads a message's files.
+
+Looked up per message rather than joined into the timeline query: most messages
+carry none, and the common case should not pay for the rare one.
+
+A message whose files cannot be read is still a message. The text is what
+matters most, and hiding it because a file is missing would be the worse
+failure.
+*/
+func filesOn(ctx context.Context, service *attachments.Service, event dbgen.Event) messageFiles {
+	files, err := service.ForEvent(ctx, event.ID)
+	if err != nil {
+		return messageFiles{}
+	}
+	shown := messageFiles{removed: removedFiles(ctx, service, event, files)}
+	for _, file := range files {
+		shown.held = append(shown.held, attachmentResponseOf(file))
+	}
+	return shown
+}
+
+/*
+removedFiles is the type of each file a message was sent with and no longer has.
+
+The message's own content says what it was sent with, and is never changed, so
+nothing else has to remember. A message whose content describes no files, as
+older ones do not, says nothing; nor does one that was deleted.
+*/
+func removedFiles(
+	ctx context.Context, service *attachments.Service, event dbgen.Event, held []*attachments.Attachment,
+) []string {
+	if event.RedactedAt != nil || events.Type(event.Type) != events.TypeMessageSent {
+		return nil
+	}
+	described := rooms.FilesIn(event.Content)
+	// Files that recordFederatedFiles passed over were never here to remove.
+	if len(described) <= len(held) || len(described) > rooms.MaxFilesPerMessage ||
+		slices.ContainsFunc(described, func(file rooms.FileRef) bool { return file.Check() != nil }) {
+		return nil
 	}
 
-	message.Attachments = make([]attachmentResponse, 0, len(files))
-	for _, file := range files {
-		message.Attachments = append(message.Attachments, attachmentResponseOf(file))
+	// Counted rather than looked up: one message may carry the same bytes
+	// twice, and lose one of them.
+	left := make(map[string]int, len(held))
+	for _, file := range held {
+		left[file.StorageKey]++
 	}
+	var removed []string
+	for _, file := range described {
+		if left[file.SHA256] > 0 {
+			left[file.SHA256]--
+			continue
+		}
+		// Uploads are put on a message once it is stored, so one still there
+		// is on its way to it.
+		if id, err := uuid.Parse(file.ID); err == nil {
+			if upload, err := service.Get(ctx, id); err == nil && upload.EventID == "" {
+				continue
+			}
+		}
+		removed = append(removed, string(attachments.GroupOf(attachments.Kind(file.ContentType, file.Filename))))
+	}
+	return removed
+}
+
+// withAttachments fills in a message's files.
+func (s *Server) withAttachments(ctx context.Context, message messageResponse, event dbgen.Event) messageResponse {
+	files := filesOn(ctx, s.attachments, event)
+	message.Attachments, message.RemovedFiles = files.held, files.removed
 	return message
 }
 
@@ -419,7 +488,7 @@ func (s *Server) messagesFor(ctx context.Context, readerID uuid.UUID, page []dbg
 	for _, event := range page {
 		message := messageResponseOf(event)
 		message.SenderName = names.sender(ctx, event)
-		response = append(response, s.withAttachments(ctx, message))
+		response = append(response, s.withAttachments(ctx, message, event))
 		if event.RedactedAt == nil {
 			eventIDs = append(eventIDs, event.ID)
 		}
@@ -577,7 +646,7 @@ func (s *Server) postMessage(
 
 	s.afterMessage(ctx, event, request.Body)
 
-	return c.JSON(http.StatusCreated, s.withAttachments(ctx, messageResponseOf(event)))
+	return c.JSON(http.StatusCreated, s.withAttachments(ctx, messageResponseOf(event), event))
 }
 
 /*

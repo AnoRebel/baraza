@@ -59,7 +59,8 @@ const composer = ref<{
 const member = computed(() => context.member.value);
 const mine = (sender: string) => isOwnAddress(user.value, sender);
 
-const shown = computed(() => foldMessages(events.value));
+const { groups: removedFiles } = useRemovedFiles();
+const shown = computed(() => foldMessages(events.value, removedFiles));
 const root = computed(() => shown.value.find((message) => message.id === props.rootId));
 const replies = computed(() => shown.value.filter((message) => message.id !== props.rootId));
 

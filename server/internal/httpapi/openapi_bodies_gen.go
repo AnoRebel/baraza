@@ -56,6 +56,12 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 204, Type: nil},
 		},
 	},
+	"DELETE /api/attachments/:id": {
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[fileDeletedResponse]()},
+			{Status: 409, Type: reflect.TypeFor[fileHeldResponse]()},
+		},
+	},
 	"DELETE /api/calendar/subscriptions/:subscriptionId": {
 		Responses: []responseBody{
 			{Status: 204, Type: nil},

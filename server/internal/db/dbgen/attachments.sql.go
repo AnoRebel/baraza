@@ -217,13 +217,16 @@ func (q *Queries) CreateRemoteAttachment(ctx context.Context, arg CreateRemoteAt
 	return i, err
 }
 
-const deleteAttachment = `-- name: DeleteAttachment :exec
+const deleteAttachment = `-- name: DeleteAttachment :execrows
 DELETE FROM attachments WHERE id = $1
 `
 
-func (q *Queries) DeleteAttachment(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteAttachment, id)
-	return err
+func (q *Queries) DeleteAttachment(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteAttachment, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getAttachment = `-- name: GetAttachment :one
@@ -258,6 +261,28 @@ func (q *Queries) GetAttachment(ctx context.Context, id uuid.UUID) (Attachment, 
 		&i.FetchedAt,
 	)
 	return i, err
+}
+
+const isAttachmentScheduled = `-- name: IsAttachmentScheduled :one
+SELECT EXISTS (
+    SELECT 1 FROM scheduled_messages s
+    WHERE s.sender_id = $1::uuid AND $2::uuid = ANY(s.attachment_ids)
+      AND s.sent_event_id IS NULL AND s.failed_reason = ''
+)
+`
+
+type IsAttachmentScheduledParams struct {
+	UploaderID   uuid.UUID
+	AttachmentID uuid.UUID
+}
+
+// Whether a message its uploader has still to send holds a file, decided as
+// ListFiles decides it.
+func (q *Queries) IsAttachmentScheduled(ctx context.Context, arg IsAttachmentScheduledParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isAttachmentScheduled, arg.UploaderID, arg.AttachmentID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const listAttachmentsForEvent = `-- name: ListAttachmentsForEvent :many
@@ -624,6 +649,18 @@ func (q *Queries) ListOrphanedAttachments(ctx context.Context, arg ListOrphanedA
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockStoredObject = `-- name: LockStoredObject :exec
+SELECT pg_advisory_xact_lock(hashtextextended('attachment:' || $1::text, 0))
+`
+
+// Holds back every other deletion of the same bytes until this transaction
+// ends. Without it two deletions of the last two files sharing them would each
+// count the other's, and neither would remove the bytes.
+func (q *Queries) LockStoredObject(ctx context.Context, key string) error {
+	_, err := q.db.Exec(ctx, lockStoredObject, key)
+	return err
 }
 
 const markAttachmentSensitive = `-- name: MarkAttachmentSensitive :execrows

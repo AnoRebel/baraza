@@ -500,7 +500,39 @@
     "goToMessage": "Nenda kwenye ujumbe",
     "notMember": "Haupo tena kwenye mazungumzo haya",
     "couldNotLoad": "Tumeshindwa kupakia mafaili haya. Angalia muunganisho wako kisha ujaribu tena.",
-    "couldNotCheck": "Tumeshindwa kuangalia faili hii. Jaribu tena baadaye kidogo."
+    "couldNotCheck": "Tumeshindwa kuangalia faili hii. Jaribu tena baadaye kidogo.",
+    "deleteTitle": {
+      "photos": "Ufute picha hii?",
+      "videos": "Ufute video hii?",
+      "audio": "Ufute sauti hii?",
+      "documents": "Ufute hati hii?",
+      "other": "Ufute faili hili?"
+    },
+    "delete": {
+      "photos": "Futa picha",
+      "videos": "Futa video",
+      "audio": "Futa sauti",
+      "documents": "Futa hati",
+      "other": "Futa faili"
+    },
+    "deleteNamed": "Futa {name}",
+    "deleteNumbered": "Futa faili la {index} kati ya {total}",
+    "frees": "Utapata nafasi ya {size}. Ujumbe utabaki.",
+    "sentMoreThanOnce": "Umetuma faili hili zaidi ya mara moja, kwa hiyo hutapata nafasi mpaka nakala nyingine zifutwe.",
+    "messageStays": "Ujumbe utabaki.",
+    "othersMayKeep": "Mabaraza mengine yanaweza kubaki na nakala zao.",
+    "removed": {
+      "photos": "Picha imeondolewa",
+      "videos": "Video imeondolewa",
+      "audio": "Sauti imeondolewa",
+      "documents": "Hati imeondolewa",
+      "other": "Faili limeondolewa"
+    },
+    "alreadyGone": "Faili hili lilikuwa limeshaondolewa.",
+    "deleteScheduled": "Faili hili lipo kwenye ujumbe unaosubiri kutumwa. Badilisha ujumbe huo ili kuliondoa.",
+    "deleteCover": "Picha hii ni jalada la tukio. Badilisha kwanza jalada hilo kwenye tukio.",
+    "deleteRefused": "Huruhusiwi kufuta faili hili.",
+    "deleteFailed": "Tumeshindwa kufuta faili hili. Angalia muunganisho wako kisha ujaribu tena."
   },
   "notification": {
     "title": "Arifa",

@@ -336,7 +336,7 @@ type Querier interface {
 	CreateTOTPCredential(ctx context.Context, arg CreateTOTPCredentialParams) (Credential, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateWebhookSubscription(ctx context.Context, arg CreateWebhookSubscriptionParams) (WebhookSubscription, error)
-	DeleteAttachment(ctx context.Context, id uuid.UUID) error
+	DeleteAttachment(ctx context.Context, id uuid.UUID) (int64, error)
 	DeleteAuditEntriesBefore(ctx context.Context, occurredAt time.Time) (int64, error)
 	DeleteAutomaticReply(ctx context.Context, arg DeleteAutomaticReplyParams) (int64, error)
 	DeleteBackup(ctx context.Context, id uuid.UUID) error
@@ -692,6 +692,9 @@ type Querier interface {
 	InviteCompanyMember(ctx context.Context, arg InviteCompanyMemberParams) (int64, error)
 	InviteRemoteToCall(ctx context.Context, arg InviteRemoteToCallParams) error
 	InviteToCall(ctx context.Context, arg InviteToCallParams) error
+	// Whether a message its uploader has still to send holds a file, decided as
+	// ListFiles decides it.
+	IsAttachmentScheduled(ctx context.Context, arg IsAttachmentScheduledParams) (bool, error)
 	// Asked before joining and before posting.
 	//
 	// The expiry is evaluated here rather than by a sweep, so a temporary ban
@@ -1152,6 +1155,10 @@ type Querier interface {
 	// lets a check against the project's current state stay true until the change
 	// it justifies is written.
 	LockProjectStream(ctx context.Context, roomID uuid.UUID) error
+	// Holds back every other deletion of the same bytes until this transaction
+	// ends. Without it two deletions of the last two files sharing them would each
+	// count the other's, and neither would remove the bytes.
+	LockStoredObject(ctx context.Context, key string) error
 	// Serialises everything that hands out or gives up one name, for the length
 	// of a transaction: a rename away from a name and somebody else claiming it
 	// would otherwise each see the other's state from before.

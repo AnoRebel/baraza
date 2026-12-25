@@ -28,8 +28,23 @@ WHERE id = ANY(@attachment_ids::uuid[])
   AND room_id = $3
   AND event_id IS NULL;
 
--- name: DeleteAttachment :exec
+-- name: DeleteAttachment :execrows
 DELETE FROM attachments WHERE id = $1;
+
+-- Holds back every other deletion of the same bytes until this transaction
+-- ends. Without it two deletions of the last two files sharing them would each
+-- count the other's, and neither would remove the bytes.
+-- name: LockStoredObject :exec
+SELECT pg_advisory_xact_lock(hashtextextended('attachment:' || @key::text, 0));
+
+-- Whether a message its uploader has still to send holds a file, decided as
+-- ListFiles decides it.
+-- name: IsAttachmentScheduled :one
+SELECT EXISTS (
+    SELECT 1 FROM scheduled_messages s
+    WHERE s.sender_id = @uploader_id::uuid AND @attachment_id::uuid = ANY(s.attachment_ids)
+      AND s.sent_event_id IS NULL AND s.failed_reason = ''
+);
 
 -- Counts what still points at a stored object, so the bytes are only removed
 -- once nothing references them.

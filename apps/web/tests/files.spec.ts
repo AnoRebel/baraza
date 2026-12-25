@@ -1,3 +1,5 @@
+import { randomInt } from "node:crypto";
+
 import AxeBuilder from "@axe-core/playwright";
 import {
   type APIRequestContext,
@@ -210,7 +212,12 @@ test("a file opens in the viewer, and the keyboard finds its way back", async ({
 
   // The same menu there, and Escape closes one thing at a time.
   await viewer(page).getByRole("button", { name: "Options for poster.png" }).click();
-  await expect(page.getByRole("menuitem")).toHaveText(["Go to message", "Reply", "Download"]);
+  await expect(page.getByRole("menuitem")).toHaveText([
+    "Go to message",
+    "Reply",
+    "Download",
+    "Delete photo",
+  ]);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(viewer(page)).toBeVisible();
@@ -697,4 +704,212 @@ test("in a message, the arrows pass over what is still covered", async ({ page }
   await expect(title).toContainText("1 of 3");
   await page.keyboard.press("ArrowRight");
   await expect(title).toContainText("middle.png");
+});
+
+const question = (page: Page, name = "Delete this photo?") => page.getByRole("dialog", { name });
+const confirm = (page: Page, name?: string) =>
+  question(page, name).getByRole("button", { name: "Delete" }).click();
+/** What is said where a file was, in the messages themselves. */
+const removed = (page: Page, what = "Photo removed") =>
+  page.locator("[data-file-removed]").filter({ hasText: what });
+const remove = (id: string) => send("delete", `/api/attachments/${id}`);
+
+/** A photo nobody has sent before, on this run or another. */
+const fresh = () =>
+  png([randomInt(256), randomInt(256), randomInt(256)], 200 + randomInt(200), 200 + randomInt(200));
+
+test("a file deleted from the list leaves its message saying what it was", async ({ page }) => {
+  const room = await newChannel("deleting");
+  await share(room, "look at this", [["photo.png", fresh()]]);
+  await share(room, "", [["alone.pdf", pdf()]]);
+  await openPanel(page, room);
+
+  await choose(page, "photo.png", "Delete photo");
+  await expect(question(page)).toHaveAccessibleDescription(
+    /photo\.png.*This frees \d+(\.\d+)? K?B\. The message stays\./,
+  );
+  await expect(question(page)).not.toContainText("Other barazas");
+  // Enter, pressed without reading, deletes nothing.
+  await expect(question(page).getByRole("button", { name: "Cancel" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(question(page)).toHaveCount(0);
+  await expect(panel(page).getByRole("button", { name: "Options for photo.png" })).toBeFocused();
+  await expect(file(page, "photo.png")).toBeVisible();
+
+  await choose(page, "photo.png", "Delete photo");
+  await confirm(page);
+  await expect(file(page, "photo.png")).toHaveCount(0);
+  await expect(panel(page)).toBeFocused();
+  await expect(removed(page)).toBeVisible();
+  await expect(page.getByText("look at this", { exact: true })).toBeVisible();
+
+  // With no words and nothing else on it, the message keeps its place too.
+  await choose(page, "alone.pdf", "Delete document");
+  await confirm(page, "Delete this document?");
+  await expect(removed(page, "Document removed")).toBeVisible();
+  await expect(panel(page).getByText("Nothing shared here yet")).toHaveCount(2);
+
+  await page.reload();
+  await expect(removed(page)).toBeVisible();
+  await expect(removed(page, "Document removed")).toBeVisible();
+});
+
+test("a file deleted from the viewer closes it", async ({ page }) => {
+  const room = await newChannel("viewing");
+  await share(room, "one", [["one.png", fresh()]]);
+  await openPanel(page, room);
+  await file(page, "one.png").click();
+  await viewer(page).getByRole("button", { name: "Options for one.png" }).click();
+  await page.getByRole("menuitem", { name: "Delete photo" }).click();
+  // Escape answers the question, and leaves the photo open behind it.
+  await expect(question(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(question(page)).toHaveCount(0);
+  await expect(viewer(page).getByRole("img", { name: "one.png" })).toBeVisible();
+
+  await viewer(page).getByRole("button", { name: "Options for one.png" }).click();
+  await page.getByRole("menuitem", { name: "Delete photo" }).click();
+  await confirm(page);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(panel(page)).toBeFocused();
+  await expect(removed(page)).toBeVisible();
+});
+
+test("a file somebody else deletes goes from an open page, and nothing typed does", async ({
+  page,
+}) => {
+  const room = await newChannel("hearing");
+  const { attachmentIds } = await share(room, "three", [
+    ["one.png", fresh()],
+    ["two.png", fresh()],
+    ["three.png", fresh()],
+  ]);
+  await openPanel(page, room);
+  const draft = page.getByRole("textbox", { name: /message/i });
+  await draft.fill("half a thought");
+
+  // The one being looked at, the one being asked about, and one in a message.
+  await file(page, "one.png").click();
+  await expect(viewer(page).getByRole("img", { name: "one.png" })).toBeVisible();
+  await remove(attachmentIds[0]!);
+  await expect(viewer(page)).toHaveCount(0);
+  await expect(panel(page)).toBeFocused();
+  await expect(file(page, "one.png")).toHaveCount(0);
+  await expect(removed(page)).toHaveCount(1);
+
+  await choose(page, "two.png", "Delete photo");
+  await expect(question(page)).toBeVisible();
+  await remove(attachmentIds[1]!);
+  await expect(question(page)).toHaveCount(0);
+  await expect(panel(page)).toBeFocused();
+  await expect(removed(page)).toHaveCount(2);
+
+  const photo = page.locator("[data-message-id]").getByRole("button", { name: "three.png" });
+  await photo.focus();
+  await remove(attachmentIds[2]!);
+  await expect(removed(page)).toHaveCount(3);
+  await expect(removed(page).first()).toBeFocused();
+  await expect(draft).toHaveValue("half a thought");
+});
+
+test("what cannot be deleted says why, and stays", async ({ page }) => {
+  const room = await newChannel("refusing");
+  await share(room, "one", [["one.png", fresh()]]);
+  await openPanel(page, room);
+  await choose(page, "one.png", "Delete photo");
+  const why = question(page).getByRole("alert");
+  for (const [status, code, said] of [
+    [500, undefined, "We couldn't delete this file. Check your connection and try again."],
+    [403, undefined, "You are not allowed to delete this file."],
+    [409, "file_scheduled", /waiting to be sent\. Change that message/],
+    [409, "file_is_cover", /cover of an event\. Change the cover in the event/],
+  ] as const) {
+    await page.route("**/api/attachments/*", (route) =>
+      route.fulfill({ status, json: { message: "relation is locked", code } }),
+    );
+    await confirm(page);
+    await expect(why).toHaveText(said);
+    await page.unroute("**/api/attachments/*");
+  }
+  expect(await violations(page)).toEqual([]);
+  await expect(file(page, "one.png")).toBeVisible();
+
+  // And it is tried again from there.
+  await confirm(page);
+  await expect(removed(page)).toBeVisible();
+});
+
+test("the question says what deleting will not do", async ({ page }) => {
+  const room = await newChannel("caveats");
+  const twice = fresh();
+  await share(room, "one", [["one.png", twice]]);
+  await share(room, "again", [["again.png", twice]]);
+  await share(room, "theirs", [["theirs.png", fresh()]], { headers: somebodyElse });
+  await page.route(`**/api/rooms/${room.id}/files?*`, async (route) => {
+    const response = await route.fetch();
+    const listed = await response.json();
+    for (const one of listed.files) if (one.filename === "theirs.png") one.mayDelete = false;
+    await route.fulfill({ response, json: listed });
+  });
+  // As the server says of a channel that other servers take part in.
+  await page.route(/\/api\/rooms(\/[^/]+)?$/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    const answer = await response.json();
+    for (const one of Array.isArray(answer) ? answer : [answer]) one.federated = true;
+    await route.fulfill({ response, json: answer });
+  });
+  await openPanel(page, room);
+  await choose(page, "one.png", "Delete photo");
+  await expect(question(page)).toContainText(
+    "You sent this file more than once, so no space is freed until the other copies go.",
+  );
+  await expect(question(page)).toContainText("Other barazas may keep their copy.");
+  await page.keyboard.press("Escape");
+
+  // Not offered where the server would refuse it.
+  await panel(page).getByRole("button", { name: "Options for theirs.png" }).click();
+  await expect(page.getByRole("menuitem", { name: "Download" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /Delete/ })).toHaveCount(0);
+});
+
+for (const [size, viewport] of [
+  ["a phone", { width: 390, height: 844 }],
+  ["a desktop", { width: 1280, height: 800 }],
+] as const) {
+  test(`deleting a file has no accessibility violations on ${size}`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize(viewport);
+    const room = await newChannel("audited");
+    await share(room, "one", [["one.png", fresh()]]);
+    await openPanel(page, room);
+    await choose(page, "one.png", "Delete photo");
+    await expect(question(page)).toContainText("This frees");
+    expect(await violations(page), "asking").toEqual([]);
+    await confirm(page);
+    await expect(file(page, "one.png")).toHaveCount(0);
+    await panel(page).getByRole("button", { name: "Close media and files" }).click();
+    await expect(removed(page)).toBeVisible();
+    expect(await violations(page), "deleted").toEqual([]);
+  });
+}
+
+test.describe("with a finger", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test("both answers are large enough to press", async ({ page, browserName }) => {
+    test.skip(browserName === "firefox", "has no emulation of a phone");
+    const room = await newChannel("finger");
+    await share(room, "one", [["one.png", fresh()]]);
+    await openPanel(page, room);
+    await choose(page, "one.png", "Delete photo");
+    for (const name of ["Cancel", "Delete"]) {
+      const answer = question(page).getByRole("button", { name });
+      // Not the box it is drawn in, which grows as the question appears.
+      const size = await answer.evaluate(
+        ({ offsetWidth: across, offsetHeight: down }: HTMLElement) => Math.min(across, down),
+      );
+      expect(size, name).toBeGreaterThanOrEqual(44);
+    }
+  });
 });

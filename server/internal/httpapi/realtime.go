@@ -99,7 +99,7 @@ func (r roomReplayer) EventsSince(
 	frames := make([]realtime.Frame, 0, len(missed))
 	names := newNameBook(r.rooms)
 	for _, event := range missed {
-		frame, err := eventFrame(event, r.attachmentsFor(ctx, event.ID), names.sender(ctx, event))
+		frame, err := eventFrame(event, filesOn(ctx, r.attachments, event), names.sender(ctx, event))
 		if err != nil {
 			return nil, false, err
 		}
@@ -111,12 +111,12 @@ func (r roomReplayer) EventsSince(
 
 // eventFrame renders a stored event as a frame for the wire.
 //
-// Attachments are passed in rather than looked up here, so that the two callers
+// Its files are passed in rather than looked up here, so that the two callers
 // — live delivery and replay after a reconnection — decide for themselves how
 // to fetch them. A frame without them would show a message arriving with its
 // files missing until the page was reloaded. The sender's name is passed in for
 // the same reason, and is empty for a sender on another server.
-func eventFrame(event dbgen.Event, files []attachmentResponse, senderName string) (realtime.Frame, error) {
+func eventFrame(event dbgen.Event, files messageFiles, senderName string) (realtime.Frame, error) {
 	body := map[string]any{
 		"id":        event.ID,
 		"type":      event.Type,
@@ -128,8 +128,11 @@ func eventFrame(event dbgen.Event, files []attachmentResponse, senderName string
 	if senderName != "" {
 		body["senderName"] = senderName
 	}
-	if len(files) > 0 {
-		body["attachments"] = files
+	if len(files.held) > 0 {
+		body["attachments"] = files.held
+	}
+	if len(files.removed) > 0 {
+		body["removedFiles"] = files.removed
 	}
 	// A reply names the thread it belongs to, so a client can keep it out of
 	// the channel timeline rather than showing it in both places.
@@ -234,7 +237,7 @@ func (s *Server) hiddenFrom(ctx context.Context, event dbgen.Event) []uuid.UUID 
 // in the log, so a client that misses it will receive it on reconnection. The
 // send must not fail because a fanout did.
 func (s *Server) publishEvent(ctx context.Context, event dbgen.Event) {
-	frame, err := eventFrame(event, roomReplayer{attachments: s.attachments}.attachmentsFor(ctx, event.ID), s.rooms.SenderName(ctx, event))
+	frame, err := eventFrame(event, filesOn(ctx, s.attachments, event), s.rooms.SenderName(ctx, event))
 	if err != nil {
 		s.log.Error("cannot render event for delivery",
 			"eventId", event.ID, "error", err)
@@ -301,7 +304,7 @@ func (s *Server) deliverAnnounced(ctx context.Context, announcement realtime.Ann
 		return
 	}
 
-	frame, err := eventFrame(event, roomReplayer{attachments: s.attachments}.attachmentsFor(ctx, event.ID), s.rooms.SenderName(ctx, event))
+	frame, err := eventFrame(event, filesOn(ctx, s.attachments, event), s.rooms.SenderName(ctx, event))
 	if err != nil {
 		s.log.Error("cannot render an announced event for delivery",
 			"eventId", event.ID, "error", err)
@@ -309,22 +312,4 @@ func (s *Server) deliverAnnounced(ctx context.Context, announcement realtime.Ann
 	}
 
 	s.hub.Publish(ctx, event.RoomID, frame, s.hiddenFrom(ctx, event)...)
-}
-
-// attachmentsFor collects a message's attachments for a live frame.
-//
-// A failure returns nothing rather than propagating: the message itself is what
-// matters most, and withholding it because a file could not be listed would be
-// the worse outcome. The attachments appear on the next timeline fetch.
-func (r roomReplayer) attachmentsFor(ctx context.Context, eventID string) []attachmentResponse {
-	files, err := r.attachments.ForEvent(ctx, eventID)
-	if err != nil || len(files) == 0 {
-		return nil
-	}
-
-	response := make([]attachmentResponse, 0, len(files))
-	for _, file := range files {
-		response = append(response, attachmentResponseOf(file))
-	}
-	return response
 }

@@ -33,6 +33,11 @@ export interface Room {
    */
   homeServer?: string;
   /**
+   * Whether other servers take part in this channel, and so keep copies of
+   * their own of what is shared in it. Absent where none do.
+   */
+  federated?: boolean;
+  /**
    * How long messages here are kept, in seconds. Absent when they are kept
    * indefinitely.
    *
@@ -94,6 +99,8 @@ export interface Message {
   content: MessageContent;
   /** Files carried by this message. Absent when it carries none, which is most. */
   attachments?: Attachment[];
+  /** What each file deleted from this message was. Absent when none has been. */
+  removedFiles?: FileGroup[];
   sentAt: string;
   /**
    * True when the content has been removed. The event stays in the timeline
@@ -179,6 +186,8 @@ export interface MessageContent {
 /** Frame types the server sends over the live connection. */
 export type LiveFrameType =
   | "event"
+  // One file is gone from a message that stays.
+  | "file.removed"
   | "ready"
   | "subscribed"
   | "resync"
@@ -240,6 +249,14 @@ export interface LiveEventPayload {
    * the next reload.
    */
   attachments?: Attachment[];
+  removedFiles?: FileGroup[];
+}
+
+/** One file deleted from a message that stays. */
+export interface FileRemoved {
+  eventId: string;
+  attachmentId: string;
+  group: FileGroup;
 }
 
 /**
@@ -339,6 +356,11 @@ export interface SharedFile extends Attachment {
   createdAt: string;
   /** Whether this reader may delete it. */
   mayDelete: boolean;
+  /**
+   * How many times its sender has sent this same file, whose space is only
+   * freed with the last. Said only to somebody who may delete it.
+   */
+  copies?: number;
 }
 
 /** Some of a list of files, newest first. */

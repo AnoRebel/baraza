@@ -696,7 +696,9 @@ const typingLabel = computed(() => {
 });
 
 /** What the channel shows: its messages with their edits and deletions folded in. */
-const visible = computed(() => foldMessages(messages.value));
+const { groups: removedFiles } = useRemovedFiles();
+const visible = computed(() => foldMessages(messages.value, removedFiles));
+const fileDeletion = useFileDeletion();
 
 /**
  * Runs of messages from one sender, so a run reads as one turn, with a call's
@@ -737,6 +739,7 @@ const live = useLiveConnection({
       sequence,
       content: payload.content,
       attachments: payload.attachments,
+      removedFiles: payload.removedFiles,
       sentAt: new Date(payload.createdAt).toISOString(),
       redacted: payload.redacted,
       threadRoot: payload.threadRoot,
@@ -1417,6 +1420,8 @@ function menuFor(
     }
   }
 
+  if (!message.removed) items.push(...fileDeletion.menuItems(message, mine));
+
   if (mine && !message.removed) {
     items.push(
       { label: $ts("action.edit"), icon: Pencil, action: () => startEditing(message) },
@@ -1630,6 +1635,8 @@ provideMessageContext({
   startEditing,
   saveEdit,
   confirmDelete,
+  mayDeleteFiles: fileDeletion.mayDelete,
+  askToDeleteFile: fileDeletion.ask,
   pressAction,
   pressOutcome,
   privateReplies,
@@ -2205,6 +2212,15 @@ defineExpose({ jumpTo });
       @confirm="remove(pendingDelete.id)"
     />
 
+    <DeleteFileDialog
+      v-if="fileDeletion.asking.value"
+      v-bind="fileDeletion.asking.value"
+      :room-id="roomId"
+      :shared="room?.federated"
+      @cancel="fileDeletion.asking.value = null"
+      @done="fileDeletion.done"
+    />
+
     <ConfirmDialog
       v-if="blocking"
       :title="$ts('room.blockThisPerson')"
@@ -2278,6 +2294,7 @@ defineExpose({ jumpTo });
         v-else-if="filesOpen"
         ref="filesPanel"
         :room-id="roomId"
+        :shared="room?.federated"
         @close="closeFiles"
         @go="goToFile"
         @reply="openThread"

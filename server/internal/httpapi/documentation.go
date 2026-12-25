@@ -71,6 +71,7 @@ var documentation = map[string]entry{
 	"DELETE /api/admin/users/:id/suspend":                   {Summary: "Lift suspension", Authentication: "session or token", Permission: "user.suspend"},
 	"POST /api/admin/users/:id/suspend":                     {Summary: "Suspend user", Authentication: "session or token", Permission: "user.suspend"},
 	"GET /api/attachments/:id":                              {Summary: "Download attachment", Authentication: "session or token"},
+	"DELETE /api/attachments/:id":                           {Summary: "Delete a file and keep its message", Authentication: "session or token", Permission: "none for your own file, otherwise message.delete.any"},
 	"PUT /api/attachments/:id/caption":                      {Summary: "Caption attachment", Authentication: "session or token"},
 	"GET /api/attachments/:id/preview":                      {Summary: "Attachment preview", Authentication: "session or token"},
 	"PUT /api/attachments/:id/sensitive":                    {Summary: "Mark sensitive", Authentication: "session or token"},

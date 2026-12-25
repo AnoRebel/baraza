@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import type { Attachment } from "@baraza/types";
-import { Download, EyeOff } from "lucide-vue-next";
-import { iconFor, readableSize } from "#layers/ui/app/lib/files";
+import type { Attachment, FileGroup } from "@baraza/types";
+import { Download, EyeOff, FileX, Trash2 } from "lucide-vue-next";
+import { Button } from "#layers/ui/app/components/ui/button";
+import { groupOf, iconFor, readableSize } from "#layers/ui/app/lib/files";
 
 /**
  * A message's attachments, as they appear in the conversation.
@@ -16,9 +17,15 @@ const props = defineProps<{
   attachments: Attachment[];
   /** The conversation they are in, which may have its own say in what downloads. */
   roomId: string;
+  /** What each file deleted from the message was. */
+  removed?: FileGroup[];
+  /** Whether to offer deleting one from the viewer. */
+  mayDelete?: boolean;
 }>();
 
-const { $t } = useI18n();
+const emit = defineEmits<{ remove: [attachment: Attachment] }>();
+
+const { $t, $ts } = useI18n();
 
 const mediaUrl = useMediaUrl();
 const previewSource = usePreviewSource();
@@ -29,6 +36,15 @@ const { mayLoad, allow } = useMediaLoading();
 const { asCopied } = useCopiedFiles();
 
 const files = computed(() => props.attachments.map(asCopied));
+
+const list = ref<HTMLElement | null>(null);
+// Somebody else deleted the file the keyboard was on: what says so has it next.
+watch(files, async () => {
+  if (!list.value?.contains(document.activeElement)) return;
+  await nextTick();
+  if (document.activeElement !== document.body) return;
+  list.value?.querySelector<HTMLElement>("[data-file-removed]")?.focus();
+});
 
 const viewing = ref<number | null>(null);
 
@@ -120,7 +136,11 @@ function previewStyle(attachment: Attachment) {
 </script>
 
 <template>
-  <div v-if="files.length" class="mt-1.5 flex max-w-full flex-wrap gap-2">
+  <div
+    v-if="files.length || removed?.length"
+    ref="list"
+    class="mt-1.5 flex max-w-full flex-wrap items-start gap-2"
+  >
     <!-- Each attachment and its own caption travel together, so several sent
          at once each carry their own line rather than sharing the message
          body — which cannot say which line describes which picture. -->
@@ -315,12 +335,36 @@ function previewStyle(attachment: Attachment) {
       </p>
     </div>
 
+    <!-- In the file's place, so that what was said about it still makes sense. -->
+    <p
+      v-for="(group, index) in removed"
+      :key="index"
+      tabindex="-1"
+      data-file-removed
+      class="flex items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    >
+      <FileX class="size-3.5 shrink-0" aria-hidden="true" />
+      {{ $t(`files.removed.${group}`) }}
+    </p>
+
     <AttachmentViewer
       v-if="viewing !== null"
       :attachments="viewable"
       :start-at="viewing"
       :room-id="roomId"
       @close="viewing = null"
-    />
+    >
+      <template v-if="mayDelete" #actions="{ attachment }">
+        <Button
+          variant="ghost"
+          size="icon"
+          class="size-11 text-white/80 hover:not-disabled:bg-white/10 hover:not-disabled:text-white"
+          :label="$ts(`files.delete.${groupOf(attachment)}`)"
+          @click="emit('remove', attachment)"
+        >
+          <Trash2 class="size-4" aria-hidden="true" />
+        </Button>
+      </template>
+    </AttachmentViewer>
   </div>
 </template>

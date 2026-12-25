@@ -679,26 +679,88 @@ func (s *Service) OpenPreview(ctx context.Context, attachment *Attachment) (io.R
 	return reader, nil
 }
 
-// Delete removes an attachment and, when nothing else needs them, its bytes.
+// Delete removes an attachment and, when nothing else needs them, its bytes,
+// returning how much room that made.
 //
 // The storage key is content-derived, so two people uploading the same file
 // share one stored object. Deleting one person's attachment must therefore not
 // remove the object another still points at — the reference count is what makes
 // that safe, and it is why this cannot simply delete the key.
-func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
+//
+// Nothing is freed while something else points at the bytes, nor for a file
+// from another server whose bytes were never copied here.
+func (s *Service) Delete(ctx context.Context, id uuid.UUID) (int64, error) {
 	attachment, err := s.Get(ctx, id)
 	if err != nil {
-		return err
+		return 0, err
 	}
+	// Asked before the record goes, since afterwards the bytes go too.
+	held := attachment.OriginServer == "" || s.HeldHere(ctx, attachment)
 
 	// The record goes first. Once it is gone the attachment is unreachable,
 	// which is what the requirement asks for; the bytes are housekeeping.
-	if err := s.queries.DeleteAttachment(ctx, id); err != nil {
-		return fmt.Errorf("attachments: deleting %s: %w", id, err)
+	var unused []string
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		queries := s.queries.WithTx(tx)
+		// The file before its preview, in every deletion, so two of them can
+		// never each hold what the other is waiting for.
+		if err := queries.LockStoredObject(ctx, attachment.StorageKey); err != nil {
+			return err
+		}
+		if attachment.PreviewKey != "" {
+			if err := queries.LockStoredObject(ctx, attachment.PreviewKey); err != nil {
+				return err
+			}
+		}
+
+		deleted, err := queries.DeleteAttachment(ctx, id)
+		if err != nil {
+			return err
+		}
+		if deleted == 0 {
+			return ErrNotFound
+		}
+
+		remaining, err := queries.CountAttachmentsWithStorageKey(ctx, attachment.StorageKey)
+		if err != nil {
+			return err
+		}
+		if remaining == 0 {
+			unused = append(unused, attachment.StorageKey)
+		}
+		// A preview is content-addressed too, and two attachments of the same
+		// image share one, so it needs the same count.
+		if attachment.PreviewKey != "" {
+			if remaining, err = queries.CountAttachmentsWithPreviewKey(ctx, &attachment.PreviewKey); err != nil {
+				return err
+			}
+			if remaining == 0 {
+				unused = append(unused, attachment.PreviewKey)
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, ErrNotFound) {
+		return 0, ErrNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("attachments: deleting %s: %w", id, err)
 	}
 
-	s.reclaimIfUnreferenced(ctx, attachment)
-	return nil
+	// Failures are logged rather than returned. The attachment is already gone
+	// as far as anyone can tell; an object left behind costs disk and is far
+	// better than an error on a deletion that did in fact happen.
+	var freed int64
+	for _, key := range unused {
+		if err := s.store.Delete(ctx, key); err != nil {
+			s.log.Error("cannot remove a stored file nothing uses", "key", key, "error", err)
+			continue
+		}
+		if key == attachment.StorageKey && held {
+			freed = attachment.Size
+		}
+	}
+	return freed, nil
 }
 
 // DeleteForEvent removes every attachment a message carried.
@@ -712,36 +774,12 @@ func (s *Service) DeleteForEvent(ctx context.Context, eventID string) error {
 	}
 
 	for _, attachment := range files {
-		if err := s.Delete(ctx, attachment.ID); err != nil && !errors.Is(err, ErrNotFound) {
+		if _, err := s.Delete(ctx, attachment.ID); err != nil && !errors.Is(err, ErrNotFound) {
 			return err
 		}
 	}
 
 	return nil
-}
-
-// reclaimIfUnreferenced removes stored bytes that nothing points at any more.
-//
-// Failures are logged rather than returned. The attachment is already gone as
-// far as anyone can tell; an object left behind costs disk until the next sweep
-// and is far better than an error on a deletion that did in fact happen.
-func (s *Service) reclaimIfUnreferenced(ctx context.Context, attachment *Attachment) {
-	remaining, err := s.queries.CountAttachmentsWithStorageKey(ctx, attachment.StorageKey)
-	if err == nil && remaining == 0 {
-		_ = s.store.Delete(ctx, attachment.StorageKey)
-	}
-
-	if attachment.PreviewKey == "" {
-		return
-	}
-
-	// A preview is content-addressed too, and two attachments of the same
-	// image share one, so it needs the same count.
-	previewKey := attachment.PreviewKey
-	remainingPreviews, err := s.queries.CountAttachmentsWithPreviewKey(ctx, &previewKey)
-	if err == nil && remainingPreviews == 0 {
-		_ = s.store.Delete(ctx, previewKey)
-	}
 }
 
 // ReclaimOrphans removes uploads that never became part of a message.
@@ -769,15 +807,11 @@ func (s *Service) ReclaimOrphans(ctx context.Context, olderThan time.Duration, l
 
 	removed := 0
 	for _, row := range orphans {
-		attachment := fromRow(row)
-
-		if err := s.queries.DeleteAttachment(ctx, attachment.ID); err != nil {
+		if _, err := s.Delete(ctx, row.ID); err != nil {
 			// One failure must not stop the sweep; the rest are still worth
 			// reclaiming and this one is retried next time.
 			continue
 		}
-
-		s.reclaimIfUnreferenced(ctx, attachment)
 		removed++
 	}
 

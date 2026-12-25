@@ -309,9 +309,12 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
       </Bubble>
 
       <AttachmentList
-        v-if="!message.removed && message.attachments.length"
+        v-if="!message.removed && (message.attachments.length || message.removedFiles.length)"
         :attachments="message.attachments"
+        :removed="message.removedFiles"
         :room-id="context.roomId.value"
+        :may-delete="context.mayDeleteFiles(mine)"
+        @remove="context.askToDeleteFile(message.id, $event)"
       />
 
       <ReactionBar

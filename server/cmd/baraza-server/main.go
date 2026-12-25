@@ -699,7 +699,8 @@ func expirePeriodically(
 
 	removeAttachments := func(ctx context.Context, ids []uuid.UUID) error {
 		for _, id := range ids {
-			if err := attachmentService.Delete(ctx, id); err != nil {
+			// One its uploader deleted a moment ago is already what was wanted.
+			if _, err := attachmentService.Delete(ctx, id); err != nil && !errors.Is(err, attachments.ErrNotFound) {
 				return err
 			}
 		}

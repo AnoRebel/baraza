@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { png } from "./media.helpers";
+
 /*
  * Answering a question from the keyboard alone.
  *
@@ -147,4 +149,61 @@ test("a message offering nothing has no buttons to reach", async ({ page, reques
   await expect(bubble).toBeVisible();
   await expect(bubble.getByRole("button", { name: "Yes" })).toHaveCount(0);
   await expect(bubble.getByRole("button", { name: "No" })).toHaveCount(0);
+});
+
+test("one file is deleted from its message, by keyboard", async ({ page, request }) => {
+  const authorised = await asFounder(request);
+  const room = await ourChannel(request, authorised);
+  const body = `Two photos ${Date.now().toString(36)}`;
+  const attachmentIds: string[] = [];
+  for (const [name, colour] of [
+    ["stage.png", [90, 40, 20]],
+    ["crowd.png", [20, 40, 90]],
+  ] as const) {
+    const uploaded = await request.post(`/api/rooms/${room.id}/attachments`, {
+      headers: authorised,
+      multipart: { file: { name, mimeType: "image/png", buffer: png([...colour]) } },
+    });
+    attachmentIds.push((await uploaded.json()).id);
+  }
+  const posted = await request.post(`/api/rooms/${room.id}/messages`, {
+    headers: authorised,
+    data: { body, attachmentIds },
+  });
+  expect(posted.ok(), "the fixture message was refused").toBeTruthy();
+
+  await page.goto(`/rooms/${room.id}`);
+  const message = page.locator("[data-message-id]").filter({ hasText: body });
+  const question = page.getByRole("dialog", { name: "Delete this photo?" });
+  const removed = message.getByText("Photo removed");
+
+  // From the message's menu, where each is named.
+  await message.getByText(body).click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Delete crowd.png" })).toBeVisible();
+  const stage = page.getByRole("menuitem", { name: "Delete stage.png" });
+  // The menu has the keyboard, and says which of its items is meant.
+  const meant = page.getByRole("menu");
+  const id = await stage.getAttribute("id");
+  for (let n = 0; n < 20; n += 1) {
+    if ((await meant.getAttribute("aria-activedescendant")) === id) break;
+    await page.keyboard.press("ArrowDown");
+  }
+  await expect(meant).toHaveAttribute("aria-activedescendant", id!);
+  await page.keyboard.press("Enter");
+  await expect(question).toContainText("stage.png");
+  await question.getByRole("button", { name: "Delete" }).press("Enter");
+  await expect(removed).toHaveCount(1);
+  // Wherever the keyboard was before the menu, and not at the top of the page.
+  await expect(page.locator("body")).not.toBeFocused();
+  await expect(message.getByRole("button", { name: "stage.png" })).toHaveCount(0);
+
+  // And from the photo itself.
+  await message.getByRole("button", { name: "crowd.png" }).press("Enter");
+  await page.getByRole("dialog").getByRole("button", { name: "Delete photo" }).press("Enter");
+  await question.getByRole("button", { name: "Delete" }).press("Enter");
+  await expect(removed).toHaveCount(2);
+  // The photo it was opened from has gone, so what took its place has it.
+  await expect(removed.last()).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(message.getByText(body)).toBeVisible();
 });

@@ -1,7 +1,7 @@
 import type { SharedFile } from "@baraza/types";
 import { ApiError } from "@baraza/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ref, watch } from "vue";
+import { nextTick, reactive, ref, watch } from "vue";
 
 /*
  * Reading a list of files a page at a time.
@@ -25,6 +25,9 @@ function file(id: string, kind: SharedFile["kind"] = "image", eventId = `$${id}`
 
 const photos = (...ids: string[]) => ids.map((id) => file(id));
 
+/** What the page has heard was deleted. */
+const removed = reactive(new Map<string, string>());
+vi.stubGlobal("useRemovedFiles", () => ({ groups: removed }));
 vi.stubGlobal("ref", ref);
 vi.stubGlobal("watch", watch);
 vi.stubGlobal("useApi", () => ({
@@ -76,6 +79,7 @@ beforeEach(() => {
     "/a": photos("a7", "a6", "a5", "a4", "a3", "a2", "a1"),
     "/b": [file("b1", "pdf")],
   };
+  removed.clear();
   requests = [];
   gate = null;
   refusal = null;
@@ -254,5 +258,21 @@ describe("a list of files", () => {
     release();
     await page;
     expect(ids(list)).toEqual(["a7", "a6", "a3"]);
+  });
+
+  it("leaves out a file deleted anywhere, even when asked for all of it again", async () => {
+    const list = useFiles(ref("/a"));
+    await settled();
+    const release = holdAnswers();
+    const page = list.more();
+    removed.set("a6", "photos");
+    removed.set("a4", "photos");
+    await nextTick();
+    expect(ids(list)).toEqual(["a7", "a5"]);
+    release();
+    await page;
+    await list.reread();
+    expect(ids(list)).not.toContain("a6");
+    expect(ids(list)).not.toContain("a4");
   });
 });

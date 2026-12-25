@@ -31,7 +31,12 @@ export function useFiles(path: Ref<string>) {
   /** Messages and files known to have gone, which an answer already on its way may still list. */
   const gone = new Set<string>();
 
-  const present = (file: SharedFile) => !gone.has(file.eventId) && !gone.has(file.id);
+  /** Files that were deleted, wherever on the page that became known. */
+  const { groups: removed } = useRemovedFiles();
+
+  const present = (file: SharedFile) =>
+    !gone.has(file.eventId) && !gone.has(file.id) && !removed.has(file.id);
+  watch(removed, () => (files.value = files.value.filter(present)));
 
   /** Reads from a place in the list, for as many pages as hold this many files. */
   async function ask(after: string, take: (page: FilePage) => void, atLeast = 1) {

@@ -360,6 +360,8 @@ func (s *Server) routes() {
 		s.requireFeature(settings.FeatureAttachments))
 	s.echo.GET("/api/attachments/limits", s.handleAttachmentLimits, requireAuthentication)
 	s.echo.GET("/api/attachments/:id", s.handleDownloadAttachment, requireAuthentication)
+	// No permission on the route: whose file it is decides whether one is needed.
+	s.echo.DELETE("/api/attachments/:id", s.handleDeleteAttachment, requireAuthentication)
 	s.echo.GET("/api/attachments/:id/preview", s.handleAttachmentPreview, requireAuthentication)
 	// A caption belongs to the file, so several sent together can each say
 	// something different.

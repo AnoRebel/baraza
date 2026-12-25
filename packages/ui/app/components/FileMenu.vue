@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import type { SharedFile } from "@baraza/types";
-import { CornerUpLeft, Download, MessageSquareText, MoreVertical } from "lucide-vue-next";
+import { CornerUpLeft, Download, MessageSquareText, MoreVertical, Trash2 } from "lucide-vue-next";
 import type { MenuItem } from "#layers/ui/app/components/ContextMenu.vue";
 import { Button } from "#layers/ui/app/components/ui/button";
+import { groupOf } from "#layers/ui/app/lib/files";
 
 /**
  * What can be done with a shared file, wherever it is shown: its tile, its
@@ -16,7 +17,7 @@ const props = defineProps<{
   covered?: boolean;
 }>();
 
-const emit = defineEmits<{ go: []; reply: []; download: [] }>();
+const emit = defineEmits<{ go: []; reply: []; download: []; remove: [] }>();
 
 const { $ts } = useI18n();
 const { open, position, items, showFrom, close } = useContextMenu();
@@ -37,6 +38,14 @@ function show(event: MouseEvent) {
       label: $ts("attachment.download"),
       icon: Download,
       action: () => emit("download"),
+    });
+  }
+  if (props.file.mayDelete) {
+    menu.push({
+      label: $ts(`files.delete.${groupOf(props.file)}`),
+      icon: Trash2,
+      destructive: true,
+      action: () => emit("remove"),
     });
   }
   showFrom(event.currentTarget as Element, menu);

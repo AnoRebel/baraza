@@ -25,6 +25,7 @@ type listedFile struct {
 	SenderName string    `json:"senderName"`
 	CreatedAt  time.Time `json:"createdAt"`
 	MayDelete  bool      `json:"mayDelete"`
+	Copies     int64     `json:"copies"`
 }
 
 type filePage struct {
@@ -396,6 +397,10 @@ func TestWhoMayDeleteAListedFile(t *testing.T) {
 		file := page.Files[0]
 		if file.MayDelete != reader.may {
 			t.Errorf("mayDelete is %v for %s, want %v", file.MayDelete, who, reader.may)
+		}
+		// How often somebody sent a file is for whoever may delete it.
+		if (file.Copies == 1) != reader.may {
+			t.Errorf("%s is told of %d copies", who, file.Copies)
 		}
 		if !strings.HasPrefix(file.Sender, "asha@") || file.SenderName == "" || file.CreatedAt.IsZero() {
 			t.Errorf("the file is from %q called %q at %v, want Asha and a date", file.Sender, file.SenderName, file.CreatedAt)

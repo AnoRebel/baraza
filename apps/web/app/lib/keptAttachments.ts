@@ -1,4 +1,9 @@
-import { attachmentCache, forgetAttachments } from "~/lib/attachmentCache";
+import {
+  attachmentCache,
+  dropAttachment,
+  forgetAttachment,
+  forgetAttachments,
+} from "~/lib/attachmentCache";
 
 /**
  * Whose the attachments kept for reading offline are.
@@ -10,15 +15,26 @@ import { attachmentCache, forgetAttachments } from "~/lib/attachmentCache";
 
 const ownerKey = "baraza.attachments.owner";
 
+/** Tells the worker, which may have a file on its way that it would keep. */
+function tellWorker(message: { type: string; id?: string }) {
+  void navigator.serviceWorker
+    ?.getRegistration()
+    .then((registration) => registration?.active?.postMessage(message))
+    .catch(() => {});
+}
+
+/** Drops one attachment that was deleted. */
+export async function dropOne(id: string): Promise<void> {
+  if (!("caches" in window)) return;
+  tellWorker({ type: forgetAttachment, id });
+  await dropAttachment(id);
+}
+
 /** Drops what is kept, whoever's it is. */
 export async function dropKept(): Promise<void> {
   // Absent where the page is not on a secure address, and so is the worker.
   if (!("caches" in window)) return;
-  // The worker as well, which may have a file on its way that it would keep.
-  void navigator.serviceWorker
-    ?.getRegistration()
-    .then((registration) => registration?.active?.postMessage({ type: forgetAttachments }))
-    .catch(() => {});
+  tellWorker({ type: forgetAttachments });
   // Nobody's from here on, so that being cut short leaves them to be dropped
   // by whoever signs in next.
   localStorage.removeItem(ownerKey);

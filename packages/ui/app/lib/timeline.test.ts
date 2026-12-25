@@ -1,4 +1,4 @@
-import type { Message } from "@baraza/types";
+import type { Attachment, FileGroup, Message } from "@baraza/types";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -25,6 +25,26 @@ function event(type: string, content: Message["content"], extra: Partial<Message
 }
 
 describe("folding a conversation", () => {
+  it("draws no file that was deleted, and says what each was, once", () => {
+    const photo = { id: "photo", kind: "image" } as Attachment;
+    const song = { id: "song", kind: "audio" } as Attachment;
+    const removed = new Map<string, FileGroup>([["photo", "photos"]]);
+    const [stale, fresh, untouched] = foldMessages(
+      [
+        // Read before the photo went, after it did, and one that never had it.
+        event("message.sent", { body: "" }, { attachments: [photo, song] }),
+        event("message.sent", { body: "" }, { attachments: [song], removedFiles: ["photos"] }),
+        event("message.sent", { body: "" }, { attachments: [song] }),
+      ],
+      removed,
+    );
+    for (const message of [stale!, fresh!]) {
+      expect(message.attachments).toEqual([song]);
+      expect(message.removedFiles).toEqual(["photos"]);
+    }
+    expect(untouched!.removedFiles).toEqual([]);
+  });
+
   it("applies an edit, a deletion and a program's update to what they name", () => {
     const shown = foldMessages([
       event("message.sent", { body: "first" }, { id: "a" }),

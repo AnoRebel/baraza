@@ -128,6 +128,7 @@ function press() {
       @go="$emit('go')"
       @reply="$emit('reply')"
       @download="$emit('download')"
+      @remove="$emit('remove')"
     >
       <span class="grid size-7 place-items-center rounded-full bg-black/60 text-white">
         <MoreVertical class="size-4" aria-hidden="true" />
