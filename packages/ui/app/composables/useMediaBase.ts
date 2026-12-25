@@ -10,6 +10,9 @@
  * server at all, so a relative path there resolves to nothing; it has to be
  * told the address of whichever server the person chose.
  *
+ * That is enough for what the server gives anybody, and for a link to give to
+ * somebody else. A file that needs the session goes through useMediaUrl.
+ *
  * Injected rather than read from runtime config, because runtime config is a
  * web notion. Each application provides the base under this key, the way each
  * provides its transport under apiClientKey.

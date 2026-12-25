@@ -170,7 +170,9 @@ func main() {
 		Name:        "Baraza",
 		Description: "Chat, projects, a directory and calls for any community, on a server it runs itself. Each server is a baraza, and barazas connect.",
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
+			// The application's own files, and the pictures, videos and sounds
+			// of the chosen server, which the webview cannot sign in to fetch.
+			Handler: api.MediaHandler(apiService, application.AssetFileServerFS(assets)),
 		},
 		/*
 			What the window can call into.
