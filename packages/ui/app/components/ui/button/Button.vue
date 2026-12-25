@@ -17,7 +17,8 @@ import { cn } from "#layers/ui/app/lib/utils";
  * having tokens.
  */
 
-type Variant = "primary" | "ghost" | "outline" | "danger";
+/** Danger is the word in red; destructive is a solid red button. */
+type Variant = "primary" | "ghost" | "outline" | "danger" | "destructive";
 type Size = "default" | "icon" | "small";
 
 const props = withDefaults(
@@ -46,6 +47,8 @@ const variants: Record<Variant, string> = {
   outline:
     "border border-border bg-surface text-foreground hover:not-disabled:bg-accent hover:not-disabled:border-border-strong",
   danger: "text-destructive hover:not-disabled:bg-destructive/10",
+  destructive:
+    "bg-destructive text-destructive-foreground shadow-xs hover:not-disabled:bg-destructive-hover",
 };
 
 const sizes: Record<Size, string> = {
@@ -53,13 +56,17 @@ const sizes: Record<Size, string> = {
   small: "h-6 px-1.5 text-[0.75rem]",
   icon: "size-8 px-0",
 };
+
+/* What a material draws a button's edges and shadow by. A solid red one is
+   drawn as any other solid one. */
+const edges = computed(() => (props.variant === "destructive" ? "primary" : props.variant));
 </script>
 
 <template>
   <button
     :type="props.type"
     :disabled="props.disabled"
-    :data-variant="props.variant"
+    :data-variant="edges"
     :aria-label="props.label ?? undefined"
     :title="props.label ?? undefined"
     :class="

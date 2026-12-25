@@ -82,8 +82,8 @@ function attach(element: unknown, media: MediaStream | null) {
     <Button
       v-if="mine"
       size="small"
-      variant="danger"
-      class="absolute top-1.5 right-1.5 h-6 bg-destructive px-2 text-xs text-destructive-foreground hover:bg-destructive/90"
+      variant="destructive"
+      class="absolute top-1.5 right-1.5 h-6 px-2 text-xs"
       @click="c.stopSharing()"
     >
       <MonitorX class="size-3" aria-hidden="true" />

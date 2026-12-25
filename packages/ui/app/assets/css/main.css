@@ -291,6 +291,9 @@
   --color-success-text: var(--success-text);
   --color-warning: var(--warning);
   --color-destructive: var(--destructive);
+  /* A solid red button pointed at: away from the words on it in every palette,
+     which are the opposite of the foreground, and never see-through. */
+  --color-destructive-hover: color-mix(in srgb, var(--destructive) 88%, var(--foreground));
   --color-destructive-foreground: var(--destructive-foreground);
   --color-ring: var(--ring);
 

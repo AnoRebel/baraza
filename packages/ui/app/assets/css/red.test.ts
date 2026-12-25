@@ -32,6 +32,14 @@ function rule(css: string, selector: string): Record<string, string> {
 const main = read("main.css");
 const generated = read("materials.generated.css");
 
+/** How much of the red is left in a button that is pointed at. */
+const pointedAt =
+  Number(
+    main.match(
+      /--color-destructive-hover: color-mix\(in srgb, var\(--destructive\) (\d+)%, var\(--foreground\)\)/,
+    )?.[1],
+  ) / 100;
+
 const PALETTES: [string, Record<string, string>][] = [
   ["the default, light", rule(main, "\n:root")],
   ["the default, dark", rule(main, "\n:root:not(.light)")],
@@ -94,8 +102,9 @@ describe.each(PALETTES)("the red of %s", (_, colours) => {
 
   it("carries the words of a filled button, at rest and pointed at", () => {
     const words = colours["destructive-foreground"]!;
-    // Pointed at, the button lets a tenth of what is behind it through.
-    for (const fill of [red, over(red, 0.9, colours.surface!)]) {
+    // Button's destructive variant: bg-destructive, and pointed at
+    // bg-destructive-hover, the red with a little of the foreground in it.
+    for (const fill of [red, over(red, pointedAt, colours.foreground!)]) {
       expect(contrastRatio(words, fill), `${words} on ${fill}`).toBeGreaterThanOrEqual(AA_CONTRAST);
     }
   });

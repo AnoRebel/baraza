@@ -123,7 +123,8 @@ onKeyStroke("Escape", () => emit("cancel"));
             {{ props.cancelLabel ?? $t("action.cancel") }}
           </Button>
           <Button
-            class="bg-destructive text-destructive-foreground hover:opacity-90 pointer-coarse:h-11 pointer-coarse:px-4"
+            variant="destructive"
+            class="pointer-coarse:h-11 pointer-coarse:px-4"
             :aria-disabled="props.busy || undefined"
             @click="confirm"
           >
