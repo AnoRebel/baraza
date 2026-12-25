@@ -53,16 +53,19 @@ export async function must<T = unknown>(
 /**
  * A second person, signed in once for the whole file.
  *
- * Registered only the first time: registrations are limited per address per
- * hour, and three engines would otherwise spend three of five.
+ * Registered only when there is nobody yet: an address has five an hour, and
+ * being told that a name is taken spends one too.
  */
 export async function secondPerson(browser: Browser, baseURL: string, username: string) {
+  const data = { username, password: PASSWORD };
+  const outside = await browser.newContext({ baseURL, storageState: undefined });
+  if (!(await outside.request.post("/api/auth/signin", { data })).ok()) {
+    const registered = await outside.request.post("/api/auth/register", { data });
+    expect(registered.status(), await registered.text()).toBe(201);
+  }
+  await outside.close();
   const context = await browser.newContext({ baseURL });
   const page = await context.newPage();
-  const registered = await page.request.post("/api/auth/register", {
-    data: { username, password: PASSWORD },
-  });
-  expect([201, 409], await registered.text()).toContain(registered.status());
 
   await page.goto("/signin");
   await page.getByLabel("Username or email").fill(username);

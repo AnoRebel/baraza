@@ -9,6 +9,8 @@ import {
 
 import { png } from "./media.helpers";
 
+import { asFounder } from "./stored-session";
+
 /*
  * Answering a question from the keyboard alone.
  *
@@ -28,15 +30,6 @@ import { png } from "./media.helpers";
  * the shape of a test that pollutes rather than one that is wrong.
  */
 const CHANNEL = `choices-${Date.now().toString(36)}`;
-
-/** Signs in as the founder and returns an authorised header. */
-async function asFounder(request: import("@playwright/test").APIRequestContext) {
-  const signIn = await request.post("/api/auth/signin", {
-    data: { username: "founder", password: "correct horse battery staple" },
-  });
-  expect(signIn.ok(), "could not sign in to post the fixture").toBeTruthy();
-  return { Authorization: `Bearer ${(await signIn.json()).token}` };
-}
 
 /** The channel these tests use, created on first call. */
 async function ourChannel(
@@ -61,7 +54,7 @@ async function offerAChoice(
   baseURL: string,
   body: string,
 ) {
-  const authorised = await asFounder(request);
+  const authorised = asFounder();
   const room = await ourChannel(request, authorised);
 
   const posted = await request.post(`/api/rooms/${room.id}/messages`, {
@@ -128,7 +121,7 @@ test("a message offering nothing has no buttons to reach", async ({ page, reques
    * would pass the test above while putting controls on messages that offer
    * none.
    */
-  const authorised = await asFounder(request);
+  const authorised = asFounder();
   const room = await ourChannel(request, authorised);
 
   const body = `No choices here ${Date.now().toString(36)}`;
@@ -159,7 +152,7 @@ test("a message offering nothing has no buttons to reach", async ({ page, reques
 });
 
 test("one file is deleted from its message, by keyboard", async ({ page, request }) => {
-  const authorised = await asFounder(request);
+  const authorised = asFounder();
   const room = await ourChannel(request, authorised);
   const body = `Two photos ${Date.now().toString(36)}`;
   const attachmentIds: string[] = [];

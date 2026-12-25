@@ -146,7 +146,9 @@ test.describe("using this without a mouse", () => {
   test("the controls that matter can all be reached", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("button", { name: /Search/ }).waitFor();
-    const reached = await reachableByTab(page);
+    // The checks before this one leave channels behind, each with two places to
+    // stop, and what is below them has to be reached all the same.
+    const reached = await reachableByTab(page, 1000);
     const found = (what: string) =>
       reached.some((label) => label.toLowerCase().includes(what.toLowerCase()));
 

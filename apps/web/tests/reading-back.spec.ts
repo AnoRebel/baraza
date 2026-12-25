@@ -7,6 +7,8 @@ import {
   test,
 } from "@playwright/test";
 
+import { asFounder } from "./stored-session";
+
 /*
  * Reading a long conversation back, and going to an old message in one.
  *
@@ -45,8 +47,7 @@ test.beforeAll(async ({ baseURL }, testInfo) => {
     const signedIn = await outside.post("/api/auth/signin", { data: { username, password } });
     return signedIn.ok() ? { Authorization: `Bearer ${(await signedIn.json()).token}` } : undefined;
   };
-  authorised = (await signIn("founder"))!;
-  expect(authorised, "could not sign in to write the conversation").toBeTruthy();
+  authorised = asFounder();
   let other = await signIn(neighbour);
   if (!other) {
     await outside.post("/api/auth/register", { data: { username: neighbour, password } });

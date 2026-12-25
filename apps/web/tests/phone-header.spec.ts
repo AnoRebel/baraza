@@ -1,6 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 
+import { asFounder } from "./stored-session";
+
 /*
  * The top of a conversation on a phone.
  *
@@ -27,7 +29,7 @@ test.beforeAll(async ({ playwright, baseURL }) => {
   if (!(await signIn(other)).ok()) {
     await outside.post("/api/auth/register", { data: { username: other, password } });
   }
-  const headers = { Authorization: `Bearer ${(await (await signIn("founder")).json()).token}` };
+  const headers = asFounder();
   const send = async (method: "post" | "put", path: string, data?: unknown) => {
     const response = await outside[method](path, { headers, data });
     expect(response.ok(), `${path}: ${await response.text()}`).toBeTruthy();

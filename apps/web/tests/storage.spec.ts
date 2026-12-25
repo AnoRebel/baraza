@@ -8,6 +8,7 @@ import {
 } from "@playwright/test";
 
 import { png } from "./media.helpers";
+import { asFounder } from "./stored-session";
 
 /*
  * Administration, Storage: what the baraza's files take, by conversation and by
@@ -20,7 +21,8 @@ import { png } from "./media.helpers";
 const password = "correct horse battery staple";
 const run = Date.now().toString(36);
 const megabyte = 1024 * 1024;
-const person = `keeper${run}`.slice(0, 20);
+// The same person each time: an address may register five an hour.
+const person = "keeper";
 
 let founder: APIRequestContext;
 let keeper: APIRequestContext;
@@ -71,21 +73,20 @@ async function channel(who: APIRequestContext, name: string, visibility = "priva
 }
 
 test.beforeAll(async ({ baseURL }) => {
-  const signIn = async (username: string) => {
-    const context = await playwrightRequest.newContext({ baseURL: baseURL! });
-    const signedIn = await context.post("/api/auth/signin", { data: { username, password } });
-    expect(signedIn.ok(), await signedIn.text()).toBeTruthy();
-    const { token } = await signedIn.json();
-    await context.dispose();
-    return playwrightRequest.newContext({
-      baseURL: baseURL!,
-      extraHTTPHeaders: { Authorization: `Bearer ${token}` },
-      storageState: undefined,
-    });
-  };
-  founder = await signIn("founder");
-  await send(founder, "post", "/api/auth/register", { username: person, password });
-  keeper = await signIn(person);
+  const calling = (extraHTTPHeaders: { Authorization: string }) =>
+    playwrightRequest.newContext({ baseURL: baseURL!, extraHTTPHeaders, storageState: undefined });
+  founder = await calling(asFounder());
+
+  const outside = await playwrightRequest.newContext({ baseURL: baseURL! });
+  const signIn = () => outside.post("/api/auth/signin", { data: { username: person, password } });
+  let signedIn = await signIn();
+  if (!signedIn.ok()) {
+    await outside.post("/api/auth/register", { data: { username: person, password } });
+    signedIn = await signIn();
+  }
+  expect(signedIn.ok(), await signedIn.text()).toBeTruthy();
+  keeper = await calling({ Authorization: `Bearer ${(await signedIn.json()).token}` });
+  await outside.dispose();
 });
 
 test.afterAll(async () => {

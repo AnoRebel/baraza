@@ -23,9 +23,9 @@ import { SESSION } from "../playwright.config";
 
 const password = "correct horse battery staple";
 const run = Date.now().toString(36);
-// One callee across runs and engines: registration is limited per address, so
-// each run signs the same person in rather than registering another.
-const callee = "callee";
+// One callee across runs and engines, and the person message-actions.spec.ts
+// registers: registration is limited per address, to five an hour.
+const callee = "replier";
 
 // eslint-disable-next-line no-empty-pattern -- Playwright passes fixtures first
 test.beforeEach(({}, testInfo) => {

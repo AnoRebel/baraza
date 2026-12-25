@@ -12,6 +12,7 @@ import {
 } from "@playwright/test";
 
 import { gif, png, wav, webm } from "./media.helpers";
+import { asFounder } from "./stored-session";
 
 /*
  * Choosing whether photos and media download by themselves.
@@ -81,11 +82,7 @@ async function withEverything(name: string) {
 test.beforeAll(async ({ baseURL }, testInfo) => {
   testInfo.setTimeout(120_000);
   outside = await playwrightRequest.newContext({ baseURL: baseURL! });
-  const signedIn = await outside.post("/api/auth/signin", {
-    data: { username: "founder", password },
-  });
-  expect(signedIn.ok(), "the founder could not sign in").toBeTruthy();
-  founder = { Authorization: `Bearer ${(await signedIn.json()).token}` };
+  founder = asFounder();
   channel = await withEverything("media");
   another = await withEverything("elsewhere");
 });

@@ -8,6 +8,7 @@ import {
 } from "@playwright/test";
 
 import { png } from "./media.helpers";
+import { asFounder } from "./stored-session";
 
 /*
  * Settings, Files: what somebody has shared, what it takes, and deleting it.
@@ -16,7 +17,6 @@ import { png } from "./media.helpers";
  * files here are larger than any of those, and are looked for by name.
  */
 
-const password = "correct horse battery staple";
 const run = Date.now().toString(36);
 const megabyte = 1024 * 1024;
 const quota = 500 * megabyte;
@@ -69,9 +69,7 @@ const inMegabytes = (bytes: number) => `${(bytes / megabyte).toFixed(1)} MB`;
 
 test.beforeAll(async ({ baseURL }) => {
   api = await playwrightRequest.newContext({ baseURL: baseURL! });
-  const signedIn = await api.post("/api/auth/signin", { data: { username: "founder", password } });
-  expect(signedIn.ok()).toBeTruthy();
-  headers = { Authorization: `Bearer ${(await signedIn.json()).token}` };
+  headers = asFounder();
   const slug = `mine-${run}`;
   room = await send("post", "/api/rooms", { slug, name: slug, topic: "" });
   await setQuota(quota);

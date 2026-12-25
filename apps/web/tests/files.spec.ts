@@ -10,6 +10,7 @@ import {
 } from "@playwright/test";
 
 import { png, wav } from "./media.helpers";
+import { asFounder } from "./stored-session";
 
 /*
  * The media and files shared in a conversation, opened beside it.
@@ -91,13 +92,13 @@ test.beforeAll(async ({ baseURL }, testInfo) => {
     const signedIn = await outside.post("/api/auth/signin", { data: { username, password } });
     return signedIn.ok() ? { Authorization: `Bearer ${(await signedIn.json()).token}` } : undefined;
   };
-  founder = (await signIn("founder"))!;
+  founder = asFounder();
   let other = await signIn(neighbour);
   if (!other) {
     await outside.post("/api/auth/register", { data: { username: neighbour, password } });
     other = await signIn(neighbour);
   }
-  expect(founder && other, "the two people could not sign in").toBeTruthy();
+  expect(other, "the other person could not sign in").toBeTruthy();
   somebodyElse = other!;
 
   channel = await newChannel("files");
