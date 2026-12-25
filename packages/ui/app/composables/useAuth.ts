@@ -9,9 +9,7 @@ import type {
   SignInResult,
   User,
 } from "@baraza/types";
-import { needsSecondFactor } from "@baraza/types";
-
-import { readFailure } from "#layers/ui/app/lib/reachability";
+import { isApiError, needsSecondFactor } from "@baraza/types";
 
 /*
  * rememberedUserKey holds who was last signed in.
@@ -57,6 +55,13 @@ export function useAuth() {
   function remember(who: User | null) {
     if (import.meta.server) return;
 
+    /*
+     * What was kept to read offline, and what was being written, belong to
+     * whoever was here: gone once they have signed out, once their session
+     * has ended by itself, and before anybody else is let in.
+     */
+    if (remembered()?.id !== who?.id) useLastSeen().forget();
+
     try {
       if (who) localStorage.setItem(rememberedUserKey, JSON.stringify(who));
       else localStorage.removeItem(rememberedUserKey);
@@ -84,20 +89,22 @@ export function useAuth() {
   async function refresh(): Promise<void> {
     try {
       user.value = await api.get<User>("/api/me");
+      remember(user.value);
       const held = await api.get<CurrentPermissions>("/api/me/permissions");
       permissions.value = held.permissions;
-      remember(user.value);
     } catch (cause) {
       /*
-       * A server that could not be reached has not said anything about the
-       * session, so nothing here is entitled to conclude it ended.
+       * A server that could not be reached, that failed, or that asked to be
+       * left alone for a while has not said anything about the session, so
+       * nothing here is entitled to conclude it ended.
        *
        * Signing somebody out because their train went into a tunnel loses
        * their place, and — worse — the queued messages they composed while it
        * was down, because the sign-in page has no conversation to hold them.
        * What was last known stays until the server contradicts it.
        */
-      if (readFailure(cause) === "unreachable") {
+      // Forbidden is the answer to a guest of a call, who is nobody here.
+      if (!isApiError(cause) || !["unauthenticated", "forbidden"].includes(cause.code)) {
         // What was last known, so a reload with no connection is not read as
         // somebody having been signed out.
         user.value = remembered();
@@ -174,9 +181,6 @@ export function useAuth() {
       // and leaving the interface showing a signed-in state would be worse.
       // Somebody who signed out has said what they want, connection or not.
       remember(null);
-      // Their conversations go with them: what was kept to read offline is
-      // theirs, and the next person at this browser is not them.
-      useLastSeen().forget();
       user.value = null;
       permissions.value = [];
     }
