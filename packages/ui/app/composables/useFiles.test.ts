@@ -275,4 +275,19 @@ describe("a list of files", () => {
     expect(ids(list)).not.toContain("a6");
     expect(ids(list)).not.toContain("a4");
   });
+
+  it("starts over in another order, and keeps what came with the files", async () => {
+    const sort = ref("size");
+    const list = useFiles(ref("/a"), sort);
+    await settled();
+    await list.more();
+    expect(requests.every((url) => url.includes("sort=size"))).toBe(true);
+    expect(list.latest.value?.next).toBe("a2");
+    sort.value = "newest";
+    expect(ids(list)).toEqual([]);
+    await settled();
+    expect(requests.at(-1)).toContain("sort=newest");
+    expect(requests.at(-1)).not.toContain("after=");
+    expect(ids(list)).toEqual(["a7", "a6", "a5"]);
+  });
 });

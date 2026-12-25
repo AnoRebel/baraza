@@ -7,14 +7,18 @@ function isRefusal(cause: unknown): boolean {
 }
 
 /**
- * A list of files the server keeps, read a page at a time, newest first.
+ * A list of files the server keeps, read a page at a time, newest first unless
+ * another order is asked for.
  *
- * Starts reading at once, and starts over when the path or the type changes.
+ * Starts reading at once, and starts over when the path, the order or the type
+ * changes.
  */
-export function useFiles(path: Ref<string>) {
+export function useFiles<Page extends FilePage = FilePage>(path: Ref<string>, sort?: Ref<string>) {
   const api = useApi();
 
-  const files = ref<SharedFile[]>([]);
+  const files = ref([]) as Ref<Page["files"]>;
+  /** The last page read, for what it says besides its files. */
+  const latest = ref(null) as Ref<Page | null>;
   /** The type shown, or all of them. */
   const group = ref<FileGroup | null>(null);
   const loading = ref(false);
@@ -39,21 +43,27 @@ export function useFiles(path: Ref<string>) {
   watch(removed, () => (files.value = files.value.filter(present)));
 
   /** Reads from a place in the list, for as many pages as hold this many files. */
-  async function ask(after: string, take: (page: FilePage) => void, atLeast = 1) {
+  async function ask(
+    after: string,
+    take: (page: Pick<Page, "files" | "next">) => void,
+    atLeast = 1,
+  ) {
     const current = ++asked;
     loading.value = true;
     failure.value = null;
     refused.value = false;
     try {
-      const read: FilePage = { files: [], next: after };
+      const read: Pick<Page, "files" | "next"> = { files: [], next: after };
       do {
         const query = new URLSearchParams();
         if (group.value) query.set("type", group.value);
+        if (sort) query.set("sort", sort.value);
         if (read.next) query.set("after", read.next);
-        const page = await api.get<FilePage>(`${path.value}?${query}`);
+        const page = await api.get<Page>(`${path.value}?${query}`);
         if (current !== asked) return;
         read.files.push(...page.files);
         read.next = page.next;
+        latest.value = page;
       } while (read.next && read.files.length < atLeast);
       take(read);
       files.value = files.value.filter(present);
@@ -146,7 +156,20 @@ export function useFiles(path: Ref<string>) {
   }
 
   // At once, so nothing of the last list is taken for this one's.
-  watch([path, group], () => void reload(), { immediate: true, flush: "sync" });
+  watch([path, group, () => sort?.value], () => void reload(), { immediate: true, flush: "sync" });
 
-  return { files, group, loading, failure, refused, done, more, refresh, reread, has, forget };
+  return {
+    files,
+    latest,
+    group,
+    loading,
+    failure,
+    refused,
+    done,
+    more,
+    refresh,
+    reread,
+    has,
+    forget,
+  };
 }

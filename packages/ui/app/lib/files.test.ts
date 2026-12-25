@@ -1,8 +1,8 @@
-import type { SharedFile } from "@baraza/types";
+import type { MyFile, SharedFile } from "@baraza/types";
 import { describe, expect, it } from "vitest";
 
 import { dayOfMonth } from "./dates";
-import { byMonth, inRuns, readableSize } from "./files";
+import { byMonth, inRuns, readableSize, spaceFreed } from "./files";
 
 function file(id: string, createdAt: string): SharedFile {
   return { id, createdAt } as SharedFile;
@@ -73,5 +73,31 @@ describe("a file's size", () => {
     expect(readableSize(240 * 1024)).toBe("240 KB");
     expect(readableSize(4.3 * 1024 ** 2)).toBe("4.3 MB");
     expect(readableSize(1.2 * 1024 ** 3)).toBe("1.20 GB");
+  });
+});
+
+describe("the space deleting files gives back", () => {
+  const mine = (size: number, copies = 1, sameFile?: string) =>
+    ({ size, copies, sameFile }) as MyFile;
+
+  it("is the size of files there is one of", () => {
+    expect(spaceFreed([mine(100), mine(30)])).toEqual({ bytes: 130, copiesStay: false });
+    expect(spaceFreed([])).toEqual({ bytes: 0, copiesStay: false });
+  });
+
+  it("counts copies once, and only when all of them go", () => {
+    const [one, two, three] = [mine(100, 3, "a"), mine(100, 3, "a"), mine(100, 3, "a")];
+    expect(spaceFreed([one!])).toEqual({ bytes: 0, copiesStay: true });
+    expect(spaceFreed([one!, mine(7), two!])).toEqual({ bytes: 7, copiesStay: true });
+    expect(spaceFreed([one!, two!, three!])).toEqual({ bytes: 100, copiesStay: false });
+    expect(spaceFreed([one!, two!, three!, mine(100, 2, "b")])).toEqual({
+      bytes: 100,
+      copiesStay: true,
+    });
+  });
+
+  it("promises nothing for a disappearing file that has copies", () => {
+    expect(spaceFreed([mine(100, 2), mine(100, 2, "a")])).toEqual({ bytes: 0, copiesStay: true });
+    expect(spaceFreed([mine(100, 1)])).toEqual({ bytes: 100, copiesStay: false });
   });
 });

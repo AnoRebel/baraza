@@ -244,14 +244,20 @@ func (q *Queries) PendingUploadBytes(ctx context.Context) (int64, error) {
 	return column_1, err
 }
 
-const pendingUploadBytesBy = `-- name: PendingUploadBytesBy :one
-SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM file_uploads WHERE uploader_id = $1
+const pendingUploadsBy = `-- name: PendingUploadsBy :one
+SELECT count(*) AS files, COALESCE(SUM(size_bytes), 0)::bigint AS bytes
+FROM file_uploads WHERE uploader_id = $1
 `
 
+type PendingUploadsByRow struct {
+	Files int64
+	Bytes int64
+}
+
 // What one person's uploads in progress have reserved.
-func (q *Queries) PendingUploadBytesBy(ctx context.Context, uploaderID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, pendingUploadBytesBy, uploaderID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
+func (q *Queries) PendingUploadsBy(ctx context.Context, uploaderID uuid.UUID) (PendingUploadsByRow, error) {
+	row := q.db.QueryRow(ctx, pendingUploadsBy, uploaderID)
+	var i PendingUploadsByRow
+	err := row.Scan(&i.Files, &i.Bytes)
+	return i, err
 }

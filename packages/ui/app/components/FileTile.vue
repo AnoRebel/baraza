@@ -22,27 +22,8 @@ const props = defineProps<{
 const emit = defineEmits<{ open: []; go: []; reply: []; download: []; remove: [] }>();
 
 const { $t, $getLocale } = useI18n();
-const mediaUrl = useMediaUrl();
-const previewSource = usePreviewSource();
-
-const { mayLoad, allow } = useMediaLoading();
-
-/** Where its picture is, if it has one here. */
-const source = computed(() => {
-  const { file } = props;
-  if (file.held === false) return "";
-  // Covered, what the server sends is already obscured, and an animation has
-  // no such version.
-  if (props.covered) return previewSource(file, true);
-  // An animation has no still preview, so it plays here as in its message.
-  return file.animated ? mediaUrl(file.url) : previewSource(file);
-});
-/** What has arrived, which stays whatever becomes of the connection or the setting. */
-const loaded = ref<string>();
-const mayDraw = computed(
-  () => loaded.value === source.value || mayLoad(props.roomId, props.file.id),
-);
-const picture = computed(() => (mayDraw.value ? source.value : ""));
+const { allow } = useMediaLoading();
+const { source, loaded, mayDraw, picture } = useFilePicture(props);
 
 /** Downloads the picture first where that waits; what has none is fetched by opening it. */
 function press() {

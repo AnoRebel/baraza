@@ -1,4 +1,4 @@
-import type { Attachment, FileGroup, SharedFile } from "@baraza/types";
+import type { Attachment, FileGroup, MyFile, SharedFile } from "@baraza/types";
 import { FileCode, FileText, Image as ImageIcon, Music, Play } from "lucide-vue-next";
 
 import { inMonth } from "#layers/ui/app/lib/dates";
@@ -37,6 +37,34 @@ export function inRuns(files: SharedFile[]): { tiles: boolean; files: SharedFile
     else runs.push({ tiles, files: [file] });
   }
   return runs;
+}
+
+/**
+ * How much space deleting these files gives back, and whether some of them give
+ * back none because another copy stays.
+ *
+ * Copies share their space, so it is counted once, and only when all of them
+ * are here. A disappearing file does not say which others are its copies, so
+ * one that has any counts for nothing: better to promise too little.
+ */
+export function spaceFreed(files: MyFile[]): { bytes: number; copiesStay: boolean } {
+  const copies = new Map<string, number>();
+  let bytes = 0;
+  let waiting = 0;
+  for (const file of files) {
+    if (file.copies <= 1) {
+      bytes += file.size;
+      continue;
+    }
+    waiting += 1;
+    if (!file.sameFile) continue;
+    const here = (copies.get(file.sameFile) ?? 0) + 1;
+    copies.set(file.sameFile, here);
+    if (here < file.copies) continue;
+    bytes += file.size;
+    waiting -= here;
+  }
+  return { bytes, copiesStay: waiting > 0 };
 }
 
 /** The type a file is listed under, as the server decides it. */

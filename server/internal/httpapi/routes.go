@@ -414,6 +414,9 @@ func (s *Server) routes() {
 	s.echo.PUT("/api/me/pins/:id", s.handlePinRoom, requireAuthentication)
 	s.echo.DELETE("/api/me/pins/:id", s.handleUnpinRoom, requireAuthentication)
 
+	// Everything somebody has shared that takes space, wherever it is.
+	s.echo.GET("/api/me/files", s.handleMyFiles, requireAuthentication)
+
 	// Scheduled messages a person has outstanding: changing one, sending it
 	// now rather than later, and cancelling it.
 	s.echo.GET("/api/me/scheduled", s.handleListScheduled, requireAuthentication)

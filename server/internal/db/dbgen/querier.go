@@ -1255,7 +1255,7 @@ type Querier interface {
 	// What uploads in progress have reserved, server-wide.
 	PendingUploadBytes(ctx context.Context) (int64, error)
 	// What one person's uploads in progress have reserved.
-	PendingUploadBytesBy(ctx context.Context, uploaderID uuid.UUID) (int64, error)
+	PendingUploadsBy(ctx context.Context, uploaderID uuid.UUID) (PendingUploadsByRow, error)
 	// Pinning something already pinned updates who pinned it and when, rather than
 	// failing: the second person's intent is the current one.
 	PinMessage(ctx context.Context, arg PinMessageParams) error

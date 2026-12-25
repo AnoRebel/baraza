@@ -763,6 +763,12 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 200, Type: reflect.TypeFor[map[string]any]()},
 		},
 	},
+	"GET /api/me/files": {
+		Query: []string{"after", "limit", "sort", "type"},
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[myFilesResponse]()},
+		},
+	},
 	"GET /api/me/issues": {
 		Query: []string{"limit"},
 		Responses: []responseBody{

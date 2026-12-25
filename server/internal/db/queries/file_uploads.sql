@@ -32,8 +32,9 @@ SELECT count(*) FROM file_uploads WHERE uploader_id = $1;
 SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM file_uploads;
 
 -- What one person's uploads in progress have reserved.
--- name: PendingUploadBytesBy :one
-SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM file_uploads WHERE uploader_id = $1;
+-- name: PendingUploadsBy :one
+SELECT count(*) AS files, COALESCE(SUM(size_bytes), 0)::bigint AS bytes
+FROM file_uploads WHERE uploader_id = $1;
 
 -- Uploads nobody has added to since a moment, oldest first.
 -- name: ListAbandonedFileUploads :many

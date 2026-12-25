@@ -106,11 +106,11 @@ func (s *Server) usedBy(ctx context.Context, userID uuid.UUID) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	pending, err := s.queries.PendingUploadBytesBy(ctx, userID)
+	pending, err := s.queries.PendingUploadsBy(ctx, userID)
 	if err != nil {
 		return 0, err
 	}
-	return stored + pending, nil
+	return stored + pending.Bytes, nil
 }
 
 type beginUploadRequest struct {

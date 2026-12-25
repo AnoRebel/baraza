@@ -113,6 +113,7 @@ var documentation = map[string]entry{
 	"DELETE /api/me/blocks/:id":                             {Summary: "Unblock", Authentication: "session or token"},
 	"GET /api/me/email":                                     {Summary: "Current email", Authentication: "session or token"},
 	"POST /api/me/email":                                    {Summary: "Request email confirmation", Authentication: "session or token"},
+	"GET /api/me/files":                                     {Summary: "Everything you have shared and the space it takes, a page at a time", Authentication: "session or token"},
 	"GET /api/me/location":                                  {Summary: "Get location", Authentication: "session or token"},
 	"PUT /api/me/location":                                  {Summary: "Set location", Authentication: "session or token"},
 	"POST /api/me/location/detect":                          {Summary: "Detect location", Authentication: "session or token"},

@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -466,4 +467,240 @@ func TestAFileFromElsewhereIsListedBeforeItIsCopied(t *testing.T) {
 	if peer.asked != 0 {
 		t.Errorf("listing and asking for the one file asked the peer %d times, want never", peer.asked)
 	}
+}
+
+type myFile struct {
+	listedFile
+	Size     int64  `json:"size"`
+	State    string `json:"state"`
+	SameFile string `json:"sameFile"`
+	Shared   bool   `json:"shared"`
+	Room     *struct {
+		ID     string `json:"id"`
+		Name   string `json:"name"`
+		Kind   string `json:"kind"`
+		Member bool   `json:"member"`
+	} `json:"room"`
+}
+
+type myFilePage struct {
+	Files     []myFile `json:"files"`
+	Next      string   `json:"next"`
+	Used      int64    `json:"used"`
+	Limit     int64    `json:"limit"`
+	Uploading struct {
+		Count int64 `json:"count"`
+		Bytes int64 `json:"bytes"`
+	} `json:"uploading"`
+}
+
+func readMyFiles(t *testing.T, handler http.Handler, token, query string) myFilePage {
+	t.Helper()
+
+	var page myFilePage
+	decodeInto(t, mustCall(t, handler, http.MethodGet, "/api/me/files?"+query, nil, token, http.StatusOK), &page)
+	return page
+}
+
+// Every way a file can count towards what somebody uses, each of a size of its
+// own: the list and the uploads in progress account for all of it.
+func TestMyFilesAddUpToWhatIUse(t *testing.T) {
+	handler := newTestAPI(t)
+	token := completeSetup(t, handler)
+	setSetting(t, handler, token, "files.quota_per_person_bytes", "1000000")
+	roomID := makeRoom(t, handler, token, "general", "public")
+	other := registerAndSignIn(t, handler, "other")
+	mustCall(t, handler, http.MethodPost, "/api/rooms/"+roomID+"/join", nil, other, http.StatusOK)
+	sendFile(t, handler, other, roomID, "somebody-elses.png", fileOf(t, 9000))
+
+	sendFile(t, handler, token, roomID, "sent.png", fileOf(t, 1000))
+	uploadedIDOf(t, handler, token, roomID, "unsent.png", fileOf(t, 2000))
+	later := uploadedIDOf(t, handler, token, roomID, "later.png", fileOf(t, 3000))
+	mustCall(t, handler, http.MethodPost, "/api/rooms/"+roomID+"/scheduled",
+		map[string]any{"body": "later", "sendAt": whenSoon(), "attachments": []string{later}}, token, http.StatusCreated)
+	setLifetime(t, handler, token, roomID, sendFile(t, handler, token, roomID, "brief.png", fileOf(t, 4000)), "once_seen", 0)
+	event, _ := makeEvent(t, handler, token, nil)["id"].(string)
+	cover := uploadedIDOf(t, handler, token, event, "cover.png", fileOf(t, 5000))
+	mustCall(t, handler, http.MethodPut, "/api/events/"+event+"/cover",
+		map[string]any{"attachmentId": cover}, token, http.StatusOK)
+	twice := fileOf(t, 6000)
+	sendFile(t, handler, token, roomID, "one.png", twice)
+	sendFile(t, handler, token, roomID, "two.png", twice)
+	beginUpload(t, handler, token, roomID, "on-its-way.png", 7000, http.StatusCreated)
+
+	var sizes []int64
+	states := map[string]string{}
+	seen := map[string]bool{}
+	var total int64
+	page := readMyFiles(t, handler, token, "limit=3")
+	for range 5 {
+		for _, file := range page.Files {
+			sizes = append(sizes, file.Size)
+			states[file.Filename] = file.State
+			if file.Room == nil || !file.Room.Member {
+				t.Errorf("%q is in %+v, want a conversation I am in", file.Filename, file.Room)
+			}
+			if file.State == "cover" && (file.Room.ID != event || file.Room.Kind != "event") {
+				t.Errorf("the cover is in %+v, want its event", file.Room)
+			}
+			if may := file.State != "scheduled" && file.State != "cover"; file.MayDelete != may {
+				t.Errorf("mayDelete is %v for a file that is %s", file.MayDelete, file.State)
+			}
+			if (file.Copies == 2) != (file.SameFile != "") {
+				t.Errorf("%q has %d copies and is the same file as %q", file.Filename, file.Copies, file.SameFile)
+			}
+			if file.SameFile == "" || !seen[file.SameFile] {
+				total += file.Size
+			}
+			seen[file.SameFile] = true
+		}
+		if page.Next == "" {
+			break
+		}
+		page = readMyFiles(t, handler, token, "limit=3&after="+url.QueryEscape(page.Next))
+	}
+
+	if !slices.Equal(sizes, []int64{6000, 6000, 5000, 4000, 3000, 2000, 1000}) {
+		t.Errorf("the sizes are %v, want every file, largest first", sizes)
+	}
+	want := map[string]string{
+		"sent.png": "sent", "unsent.png": "unsent", "later.png": "scheduled", "": "disappearing",
+		"cover.png": "cover", "one.png": "sent", "two.png": "sent",
+	}
+	if !maps.Equal(states, want) {
+		t.Errorf("the states are %v, want %v", states, want)
+	}
+	if page.Uploading.Count != 1 || page.Uploading.Bytes != 7000 {
+		t.Errorf("uploading is %+v, want one of 7000 bytes", page.Uploading)
+	}
+	if page.Used != 28000 || total+page.Uploading.Bytes != page.Used || page.Limit != 1000000 {
+		t.Errorf("the files come to %d and uploads to %d, of %d used and a limit of %d",
+			total, page.Uploading.Bytes, page.Used, page.Limit)
+	}
+	// Which is what is shown where a file is picked.
+	if limits := decode(t, mustCall(t, handler, http.MethodGet, "/api/attachments/limits", nil, token, http.StatusOK)); limits["used"] != float64(page.Used) {
+		t.Errorf("attaching a file says %v is used, and the list %d", limits["used"], page.Used)
+	}
+
+	newest := readMyFiles(t, handler, token, "sort=newest&type=photos")
+	if len(newest.Files) != 7 || newest.Files[0].Filename != "two.png" || newest.Files[6].Filename != "sent.png" {
+		t.Errorf("sorted by date the list is %+v, want the newest first", newest.Files)
+	}
+	if none := readMyFiles(t, handler, token, "type=audio"); len(none.Files) != 0 || none.Used != page.Used {
+		t.Errorf("of audio there are %d files of %d used, want none, and the same use", len(none.Files), none.Used)
+	}
+	for _, query := range []string{"sort=oldest", "type=pictures", "limit=0", "after=nonsense"} {
+		mustCall(t, handler, http.MethodGet, "/api/me/files?"+query, nil, token, http.StatusBadRequest)
+	}
+	mustCall(t, handler, http.MethodGet, "/api/me/files", nil, "", http.StatusUnauthorized)
+}
+
+// Named one by one, so that anything added to a listed file later has to be
+// decided about here.
+func TestADisappearingFileDoesNotSayWhatItIs(t *testing.T) {
+	handler := newTestAPI(t)
+	token := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, token, "general", "public")
+	data := realPNG(t)
+	sendFile(t, handler, token, roomID, "surprise.png", data)
+
+	id := uploadedIDOf(t, handler, token, roomID, "surprise.png", data)
+	mustCall(t, handler, http.MethodPut, "/api/attachments/"+id+"/caption",
+		map[string]any{"caption": "the surprise party"}, token, http.StatusNoContent)
+	mustCall(t, handler, http.MethodPut, "/api/attachments/"+id+"/sensitive",
+		map[string]any{"sensitive": true}, token, http.StatusOK)
+	reply, _ := replyIn(t, handler, token, roomID, sendMessage(t, handler, token, roomID, "look"),
+		map[string]any{"attachmentIds": []string{id}})["id"].(string)
+	if got := setLifetime(t, handler, token, roomID, reply, "after_seeing", 60); got.Code != http.StatusOK {
+		t.Fatalf("setting a lifetime returned %d: %s", got.Code, got.Body)
+	}
+
+	for _, query := range []string{"", "sort=newest", "type=photos"} {
+		var page struct {
+			Files []map[string]any `json:"files"`
+		}
+		decodeInto(t, mustCall(t, handler, http.MethodGet, "/api/me/files?"+query, nil, token, http.StatusOK), &page)
+		if len(page.Files) != 2 {
+			t.Fatalf("%q lists %d files, want both", query, len(page.Files))
+		}
+		for _, file := range page.Files {
+			if file["state"] == "sent" {
+				// What the other keeps back is there to be kept back.
+				for _, field := range []string{"filename", "previewUrl", "width", "sameFile", "eventId"} {
+					if file[field] == nil || file[field] == "" {
+						t.Errorf("an ordinary file does not say its %s", field)
+					}
+				}
+				continue
+			}
+			if file["state"] != "disappearing" || file["size"] != float64(len(data)) ||
+				file["contentType"] != "image/png" || file["kind"] != "image" {
+				t.Errorf("the disappearing file is %v, want its state, size and type", file)
+			}
+			for field, value := range file {
+				switch field {
+				case "id", "state", "size", "contentType", "kind", "room", "createdAt", "mayDelete", "copies":
+				default:
+					if value != "" && value != false {
+						t.Errorf("a disappearing file says that its %s is %v", field, value)
+					}
+				}
+			}
+		}
+	}
+	deleteFile(t, handler, token, id)
+}
+
+func TestMyFilesAfterLeaving(t *testing.T) {
+	b := newBlockingChannel(t)
+	privateID := makeRoom(t, b.handler, b.asha, "plans", "private")
+	sendFile(t, b.handler, b.asha, privateID, "private.png", fileOf(t, 2000))
+	sendFile(t, b.handler, b.asha, b.roomID, "public.png", fileOf(t, 1000))
+
+	before := readMyFiles(t, b.handler, b.asha, "").Files
+	if len(before) != 2 || before[0].Room == nil || before[0].Room.Name != "plans" || before[0].Room.Kind != "channel" {
+		t.Fatalf("before leaving the list is %+v, want both files and the private channel's name", before)
+	}
+	for _, roomID := range []string{privateID, b.roomID} {
+		mustCall(t, b.handler, http.MethodPost, "/api/rooms/"+roomID+"/leave", nil, b.asha, http.StatusNoContent)
+	}
+
+	page := readMyFiles(t, b.handler, b.asha, "")
+	if len(page.Files) != 2 {
+		t.Fatalf("after leaving there are %d files, want both", len(page.Files))
+	}
+	if private := page.Files[0]; private.Room != nil || private.Filename != "private.png" || !private.MayDelete {
+		t.Errorf("the private channel's file is %+v, want no conversation and to be deletable", private)
+	}
+	// Anybody can see that a public channel is there.
+	if public := page.Files[1]; public.Room == nil || public.Room.Member {
+		t.Errorf("the public channel's file is in %+v, want the channel, no longer mine", public.Room)
+	}
+	if freed := deleteFile(t, b.handler, b.asha, page.Files[0].ID); freed != 2000 {
+		t.Errorf("deleting it freed %d bytes, want 2000", freed)
+	}
+	if after := readMyFiles(t, b.handler, b.asha, ""); len(after.Files) != 1 || after.Used != 1000 {
+		t.Errorf("then there are %d files and %d bytes used, want 1 and 1000", len(after.Files), after.Used)
+	}
+}
+
+// Which is as true of a channel somebody has left.
+func TestMyFilesSayWhereOthersKeepACopy(t *testing.T) {
+	handler := newTestAPIWithAddress(t, thisServer)
+	roomID, _ := sharedRoom(t, handler)
+	token := registerAndSignIn(t, handler, "asha")
+	mustCall(t, handler, http.MethodPost, "/api/rooms/"+roomID+"/join", nil, token, http.StatusOK)
+	sendFile(t, handler, token, roomID, "sent.png", fileOf(t, 2000))
+	uploadedIDOf(t, handler, token, roomID, "unsent.png", fileOf(t, 1000))
+
+	check := func(when string) {
+		t.Helper()
+		files := readMyFiles(t, handler, token, "").Files
+		if len(files) != 2 || !files[0].Shared || files[1].Shared {
+			t.Errorf("%s the files are %+v, want only the one that was sent to be shared", when, files)
+		}
+	}
+	check("as a member")
+	mustCall(t, handler, http.MethodPost, "/api/rooms/"+roomID+"/leave", nil, token, http.StatusNoContent)
+	check("after leaving")
 }

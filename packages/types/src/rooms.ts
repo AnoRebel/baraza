@@ -376,6 +376,41 @@ export interface FilePage {
   next: string;
 }
 
+/** One of somebody's own files, wherever they shared it. */
+export interface MyFile extends SharedFile {
+  /**
+   * Where it stands: on a message, not sent yet, waiting on a scheduled one,
+   * on one that disappears once read, or an event's cover.
+   *
+   * A disappearing file says its size and type and nothing else of itself: its
+   * name, its address and its message are empty.
+   */
+  state: "sent" | "unsent" | "scheduled" | "disappearing" | "cover";
+  copies: number;
+  /**
+   * The conversation it is in, or null once that cannot be seen. For a cover,
+   * the event. Only a member can open the file or go to its message.
+   */
+  room: { id: string; name: string; kind: string; member: boolean } | null;
+  /**
+   * Alike for files with the same content. Absent where there is one copy, and
+   * from a disappearing file.
+   */
+  sameFile?: string;
+  /** Whether other servers may have a copy. */
+  shared?: boolean;
+}
+
+/** Some of somebody's own files, with what all of them take. */
+export interface MyFilePage extends FilePage {
+  files: MyFile[];
+  /** Uploads in progress included. */
+  used: number;
+  /** Zero for no limit. */
+  limit: number;
+  uploading: { count: number; bytes: number };
+}
+
 /** What an operator permits to be uploaded. */
 /** A reaction, grouped by emoji rather than listed per person. */
 export interface Reaction {

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -56,30 +57,45 @@ func (s *Server) handleRoomFiles(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "no such room")
 	}
 
+	ask, err := askedListing(c)
+	if err != nil {
+		return err
+	}
+	ask.RoomID, ask.ReaderID, ask.Panel = &roomID, user.ID, true
+
+	files, next, err := s.listedFiles(c, roomID, ask)
+	if err != nil {
+		return listingError(err)
+	}
+	return c.JSON(http.StatusOK, filePageResponse{Files: files, Next: next})
+}
+
+// askedListing reads what every list of files may be asked for: a type, a
+// page, and how much one holds.
+func askedListing(c *echo.Context) (attachments.Listing, error) {
 	ask := attachments.Listing{
-		RoomID: &roomID, ReaderID: user.ID, Panel: true,
 		Group: attachments.Group(c.QueryParam("type")),
 		After: c.QueryParam("after"),
 	}
 	if ask.Group != "" && !slices.Contains(attachments.Groups, ask.Group) {
-		return echo.NewHTTPError(http.StatusBadRequest, "type is photos, videos, audio, documents or other")
+		return ask, echo.NewHTTPError(http.StatusBadRequest, "type is photos, videos, audio, documents or other")
 	}
 	if raw := c.QueryParam("limit"); raw != "" {
 		limit, err := strconv.ParseInt(raw, 10, 32)
 		if err != nil || limit < 1 || limit > attachments.MaxListed {
-			return echo.NewHTTPError(http.StatusBadRequest, "limit is a number from 1 to "+strconv.Itoa(attachments.MaxListed))
+			return ask, echo.NewHTTPError(http.StatusBadRequest, "limit is a number from 1 to "+strconv.Itoa(attachments.MaxListed))
 		}
 		ask.Limit = int32(limit)
 	}
+	return ask, nil
+}
 
-	files, next, err := s.listedFiles(c, roomID, ask)
+// listingError says that a page was asked for from nowhere.
+func listingError(err error) error {
 	if errors.Is(err, attachments.ErrBadCursor) {
 		return echo.NewHTTPError(http.StatusBadRequest, "after is the next of an earlier page")
 	}
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, filePageResponse{Files: files, Next: next})
+	return err
 }
 
 /*
@@ -136,22 +152,29 @@ func (s *Server) listedFiles(
 	names := newNameBook(s.rooms)
 	response := make([]listedFileResponse, 0, len(files))
 	for _, file := range files {
-		// The uploader is the sender: only their own files go on a message.
-		listed := listedFileResponse{
-			attachmentResponse: attachmentResponseOf(&file.Attachment),
-			EventID:            file.EventID,
-			ThreadRoot:         file.ThreadRoot,
-			Sender:             file.UploaderAddress,
-			CreatedAt:          file.CreatedAt.UTC(),
-			MayDelete:          moderator || file.UploaderID == user.ID,
-		}
-		if listed.MayDelete {
-			listed.Copies = file.Copies
-		}
-		if file.UploaderID != uuid.Nil() {
-			listed.SenderName = names.sender(ctx, dbgen.Event{SenderID: &file.UploaderID})
-		}
+		listed := s.listedFileResponse(ctx, names, file, moderator || file.UploaderID == user.ID)
 		response = append(response, listed)
 	}
 	return response, next, nil
+}
+
+func (s *Server) listedFileResponse(
+	ctx context.Context, names *nameBook, file attachments.Listed, mayDelete bool,
+) listedFileResponse {
+	// The uploader is the sender: only their own files go on a message.
+	listed := listedFileResponse{
+		attachmentResponse: attachmentResponseOf(&file.Attachment),
+		EventID:            file.EventID,
+		ThreadRoot:         file.ThreadRoot,
+		Sender:             file.UploaderAddress,
+		CreatedAt:          file.CreatedAt.UTC(),
+		MayDelete:          mayDelete,
+	}
+	if mayDelete {
+		listed.Copies = file.Copies
+	}
+	if file.UploaderID != uuid.Nil() {
+		listed.SenderName = names.sender(ctx, dbgen.Event{SenderID: &file.UploaderID})
+	}
+	return listed
 }

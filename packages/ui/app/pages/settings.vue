@@ -10,6 +10,7 @@ import {
   Ellipsis,
   DatabaseBackup,
   Flag,
+  Folder,
   KeyRound,
   LogOut,
   Monitor,
@@ -166,6 +167,7 @@ const tabs = computed(() => [
   { name: "appearance", label: $ts("settings.appearance"), icon: Sun },
   { name: "notifications", label: $ts("settings.tabs.notifications"), icon: Bell },
   { name: "privacy", label: $ts("settings.privacy"), icon: ShieldCheck },
+  { name: "files", label: $ts("settings.tabs.files"), icon: Folder },
   { name: "more", label: $ts("settings.tabs.more"), icon: Ellipsis },
 ]);
 
@@ -173,6 +175,16 @@ const tab = computed(() => {
   const asked = String(route.query.tab ?? "");
   return tabs.value.some((each) => each.name === asked) ? asked : "profile";
 });
+
+// Kept once opened, like the rest, and not asked for before that: it is a list
+// from the server with pictures in it.
+const filesOpened = ref(false);
+watch(tab, (now) => (filesOpened.value ||= now === "files"), { immediate: true });
+
+// On a phone the tabs are wider than the screen, and a link may open the last.
+onMounted(() =>
+  document.getElementById(`settings-tab-${tab.value}`)?.scrollIntoView({ block: "nearest" }),
+);
 
 function open(name: string) {
   if (name !== tab.value) void router.push({ query: { ...route.query, tab: name }, hash: "" });
@@ -365,7 +377,7 @@ function deviceName(userAgent: string): string {
       <div
         role="tablist"
         :aria-label="$ts('settings.title')"
-        class="-mx-1 flex gap-1 overflow-x-auto border-b px-1 pb-px"
+        class="-mx-1 flex gap-1 overflow-x-auto border-b px-1 pb-px lg:-mr-16"
       >
         <button
           v-for="each in tabs"
@@ -752,6 +764,16 @@ function deviceName(userAgent: string): string {
         </section>
 
         <!-- Integrations: webhooks and the programs pointed at this server. -->
+      </div>
+
+      <div
+        v-show="tab === 'files'"
+        id="settings-panel-files"
+        role="tabpanel"
+        aria-labelledby="settings-tab-files"
+        data-settings-panel="files"
+      >
+        <LazyMyFiles v-if="filesOpened" />
       </div>
 
       <div
