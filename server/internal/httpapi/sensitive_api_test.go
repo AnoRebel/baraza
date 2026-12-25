@@ -134,6 +134,7 @@ func TestAModeratorsMarkCannotBeLiftedByTheUploader(t *testing.T) {
 	joinRoom(t, handler, member, roomID)
 
 	attachmentID := uploadText(t, handler, member, roomID, "picha.txt", "something")
+	sendFiles(t, handler, member, roomID, "", attachmentID)
 
 	// The moderator marks it.
 	_, source := attachmentSensitivity(t, markSensitive(t, handler, owner, attachmentID, true))
@@ -191,6 +192,7 @@ func TestAModeratorsMarkOverridesAnUploaders(t *testing.T) {
 	joinRoom(t, handler, member, roomID)
 
 	attachmentID := uploadText(t, handler, member, roomID, "picha.txt", "something")
+	sendFiles(t, handler, member, roomID, "", attachmentID)
 
 	markSensitive(t, handler, member, attachmentID, true)
 	_, source := attachmentSensitivity(t, markSensitive(t, handler, owner, attachmentID, true))
@@ -225,6 +227,7 @@ func TestAnUploaderCannotWeakenAModeratorsMark(t *testing.T) {
 	joinRoom(t, handler, member, roomID)
 
 	attachmentID := uploadText(t, handler, member, roomID, "picha.txt", "something")
+	sendFiles(t, handler, member, roomID, "", attachmentID)
 
 	// The moderator marks first.
 	markSensitive(t, handler, owner, attachmentID, true)
@@ -258,6 +261,7 @@ func TestAStrangerCannotMarkSomebodyElsesUpload(t *testing.T) {
 	joinRoom(t, handler, stranger, roomID)
 
 	attachmentID := uploadText(t, handler, uploader, roomID, "picha.txt", "something")
+	sendFiles(t, handler, uploader, roomID, "", attachmentID)
 
 	if marked := markSensitive(t, handler, stranger, attachmentID, true); marked.Code == http.StatusOK {
 		t.Error("somebody with no claim on the file marked it")

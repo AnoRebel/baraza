@@ -1050,3 +1050,80 @@ func TestAFileToldOfLiveOpensAtOnce(t *testing.T) {
 		}
 	}
 }
+
+/*
+A cover is an image its host uploaded, one already sent in the event's
+conversation, or the cover there is. Any other id is answered as one that names
+nothing, a file somebody else has not sent yet among them.
+*/
+func TestACoverIsNotSomebodyElsesUnsentFile(t *testing.T) {
+	b := newBlockingChannel(t)
+	event := makeEvent(t, b.handler, b.asha, nil)["id"].(string)
+	other := makeEvent(t, b.handler, b.asha, nil)["id"].(string)
+	for _, id := range []string{event, other} {
+		answer(t, b.handler, b.juma, id, "going")
+	}
+	cover := func(token, file string) *httptest.ResponseRecorder {
+		t.Helper()
+		return call(t, b.handler, http.MethodPut, "/api/events/"+event+"/cover", map[string]any{"attachmentId": file}, token)
+	}
+	data := realPNG(t)
+	own := uploadedIDOf(t, b.handler, b.asha, event, "own.png", data)
+	draft := uploadedIDOf(t, b.handler, b.juma, event, "draft.png", data)
+	text := uploadedIDOf(t, b.handler, b.juma, event, "notes.txt", []byte("not a picture\n"))
+	sent := uploadedIDOf(t, b.handler, b.juma, event, "sent.png", data)
+	sendFiles(t, b.handler, b.juma, event, "", sent)
+	elsewhere := uploadedIDOf(t, b.handler, b.juma, other, "elsewhere.png", data)
+	sendFiles(t, b.handler, b.juma, other, "", elsewhere)
+
+	unknown := cover(b.asha, uuid.New().String())
+	for name, file := range map[string]string{"unsent": draft, "unsent and no image": text, "sent elsewhere": elsewhere} {
+		if got := cover(b.asha, file); got.Code != unknown.Code || got.Body.String() != unknown.Body.String() {
+			t.Errorf("a file %s got %d %s, want the answer about no file: %d %s",
+				name, got.Code, got.Body, unknown.Code, unknown.Body)
+		}
+	}
+	for name, file := range map[string]string{"their own": own, "one sent there": sent} {
+		if got := cover(b.asha, file); got.Code != http.StatusOK {
+			t.Errorf("%s got %d %s, want it to be the cover", name, got.Code, got.Body)
+		}
+	}
+
+	// Somebody else who runs the event keeps the cover its host uploaded.
+	if got := cover(b.asha, own); got.Code != http.StatusOK {
+		t.Fatalf("the host's own image got %d %s", got.Code, got.Body)
+	}
+	if got := cover(b.admin, own); got.Code != http.StatusOK {
+		t.Errorf("the cover there is got %d %s, want it kept", got.Code, got.Body)
+	}
+}
+
+// Marking a file says nothing of one somebody else has not sent yet, to a
+// moderator either.
+func TestMarkingDoesNotFindAnUnsentFile(t *testing.T) {
+	b := newBlockingChannel(t)
+	unsent := uploadedIDOf(t, b.handler, b.asha, b.roomID, "unsent.png", realPNG(t))
+	for who, token := range map[string]string{"a member": b.juma, "an admin": b.admin} {
+		for _, sensitive := range []bool{true, false} {
+			got := markSensitive(t, b.handler, token, unsent, sensitive)
+			want := markSensitive(t, b.handler, token, uuid.New().String(), sensitive)
+			if got.Code != http.StatusNotFound || got.Body.String() != want.Body.String() {
+				t.Errorf("%s marking it %v got %d %s, want the answer about no file: %d %s",
+					who, sensitive, got.Code, got.Body, want.Code, want.Body)
+			}
+		}
+	}
+	if marked, _ := attachmentSensitivity(t, markSensitive(t, b.handler, b.asha, unsent, true)); !marked {
+		t.Error("its uploader could not mark it")
+	}
+
+	// A cover is seen by whoever sees the event, and a moderator may mark it.
+	event := makeEvent(t, b.handler, b.asha, nil)["id"].(string)
+	cover := uploadedIDOf(t, b.handler, b.asha, event, "cover.png", realPNG(t))
+	mustCall(t, b.handler, http.MethodPut, "/api/events/"+event+"/cover",
+		map[string]any{"attachmentId": cover}, b.asha, http.StatusOK)
+	answer(t, b.handler, b.admin, event, "going")
+	if marked, _ := attachmentSensitivity(t, markSensitive(t, b.handler, b.admin, cover, true)); !marked {
+		t.Error("a moderator could not mark a cover")
+	}
+}

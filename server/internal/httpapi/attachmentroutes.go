@@ -658,6 +658,10 @@ func (s *Server) handleMarkSensitive(c *echo.Context) error {
 	if err != nil {
 		return attachmentError(err)
 	}
+	// Not sent yet, so its uploader's alone, as in fileToServe.
+	if attachment.EventID == "" && attachment.UploaderID != user.ID && !s.coverVisible(c, id) {
+		return attachmentError(attachments.ErrNotFound)
+	}
 
 	// Readable by this person, or somebody could mark files in rooms they
 	// cannot see — and learn which identifiers exist by which ones succeed.
