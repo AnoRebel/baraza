@@ -641,35 +641,45 @@ async function withFeature(feature: string, check: () => Promise<void>) {
   }
 }
 
-test("what arrives behind an expanded call is seen once it is small", async ({ page }) => {
-  // A microphone that hears nothing, in whichever engine this is.
-  await page.addInitScript(() => {
-    if (!navigator.mediaDevices) return;
-    navigator.mediaDevices.getUserMedia = async () =>
-      new AudioContext().createMediaStreamDestination().stream;
-  });
-  await withFeature("calls", async () => {
-    const { room, opened, open } = await covered(page, "behind-call");
-    await page.setViewportSize({ width: 1280, height: 720 });
-    await open();
-    await opened;
-    const webrtc = await page.evaluate(() => typeof RTCPeerConnection === "function");
-    test.skip(!webrtc, "this engine build has no WebRTC");
+for (const sidebar of ["shown", "put away"]) {
+  test(`what arrives behind an expanded call is seen once it is small, the sidebar ${sidebar}`, async ({
+    page,
+  }) => {
+    // A microphone that hears nothing, in whichever engine this is.
+    await page.addInitScript(() => {
+      if (!navigator.mediaDevices) return;
+      navigator.mediaDevices.getUserMedia = async () =>
+        new AudioContext().createMediaStreamDestination().stream;
+    });
+    if (sidebar === "put away") {
+      await page.addInitScript(() => localStorage.setItem("baraza-sidebar-hidden", "true"));
+    }
+    await withFeature("calls", async () => {
+      const { room, opened, open } = await covered(page, `behind-call-${sidebar.slice(0, 3)}`);
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await open();
+      await opened;
+      await expect(page.getByRole("button", { name: "Show the sidebar" })).toBeVisible({
+        visible: sidebar === "put away",
+      });
+      const webrtc = await page.evaluate(() => typeof RTCPeerConnection === "function");
+      test.skip(!webrtc, "this engine build has no WebRTC");
 
-    await page.getByRole("button", { name: "Start a call" }).click();
-    const call = page.locator("[data-call-window]");
-    await call.getByRole("button", { name: "Expand" }).click();
-    await arrivesUnseen(page, room.id);
-    await call.getByRole("button", { name: "Make smaller" }).click();
-    await nowSeen(room.id);
+      await page.getByRole("button", { name: "Start a call" }).click();
+      const call = page.locator("[data-call-window]");
+      await call.getByRole("button", { name: "Expand" }).click();
+      await arrivesUnseen(page, room.id);
+      await call.getByRole("button", { name: "Make smaller" }).click();
+      await nowSeen(room.id);
 
-    // In a corner of a wide screen it hides nothing that matters.
-    await sendBriefly(room.id, "beside the call");
-    await expect(page.getByText("beside the call", { exact: true })).toBeInViewport();
-    await nowSeen(room.id);
-    await call.getByRole("button", { name: "Leave", exact: true }).click();
+      // In a corner of a wide screen it hides nothing that matters.
+      await sendBriefly(room.id, "beside the call");
+      await expect(page.getByText("beside the call", { exact: true })).toBeInViewport();
+      await nowSeen(room.id);
+      await call.getByRole("button", { name: "Leave", exact: true }).click();
+    });
   });
-});
+}
 
 test("on a phone, what arrives behind a new channel's form is seen once it is closed", async ({
   page,

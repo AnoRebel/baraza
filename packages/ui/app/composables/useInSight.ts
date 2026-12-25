@@ -26,16 +26,17 @@ export function useInSight(element: Ref<HTMLElement | null>, onReturn: () => voi
 }
 
 /**
- * Looked for at three places along the lower edge, of which two must be the
- * list: something small there hides nothing, and something large that leaves a
- * strip of the list at one side, as an expanded call does, hides it.
+ * Looked for along the lower edge, at a quarter, a half and three quarters of
+ * the width, of which two must be the list: something small there hides
+ * nothing, and something large hides it, even when it leaves a strip of the
+ * list at each side, as an expanded call does.
  *
  * On a phone a docked call over the end of the list hides it too, until it is
  * moved or ended: what lies under it is covered.
  */
 function isUncovered(list: HTMLElement): boolean {
-  const { left, right, bottom } = list.getBoundingClientRect();
-  const places = [left + 12, (left + right) / 2, right - 24];
+  const { left, width, bottom } = list.getBoundingClientRect();
+  const places = [0.25, 0.5, 0.75].map((part) => left + width * part);
   const drawn = places.filter((x) => list.contains(document.elementFromPoint(x, bottom - 12)));
   return drawn.length >= 2;
 }
