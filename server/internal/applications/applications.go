@@ -23,6 +23,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 	"uuid"
 
@@ -54,6 +55,9 @@ var (
 	// ErrUnknownChannel reports a channel that does not exist.
 	ErrUnknownChannel = errors.New("no such channel")
 )
+
+// messageLimit bounds taking down one message of an application being removed.
+const messageLimit = 30 * time.Second
 
 // Service manages applications.
 type Service struct {
@@ -369,7 +373,10 @@ const (
 // Removal is what removing an application did.
 type Removal struct {
 	Application dbgen.Application
-	// Removed are the messages taken down, for announcing to their rooms.
+	// Emptied are the messages taken down, whose files are still to go.
+	Emptied []string
+	// Removed are the deletions, for announcing to their rooms. A message in
+	// another server's channel is emptied here and has none.
 	Removed []dbgen.Event
 	// Left are the membership events from leaving its channels.
 	Left []uuid.UUID
@@ -382,6 +389,10 @@ removed as the operator chose.
 
 Credentials first, before anything slower, so the application cannot act in
 the window while the rest happens.
+
+ctx should outlast the request: an application can be removed only once, and
+what was not done then cannot be asked for again. Each message has its own
+limit, so one that is stuck does not keep the others.
 */
 func (s *Service) Remove(ctx context.Context, id uuid.UUID, by dbgen.User, disposition Disposition) (Removal, error) {
 	if disposition != Retain && disposition != Erase {
@@ -415,11 +426,18 @@ func (s *Service) Remove(ctx context.Context, id uuid.UUID, by dbgen.User, dispo
 			return result, fmt.Errorf("find what it posted: %w", err)
 		}
 		for _, message := range posted {
-			event, err := s.rooms.RemoveAsOperator(ctx, message.ID, by)
+			limited, cancel := context.WithTimeout(ctx, messageLimit)
+			event, err := s.rooms.RemoveAsOperator(limited, message.ID, by)
+			cancel()
+			if errors.Is(err, rooms.ErrRedactedLocally) {
+				result.Emptied = append(result.Emptied, message.ID)
+				continue
+			}
 			if err != nil {
 				s.log.Warn("could not remove an application's message", "event", message.ID, "error", err)
 				continue
 			}
+			result.Emptied = append(result.Emptied, message.ID)
 			result.Removed = append(result.Removed, event)
 		}
 	}

@@ -1,8 +1,10 @@
 package httpapi_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -328,6 +330,77 @@ func TestRemovalEndsAccessAndAppliesTheContentChoice(t *testing.T) {
 	if code := call(t, handler, http.MethodPost, "/api/admin/applications/"+
 		registerApp(t, handler, admin)["id"].(string)+"/remove", map[string]any{}, admin).Code; code != http.StatusBadRequest {
 		t.Errorf("removing without saying what to do with its content returned %d", code)
+	}
+}
+
+/*
+Removing an application with what it posted takes the files too, in a channel
+of another server as well, and is finished though whoever asked has gone.
+*/
+func TestRemovingAnApplicationWithItsMessagesTakesTheirFiles(t *testing.T) {
+	handler := newTestAPI(t)
+	admin := completeSetup(t, handler)
+	here := makeRoom(t, handler, admin, "deploys", "public")
+	elsewhere := makeRoom(t, handler, admin, "shared", "public")
+	may := []string{"channel.post", "attachment.upload"}
+	app := registerApp(t, handler, admin, may...)["id"].(string)
+	credential := approveApp(t, handler, admin, app, may, here, elsewhere)
+	var messages []string
+	for _, room := range []string{here, elsewhere} {
+		file := uploadedIDOf(t, handler, credential, room, "chart.png", testPNG)
+		messages = append(messages, sendFiles(t, handler, credential, room, "deployed", file).ID)
+	}
+	if _, err := poolForTest.Exec(t.Context(), "UPDATE rooms SET home_server = 'elsewhere.example' WHERE id = $1", elsewhere); err != nil {
+		t.Fatal(err)
+	}
+
+	holding, err := poolForTest.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holding.Rollback(context.Background()) }()
+	if _, err := holding.Exec(t.Context(), "SELECT id FROM events WHERE id = $1 FOR UPDATE", messages[0]); err != nil {
+		t.Fatal(err)
+	}
+	asking, leave := context.WithCancel(t.Context())
+	defer leave()
+	request := httptest.NewRequest(http.MethodPost, "/api/admin/applications/"+app+"/remove",
+		strings.NewReader(`{"content":"remove"}`)).WithContext(asking)
+	request.Header.Set("Authorization", "Bearer "+admin)
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		handler.ServeHTTP(recorder, request)
+	}()
+	for until := time.Now().Add(10 * time.Second); countOf(t,
+		"SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") == 0; {
+		if time.Now().After(until) {
+			t.Fatal("the removal never came to the first message")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	leave()
+	time.Sleep(100 * time.Millisecond)
+	if err := holding.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+
+	for i, message := range messages {
+		if !emptied(t, message) {
+			t.Errorf("message %d of the application is still there", i)
+		}
+	}
+	if files := countOf(t, "SELECT count(*) FROM attachments"); files != 0 {
+		t.Errorf("%d files of the application are still kept", files)
+	}
+	if removed := decode(t, recorder)["messagesRemoved"]; removed != float64(2) {
+		t.Errorf("the answer says %v messages were removed, want both", removed)
+	}
+	if detail := auditDetail(t, handler, admin, "integration.application.removed", app); detail["messagesRemoved"] != float64(2) {
+		t.Errorf("the audit log says %v", detail)
 	}
 }
 

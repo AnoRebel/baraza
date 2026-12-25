@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -577,9 +578,16 @@ func (s *Server) handleRemoveApplication(c *echo.Context) error {
 	if err := c.Bind(&request); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
+	// Finished even if whoever asked has gone: it cannot be asked for again.
+	ctx = context.WithoutCancel(ctx)
+	c.SetRequest(c.Request().WithContext(ctx))
 	removal, err := s.applicationService().Remove(ctx, application.ID, user, applications.Disposition(request.Content))
 	if err != nil {
 		return applicationError(err)
+	}
+
+	for _, eventID := range removal.Emptied {
+		s.forgetMessage(ctx, eventID)
 	}
 
 	// The removals are announced like any moderator's, so open clients take
@@ -590,8 +598,8 @@ func (s *Server) handleRemoveApplication(c *echo.Context) error {
 
 	s.recordModeration(c, user, audit.ActionApplicationRemoved, "application", application.ID.String(),
 		map[string]any{"name": application.Name, "content": request.Content,
-			"messagesRemoved": len(removal.Removed)})
-	return c.JSON(http.StatusOK, map[string]any{"removed": true, "messagesRemoved": len(removal.Removed)})
+			"messagesRemoved": len(removal.Emptied)})
+	return c.JSON(http.StatusOK, map[string]any{"removed": true, "messagesRemoved": len(removal.Emptied)})
 }
 
 // installedView is an application as anybody on the server may see it: what it
