@@ -25,7 +25,8 @@ vi.stubGlobal("computed", (fn: () => unknown) => ({
     return fn();
   },
 }));
-vi.stubGlobal("useAuth", () => ({ user: { value: { id: "person-1" } } }));
+let person = "person-1";
+vi.stubGlobal("useAuth", () => ({ user: { value: { id: person } } }));
 vi.stubGlobal("useI18n", () => ({ $ts: (key: string) => key }));
 vi.stubGlobal("useApi", () => ({
   async get(path: string) {
@@ -106,6 +107,20 @@ describe("remembering which introductions were given", () => {
     await useTour().offered("chat");
 
     expect(requests.some((r) => r.path.includes("/preferences/tours"))).toBe(true);
+  });
+
+  /* Signing out does not open the page afresh, so the next person is here on it. */
+  it("asks again for somebody else on the same page", async () => {
+    storedOnServer = { seen: ["chat"], reached: {} };
+    expect(await useTour().offered("chat")).toBe(false);
+
+    person = "person-2";
+    try {
+      storedOnServer = {};
+      expect(await useTour().offered("chat")).toBe(true);
+    } finally {
+      person = "person-1";
+    }
   });
 
   /* Once, not per screen that might give one. */

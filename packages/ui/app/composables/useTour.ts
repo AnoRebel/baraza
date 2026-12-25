@@ -56,10 +56,14 @@ export function useTour() {
    * What the server holds, once it is known.
    *
    * Shared across every caller of this composable, so the fetch happens once
-   * rather than per component that might give a tour.
+   * rather than per component that might give a tour. With whose it is, since
+   * somebody else may sign in without the page being opened again.
    */
-  const fromServer = useState<Progress | null>("tour-progress", () => null);
-  const asked = useState("tour-progress-asked", () => false);
+  const fromServer = useState<{ who: string; progress: Progress } | null>(
+    "tour-progress",
+    () => null,
+  );
+  const asked = useState("tour-progress-asked", () => "");
 
   function readLocally(): Progress {
     if (import.meta.server || !owner.value) return nothingSeen();
@@ -82,13 +86,14 @@ export function useTour() {
    * reappearing while a request is in flight.
    */
   function read(): Progress {
-    return fromServer.value ?? readLocally();
+    const known = fromServer.value;
+    return known && known.who === owner.value ? known.progress : readLocally();
   }
 
   function write(progress: Progress) {
     if (import.meta.server || !owner.value) return;
 
-    fromServer.value = progress;
+    fromServer.value = { who: owner.value, progress };
 
     try {
       localStorage.setItem(storageKey(owner.value), JSON.stringify(progress));
@@ -108,8 +113,9 @@ export function useTour() {
   function publish(progress: Progress) {
     if (import.meta.server || !owner.value) return;
 
+    const who = owner.value;
     saving = saving
-      .then(() => api.put("/api/me/preferences/tours", progress))
+      .then(() => who === owner.value && api.put("/api/me/preferences/tours", progress))
       .catch(() => {
         // Offline, or signed out between reading and writing.
       });
@@ -123,13 +129,16 @@ export function useTour() {
    * be a request on every navigation.
    */
   async function load(again = false) {
-    if (import.meta.server || !owner.value || (asked.value && !again)) return;
-    asked.value = true;
+    const who = owner.value;
+    if (import.meta.server || !who || (asked.value === who && !again)) return;
+    asked.value = who;
 
     try {
       await saving;
       const stored = await api.get<unknown>("/api/me/preferences/tours");
-      fromServer.value = readProgress(JSON.stringify(stored));
+      if (who === owner.value) {
+        fromServer.value = { who, progress: readProgress(JSON.stringify(stored)) };
+      }
     } catch {
       // Nothing reachable. This browser's own copy answers, which is what it
       // did before any of this existed.
