@@ -2193,6 +2193,10 @@ because a server enforcing a number nobody chose stops working for reasons its
 operator cannot see. If you do set them, watch this, so that a limit is visible
 before it starts refusing.
 
+Settings, Storage shows which conversations and which people the storage is used
+by, and lets you remove files from there with a reason. Files in conversations
+you are not in are listed without their names. Each removal is in the audit log.
+
 The audit log records authentication, authorisation changes, moderation and
 every change to runtime policy. Reading it takes its own permission, separate
 from the ones that let somebody change things, so that being able to act is not

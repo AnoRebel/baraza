@@ -59,7 +59,8 @@ export function useFiles<Page extends FilePage = FilePage>(path: Ref<string>, so
         if (group.value) query.set("type", group.value);
         if (sort) query.set("sort", sort.value);
         if (read.next) query.set("after", read.next);
-        const page = await api.get<Page>(`${path.value}?${query}`);
+        const start = path.value.includes("?") ? "&" : "?";
+        const page = await api.get<Page>(`${path.value}${start}${query}`);
         if (current !== asked) return;
         read.files.push(...page.files);
         read.next = page.next;

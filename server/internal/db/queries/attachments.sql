@@ -110,6 +110,47 @@ FROM (
     WHERE origin_server IS NULL OR fetched_at IS NOT NULL
 ) AS unique_objects;
 
+-- name: StorageByConversation :many
+-- What the files in each conversation occupy, largest first. A file sent twice
+-- in one is stored once, and so counted once; one from another server counts
+-- as TotalAttachmentBytes decides it.
+SELECT rooms.id, rooms.name, rooms.kind, held.bytes, held.files
+FROM (
+    SELECT room_id, SUM(size_bytes)::bigint AS bytes, count(*) AS files
+    FROM (
+        SELECT DISTINCT ON (room_id, storage_key) room_id, storage_key, size_bytes FROM attachments
+        WHERE origin_server IS NULL OR fetched_at IS NOT NULL
+    ) AS unique_objects
+    GROUP BY room_id
+) AS held
+JOIN rooms ON rooms.id = held.room_id
+ORDER BY held.bytes DESC, rooms.id
+LIMIT @max_rows::integer OFFSET @skip::integer;
+
+-- name: StorageByPerson :many
+-- The same for each person's files, wherever they sent them. Somebody without
+-- an account here is known by address alone.
+SELECT held.uploader_id, held.address::text AS address,
+       COALESCE(users.username, '')::text AS username,
+       COALESCE(users.display_name, '')::text AS display_name,
+       held.bytes, held.files
+FROM (
+    SELECT uploader_id, address, SUM(size_bytes)::bigint AS bytes, count(*) AS files
+    FROM (
+        SELECT DISTINCT ON (uploader_id, address, storage_key) uploader_id, address, storage_key, size_bytes
+        FROM (
+            SELECT uploader_id, storage_key, size_bytes,
+                   CASE WHEN uploader_id IS NULL THEN uploader_address ELSE '' END AS address
+            FROM attachments
+            WHERE origin_server IS NULL OR fetched_at IS NOT NULL
+        ) AS stored
+    ) AS unique_objects
+    GROUP BY uploader_id, address
+) AS held
+LEFT JOIN users ON users.id = held.uploader_id
+ORDER BY held.bytes DESC, held.uploader_id, held.address
+LIMIT @max_rows::integer OFFSET @skip::integer;
+
 -- name: MarkAttachmentSensitive :execrows
 -- Marks media so viewers see it obscured until they choose otherwise.
 --
@@ -188,6 +229,9 @@ plain walk along the index for the scope and order asked for; ORDER BY too,
 where the order not asked for becomes a constant. That needs it planned with
 its parameters each time, which attachments.List sees to.
 
+Stored leaves out files from other servers that have not been copied here, which
+take no space.
+
 state is the first of these that is true:
   disappearing  on a message whose timer starts when it is read, before all
                 else, so nothing shows what the message keeps back
@@ -247,6 +291,8 @@ CROSS JOIN LATERAL (
 LEFT JOIN events e ON e.id = a.event_id
 WHERE (sqlc.narg(room_id)::uuid IS NULL OR a.room_id = sqlc.narg(room_id)::uuid)
   AND (sqlc.narg(uploader_id)::uuid IS NULL OR a.uploader_id = sqlc.narg(uploader_id)::uuid)
+  AND (@uploader_address::text = '' OR (a.uploader_id IS NULL AND a.uploader_address = @uploader_address::text))
+  AND (NOT @stored::boolean OR a.origin_server IS NULL OR a.fetched_at IS NOT NULL)
   AND (sqlc.narg(file_id)::uuid IS NULL OR a.id = sqlc.narg(file_id)::uuid)
   AND (sqlc.narg(after_id)::uuid IS NULL
        OR (@by_size::boolean

@@ -225,8 +225,18 @@ function bytes(value: number): string {
                 </span>
               </dd>
             </div>
-            <div class="rounded-lg border bg-surface px-3 py-2.5">
-              <dt class="text-xs text-muted-foreground">{{ $t("attachment.attachments") }}</dt>
+            <!-- The link is the whole box; its name is the words in it. -->
+            <div
+              class="relative rounded-lg border bg-surface px-3 py-2.5 transition-colors focus-within:ring-2 focus-within:ring-ring hover:bg-accent"
+            >
+              <dt class="text-xs text-muted-foreground">
+                <NuxtLink
+                  :to="localeRoute({ name: 'storage' })"
+                  class="underline outline-none after:absolute after:inset-0"
+                >
+                  {{ $t("attachment.attachments") }}
+                </NuxtLink>
+              </dt>
               <dd class="tabular mt-0.5 text-sm">
                 {{ bytes(admin.usage.value.storage.used) }}
                 <span class="text-xs text-muted-foreground">

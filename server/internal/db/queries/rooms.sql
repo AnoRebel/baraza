@@ -87,6 +87,14 @@ JOIN users ON users.id = room_members.user_id
 WHERE room_members.room_id = $1
 ORDER BY users.username;
 
+-- name: ListPeopleIn :many
+-- What to call everybody in some conversations.
+SELECT room_members.room_id, users.username, users.display_name
+FROM room_members
+JOIN users ON users.id = room_members.user_id
+WHERE room_members.room_id = ANY(@room_ids::uuid[])
+ORDER BY users.username;
+
 -- name: ListRoomMembersWithDisclosure :many
 -- Who is in a channel, with the details each person allows to be disclosed.
 --

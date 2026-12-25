@@ -75,12 +75,8 @@ func (s *Server) handleMyFiles(c *echo.Context) error {
 		return err
 	}
 	ask.UploaderID, ask.ReaderID = &user.ID, user.ID
-	switch c.QueryParam("sort") {
-	case "", "size":
-		ask.BySize = true
-	case "newest":
-	default:
-		return echo.NewHTTPError(http.StatusBadRequest, "sort is size or newest")
+	if err := askForOrder(c, &ask); err != nil {
+		return err
 	}
 
 	files, next, err := s.attachments.List(ctx, ask)
@@ -132,9 +128,10 @@ func (s *Server) handleMyFiles(c *echo.Context) error {
 }
 
 /*
-unnamedFileResponse is a file on a message that disappears once it is read:
-how large it is and of what type, and nothing that says what is in it, or
-fetches it, or leads to the message.
+unnamedFileResponse is a file whose reader may know that it is there and not
+what it is, as on a message that disappears once it is read: how large it is and
+of what type, and nothing that says what is in it, or fetches it, or leads to
+the message.
 
 Built up rather than blanked out, so that what a file says of itself later is
 not said here until somebody decides that it may be.

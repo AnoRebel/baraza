@@ -933,6 +933,8 @@ type Querier interface {
 	// Invitations still unanswered. Only a company's administrators see these,
 	// and they already know: they sent them.
 	ListPendingCompanyMembers(ctx context.Context, companyID uuid.UUID) ([]ListPendingCompanyMembersRow, error)
+	// What to call everybody in some conversations.
+	ListPeopleIn(ctx context.Context, roomIds []uuid.UUID) ([]ListPeopleInRow, error)
 	// Just the identifiers, so a timeline can mark which messages are pinned
 	// without fetching them a second time.
 	ListPinnedEventIDs(ctx context.Context, roomID uuid.UUID) ([]string, error)
@@ -1637,6 +1639,13 @@ type Querier interface {
 	// the project and on every issue's discussion go.
 	StopDeliveringToDiscarding(ctx context.Context) error
 	StopTyping(ctx context.Context, arg StopTypingParams) error
+	// What the files in each conversation occupy, largest first. A file sent twice
+	// in one is stored once, and so counted once; one from another server counts
+	// as TotalAttachmentBytes decides it.
+	StorageByConversation(ctx context.Context, arg StorageByConversationParams) ([]StorageByConversationRow, error)
+	// The same for each person's files, wherever they sent them. Somebody without
+	// an account here is known by address alone.
+	StorageByPerson(ctx context.Context, arg StorageByPersonParams) ([]StorageByPersonRow, error)
 	StoreForeignEvent(ctx context.Context, arg StoreForeignEventParams) ([]Event, error)
 	// Older translations of the same message, of a body it no longer has, go:
 	// an edited message's earlier words should not stay behind in the cache.

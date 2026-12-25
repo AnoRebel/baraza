@@ -571,6 +571,30 @@
       "failedMany": "Mafaili {count} hayakufutwa. Bado yamechaguliwa, kwa hiyo unaweza kujaribu tena."
     }
   },
+  "storage": {
+    "title": "Nafasi ya mafaili",
+    "used": "{used} imetumika",
+    "usedOf": "{used} kati ya {limit} imetumika",
+    "addUp": "Faili lililotumwa mara mbili linahifadhiwa mara moja, kwa hiyo ukijumlisha hizi unaweza kupata zaidi ya jumla.",
+    "notCounted": "Picha ndogo za kuonyesha, picha za wasifu na nakala rudufu hazihesabiwi.",
+    "conversations": "Mazungumzo",
+    "allConversations": "Mazungumzo yote",
+    "allPeople": "Watu wote",
+    "filesOne": "Faili 1",
+    "filesMany": "Mafaili {count}",
+    "empty": "Bado hakuna mafaili yaliyohifadhiwa hapa",
+    "nameHidden": "Jina limefichwa",
+    "whyHidden": "Kwa nini jina limefichwa",
+    "notMember": "Haupo kwenye mazungumzo haya, kwa hiyo huonyeshwi mafaili yake.",
+    "disappearing": "Faili hili lipo kwenye ujumbe unaotoweka baada ya kusomwa, kwa hiyo huonyeshwi.",
+    "cannotRemove": "Haliwezi kuondolewa hapa",
+    "mayNotRemove": "Unaweza kuona kilichohifadhiwa, lakini si kukiondoa. Unahitaji ruhusa ya kufuta ujumbe wa mtu yeyote.",
+    "frees": "Utapata nafasi ya hadi {size}.",
+    "reasonHint": "Itabaki kwenye kumbukumbu za matukio pamoja na jina lako.",
+    "reasonNeeded": "Andika sababu kwanza.",
+    "freed": "Umepata nafasi ya {size}.",
+    "nothingFreed": "Hujapata nafasi, kwa sababu faili hilohilo bado limehifadhiwa kwingine."
+  },
   "notification": {
     "title": "Arifa",
     "whileClosed": "Kujulishwa kuhusu ujumbe wakati Baraza limefungwa. Kila kifaa ni chake.",

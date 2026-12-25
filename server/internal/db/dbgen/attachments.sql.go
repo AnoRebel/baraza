@@ -393,6 +393,9 @@ plain walk along the index for the scope and order asked for; ORDER BY too,
 where the order not asked for becomes a constant. That needs it planned with
 its parameters each time, which attachments.List sees to.
 
+Stored leaves out files from other servers that have not been copied here, which
+take no space.
+
 state is the first of these that is true:
   disappearing  on a message whose timer starts when it is read, before all
                 else, so nothing shows what the message keeps back
@@ -452,13 +455,15 @@ CROSS JOIN LATERAL (
 LEFT JOIN events e ON e.id = a.event_id
 WHERE ($1::uuid IS NULL OR a.room_id = $1::uuid)
   AND ($2::uuid IS NULL OR a.uploader_id = $2::uuid)
-  AND ($3::uuid IS NULL OR a.id = $3::uuid)
-  AND ($4::uuid IS NULL
-       OR ($5::boolean
-           AND (a.size_bytes, a.id) < ($6::bigint, $4::uuid))
-       OR (NOT $5::boolean
-           AND (a.created_at, a.id) < ($7::timestamptz, $4::uuid)))
-  AND (NOT $8::boolean OR (
+  AND ($3::text = '' OR (a.uploader_id IS NULL AND a.uploader_address = $3::text))
+  AND (NOT $4::boolean OR a.origin_server IS NULL OR a.fetched_at IS NOT NULL)
+  AND ($5::uuid IS NULL OR a.id = $5::uuid)
+  AND ($6::uuid IS NULL
+       OR ($7::boolean
+           AND (a.size_bytes, a.id) < ($8::bigint, $6::uuid))
+       OR (NOT $7::boolean
+           AND (a.created_at, a.id) < ($9::timestamptz, $6::uuid)))
+  AND (NOT $10::boolean OR (
       e.id IS NOT NULL AND e.redacted_at IS NULL
       AND NOT EXISTS (
           SELECT 1 FROM message_lifetimes l
@@ -466,35 +471,37 @@ WHERE ($1::uuid IS NULL OR a.room_id = $1::uuid)
             AND (l.kind IN ('once_seen', 'after_seeing') OR l.expires_at <= now())
       )
   ))
-  AND NOT ($9::boolean AND EXISTS (
+  AND NOT ($11::boolean AND EXISTS (
       SELECT 1 FROM user_blocks b
-      WHERE b.blocker_id = $10::uuid
+      WHERE b.blocker_id = $12::uuid
         AND b.blocked_id IN (e.sender_id, (
             SELECT root.sender_id FROM events root
             WHERE root.id = e.thread_root_id AND root.type = 'message.sent'
         ))
   ))
-  AND ($11::text = '' OR $11::text = CASE
-      WHEN lowered.content_type LIKE ANY($12::text[]) THEN 'other'
-      WHEN lowered.content_type LIKE ANY($13::text[]) THEN 'photos'
-      WHEN lowered.content_type LIKE ANY($14::text[]) THEN 'videos'
-      WHEN lowered.content_type LIKE ANY($15::text[]) THEN 'audio'
-      WHEN lowered.content_type LIKE ANY($16::text[]) THEN 'documents'
-      WHEN lowered.content_type LIKE ANY($17::text[])
-        OR lowered.filename LIKE ANY($18::text[]) THEN 'other'
+  AND ($13::text = '' OR $13::text = CASE
+      WHEN lowered.content_type LIKE ANY($14::text[]) THEN 'other'
+      WHEN lowered.content_type LIKE ANY($15::text[]) THEN 'photos'
+      WHEN lowered.content_type LIKE ANY($16::text[]) THEN 'videos'
+      WHEN lowered.content_type LIKE ANY($17::text[]) THEN 'audio'
+      WHEN lowered.content_type LIKE ANY($18::text[]) THEN 'documents'
       WHEN lowered.content_type LIKE ANY($19::text[])
-        OR lowered.filename LIKE ANY($20::text[]) THEN 'documents'
+        OR lowered.filename LIKE ANY($20::text[]) THEN 'other'
+      WHEN lowered.content_type LIKE ANY($21::text[])
+        OR lowered.filename LIKE ANY($22::text[]) THEN 'documents'
       ELSE 'other'
   END)
-ORDER BY CASE WHEN $5::boolean THEN a.size_bytes END DESC,
-         CASE WHEN NOT $5::boolean THEN a.created_at END DESC,
+ORDER BY CASE WHEN $7::boolean THEN a.size_bytes END DESC,
+         CASE WHEN NOT $7::boolean THEN a.created_at END DESC,
          a.id DESC
-LIMIT $21::integer
+LIMIT $23::integer
 `
 
 type ListFilesParams struct {
 	RoomID          *uuid.UUID
 	UploaderID      *uuid.UUID
+	UploaderAddress string
+	Stored          bool
 	FileID          *uuid.UUID
 	AfterID         *uuid.UUID
 	BySize          bool
@@ -528,6 +535,8 @@ func (q *Queries) ListFiles(ctx context.Context, arg ListFilesParams) ([]ListFil
 	rows, err := q.db.Query(ctx, listFiles,
 		arg.RoomID,
 		arg.UploaderID,
+		arg.UploaderAddress,
+		arg.Stored,
 		arg.FileID,
 		arg.AfterID,
 		arg.BySize,
@@ -869,6 +878,129 @@ func (q *Queries) SetAttachmentCaption(ctx context.Context, arg SetAttachmentCap
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const storageByConversation = `-- name: StorageByConversation :many
+SELECT rooms.id, rooms.name, rooms.kind, held.bytes, held.files
+FROM (
+    SELECT room_id, SUM(size_bytes)::bigint AS bytes, count(*) AS files
+    FROM (
+        SELECT DISTINCT ON (room_id, storage_key) room_id, storage_key, size_bytes FROM attachments
+        WHERE origin_server IS NULL OR fetched_at IS NOT NULL
+    ) AS unique_objects
+    GROUP BY room_id
+) AS held
+JOIN rooms ON rooms.id = held.room_id
+ORDER BY held.bytes DESC, rooms.id
+LIMIT $2::integer OFFSET $1::integer
+`
+
+type StorageByConversationParams struct {
+	Skip    int32
+	MaxRows int32
+}
+
+type StorageByConversationRow struct {
+	ID    uuid.UUID
+	Name  string
+	Kind  string
+	Bytes int64
+	Files int64
+}
+
+// What the files in each conversation occupy, largest first. A file sent twice
+// in one is stored once, and so counted once; one from another server counts
+// as TotalAttachmentBytes decides it.
+func (q *Queries) StorageByConversation(ctx context.Context, arg StorageByConversationParams) ([]StorageByConversationRow, error) {
+	rows, err := q.db.Query(ctx, storageByConversation, arg.Skip, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StorageByConversationRow{}
+	for rows.Next() {
+		var i StorageByConversationRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Kind,
+			&i.Bytes,
+			&i.Files,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const storageByPerson = `-- name: StorageByPerson :many
+SELECT held.uploader_id, held.address::text AS address,
+       COALESCE(users.username, '')::text AS username,
+       COALESCE(users.display_name, '')::text AS display_name,
+       held.bytes, held.files
+FROM (
+    SELECT uploader_id, address, SUM(size_bytes)::bigint AS bytes, count(*) AS files
+    FROM (
+        SELECT DISTINCT ON (uploader_id, address, storage_key) uploader_id, address, storage_key, size_bytes
+        FROM (
+            SELECT uploader_id, storage_key, size_bytes,
+                   CASE WHEN uploader_id IS NULL THEN uploader_address ELSE '' END AS address
+            FROM attachments
+            WHERE origin_server IS NULL OR fetched_at IS NOT NULL
+        ) AS stored
+    ) AS unique_objects
+    GROUP BY uploader_id, address
+) AS held
+LEFT JOIN users ON users.id = held.uploader_id
+ORDER BY held.bytes DESC, held.uploader_id, held.address
+LIMIT $2::integer OFFSET $1::integer
+`
+
+type StorageByPersonParams struct {
+	Skip    int32
+	MaxRows int32
+}
+
+type StorageByPersonRow struct {
+	UploaderID  *uuid.UUID
+	Address     string
+	Username    string
+	DisplayName string
+	Bytes       int64
+	Files       int64
+}
+
+// The same for each person's files, wherever they sent them. Somebody without
+// an account here is known by address alone.
+func (q *Queries) StorageByPerson(ctx context.Context, arg StorageByPersonParams) ([]StorageByPersonRow, error) {
+	rows, err := q.db.Query(ctx, storageByPerson, arg.Skip, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StorageByPersonRow{}
+	for rows.Next() {
+		var i StorageByPersonRow
+		if err := rows.Scan(
+			&i.UploaderID,
+			&i.Address,
+			&i.Username,
+			&i.DisplayName,
+			&i.Bytes,
+			&i.Files,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const totalAttachmentBytes = `-- name: TotalAttachmentBytes :one

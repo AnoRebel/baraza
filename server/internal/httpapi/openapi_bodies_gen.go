@@ -448,6 +448,18 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 200, Type: reflect.TypeFor[[]settingResponse]()},
 		},
 	},
+	"GET /api/admin/storage": {
+		Query: []string{"by", "limit", "offset"},
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[storageResponse]()},
+		},
+	},
+	"GET /api/admin/storage/files": {
+		Query: []string{"after", "conversation", "limit", "person", "sort", "type"},
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[storedFilesResponse]()},
+		},
+	},
 	"GET /api/admin/usage": {
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[usageResponse]()},
@@ -1432,6 +1444,12 @@ var routeBodies = map[string]routeBodySet{
 		}](),
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[map[string]any]()},
+		},
+	},
+	"POST /api/admin/storage/remove": {
+		Request: reflect.TypeFor[removeFilesRequest](),
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[removedFilesResponse]()},
 		},
 	},
 	"POST /api/admin/users/:id/suspend": {

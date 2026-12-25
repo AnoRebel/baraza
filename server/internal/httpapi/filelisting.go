@@ -90,6 +90,19 @@ func askedListing(c *echo.Context) (attachments.Listing, error) {
 	return ask, nil
 }
 
+// askForOrder reads the order a list may be asked for, largest first unless the
+// newest is.
+func askForOrder(c *echo.Context, ask *attachments.Listing) error {
+	switch c.QueryParam("sort") {
+	case "", "size":
+		ask.BySize = true
+	case "newest":
+	default:
+		return echo.NewHTTPError(http.StatusBadRequest, "sort is size or newest")
+	}
+	return nil
+}
+
 // listingError says that a page was asked for from nowhere.
 func listingError(err error) error {
 	if errors.Is(err, attachments.ErrBadCursor) {

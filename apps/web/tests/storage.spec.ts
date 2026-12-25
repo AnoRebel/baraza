@@ -1,0 +1,326 @@
+import AxeBuilder from "@axe-core/playwright";
+import {
+  type APIRequestContext,
+  expect,
+  type Page,
+  request as playwrightRequest,
+  test,
+} from "@playwright/test";
+
+import { png } from "./media.helpers";
+
+/*
+ * Administration, Storage: what the baraza's files take, by conversation and by
+ * person, and removing some without being shown what may not be seen.
+ *
+ * The files here are larger than any the other checks share, so that they come
+ * first, and are looked for by the conversation they are in.
+ */
+
+const password = "correct horse battery staple";
+const run = Date.now().toString(36);
+const megabyte = 1024 * 1024;
+const person = `keeper${run}`.slice(0, 20);
+
+let founder: APIRequestContext;
+let keeper: APIRequestContext;
+
+async function send(
+  who: APIRequestContext,
+  method: "get" | "post" | "put" | "delete",
+  path: string,
+  data?: unknown,
+) {
+  const response = await who[method](path, { data });
+  expect(response.ok(), `${path} was refused: ${await response.text()}`).toBeTruthy();
+  const text = await response.text();
+  return text ? JSON.parse(text) : undefined;
+}
+
+let made = 0;
+/** A document of a given size, unlike any other. */
+function document(size: number): Buffer {
+  const start = `%PDF-1.4\n% storage ${run} ${(made += 1)}\n`;
+  return Buffer.concat([Buffer.from(start), Buffer.alloc(size - start.length, 32)]);
+}
+
+const uploaded: string[] = [];
+async function upload(who: APIRequestContext, roomId: string, name: string, buffer: Buffer) {
+  const response = await who.post(`/api/rooms/${roomId}/attachments`, {
+    multipart: { file: { name, mimeType: "application/octet-stream", buffer } },
+  });
+  expect(response.ok(), `${name} was refused: ${await response.text()}`).toBeTruthy();
+  const { id } = (await response.json()) as { id: string };
+  uploaded.push(id);
+  return id;
+}
+
+async function share(who: APIRequestContext, roomId: string, name: string, buffer: Buffer) {
+  const id = await upload(who, roomId, name, buffer);
+  await send(who, "post", `/api/rooms/${roomId}/messages`, {
+    body: `here is ${run}`,
+    attachmentIds: [id],
+  });
+  return id;
+}
+
+async function channel(who: APIRequestContext, name: string, visibility = "private") {
+  const slug = `${name}-${run}`;
+  const { id } = await send(who, "post", "/api/rooms", { slug, name: slug, topic: "", visibility });
+  return { id: id as string, name: slug };
+}
+
+test.beforeAll(async ({ baseURL }) => {
+  const signIn = async (username: string) => {
+    const context = await playwrightRequest.newContext({ baseURL: baseURL! });
+    const signedIn = await context.post("/api/auth/signin", { data: { username, password } });
+    expect(signedIn.ok(), await signedIn.text()).toBeTruthy();
+    const { token } = await signedIn.json();
+    await context.dispose();
+    return playwrightRequest.newContext({
+      baseURL: baseURL!,
+      extraHTTPHeaders: { Authorization: `Bearer ${token}` },
+      storageState: undefined,
+    });
+  };
+  founder = await signIn("founder");
+  await send(founder, "post", "/api/auth/register", { username: person, password });
+  keeper = await signIn(person);
+});
+
+test.afterAll(async () => {
+  for (const id of uploaded) {
+    await founder.delete(`/api/attachments/${id}`);
+    await keeper.delete(`/api/attachments/${id}`);
+  }
+  await founder.dispose();
+  await keeper.dispose();
+});
+
+const main = (page: Page) => page.getByRole("main");
+const files = (page: Page) => page.getByRole("list", { name: "Files" });
+const question = (page: Page) => page.getByRole("dialog");
+const remove = (page: Page) => page.getByRole("button", { name: "Delete", exact: true });
+const why = (page: Page) => question(page).getByRole("textbox", { name: "Reason" });
+
+async function violations(page: Page) {
+  // Colours part way through a fade are not the colours anybody reads.
+  await page.waitForTimeout(400);
+  const found = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  return found.violations.map(({ id, nodes }) => `${id}: ${nodes.map((n) => n.target).join(", ")}`);
+}
+
+/** The page of the person whose files they are, signed in as them. */
+async function asKeeper(page: Page, baseURL: string): Promise<Page> {
+  const context = await page.context().browser()!.newContext({ baseURL, storageState: undefined });
+  const signedIn = await context.request.post("/api/auth/signin", {
+    data: { username: person, password },
+  });
+  expect(signedIn.ok()).toBeTruthy();
+  return context.newPage();
+}
+
+test("a file nobody named is removed from a channel the admin is not in", async ({
+  page,
+  baseURL,
+}) => {
+  const plans = await channel(keeper, "plans");
+  const id = await share(keeper, plans.id, `secret-${run}.pdf`, document(24 * megabyte));
+  await share(keeper, plans.id, `other-secret-${run}.pdf`, document(2 * megabyte));
+  const theirs = await asKeeper(page, baseURL!);
+  await theirs.goto(`/rooms/${plans.id}`);
+  await expect(theirs.getByText(`secret-${run}.pdf`).first()).toBeVisible();
+
+  // From where an admin finds how much is used, and where the other pages are.
+  await page.goto("/settings?tab=more");
+  await expect(page.getByRole("link", { name: "Storage", exact: true })).toBeVisible();
+  await page.goto("/admin");
+  await page.getByRole("link", { name: /^Attachments/ }).click();
+  await expect(page).toHaveURL(/\/storage$/);
+  await expect(main(page)).toContainText(
+    "A file sent twice is stored once, so these can add up to more than the total.",
+  );
+  await expect(main(page)).toContainText("Previews, profile pictures and backups are not counted.");
+  await expect(main(page).getByRole("link", { name: "Backups" })).toBeVisible();
+
+  const row = main(page).getByRole("link", { name: `#${plans.name}` });
+  await expect(row).toContainText("26.0 MB");
+  await expect(row).toContainText("2 files");
+  await row.click();
+  await expect(page.getByRole("heading", { name: `#${plans.name}` })).toBeVisible();
+
+  const large = files(page).getByRole("listitem").filter({ hasText: "24.0 MB" });
+  await expect(large).toContainText("Name hidden");
+  await expect(large).toContainText("Document");
+  await expect(large).toContainText(person);
+  await expect(main(page)).not.toContainText("secret");
+  await large.getByRole("button", { name: /^Why the name is hidden/ }).click();
+  await expect(question(page)).toHaveText(
+    "You are not in this conversation, so its files are not shown to you.",
+  );
+  await page.keyboard.press("Escape");
+
+  await large.getByRole("checkbox", { name: /^Select Name hidden, Document, 24.0 MB/ }).check();
+  await remove(page).click();
+  await expect(question(page)).toHaveAccessibleName("Delete this document?");
+  await expect(question(page)).toContainText("This frees up to 24.0 MB.");
+  await expect(question(page)).toContainText("The message stays.");
+  await expect(question(page)).not.toContainText("Other barazas");
+  // Nothing goes without a reason.
+  await question(page).getByRole("button", { name: "Delete" }).click();
+  await expect(question(page).getByRole("alert")).toHaveText("Write a reason first.");
+  await expect(why(page)).toBeFocused();
+  await why(page).fill(`the disk is full ${run}`);
+  await question(page).getByRole("button", { name: "Delete" }).click();
+  await expect(question(page)).toHaveCount(0);
+  await expect(page.getByText("Document removed")).toBeVisible();
+  await expect(large).toHaveCount(0);
+  await expect(files(page).getByRole("listitem")).toHaveCount(1);
+
+  // The people there are told at once, and never why or by whom to look.
+  await expect(theirs.getByText("Document removed")).toBeVisible();
+  await expect(theirs.getByText(`other-secret-${run}.pdf`).first()).toBeVisible();
+  await theirs.context().close();
+
+  await page.goBack();
+  await expect(row).toContainText("2.0 MB");
+
+  await page.goto("/audit");
+  await expect(
+    main(page)
+      .getByRole("row", { name: /file\.removed/ })
+      .first(),
+  ).toBeVisible();
+  const log = (await send(founder, "get", "/api/admin/audit?limit=100&action=file.removed")) as {
+    targetId: string;
+    detail: string;
+  }[];
+  const entry = log.find(({ targetId }) => targetId === id)!;
+  expect(JSON.parse(entry.detail)).toMatchObject({
+    reason: `the disk is full ${run}`,
+    room: plans.id,
+    size: 24 * megabyte,
+  });
+  expect(JSON.stringify(log)).not.toContain("secret");
+});
+
+test("one person's files are shown where the admin may see them", async ({ page }) => {
+  const open = await channel(founder, "open", "public");
+  await send(keeper, "post", `/api/rooms/${open.id}/join`);
+  const picture = `open-${run}.png`;
+  await share(
+    keeper,
+    open.id,
+    picture,
+    Buffer.concat([png([90, 40, 160]), Buffer.alloc(25 * megabyte, 1)]),
+  );
+  const closed = await channel(keeper, "closed");
+  await share(keeper, closed.id, `secret-closed-${run}.pdf`, document(26 * megabyte));
+  const again = await channel(keeper, "again");
+  await share(keeper, again.id, `secret-again-${run}.pdf`, document(1 * megabyte));
+
+  await page.goto("/storage");
+  await page.getByRole("tab", { name: "Conversations" }).focus();
+  await page.keyboard.press("ArrowRight");
+  const people = page.getByRole("tab", { name: "People" });
+  await expect(people).toBeFocused();
+  await expect(people).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("tabpanel", { name: "People" }).getByRole("link", { name: person }).click();
+
+  const rows = files(page).getByRole("listitem");
+  await expect(rows.first()).toContainText("Name hidden");
+  await expect(rows.first()).toContainText(`#${closed.name}`);
+  const shown = rows.filter({ hasText: picture });
+  await expect(shown.locator("img")).toBeVisible();
+  await shown.getByRole("button", { name: picture }).first().click();
+  await expect(question(page).getByRole("img", { name: picture })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(shown.getByRole("button", { name: /^Go to message/ })).toBeVisible();
+
+  await main(page).getByRole("button", { name: "Photos", exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await main(page).getByRole("button", { name: "All", exact: true }).click();
+  await main(page).getByRole("combobox", { name: "Order" }).click();
+  await page.getByRole("option", { name: "Newest first" }).click();
+  await expect(rows.first()).toContainText(`#${again.name}`);
+
+  // Opened again by its address, it is the same list.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: person })).toBeVisible();
+  await expect(rows.first()).toContainText(`#${closed.name}`);
+  await main(page).getByRole("link", { name: "All people" }).click();
+  await expect(people).toHaveAttribute("aria-selected", "true");
+});
+
+test("what cannot be removed says so, and the others go", async ({ page }) => {
+  const room = await channel(keeper, "mixed");
+  const waiting = await upload(
+    keeper,
+    room.id,
+    `secret-waiting-${run}.pdf`,
+    document(4 * megabyte),
+  );
+  await share(keeper, room.id, `secret-loose-${run}.pdf`, document(3 * megabyte));
+  await page.route(/\/api\/admin\/storage\/files\?/, async (route) => {
+    const response = await route.fetch();
+    const answer = await response.json();
+    // As in a channel that others share.
+    for (const file of answer.files) file.conversation.shared = true;
+    await route.fulfill({ response, json: answer });
+  });
+  await page.goto(`/storage?by=conversation&of=${room.id}`);
+  const rows = files(page).getByRole("listitem");
+  await expect(rows).toHaveCount(2);
+  for (const box of await rows.getByRole("checkbox").all()) await box.check();
+  await expect(main(page).getByText("2 files selected")).toBeVisible();
+  await remove(page).click();
+  await expect(question(page)).toHaveAccessibleName("Delete 2 files?");
+  await expect(question(page)).toContainText("This frees up to 7.0 MB.");
+  await expect(question(page)).toContainText("Other barazas may keep their copy.");
+  await send(keeper, "post", `/api/rooms/${room.id}/scheduled`, {
+    body: "later",
+    sendAt: new Date(Date.now() + 86_400_000).toISOString(),
+    attachments: [waiting],
+  });
+  await why(page).fill("too large");
+  await question(page).getByRole("button", { name: "Delete" }).click();
+
+  const problem = main(page).getByRole("alert");
+  await expect(problem).toContainText("Name hidden, Document, 4.0 MB");
+  await expect(problem).toContainText("This file is on a message that is waiting to be sent.");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Cannot be removed here");
+  await expect(rows.getByRole("checkbox")).toHaveCount(0);
+});
+
+test("somebody who does not administer the baraza is told so", async ({ page, baseURL }) => {
+  const theirs = await asKeeper(page, baseURL!);
+  await theirs.goto("/storage");
+  await expect(theirs.getByRole("alert")).toContainText("server.configure");
+  await expect(theirs.getByRole("tab")).toHaveCount(0);
+  await theirs.context().close();
+});
+
+test("the page passes the accessibility check, light and dark, on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const room = await channel(keeper, "checked");
+  await share(keeper, room.id, `secret-checked-${run}.pdf`, document(5 * megabyte));
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto("/storage");
+    await expect(main(page).getByRole("link", { name: `#${room.name}` })).toBeVisible();
+    expect(await violations(page), colorScheme).toEqual([]);
+    expect(await fits()).toBe(true);
+    await main(page)
+      .getByRole("link", { name: `#${room.name}` })
+      .click();
+    await files(page).getByRole("checkbox").check();
+    expect(await violations(page), `${colorScheme}, files`).toEqual([]);
+    expect(await fits()).toBe(true);
+    await remove(page).click();
+    expect(await violations(page), `${colorScheme}, question`).toEqual([]);
+  }
+});

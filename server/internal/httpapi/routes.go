@@ -663,6 +663,16 @@ func (s *Server) routes() {
 	admin.GET("/usage", s.handleUsage,
 		requirePermission(authz.PermServerConfigure))
 
+	// What fills that storage, by conversation and by person, and removing what
+	// should go. Deleting other people's files takes the permission to delete
+	// their messages as well.
+	admin.GET("/storage", s.handleStorage,
+		requirePermission(authz.PermServerConfigure))
+	admin.GET("/storage/files", s.handleStoredFiles,
+		requirePermission(authz.PermServerConfigure))
+	admin.POST("/storage/remove", s.handleRemoveStoredFiles,
+		requirePermission(authz.PermServerConfigure), requirePermission(authz.PermMessageDeleteAny))
+
 	// Features whose routes live in files of their own.
 	for _, register := range routeRegistrars {
 		register(s)

@@ -6,6 +6,8 @@
  * Clients read this description and adapt, rather than hard-coding assumptions.
  */
 
+import type { FilePage, SharedFile } from "./rooms";
+
 /** Semantic version string, e.g. "0.1.0" or "1.0.0-rc.1". */
 export type Version = string;
 
@@ -93,6 +95,62 @@ export interface ServerInfo {
 export interface LegalLinks {
   privacyPolicyUrl?: string;
   termsUrl?: string;
+}
+
+/** What a server's files take, by conversation or by person, largest first. */
+export interface StorageUsed {
+  /** Uploads in progress included. */
+  used: number;
+  /** Zero for no limit. */
+  limit: number;
+  rows: StorageRow[];
+  /** Whether there are rows after these. */
+  more: boolean;
+}
+
+/** One conversation's files, or one person's, a file sent twice counted once. */
+export interface StorageRow extends StoragePlace {
+  bytes: number;
+  files: number;
+}
+
+/** A person, or a conversation, whose kind is then given. */
+export interface StoragePlace {
+  /** A person's address, where they have no account on this server. */
+  id: string;
+  /** Absent for a direct conversation, which has `people` instead. */
+  name?: string;
+  kind?: string;
+  people?: string[];
+}
+
+/** A file as whoever looks after a server's storage sees it. */
+export interface StoredFile extends SharedFile {
+  /**
+   * Whether this reader may not know what the file is. Only its size, type and
+   * date and who sent it are then given; the rest is empty.
+   */
+  hidden?: boolean;
+  /** Where it is, whether or not it may be shown. */
+  conversation: StoragePlace & {
+    /** Whether the reader is in it. */
+    member: boolean;
+    /** Whether other servers may have a copy of what is in it. */
+    shared?: boolean;
+  };
+}
+
+/** Some of one conversation's files, or of one person's. */
+export interface StoredFilePage extends FilePage {
+  files: StoredFile[];
+}
+
+/** What came of removing files. */
+export interface FilesRemoved {
+  /** Less than the files' sizes where the same file is still kept elsewhere. */
+  freedBytes: number;
+  /** Those that stay, with the server's word for why. */
+  refused: { id: string; code: string }[];
 }
 
 /** A way of signing in that this server offers through somebody else. */

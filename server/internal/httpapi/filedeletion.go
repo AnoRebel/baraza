@@ -86,25 +86,12 @@ func (s *Server) handleDeleteAttachment(c *echo.Context) error {
 		}
 	}
 
-	switch _, err := s.queries.IsCalendarCover(ctx, &id); {
-	case err == nil:
-		return c.JSON(http.StatusConflict, fileHeldResponse{
-			Message: "this file is the cover of an event; change the event to remove it", Code: "file_is_cover",
-		})
-	case !errors.Is(err, pgx.ErrNoRows):
-		return err
-	}
-	scheduled, err := s.queries.IsAttachmentScheduled(ctx, dbgen.IsAttachmentScheduledParams{
-		UploaderID: file.UploaderID, AttachmentID: id,
-	})
+	held, err := s.fileHeld(ctx, file)
 	if err != nil {
 		return err
 	}
-	if scheduled {
-		return c.JSON(http.StatusConflict, fileHeldResponse{
-			Message: "this file is on a message that has still to be sent; change that message to remove it",
-			Code:    "file_scheduled",
-		})
+	if held != nil {
+		return c.JSON(http.StatusConflict, *held)
 	}
 
 	// Finished even if whoever asked has gone, or a file would be deleted with
@@ -123,6 +110,29 @@ func (s *Server) handleDeleteAttachment(c *echo.Context) error {
 		})
 	}
 	return c.JSON(http.StatusOK, fileDeletedResponse{FreedBytes: freed})
+}
+
+// fileHeld says what is using a file, which keeps it from being deleted, or nil
+// where nothing is.
+func (s *Server) fileHeld(ctx context.Context, file *attachments.Attachment) (*fileHeldResponse, error) {
+	switch _, err := s.queries.IsCalendarCover(ctx, &file.ID); {
+	case err == nil:
+		return &fileHeldResponse{
+			Message: "this file is the cover of an event; change the event to remove it", Code: "file_is_cover",
+		}, nil
+	case !errors.Is(err, pgx.ErrNoRows):
+		return nil, err
+	}
+	scheduled, err := s.queries.IsAttachmentScheduled(ctx, dbgen.IsAttachmentScheduledParams{
+		UploaderID: file.UploaderID, AttachmentID: file.ID,
+	})
+	if err != nil || !scheduled {
+		return nil, err
+	}
+	return &fileHeldResponse{
+		Message: "this file is on a message that has still to be sent; change that message to remove it",
+		Code:    "file_scheduled",
+	}, nil
 }
 
 // messageGone reports whether a message was deleted, or has expired and is

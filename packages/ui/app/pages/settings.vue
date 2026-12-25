@@ -11,6 +11,7 @@ import {
   DatabaseBackup,
   Flag,
   Folder,
+  HardDrive,
   KeyRound,
   LogOut,
   Monitor,
@@ -845,6 +846,14 @@ function deviceName(userAgent: string): string {
             >
               <SlidersHorizontal class="size-3.5" />
               {{ $t("settings.serverSettings") }}
+            </NuxtLink>
+            <NuxtLink
+              v-if="can('server.configure')"
+              :to="localeRoute({ name: 'storage' })"
+              class="btn btn-outline"
+            >
+              <HardDrive class="size-3.5" />
+              {{ $t("storage.title") }}
             </NuxtLink>
             <NuxtLink
               v-if="can('server.backup') || can('server.restore')"

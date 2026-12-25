@@ -1,14 +1,10 @@
 <script setup lang="ts">
-import { useIntersectionObserver } from "@vueuse/core";
 import type { MyFile, MyFilePage } from "@baraza/types";
 import { isApiError } from "@baraza/types";
-import { CalendarClock, CalendarDays, CornerUpLeft, Folder, Trash2 } from "lucide-vue-next";
+import { CalendarClock, CalendarDays, CornerUpLeft, Folder } from "lucide-vue-next";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Checkbox } from "#layers/ui/app/components/ui/checkbox";
-import { MoreDetails } from "#layers/ui/app/components/ui/details";
 import { Select } from "#layers/ui/app/components/ui/select";
-import { Skeleton } from "#layers/ui/app/components/ui/skeleton";
-import { Spinner } from "#layers/ui/app/components/ui/spinner";
 import { dayOfMonth, fully } from "#layers/ui/app/lib/dates";
 import { groupOf, readableSize, spaceFreed, toldApart } from "#layers/ui/app/lib/files";
 import { nameOf } from "#layers/ui/app/lib/names";
@@ -39,19 +35,6 @@ const orders = [
 const list = useFiles<MyFilePage>(ref("/api/me/files"), sort);
 const { files, latest, group, loading, failure, done } = list;
 const empty = computed(() => done.value && !loading.value && !failure.value && !files.value.length);
-
-// Reads on by itself while the end of the list is in sight.
-const end = ref<HTMLElement | null>(null);
-const endInSight = ref(false);
-useIntersectionObserver(end, (entries) => (endInSight.value = entries.at(-1)!.isIntersecting));
-watch([endInSight, loading], () => {
-  if (endInSight.value && !loading.value && !failure.value) void list.more();
-});
-
-/** How much of the limit is used, out of a hundred; null without a limit. */
-const share = computed(() =>
-  latest.value?.limit ? Math.min(100, (latest.value.used / latest.value.limit) * 100) : null,
-);
 
 /** What a screen reader is told when the list changes. */
 const announcement = computed(() => {
@@ -118,20 +101,7 @@ watch(
   (showing) => !showing && void list.reread(),
 );
 
-/** The files picked out, by ID. */
-const selected = ref(new Set<string>());
-const chosen = computed(() =>
-  files.value.filter((file) => file.mayDelete && selected.value.has(file.id)),
-);
-// What is no longer on the screen is not to be deleted from it.
-watch([sort, group], () => (selected.value = new Set()));
-
-function choose(file: MyFile, on: boolean) {
-  const next = new Set(selected.value);
-  if (on) next.add(file.id);
-  else next.delete(file.id);
-  selected.value = next;
-}
+const { selected, chosen, choose } = useFileSelection(files, [sort, group]);
 
 /** The files somebody is being asked about, which do not change under them. */
 const asking = ref<MyFile[] | null>(null);
@@ -271,18 +241,7 @@ watch(asking, async (now) => {
             : $t("files.mine.used", { used: readableSize(latest.used) })
         }}
       </p>
-      <!-- Says nothing the line above does not. -->
-      <div
-        v-if="share !== null"
-        class="h-2 overflow-hidden rounded-full bg-muted"
-        aria-hidden="true"
-      >
-        <div
-          class="h-full rounded-full"
-          :class="share >= 90 ? 'bg-destructive' : 'bg-primary'"
-          :style="{ width: `${share}%` }"
-        />
-      </div>
+      <SpaceBar :used="latest.used" :limit="latest.limit" />
       <p v-if="latest.uploading.count" class="text-xs text-muted-foreground">
         {{
           latest.uploading.count === 1
@@ -395,45 +354,15 @@ watch(asking, async (now) => {
       </li>
     </ul>
 
-    <div v-if="loading && !files.length" class="space-y-2">
-      <Skeleton v-for="n in 5" :key="n" class="h-12 rounded-lg" />
-    </div>
-    <div v-else-if="loading" class="grid place-items-center py-3"><Spinner /></div>
-
-    <div v-else-if="failure" class="space-y-2 py-4 text-sm">
-      <p role="alert">{{ $t("files.couldNotLoad") }}</p>
-      <Button variant="outline" class="h-11 px-4" @click="list.reread()">
-        {{ $t("action.retry") }}
-      </Button>
-      <MoreDetails>{{ failure }}</MoreDetails>
-    </div>
-
-    <p v-else-if="empty" class="py-10 text-center text-sm" role="status">
-      {{ $t(group ? `files.empty.${group}` : "files.mine.empty") }}
-    </p>
-    <div ref="end" class="h-px" />
-
-    <!-- Always there, so that a screen reader hears it change. -->
-    <div class="sticky bottom-0 z-10">
-      <div
-        class="flex items-center justify-between gap-3"
-        :class="chosen.length ? 'mb-2 rounded-lg border bg-surface-raised px-3 py-2 shadow-lg' : ''"
-      >
-        <p class="text-sm font-medium" role="status">
-          <template v-if="chosen.length">
-            {{
-              chosen.length === 1
-                ? $t("files.mine.selectedOne")
-                : $t("files.mine.selectedMany", { count: chosen.length })
-            }}
-          </template>
-        </p>
-        <Button v-if="chosen.length" variant="danger" class="h-11 px-4" @click="ask">
-          <Trash2 class="size-4" aria-hidden="true" />
-          {{ $t("action.delete") }}
-        </Button>
-      </div>
-    </div>
+    <FileListEnd
+      :loading="loading"
+      :failure="failure"
+      :started="files.length > 0"
+      :empty="empty ? $ts(group ? `files.empty.${group}` : 'files.mine.empty') : undefined"
+      @more="list.more()"
+      @retry="list.reread()"
+    />
+    <SelectedFiles :count="chosen.length" @remove="ask" />
 
     <AttachmentViewer
       v-if="viewing"

@@ -571,6 +571,30 @@
       "failedMany": "{count} files could not be deleted. They are still selected, so you can try again."
     }
   },
+  "storage": {
+    "title": "Storage",
+    "used": "{used} used",
+    "usedOf": "{used} of {limit} used",
+    "addUp": "A file sent twice is stored once, so these can add up to more than the total.",
+    "notCounted": "Previews, profile pictures and backups are not counted.",
+    "conversations": "Conversations",
+    "allConversations": "All conversations",
+    "allPeople": "All people",
+    "filesOne": "1 file",
+    "filesMany": "{count} files",
+    "empty": "No files are stored here yet",
+    "nameHidden": "Name hidden",
+    "whyHidden": "Why the name is hidden",
+    "notMember": "You are not in this conversation, so its files are not shown to you.",
+    "disappearing": "This file is on a message that disappears once read, so it is not shown to you.",
+    "cannotRemove": "Cannot be removed here",
+    "mayNotRemove": "You can look at what is stored, but not remove it. That takes permission to delete anybody's messages.",
+    "frees": "This frees up to {size}.",
+    "reasonHint": "Kept in the audit log with your name.",
+    "reasonNeeded": "Write a reason first.",
+    "freed": "{size} freed.",
+    "nothingFreed": "No space was freed, because the same file is still kept somewhere else."
+  },
   "notification": {
     "title": "Notifications",
     "whileClosed": "Told about a message while Baraza is closed. Each device is separate.",

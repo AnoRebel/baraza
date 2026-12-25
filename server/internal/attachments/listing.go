@@ -30,7 +30,9 @@ var ErrBadCursor = errors.New("attachments: not a place in a list of files")
 type Listing struct {
 	// RoomID and UploaderID are the scope; neither means everything.
 	RoomID, UploaderID *uuid.UUID
-	ReaderID           uuid.UUID
+	// UploaderAddress is the scope for an uploader without an account here.
+	UploaderAddress string
+	ReaderID        uuid.UUID
 	// FileID asks for that file alone, on the terms the rest is listed on.
 	FileID *uuid.UUID
 	// HideBlocked leaves out files on messages from people the reader has
@@ -38,7 +40,10 @@ type Listing struct {
 	HideBlocked bool
 	// Panel leaves out files not on a readable message, and those on messages
 	// whose timer starts when read.
-	Panel  bool
+	Panel bool
+	// Stored leaves out files that take no space here, being on another server
+	// until somebody opens them.
+	Stored bool
 	Group  Group  // empty for all
 	BySize bool   // largest first; otherwise newest first
 	After  string // the cursor from the previous page
@@ -93,8 +98,8 @@ func (s *Service) List(ctx context.Context, ask Listing) (files []Listed, next s
 	limit = min(limit, MaxListed)
 
 	params := dbgen.ListFilesParams{
-		RoomID: ask.RoomID, UploaderID: ask.UploaderID, FileID: ask.FileID,
-		ReaderID: ask.ReaderID, HideBlocked: ask.HideBlocked, Panel: ask.Panel,
+		RoomID: ask.RoomID, UploaderID: ask.UploaderID, UploaderAddress: ask.UploaderAddress, FileID: ask.FileID,
+		ReaderID: ask.ReaderID, HideBlocked: ask.HideBlocked, Panel: ask.Panel, Stored: ask.Stored,
 		BySize: ask.BySize,
 		// One more than asked, which is how a page learns there is another.
 		MaxRows: limit + 1,
