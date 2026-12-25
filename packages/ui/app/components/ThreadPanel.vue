@@ -178,27 +178,50 @@ watch(
   () => markRead(),
 );
 
+// Counts requests, so that an answer overtaken by another is dropped: it is
+// for a thread that is no longer the one shown, or older than what is.
+let asked = 0;
+
+/** Reads the thread again. What is shown stays until the answer, and so does the reader. */
 async function load() {
-  loading.value = true;
+  const current = ++asked;
+  const opening = loading.value;
+  const known = new Set(events.value.map(({ id }) => id));
   error.value = null;
   try {
     const thread = await roomsApi.thread(props.roomId, props.rootId);
-    events.value = [thread.root, ...thread.replies];
+    if (current !== asked) return;
+    const read = [thread.root, ...thread.replies];
+    const ids = new Set(read.map(({ id }) => id));
+    // With what came while it was on its way, which is not in it.
+    events.value = [...read, ...events.value.filter(({ id }) => !known.has(id) && !ids.has(id))];
     following.value = thread.following;
-    readAtOpen.value = thread.readSequence;
-    readTo = 0;
+    if (opening) readAtOpen.value = thread.readSequence;
     void reactions.refresh();
     void loadTyping();
   } catch (cause) {
+    if (current !== asked) return;
+    // Not the reader's to see any longer, as when they block whoever began it.
+    if (isApiError(cause) && ["not-found", "forbidden"].includes(cause.code)) events.value = [];
     error.value = isApiError(cause) ? cause.message : $ts("room.couldNotOpenThread");
-  } finally {
-    loading.value = false;
-    if (props.highlight) bringIntoView(props.highlight);
-    else scrollToEnd();
   }
+  loading.value = false;
+  if (opening && props.highlight) bringIntoView(props.highlight);
+  else if (opening || arrivedState.bottom) scrollToEnd();
 }
 
-watch(() => props.rootId, load, { immediate: true });
+watch(
+  () => props.rootId,
+  () => {
+    // Nothing of the last thread under the name of this one.
+    events.value = [];
+    typingNow.value = [];
+    readTo = 0;
+    loading.value = true;
+    void load();
+  },
+  { immediate: true },
+);
 watch(
   () => props.highlight,
   (id) => id && !loading.value && bringIntoView(id),

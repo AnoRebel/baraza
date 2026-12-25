@@ -185,7 +185,9 @@ const translation = useTranslation();
 /** What this conversation is still holding, oldest first. */
 const waiting = computed(() => outbox.waitingIn(roomId.value));
 
-const lastSeen = useLastSeen<Message, Room>();
+const lastSeen = useLastSeen();
+const marks = useSensitiveMarks();
+const { markOf } = marks;
 
 /*
  * When what is on screen was last confirmed, or null if it is current.
@@ -446,8 +448,10 @@ useShortcutAction("markRead", () => {
  * a thread closing under somebody mid-reply would lose their place.
  */
 useShortcutAction("escape", (event) => {
-  // A menu open over the thread is what this Escape closes, not the thread.
-  if (!openThreadId.value || isTyping(event) || contextMenu.open.value) return false;
+  // Whatever is open over the thread is what this Escape closes: a menu, or a
+  // picture from it.
+  if (!openThreadId.value || isTyping(event)) return false;
+  if (document.querySelector('[role="dialog"], [role="menu"]')) return false;
   openThreadId.value = null;
 });
 
@@ -481,18 +485,23 @@ async function blockSender(sender: string) {
     }
 
     await personal.block(person.id);
-    void filesPanel.value?.reload();
-    blocked.value = true;
   } catch {
     error.value = $ts("room.couldNotBlock");
+    return;
   }
+  blocked.value = true;
+
+  // Read again, without what they said. A thread they began goes altogether.
+  const root = visible.value.find(({ id }) => id === openThreadId.value);
+  if (root?.sender === sender) openThreadId.value = null;
+  await Promise.all([refresh(), threadPanel.value?.reload()]);
 }
 
 /*
  * Said once, briefly.
  *
- * Blocking has no visible effect in the conversation — that is the point — so
- * without a word nothing would confirm it happened.
+ * What they said here goes, but in a direct conversation it stays, and the
+ * person blocked is not told. A word is what says so.
  */
 const blocked = ref(false);
 watch(blocked, (done) => {
@@ -868,6 +877,9 @@ watch(
 
 useEventListener(window, "online", () => void flushWaiting());
 
+/** Whether the count beside this conversation is from before it was opened. */
+let countIsOld = false;
+
 /** Opens the conversation at its latest messages, or at one of them. */
 async function load(at?: string) {
   const move = place.start();
@@ -881,6 +893,7 @@ async function load(at?: string) {
     const latest = await timeline.latest();
     if (!place.is(move)) return;
     readTo.value = 0;
+    countIsOld = true;
     // Kept so the next visit with no connection has something to show.
     lastSeen.keep(roomId.value, messages.value, room.value);
     // Current again, so the notice goes.
@@ -1066,6 +1079,13 @@ function markCaughtUp() {
       moved,
       (shown) => roomsApi.markRead(id, latest, shown),
     )
+    .then((sent) => {
+      // Counted before the conversation was opened, and by nobody since.
+      if (!sent || !countIsOld) return;
+      countIsOld = false;
+      void refreshRooms();
+      void refreshUnreadHere();
+    })
     .catch(() => {
       // Unread state is a convenience; failing to record it is not worth
       // interrupting the person.
@@ -1211,6 +1231,9 @@ function followLatest() {
  * channel's list took it.
  */
 function applyEvent(event: Message): boolean {
+  if (event.type === "message.deleted" && event.content.redacts) {
+    lastSeen.discard(event.content.redacts);
+  }
   threadPanel.value?.receive(event);
   filesPanel.value?.receive(event);
   if (event.threadRoot) return false;
@@ -1390,19 +1413,19 @@ function menuFor(
   if (markable.length && !message.removed) {
     // A moderator cannot lift their own mark from here without seeing which
     // it is, so the label follows what is currently true of the message.
-    const anyCovered = markable.some((attachment) => attachment.sensitive);
+    const anyCovered = markable.some((attachment) => markOf(attachment).sensitive);
 
     // Somebody who is not a moderator cannot lift a moderator's mark, so the
     // control is not offered when that is all there is to lift.
     const theirsToLift =
       can("moderation.review") ||
-      markable.some((attachment) => attachment.sensitiveSource !== "moderator");
+      markable.some((attachment) => markOf(attachment).sensitiveSource !== "moderator");
 
     if (!anyCovered || theirsToLift) {
       items.push({
         label: anyCovered ? $ts("room.unmarkAsSensitive") : $ts("room.markAsSensitive"),
         icon: anyCovered ? Eye : EyeOff,
-        action: () => setSensitive(markable, !anyCovered),
+        action: () => setSensitive(message.id, markable, !anyCovered),
       });
     }
   }
@@ -1445,11 +1468,12 @@ function menuFor(
 
   if (!message.removed) items.push(...fileDeletion.menuItems(message, mine));
 
-  if (mine && !message.removed) {
+  // Nobody changes what they said in a conversation they have left.
+  if (mine && room.value?.member && !message.removed) {
     items.push({ label: $ts("action.edit"), icon: Pencil, action: () => startEditing(message) });
   }
 
-  if ((mine || mayDeleteAny.value) && !message.removed) {
+  if (((mine && room.value?.member) || mayDeleteAny.value) && !message.removed) {
     items.push({
       label: $ts("room.deleteMessage"),
       icon: Trash2,
@@ -1496,11 +1520,21 @@ async function setLifetime(messageId: string, lifetime: { kind: string; seconds?
   }
 }
 
-async function setSensitive(files: { id: string }[], sensitive: boolean) {
-  await Promise.allSettled(
-    files.map((file) => api.put(`/api/attachments/${file.id}/sensitive`, { sensitive })),
+async function setSensitive(messageId: string, files: { id: string }[], sensitive: boolean) {
+  const marked = await Promise.allSettled(
+    files.map(async ({ id }) => {
+      const file = await api.put<Attachment>(`/api/attachments/${id}/sensitive`, { sensitive });
+      marks.note({
+        eventId: messageId,
+        attachmentId: id,
+        sensitive: Boolean(file.sensitive),
+        sensitiveSource: file.sensitiveSource,
+      });
+    }),
   );
-  await Promise.all([refresh(), threadPanel.value?.reload()]);
+  if (marked.some(({ status }) => status === "rejected")) {
+    error.value = sensitive ? $ts("room.couldNotMark") : $ts("room.couldNotUnmark");
+  }
 }
 
 /*
@@ -1580,7 +1614,10 @@ async function remove(messageId: string, withReplies: boolean) {
     const deletion = await roomsApi.remove(roomId.value, messageId, withReplies);
     if (deletion) applyEvent(deletion);
     // Gone from here only, or already gone, with no event to say so.
-    else await Promise.all([refresh(), threadPanel.value?.reload()]);
+    else {
+      lastSeen.discard(messageId);
+      await Promise.all([refresh(), threadPanel.value?.reload()]);
+    }
   } catch (cause) {
     error.value = isApiError(cause) ? cause.message : $ts("room.couldNotDelete");
   }
@@ -2080,7 +2117,7 @@ defineExpose({ jumpTo });
           <MessageGroup v-if="waiting.length" :mine="true">
             <div class="flex flex-row-reverse items-center gap-2 px-0.5">
               <Avatar :address="user?.address" :name="user?.address ?? ''" size="sm" />
-              <span class="text-xs font-semibold">You</span>
+              <span class="text-xs font-semibold">{{ $t("room.you") }}</span>
               <span class="flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
                 <CloudOff class="size-3" />
                 {{ $t("room.waitingToSend") }}
@@ -2103,7 +2140,7 @@ defineExpose({ jumpTo });
                   <Button
                     variant="ghost"
                     class="size-7 shrink-0 p-0 opacity-0 transition-opacity group-hover/waiting:opacity-100 focus-visible:opacity-100"
-                    :label="`Do not send: ${plainText(message.body)}`"
+                    :label="$ts('room.doNotSend', { body: plainText(message.body) })"
                     @click="unsendWaiting(message.clientToken)"
                   >
                     <X class="size-3.5" />

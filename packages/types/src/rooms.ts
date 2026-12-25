@@ -194,6 +194,8 @@ export type LiveFrameType =
   | "event"
   // One file is gone from a message that stays.
   | "file.removed"
+  // One was marked sensitive, or is no longer.
+  | "file.marked"
   | "ready"
   | "subscribed"
   | "resync"
@@ -263,6 +265,15 @@ export interface FileRemoved {
   eventId: string;
   attachmentId: string;
   group: FileGroup;
+}
+
+/** A file marked sensitive, or no longer so. */
+export interface FileMarked {
+  eventId: string;
+  attachmentId: string;
+  sensitive: boolean;
+  /** Who marked it, empty when it is not marked. */
+  sensitiveSource?: Attachment["sensitiveSource"] | "";
 }
 
 /**

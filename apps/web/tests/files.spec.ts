@@ -517,7 +517,10 @@ test("an arrow that has come to the end keeps the keyboard", async ({ page }) =>
 test("a file marked sensitive meanwhile leaves the viewer's round", async ({ page }) => {
   const live: { send: (frame: string) => void }[] = [];
   await page.routeWebSocket(/\/api\/live/, (socket) => {
-    socket.connectToServer();
+    // As for a page that was away when the server said so.
+    socket.connectToServer().onMessage((frame) => {
+      if (!String(frame).includes('"file.marked"')) socket.send(frame);
+    });
     live.push(socket);
   });
   const room = await newChannel("meanwhile");

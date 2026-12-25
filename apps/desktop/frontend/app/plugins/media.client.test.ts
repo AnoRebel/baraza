@@ -27,6 +27,7 @@ const { mediaBaseKey, useMediaBase } = await import("#layers/ui/app/composables/
 vi.stubGlobal("useMediaBase", useMediaBase);
 const { useMediaUrl } = await import("#layers/ui/app/composables/useMediaUrl");
 vi.stubGlobal("useMediaUrl", useMediaUrl);
+vi.stubGlobal("useSensitiveMarks", () => ({ markOf: (attachment: unknown) => attachment }));
 const { usePreviewSource } = await import("#layers/ui/app/composables/useSensitiveMedia");
 const plugin = (await import("./media.client")).default as unknown as {
   setup(app: object): void;

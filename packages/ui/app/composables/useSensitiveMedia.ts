@@ -11,11 +11,12 @@ import type { Attachment } from "@baraza/types";
 export function useSensitiveMedia() {
   const { obscureSensitiveMedia } = useServerInfo();
   const { allow } = useMediaLoading();
+  const { markOf } = useSensitiveMarks();
   const revealed = ref(new Set<string>());
 
   /** Whether this attachment should currently be covered. */
   function covered(attachment: Attachment): boolean {
-    if (!attachment.sensitive || !obscureSensitiveMedia.value) return false;
+    if (!markOf(attachment).sensitive || !obscureSensitiveMedia.value) return false;
     return !revealed.value.has(attachment.id);
   }
 
@@ -38,19 +39,20 @@ export function useSensitiveMedia() {
  * a blur from something already downloaded. That is the whole point: until
  * this is asked for, the detail has not left the server.
  *
- * Asked for only of what is known to be marked. A mark made since a message
- * was read is not known here, and the plain address is what lets the server
- * cover the photo all the same.
+ * Asked for only of what is known to be marked. A mark this page was not told
+ * of is not known here, and the plain address is what lets the server cover the
+ * photo all the same.
  *
  * A cover has an address of its own, which the server takes for the plain one,
  * so that a photo kept from before it was marked is not found in its place.
  */
 export function usePreviewSource() {
   const mediaUrl = useMediaUrl();
+  const { markOf } = useSensitiveMarks();
 
   return function previewSource(attachment: Attachment, covered = false): string {
     const url = mediaUrl(attachment.previewUrl);
-    if (!url || !attachment.sensitive) return url;
+    if (!url || !markOf(attachment).sensitive) return url;
     return `${url}${url.includes("?") ? "&" : "?"}${covered ? "cover" : "reveal"}=1`;
   };
 }

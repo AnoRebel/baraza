@@ -32,7 +32,7 @@ describe("a file that was deleted", () => {
   });
 
   it("leaves what is kept to read with no connection", () => {
-    const seen = useLastSeen<Message>();
+    const seen = useLastSeen();
     seen.keep("room", [message("$a", "two", "three"), message("$b", "four")]);
 
     useRemovedFiles().note({ eventId: "$a", attachmentId: "two", group: "videos" });

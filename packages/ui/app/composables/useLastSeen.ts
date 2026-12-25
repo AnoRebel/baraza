@@ -1,4 +1,12 @@
-import { remember as rememberIn, type Remembered } from "#layers/ui/app/lib/lastseen";
+import type { Message, Room } from "@baraza/types";
+import {
+  remember as rememberIn,
+  type Remembered,
+  withoutExpired,
+  withoutGone,
+} from "#layers/ui/app/lib/lastseen";
+
+type Store = Record<string, Remembered<Message, Room>>;
 
 /*
  * storageKey holds conversations across a restart.
@@ -17,8 +25,9 @@ const storageKey = "baraza.lastseen";
  * passed off as live would have somebody replying to a conversation that has
  * moved on.
  */
-export function useLastSeen<T, R = unknown>() {
-  function all(): Record<string, Remembered<T, R>> {
+export function useLastSeen() {
+  /** Everything kept, without what a message whose time has run out since said. */
+  function all(): Store {
     if (import.meta.server) return {};
 
     try {
@@ -26,9 +35,12 @@ export function useLastSeen<T, R = unknown>() {
       if (!stored) return {};
 
       const parsed: unknown = JSON.parse(stored);
-      return typeof parsed === "object" && parsed !== null
-        ? (parsed as Record<string, Remembered<T, R>>)
-        : {};
+      if (typeof parsed !== "object" || parsed === null) return {};
+      const store = parsed as Store;
+      for (const kept of Object.values(store)) {
+        kept.messages = withoutExpired(kept.messages, kept.room, Date.now());
+      }
+      return store;
     } catch {
       // Unreadable or written by a version that shaped it differently.
       // Nothing here is worth failing over: it is a convenience, not a record.
@@ -37,12 +49,12 @@ export function useLastSeen<T, R = unknown>() {
   }
 
   /** What was last seen in one conversation, if anything. */
-  function of(roomId: string): Remembered<T, R> | null {
+  function of(roomId: string): Remembered<Message, Room> | null {
     return all()[roomId] ?? null;
   }
 
   /** Records what a conversation looks like now. */
-  function keep(roomId: string, messages: T[], room?: R) {
+  function keep(roomId: string, messages: Message[], room?: Room) {
     if (import.meta.server) return;
 
     try {
@@ -57,12 +69,21 @@ export function useLastSeen<T, R = unknown>() {
   }
 
   /** Changes messages wherever they are kept, leaving when each was last seen. */
-  function amend(change: (message: T) => T) {
+  function amend(change: (message: Message) => Message) {
+    rewrite((messages) => messages.map(change));
+  }
+
+  /** Takes out what a message said, once it has been deleted. */
+  function discard(messageId: string) {
+    rewrite((messages) => withoutGone(messages, ({ id }) => id === messageId));
+  }
+
+  function rewrite(change: (messages: Message[]) => Message[]) {
     if (import.meta.server) return;
 
     try {
       const store = all();
-      for (const kept of Object.values(store)) kept.messages = kept.messages.map(change);
+      for (const kept of Object.values(store)) kept.messages = change(kept.messages);
       localStorage.setItem(storageKey, JSON.stringify(store));
     } catch {
       // As in keep: what is stored goes on being what it was.
@@ -86,5 +107,5 @@ export function useLastSeen<T, R = unknown>() {
     }
   }
 
-  return { of, keep, amend, forget };
+  return { of, keep, amend, discard, forget };
 }

@@ -164,7 +164,7 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
         <Languages class="size-3.5" />
       </Button>
       <Button
-        v-if="mine"
+        v-if="mine && context.member.value"
         variant="ghost"
         size="icon"
         :label="$ts('action.edit')"
@@ -173,7 +173,7 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
         <Pencil class="size-3.5" />
       </Button>
       <Button
-        v-if="mine"
+        v-if="mine && context.member.value"
         variant="danger"
         size="icon"
         :label="$ts('room.deleteMessage')"

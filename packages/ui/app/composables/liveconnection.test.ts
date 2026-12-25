@@ -40,6 +40,13 @@ vi.stubGlobal("useLiveSocket", () => (handlers: Handlers) => {
 const noted: unknown[] = [];
 vi.stubGlobal("useRemovedFiles", () => ({ note: (file: unknown) => noted.push(file) }));
 
+const marks: unknown[] = [];
+let doubted = 0;
+vi.stubGlobal("useSensitiveMarks", () => ({
+  note: (file: unknown) => marks.push(file),
+  doubt: () => (doubted += 1),
+}));
+
 const { useLiveConnection } = await import("./useLiveConnection");
 
 beforeEach(() => {
@@ -124,6 +131,18 @@ describe("the live connection", () => {
     const payload = { eventId: "$a", attachmentId: "one", group: "photos" };
     opened[0]!.handlers.onMessage(JSON.stringify({ type: "file.removed", roomId: "r", payload }));
     expect(noted).toEqual([payload]);
+  });
+
+  it("notes a file that was marked, and that some may be missed while it is away", () => {
+    useLiveConnection({ onEvent: () => {}, onResync: () => {} });
+    mounted?.();
+    const payload = { eventId: "$a", attachmentId: "one", sensitive: true };
+    opened[0]!.handlers.onMessage(JSON.stringify({ type: "file.marked", roomId: "r", payload }));
+    expect(marks).toEqual([payload]);
+
+    const before = doubted;
+    opened[0]!.handlers.onClose();
+    expect(doubted).toBe(before + 1);
   });
 
   // A deliberate close stays closed: no backoff, no new socket.

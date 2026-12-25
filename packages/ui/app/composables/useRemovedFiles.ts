@@ -19,7 +19,7 @@ export const useRemovedFiles = createGlobalState(() => {
     if (groups.has(attachmentId)) return;
     groups.set(attachmentId, group);
 
-    useLastSeen<Message>().amend((message) =>
+    useLastSeen().amend((message) =>
       message.id === eventId ? withoutRemoved(message, groups) : message,
     );
     // For an application that keeps files on the device: see the web client's
