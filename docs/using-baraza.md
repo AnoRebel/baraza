@@ -2064,7 +2064,7 @@ What the desktop client adds:
   without opening the window: show or hide it, mute for fifteen minutes, an
   hour, or until tomorrow, jump to a recent conversation, add a server or a
   channel, or quit. Whether closing the window quits or hides it is yours to
-  set, under Appearance. On a desktop that shows no tray icons, closing the
+  set, under Window and startup in Settings. On a desktop that shows no tray icons, closing the
   window always quits, so that it is never out of reach.
 - **Launching at login**, off unless you turn it on, and your window's position
   restored — adjusted if the display it was on has gone.

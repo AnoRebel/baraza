@@ -2053,7 +2053,7 @@
       "licence": "Licence"
     },
     "keepRunningTitle": "Keep Baraza running when you close it?",
-    "keepRunningDetail": "It will stay in the tray so new messages still reach you. You can change this later under Appearance.",
+    "keepRunningDetail": "It will stay in the tray so new messages still reach you. You can change this later in Settings, under Window and startup.",
     "keepRunning": "Keep it running",
     "quitOnClose": "Quit on close",
     "updates": {
