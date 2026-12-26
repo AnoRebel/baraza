@@ -138,12 +138,13 @@ for (const width of [360, 390]) {
         await expect(menu).toHaveCount(0);
         await expect(more(page)).toBeFocused();
 
-        // By keyboard to the end, which has to be in sight to be chosen.
+        // By keyboard to the end, which has to be in sight to be chosen: all of
+        // it, but for the part of a pixel that WebKit rounds away at the edge.
         await page.keyboard.press("Enter");
         await page.keyboard.press("End");
-        await expect(menu.locator("button").last()).toBeInViewport({ ratio: 1 });
+        await expect(menu.locator("button").last()).toBeInViewport({ ratio: 0.99 });
         await page.keyboard.press("Home");
-        await expect(menu.locator("button").first()).toBeInViewport({ ratio: 1 });
+        await expect(menu.locator("button").first()).toBeInViewport({ ratio: 0.99 });
         await page.keyboard.press("Enter");
         await expect(panel(page)).toBeFocused();
         await page.keyboard.press("Escape");
