@@ -47,7 +47,7 @@ vi.stubGlobal("IntersectionObserver", Observer);
 
 let scope: EffectScope;
 let list: HTMLElement;
-let over: Element | null;
+let over: Element[];
 let hidden: boolean;
 let returned: number;
 const messages = ref<Listed[]>([]);
@@ -100,14 +100,14 @@ beforeEach(async () => {
   answer = () => Promise.resolve();
   observers = [];
   places = {};
-  over = null;
+  over = [];
   hidden = false;
   returned = 0;
   messages.value = [];
   member.value = true;
   room.value = "a";
   Object.defineProperty(document, "hidden", { get: () => hidden, configurable: true });
-  document.elementFromPoint = () => over ?? list;
+  document.elementsFromPoint = () => [...over, list, document.body];
   list = document.createElement("div");
   list.getBoundingClientRect = () => box(0, 400);
   document.body.replaceChildren(list);
@@ -212,11 +212,31 @@ describe("on the screen", () => {
 
   it("is not behind something over the list", async () => {
     places = { one: { top: 0, height: 100 } };
-    over = document.body;
+    const panel = document.createElement("aside");
+    over = [panel];
     await show("one");
     await wait(long);
     expect(reported()).toEqual([]);
-    over = null;
+    over = [];
+    await wait(long);
+    expect(reported()).toEqual(["one"]);
+  });
+
+  it("is not hidden by the way back to the latest, only by what lies over both", async () => {
+    places = { one: { top: 0, height: 100 }, two: { top: 100, height: 100 } };
+    const back = document.createElement("div");
+    back.dataset.wayBack = "";
+    const button = back.appendChild(document.createElement("button"));
+    over = [button];
+    await show("one");
+    await wait(long);
+    expect(reported()).toEqual(["one"]);
+
+    over = [document.createElement("aside"), button];
+    await show("one", "two");
+    await wait(long);
+    expect(reported()).toEqual(["one"]);
+    over = [button, document.createElement("aside")];
     await wait(long);
     expect(reported()).toEqual(["one"]);
   });
@@ -247,16 +267,16 @@ describe("on the screen", () => {
   });
 
   it("says once that the list is back, if something arrived meanwhile", async () => {
-    over = document.body;
+    over = [document.createElement("aside")];
     await wait(long);
-    over = null;
+    over = [];
     await wait(long);
     expect(returned).toBe(0);
-    over = document.body;
+    over = [document.createElement("aside")];
     sight();
     await wait(long);
     expect(returned).toBe(0);
-    over = null;
+    over = [];
     await wait(long);
     expect(returned).toBe(1);
   });

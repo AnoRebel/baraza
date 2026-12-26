@@ -406,9 +406,9 @@ async function amongOthers(name: string, before: number, after: number) {
   await send(keeper, "post", `/api/rooms/${room.id}/join`);
   const say = (body: string) => send(keeper, "post", `/api/rooms/${room.id}/messages`, { body });
   for (let n = 0; n < before; n += 1) await say(`before ${n}`);
-  await sendBriefly(room.id, "in the middle");
+  const brief = await sendBriefly(room.id, "in the middle");
   for (let n = 0; n < after; n += 1) await say(`after ${n}`);
-  return room;
+  return { ...room, brief };
 }
 
 test("a message loaded above the screen is not seen until scrolled to", async ({ page }) => {
@@ -426,6 +426,23 @@ test("a message loaded above the screen is not seen until scrolled to", async ({
 
   await message.scrollIntoViewIfNeeded();
   await nowSeen(room.id);
+});
+
+test("on a phone in Swahili, the wide button back to the latest hides nothing", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  // More after it than comes with it, or there is no way back to show.
+  const room = await amongOthers("way-back", 20, 120);
+  await page.context().addCookies([{ name: "user-locale", value: "sw", url: baseURL! }]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/rooms/${room.id}?at=${encodeURIComponent(room.brief)}`);
+  const back = page.getByRole("button", { name: "Rudi kwenye ujumbe wa karibuni" });
+  await expect(page.getByText("in the middle", { exact: true })).toBeInViewport();
+  await expect(back).toBeInViewport();
+  await nowSeen(room.id);
+  await expect(back).toBeInViewport();
 });
 
 test("a message scrolled past quickly is not seen", async ({ page }) => {
@@ -821,6 +838,15 @@ for (const sidebar of ["shown", "put away"]) {
       await sendBriefly(room.id, "beside the call");
       await expect(page.getByText("beside the call", { exact: true })).toBeInViewport();
       await nowSeen(room.id);
+
+      // On a phone it lies over the end of the list, and hides what is there.
+      await page.setViewportSize({ width: 390, height: 844 });
+      await sendBriefly(room.id, "under the call");
+      await expect(page.getByText("under the call", { exact: true })).toBeAttached();
+      await page.waitForTimeout(untilTold);
+      expect(await seen(room.id)).toBe(false);
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await nowSeen(room.id);
       await call.getByRole("button", { name: "Leave", exact: true }).click();
     });
   });
@@ -854,6 +880,37 @@ test("on a phone, a message is seen as it arrives, with a notice showing", async
   await expect(page.getByText("in front of them", { exact: true })).toBeInViewport();
   await nowSeen(room.id);
   await expect(notice).toBeVisible();
+});
+
+test("on a phone, one reminder at the foot of the page hides nothing, and three do", async ({
+  page,
+}) => {
+  // A short name, so that the line to write in is one line, and the list longest.
+  const { room, opened, open } = await covered(page, "r");
+  await open();
+  await opened;
+  // As the live connection says that an event is about to begin.
+  const remind = (minutes: number) =>
+    page.evaluate((before) => {
+      const detail = { event: "1", title: "Meeting", startsAt: "", minutes: before, online: false };
+      dispatchEvent(new CustomEvent("baraza:event-reminder", { detail }));
+    }, minutes);
+  const reminders = page.getByRole("status").filter({ hasText: "Meeting" });
+  await remind(10);
+  await expect(reminders).toHaveCount(1);
+  await sendBriefly(room.id, "above the reminder");
+  await expect(page.getByText("above the reminder", { exact: true })).toBeInViewport();
+  await nowSeen(room.id);
+
+  await remind(20);
+  await remind(30);
+  await expect(reminders).toHaveCount(3);
+  await arrivesUnseen(page, room.id);
+  for (let left = 2; left >= 0; left -= 1) {
+    await reminders.last().getByRole("button", { name: "Close" }).click();
+    await expect(reminders).toHaveCount(left);
+  }
+  await nowSeen(room.id);
 });
 
 test("what arrives behind an engagement's other tab is seen on going back", async ({ page }) => {

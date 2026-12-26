@@ -2171,6 +2171,7 @@ defineExpose({ jumpTo });
       <div class="relative">
         <div
           v-if="!loading && !atLatest && (hasNewer || unseen > 0)"
+          data-way-back
           class="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center"
         >
           <Button
