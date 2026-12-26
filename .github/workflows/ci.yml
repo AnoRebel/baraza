@@ -196,11 +196,7 @@ jobs:
           BARAZA_SERVER_SECURE_COOKIES: "false"
         run: |
           go build -o /tmp/baraza-server ./cmd/baraza-server
-          /tmp/baraza-server &
-          for _ in $(seq 1 30); do
-            curl -sf http://127.0.0.1:8099/api/server >/dev/null && break
-            sleep 1
-          done
+          ../scripts/restart-test-server.sh /tmp/baraza-server
         working-directory: server
 
       - name: Prepare an account to sign in with
@@ -231,13 +227,7 @@ jobs:
         run: |
           status=0
           for projects in chromium firefox webkit "calls-chromium calls-firefox calls-webkit" arrival; do
-            pkill -f /tmp/baraza-server || true
-            sleep 1
-            /tmp/baraza-server >/tmp/baraza-server.log 2>&1 &
-            for _ in $(seq 1 30); do
-              curl -sf http://127.0.0.1:8099/api/server >/dev/null && break
-              sleep 1
-            done
+            ../../scripts/restart-test-server.sh /tmp/baraza-server
             # A folder for each, since a run empties the one it writes to.
             bunx playwright test --project=setup $(printf -- '--project=%s ' $projects) --output="test-results/${projects%% *}" || status=1
           done
@@ -264,13 +254,7 @@ jobs:
           BARAZA_TEST_FAILURES: ${{ runner.temp }}/failures.txt
         run: |
           for project in directory directory-webkit directory-firefox; do
-            pkill -f /tmp/baraza-server || true
-            sleep 1
-            /tmp/baraza-server >/tmp/baraza-server.log 2>&1 &
-            for i in $(seq 1 30); do
-              curl -sf http://127.0.0.1:8099/api/server >/dev/null && break
-              sleep 1
-            done
+            ../../scripts/restart-test-server.sh /tmp/baraza-server
             bunx playwright test --project="$project"
           done
         working-directory: apps/web
@@ -285,7 +269,7 @@ jobs:
           SKIP_WEB_BUILD: "1"
           BARAZA_DEMO_DATABASE_SERVER: postgres://baraza:baraza@127.0.0.1:5432
         run: |
-          pkill -f /tmp/baraza-server || true
+          kill "$(cat /tmp/baraza-server.pid)" || true
           scripts/demo-milestone-project-federation-5.sh
 
       - name: What failed, in short
