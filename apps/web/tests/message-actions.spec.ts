@@ -254,8 +254,15 @@ test.describe("deleting a message that has replies", () => {
 
   /** Opens a message's menu with the keys for it, from a button of its own. */
   async function menuOf(page: Page, message: Locator) {
-    await message.getByRole("button").first().focus();
+    const button = message.getByRole("button").first();
+    await button.focus();
     await page.keyboard.press("Shift+F10");
+    // Chromium itself asks for a menu when these are pressed. Elsewhere it is
+    // the desktop around the browser that does, which never sees the keys of a
+    // check, so what it would have told the page is said here.
+    if (page.context().browser()!.browserType().name() !== "chromium") {
+      await button.dispatchEvent("contextmenu");
+    }
     const menu = page.getByRole("menu");
     await expect(menu.getByRole("menuitem", { name: "Copy text" })).toBeVisible();
     return menu;
