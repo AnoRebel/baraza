@@ -216,27 +216,31 @@ jobs:
       # difference between them. The calls-* projects hold a two-person call in
       # each engine with fake camera and microphone; WebKit takes them as
       # granted permissions, and skips saying so where its build has no WebRTC.
-      # The first-arrival checks register fresh accounts and sign the founder
-      # in, and by the time the three engines are done the server's in-memory
-      # allowance for both is spent. They run against the server started
-      # afresh, as the directory's journeys below do.
+      #
+      # Each engine, the calls and the first arrivals run against the server
+      # started afresh on the same database, as the directory's journeys below
+      # do: the allowance for signing in and registering lives in the server's
+      # memory, and none of them should be left with what another spent.
       - name: Check
         env:
           BARAZA_DATABASE_URL: postgres://baraza:baraza@127.0.0.1:5432/baraza?sslmode=disable
           BARAZA_SERVER_WEB_ROOT: ${{ github.workspace }}/apps/web/.output/public
           BARAZA_SERVER_ADDRESS: 127.0.0.1:8099
           BARAZA_SERVER_SECURE_COOKIES: "false"
+          BARAZA_TEST_FAILURES: ${{ runner.temp }}/failures.txt
         run: |
           status=0
-          bunx playwright test --project=setup --project=chromium --project=firefox --project=webkit --project=calls-chromium --project=calls-firefox --project=calls-webkit || status=1
-          pkill -f /tmp/baraza-server || true
-          sleep 1
-          /tmp/baraza-server >/tmp/baraza-server.log 2>&1 &
-          for _ in $(seq 1 30); do
-            curl -sf http://127.0.0.1:8099/api/server >/dev/null && break
+          for projects in chromium firefox webkit "calls-chromium calls-firefox calls-webkit" arrival; do
+            pkill -f /tmp/baraza-server || true
             sleep 1
+            /tmp/baraza-server >/tmp/baraza-server.log 2>&1 &
+            for _ in $(seq 1 30); do
+              curl -sf http://127.0.0.1:8099/api/server >/dev/null && break
+              sleep 1
+            done
+            # A folder for each, since a run empties the one it writes to.
+            bunx playwright test --project=setup $(printf -- '--project=%s ' $projects) --output="test-results/${projects%% *}" || status=1
           done
-          bunx playwright test --project=setup --project=arrival --output=test-results/arrival || status=1
           exit $status
         working-directory: apps/web
 
@@ -257,6 +261,7 @@ jobs:
           # not, and signs nobody in.
           BARAZA_SERVER_SECURE_COOKIES: "false"
           BARAZA_DIRECTORY_RUN: ci${{ github.run_id }}${{ github.run_attempt }}
+          BARAZA_TEST_FAILURES: ${{ runner.temp }}/failures.txt
         run: |
           for project in directory directory-webkit directory-firefox; do
             pkill -f /tmp/baraza-server || true
@@ -282,6 +287,11 @@ jobs:
         run: |
           pkill -f /tmp/baraza-server || true
           scripts/demo-milestone-project-federation-5.sh
+
+      - name: What failed, in short
+        if: failure()
+        run: |
+          cat "${{ runner.temp }}/failures.txt" 2>/dev/null || echo "Nothing is listed: see the step that failed."
 
       - name: Keep what a failure produced
         if: failure()
