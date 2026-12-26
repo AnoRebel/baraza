@@ -23,7 +23,7 @@ import { SEEN } from "./introductions";
  */
 
 export const PASSWORD = "correct horse battery staple";
-export type Person = "neighbour" | "mwanaidi-makame" | "keeper" | "sender";
+export type Person = "neighbour" | "mwanaidi-makame" | "keeper" | "sender" | "outsider";
 
 const kept = join(dirname(SESSION), ".people.json");
 

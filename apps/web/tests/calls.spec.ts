@@ -31,8 +31,8 @@ test.beforeEach(({}, testInfo) => {
 /*
  * An API call from inside a signed-in page, on that page's session.
  *
- * Rather than a sign-in of its own: the founder's eight sign-ins a quarter
- * hour are shared with every other spec in the run, and the stored session is
+ * Rather than a sign-in of its own: the sign-ins an address is allowed in
+ * a quarter hour are shared with every other spec in the run, and the stored session is
  * already signed in.
  */
 async function inPage(page: Page, method: string, path: string, body?: unknown) {

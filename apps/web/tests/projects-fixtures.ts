@@ -3,8 +3,8 @@ import { expect, type Page } from "@playwright/test";
 /*
  * Fixtures for the projects checks, made without spending sign-ins.
  *
- * The server allows eight sign-ins per account per quarter hour, and this suite
- * runs on three engines. So fixtures are made from inside a page that is
+ * The server limits how often an address may sign in, and the whole suite is one
+ * address. So fixtures are made from inside a page that is
  * already signed in — the stored session — with the same cookie the
  * application itself sends, rather than by signing in again for a token.
  */

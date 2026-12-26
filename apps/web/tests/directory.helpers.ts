@@ -194,8 +194,8 @@ Browser sessions already made in this run, by username.
 
 The same reason as the tokens above, for the form: each person signs in through
 it once per browser engine, and every later check carries the session over. A
-suite that typed the password into every check would spend an account's eight
-sign-ins a quarter hour before reaching the last of them.
+suite that typed the password into every check would spend the sign-ins an
+address is allowed in a quarter hour before reaching the last of them.
 */
 const sessions = new Map<string, Awaited<ReturnType<BrowserContext["cookies"]>>>();
 
