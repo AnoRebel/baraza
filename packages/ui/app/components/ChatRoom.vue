@@ -973,7 +973,9 @@ async function refresh(keeping = false) {
   const here = roomId.value;
   try {
     if (!(await place.reread())) return void load();
-    if (keeping && roomId.value === here) lastSeen.keep(here, messages.value, room.value);
+    if (keeping && room.value && roomId.value === here) {
+      lastSeen.keep(here, messages.value, room.value);
+    }
 
     // All of it is accounted for: a reconnection asks for what came after.
     live.markRead(roomId.value, timeline.position());
