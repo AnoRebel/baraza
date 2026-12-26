@@ -1065,29 +1065,22 @@ useIntervalFn(() => {
  * the server, so sending it from a view that is behind cannot resurface
  * messages already read elsewhere.
  *
- * What came live is reported with it only from the end of the list, with nothing
- * over it: otherwise the reader has been shown none of it. It goes on getting
- * there, whether or not the position moves.
+ * What has been on the screen is another matter, and reported by itself: this
+ * moves past older messages nobody has scrolled up to.
  *
  * None is sent for somebody who is only looking in, who has no position here.
  */
 function markCaughtUp() {
   const latest = messages.value.at(-1)?.sequence;
-  if (typeof latest !== "number" || hasNewer.value) return;
+  if (typeof latest !== "number" || hasNewer.value || latest <= readTo.value) return;
 
-  const id = roomId.value;
-  const moved = latest > readTo.value;
-  if (moved) readTo.value = latest;
+  readTo.value = latest;
   if (!room.value?.member) return;
-  void timeline
-    .reportShown(
-      () => atLatest.value && look(),
-      moved,
-      (shown) => roomsApi.markRead(id, latest, shown),
-    )
-    .then((sent) => {
+  void roomsApi
+    .markRead(roomId.value, latest)
+    .then(() => {
       // Counted before the conversation was opened, and by nobody since.
-      if (!sent || !countIsOld) return;
+      if (!countIsOld) return;
       countIsOld = false;
       void refreshRooms();
       void refreshUnreadHere();
@@ -1098,11 +1091,21 @@ function markCaughtUp() {
     });
 }
 
-// Scrolled there again: a list in a hidden tab cannot be, so what arrived
-// meanwhile may be below.
-const look = useInSight(timelineElement, () => {
-  if (atLatest.value && !loading.value) followLatest();
-});
+// Each message counts as seen once it has been on the screen, and once for each
+// time the conversation is opened.
+const seen = useSeen();
+watch(roomId, () => seen.open(), { immediate: true, flush: "sync" });
+onBeforeUnmount(seen.send);
+const noteArrival = useInSight(
+  timelineElement,
+  roomId,
+  () => (room.value?.member && !loading.value ? visible.value : []),
+  // Scrolled there again: a list in a hidden tab cannot be, so what arrived
+  // meanwhile may be below.
+  () => {
+    if (atLatest.value && !loading.value) followLatest();
+  },
+);
 
 /** The last position read to, here and now. */
 const readTo = ref(0);
@@ -1224,6 +1227,7 @@ async function backToLatest() {
 function followLatest() {
   void scrollToLatest();
   markCaughtUp();
+  noteArrival();
 }
 
 /**

@@ -270,14 +270,9 @@ export function useRooms() {
     });
   }
 
-  /** Records how far the person has read one thread, and which replies they saw arrive. */
-  function markThreadRead(
-    roomId: string,
-    rootId: string,
-    sequence: number,
-    shown: string[],
-  ): Promise<void> {
-    return api.post(`/api/rooms/${roomId}/threads/${rootId}/read`, { sequence, shown });
+  /** Records how far the person has read one thread. */
+  function markThreadRead(roomId: string, rootId: string, sequence: number): Promise<void> {
+    return api.post(`/api/rooms/${roomId}/threads/${rootId}/read`, { sequence });
   }
 
   /** Follows a thread, or stops following it. */
@@ -295,12 +290,17 @@ export function useRooms() {
     return api.get<Room[]>("/api/direct");
   }
 
+  /** Records how far the person has read, so unread counts clear. */
+  function markRead(roomId: string, sequence: number): Promise<void> {
+    return api.post(`/api/rooms/${roomId}/read`, { sequence });
+  }
+
   /**
-   * Records how far the person has read, so unread counts clear, and which
-   * messages they saw arrive.
+   * Records which messages, replies among them, have been on the person's
+   * screen. With no position, so that nothing else counts as read by it.
    */
-  function markRead(roomId: string, sequence: number, shown: string[]): Promise<void> {
-    return api.post(`/api/rooms/${roomId}/read`, { sequence, shown });
+  function markSeen(roomId: string, shown: string[]): Promise<void> {
+    return api.post(`/api/rooms/${roomId}/read`, { shown });
   }
 
   function unread(): Promise<UnreadCounts> {
@@ -353,6 +353,7 @@ export function useRooms() {
     openDirect,
     listDirect,
     markRead,
+    markSeen,
     unread,
     presence,
     typing,

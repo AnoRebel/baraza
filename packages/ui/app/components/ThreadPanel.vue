@@ -114,6 +114,7 @@ function scrollToEnd() {
     element.scrollTop = element.scrollHeight;
     measure();
     markRead();
+    noteArrival();
   });
 }
 
@@ -141,11 +142,16 @@ async function loadTyping() {
   }
 }
 
-const shownLive = useShownLive();
-// Scrolled there again, as in the channel.
-const look = useInSight(scroller, () => {
-  if (arrivedState.bottom && !loading.value) scrollToEnd();
-});
+// Its messages count as seen, and it is scrolled to the end again, as in the
+// channel.
+const noteArrival = useInSight(
+  scroller,
+  roomIdRef,
+  () => (member.value && !loading.value ? shown.value : []),
+  () => {
+    if (arrivedState.bottom && !loading.value) scrollToEnd();
+  },
+);
 /** The last position read to since the thread was opened. */
 let readTo = 0;
 
@@ -160,15 +166,12 @@ function markRead() {
   if (!member.value || loading.value || document.hidden || !arrivedState.bottom) return;
   // Not this thread's, when it could not be opened.
   if (!root.value) return;
-  const { roomId, rootId } = props;
   const latest = Math.max(0, ...events.value.map((event) => event.sequence));
-  const moved = latest > readTo;
-  if (moved) readTo = latest;
-  void shownLive
-    .report(events.value, look, moved, (shown) =>
-      roomsApi.markThreadRead(roomId, rootId, latest, shown),
-    )
-    .then((sent) => sent && emit("read"))
+  if (latest <= readTo) return;
+  readTo = latest;
+  void roomsApi
+    .markThreadRead(props.roomId, props.rootId, latest)
+    .then(() => emit("read"))
     .catch(() => {
       // Unread state is a convenience, not worth interrupting anybody over.
     });
@@ -242,7 +245,6 @@ function receive(event: Message) {
   if (!concernsThisThread(event)) return;
   if (events.value.some((existing) => existing.id === event.id)) return;
 
-  shownLive.arrived(event);
   events.value = [...events.value, event];
   if (event.type === "message.sent") {
     if (arrivedState.bottom || mine(event.sender)) scrollToEnd();
