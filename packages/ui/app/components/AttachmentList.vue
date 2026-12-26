@@ -176,10 +176,10 @@ function previewStyle(attachment: Attachment) {
         -->
         <img
           v-if="hasCover(attachment)"
+          loading="lazy"
           :src="previewSource(attachment, true)"
           alt=""
           aria-hidden="true"
-          loading="lazy"
           decoding="async"
           class="size-full scale-110 object-cover blur-md"
         />
@@ -223,9 +223,9 @@ function previewStyle(attachment: Attachment) {
           @click="open(attachment)"
         >
           <img
+            loading="lazy"
             :src="mediaUrl(attachment.url)"
             :alt="attachment.caption || attachment.filename"
-            loading="lazy"
             decoding="async"
             class="size-full object-cover"
           />
@@ -248,9 +248,9 @@ function previewStyle(attachment: Attachment) {
           @click="open(attachment)"
         >
           <img
+            loading="lazy"
             :src="previewSource(attachment)"
             :alt="attachment.filename"
-            loading="lazy"
             decoding="async"
             class="size-full object-cover"
           />

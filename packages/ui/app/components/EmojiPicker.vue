@@ -156,9 +156,9 @@ watch(results, () => {
             <!-- The preview rather than the full animation: a grid of
                  full-size GIFs would be several megabytes. -->
             <img
+              loading="lazy"
               :src="gif.previewUrl"
               :alt="gif.description"
-              loading="lazy"
               class="h-24 w-full object-cover"
             />
           </button>

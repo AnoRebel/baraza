@@ -50,9 +50,9 @@ const small = computed(() =>
     >
       <img
         v-if="small"
+        loading="lazy"
         :src="small"
         alt=""
-        loading="lazy"
         decoding="async"
         class="size-9 shrink-0 rounded-md bg-muted object-cover"
         @load="loaded = small"

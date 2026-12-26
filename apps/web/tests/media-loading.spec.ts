@@ -170,6 +170,8 @@ test("with Never, nothing is requested until it is asked for", async ({ page }) 
   await settle(page);
   expect(asked).toEqual([]);
   await panel(page).getByRole("button", { name: "Close media and files" }).click();
+  // The messages move over once it has gone.
+  await expect(panel(page)).toHaveCount(0);
   // A link's summary is not a file to keep.
   await expect(messages(page).getByRole("button", { name: /pages.example/ })).not.toContainText(
     "Download",
@@ -185,6 +187,10 @@ test("a conversation set to Always loads everything, and others still nothing", 
   page,
 }) => {
   const asked = await prepare(page, "never");
+  const toldFrom: (string | undefined)[] = [];
+  page.on("request", (request) => {
+    if (request.url() === card) toldFrom.push(request.headers().referer);
+  });
   await visit(page, channel);
   await expect(placeholder(page, "photo.png")).toBeVisible();
   await chooseHere(page, "Always");
@@ -197,6 +203,8 @@ test("a conversation set to Always loads everything, and others still nothing", 
   await expect
     .poll(() => new Set(asked).size, { message: "four files, the card and its picture" })
     .toBe(6);
+  // Once, and the site it is on is not told where it was linked.
+  expect(toldFrom).toEqual([undefined]);
 
   // Without loading the page again, which would forget what it was allowed.
   asked.length = 0;

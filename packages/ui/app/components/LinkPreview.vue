@@ -98,11 +98,11 @@ const source = computed(() => {
          still be readable, and on metered data the words are what matter. -->
     <img
       v-if="preview.imageUrl && !imageFailed && (may || imageLoaded)"
+      loading="lazy"
+      referrerpolicy="no-referrer"
       :src="preview.imageUrl"
       alt=""
-      loading="lazy"
       decoding="async"
-      referrerpolicy="no-referrer"
       class="size-16 shrink-0 rounded-md object-cover"
       @load="imageLoaded = true"
       @error="imageFailed = true"

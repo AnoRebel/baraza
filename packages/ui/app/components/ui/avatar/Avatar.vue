@@ -102,10 +102,10 @@ const sizes = {
   >
     <img
       v-if="picture && failed !== picture"
+      loading="lazy"
       :src="picture"
       alt=""
       class="absolute inset-0 size-full rounded-[inherit] object-cover"
-      loading="lazy"
       decoding="async"
       @error="failed = picture"
     />

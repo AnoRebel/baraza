@@ -43,9 +43,9 @@ function press() {
       <template v-if="covered">
         <img
           v-if="picture"
+          loading="lazy"
           :src="picture"
           alt=""
-          loading="lazy"
           decoding="async"
           @load="loaded = picture"
           class="size-full scale-110 object-cover blur-md"
@@ -74,9 +74,9 @@ function press() {
              and in place of an animation for somebody who wants no motion. -->
         <img
           v-if="picture"
+          loading="lazy"
           :src="picture"
           alt=""
-          loading="lazy"
           decoding="async"
           @load="loaded = picture"
           class="absolute inset-0 size-full bg-surface object-cover"
