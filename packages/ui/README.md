@@ -129,11 +129,11 @@ that platform alone can do.
 Three independent choices, which is why they are three values rather than one
 setting listing every combination:
 
-| Choice     | Where it lives                 | Values                       |
-| ---------- | ------------------------------ | ---------------------------- |
-| Palette    | `data-theme` on the root       | `default`, `congrator`       |
-| Appearance | `.dark` / `.light` on the root | light, dark, or the device's |
-| Accent     | `--primary` set inline         | any readable colour          |
+| Choice     | Where it lives                 | Values                                                                                |
+| ---------- | ------------------------------ | ------------------------------------------------------------------------------------- |
+| Palette    | `data-theme` on the root       | `default`, `congrator`, `refraction`, `tactile`, `signal`, `folio`, `bloom`, `hybrid` |
+| Appearance | `.dark` / `.light` on the root | light, dark, or the device's                                                          |
+| Accent     | `--primary` set inline         | any readable colour                                                                   |
 
 The default palette is the absence of the attribute — the stylesheet's own
 `:root` rules — so it is never written twice. Each palette defines **every**
@@ -151,9 +151,7 @@ applied later flashes for as long as the application takes to load.
 
 `<ThemeToggle>` in the sidebar footer carries the choices that are one press
 each — the appearance and the palette — and settings carries those plus the
-accent field, which needs a keyboard and somewhere to put a refusal. The
-desktop client has no settings screen yet, so there the toggle is the only
-way.
+accent field, which needs a keyboard and somewhere to put a refusal.
 
 The active choice is announced as well as ticked: `role="menuitemradio"` with
 `aria-checked`. A menu that shows the current choice only visually has told
@@ -220,11 +218,11 @@ the first is done with. A step whose target is not on the screen is passed over.
 
 ## Tests
 
-Run from `apps/web`, which is where the test runner is configured:
-
 ```sh
-bun run --cwd apps/web test
+bun run --filter=@baraza/ui test
 ```
+
+`bun run --cwd apps/web test` runs these together with the web application's own.
 
 ## Languages
 
