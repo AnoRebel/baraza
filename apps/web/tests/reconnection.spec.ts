@@ -1,5 +1,7 @@
 import { expect, request as playwrightRequest, test } from "@playwright/test";
 
+import { asFounder } from "./stored-session";
+
 /*
  * What a connection that dropped brings back with it.
  *
@@ -48,23 +50,11 @@ test("a partition loses nothing and repeats nothing", async ({ page, context, ba
    * reconnection logic exists for.
    */
   /*
-   * A token for the client that stays connected, taken before the partition.
-   *
-   * Not the browser's stored session: baraza_session is Secure, so it is never
-   * sent over the plain HTTP this suite runs against and an API request
-   * context authenticates with nothing. A bearer token is what a program
-   * outside the browser would use anyway.
-   *
-   * One sign-in for the whole file. The server allows eight per account per
-   * quarter hour and it is right to — spending one per test is how a suite
-   * starts reporting the application as broken when what broke was the suite.
+   * A client that stays connected, from before the partition: a program
+   * outside the browser, with the same session as a bearer token.
    */
   const outside = await playwrightRequest.newContext({ baseURL: baseURL! });
-  const signedIn = await outside.post("/api/auth/signin", {
-    data: { username: "founder", password: "correct horse battery staple" },
-  });
-  expect(signedIn.ok(), "could not sign in to post from outside the browser").toBeTruthy();
-  const authorised = { Authorization: `Bearer ${(await signedIn.json()).token}` };
+  const authorised = asFounder();
 
   const rooms = await outside.get("/api/rooms", { headers: authorised });
   expect(rooms.ok(), "the channel list could not be read").toBeTruthy();

@@ -7,6 +7,7 @@ import {
   test,
 } from "@playwright/test";
 
+import { sessionOf } from "./people";
 import { asFounder } from "./stored-session";
 
 /*
@@ -17,14 +18,10 @@ import { asFounder } from "./stored-session";
  * added above it.
  *
  * A channel of this file's own for each engine, long enough for three pages,
- * with one sign-in for whoever is reading and one for somebody else in it: the
- * reader's own messages are not news to them.
+ * with somebody else in it: the reader's own messages are not news to them.
  */
 
 const COUNT = 250;
-const password = "correct horse battery staple";
-// One neighbour across runs and engines: registration is limited per address.
-const neighbour = "neighbour";
 const run = Date.now().toString(36);
 const said = (n: number) => `${run} message number ${n}.`;
 
@@ -43,18 +40,8 @@ async function post(path: string, data: unknown, headers = authorised) {
 test.beforeAll(async ({ baseURL }, testInfo) => {
   testInfo.setTimeout(120_000);
   outside = await playwrightRequest.newContext({ baseURL: baseURL! });
-  const signIn = async (username: string) => {
-    const signedIn = await outside.post("/api/auth/signin", { data: { username, password } });
-    return signedIn.ok() ? { Authorization: `Bearer ${(await signedIn.json()).token}` } : undefined;
-  };
   authorised = asFounder();
-  let other = await signIn(neighbour);
-  if (!other) {
-    await outside.post("/api/auth/register", { data: { username: neighbour, password } });
-    other = await signIn(neighbour);
-  }
-  expect(other, "there is nobody else to write anything").toBeTruthy();
-  somebodyElse = other!;
+  somebodyElse = (await sessionOf(baseURL!, "neighbour")).headers;
 
   const slug = `long-${testInfo.project.name}-${Date.now().toString(36)}`;
   channel = await post("/api/rooms", { slug, name: slug, topic: "A long conversation" });

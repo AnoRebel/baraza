@@ -1,7 +1,6 @@
 import { createServer, request as httpRequest } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect, createServer as createTcpServer, type Socket } from "node:net";
 
-import AxeBuilder from "@axe-core/playwright";
 import {
   type APIRequestContext,
   expect,
@@ -11,7 +10,9 @@ import {
   test,
 } from "@playwright/test";
 
+import { violations } from "./axe.helpers";
 import { gif, png, wav, webm } from "./media.helpers";
+import { becomes, founderAgain, PASSWORD, sessionOf } from "./people";
 import { asFounder } from "./stored-session";
 
 /*
@@ -23,7 +24,6 @@ import { asFounder } from "./stored-session";
  */
 test.use({ serviceWorkers: "block" });
 
-const password = "correct horse battery staple";
 const run = Date.now().toString(36);
 const link = "https://pages.example/meetup";
 const card = "https://pages.example/card.png";
@@ -152,14 +152,6 @@ const everything = ["photo.png", "dance.gif", "clip.webm", "song.wav", "pages.ex
 async function chooseHere(page: Page, choice: string) {
   await page.locator("[data-conversation-menu]").click();
   await page.getByRole("menuitemradio", { name: choice }).click();
-}
-
-async function violations(page: Page) {
-  await page.waitForTimeout(400);
-  const found = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-    .analyze();
-  return found.violations.map(({ id, nodes }) => `${id}: ${nodes.map((n) => n.target).join(", ")}`);
 }
 
 test("with Never, nothing is requested until it is asked for", async ({ page }) => {
@@ -549,9 +541,14 @@ test.describe("with what is kept to read offline", () => {
 
   /** Under the control of the service worker, as every visit but the first is. */
   async function controlled(page: Page) {
+    // Drawn each time before it is left: a page left while it is still loading
+    // what it is made of loads itself again, which calls off where it was going.
+    const drawn = () => page.locator("nav").first().waitFor();
+    await drawn();
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
     await page.reload();
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+    await drawn();
   }
 
   const length = async (path: string) =>
@@ -675,9 +672,11 @@ test.describe("with what is kept to read offline", () => {
     });
   }
 
-  test("what was kept goes with an older version, and with signing out", async ({ page }) => {
-    // Without ending the session every other check here shares.
-    await page.route("**/api/auth/signout", (route) => route.fulfill({ status: 204 }));
+  test("what was kept goes with an older version, and with signing out", async ({
+    page,
+    baseURL,
+  }) => {
+    await becomes(page.context(), baseURL!, await founderAgain(baseURL!));
     await page.addInitScript(() => {
       if (sessionStorage.getItem("planted")) return;
       sessionStorage.setItem("planted", "yes");
@@ -721,12 +720,11 @@ test.describe("with what is kept to read offline", () => {
     return files;
   }
 
-  const neighbour = { username: "mwanaidi-makame", password };
+  const neighbour = { username: "mwanaidi-makame", password: PASSWORD } as const;
 
-  test("somebody else signing in does not find what was kept", async ({ page }) => {
-    if (!(await outside.post("/api/auth/signin", { data: neighbour })).ok()) {
-      await outside.post("/api/auth/register", { data: neighbour });
-    }
+  test("somebody else signing in does not find what was kept", async ({ page, baseURL }) => {
+    // So that there is somebody of that name.
+    await sessionOf(baseURL!, neighbour.username);
     await page.goto("/");
     const files = await keepOne(page);
 
@@ -734,13 +732,14 @@ test.describe("with what is kept to read offline", () => {
     await page.context().clearCookies();
     await page.goto("/signin");
     await page.getByLabel("Username or email").fill(neighbour.username);
-    await page.getByLabel("Password").fill(password);
+    await page.getByLabel("Password").fill(neighbour.password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.waitForURL((url) => !url.pathname.startsWith("/signin"));
     expect(await files()).not.toContain(`/api/attachments/${channel.files["photo.png"]}`);
   });
 
-  test("changing places without signing out leaves nothing either", async ({ page }) => {
+  test("changing places without signing out leaves nothing either", async ({ page, baseURL }) => {
+    await sessionOf(baseURL!, neighbour.username);
     await page.goto("/");
     const files = await keepOne(page);
     // The same person coming back keeps theirs.
@@ -763,10 +762,49 @@ test.describe("with what is kept to read offline", () => {
     expect(await files()).not.toContain(`/api/attachments/${channel.files["photo.png"]}`);
   });
 
-  test("a file that is deleted is not kept, on any page that hears of it", async ({ page }) => {
+  /**
+   * The server at another address, which can be taken away.
+   *
+   * Rather than telling the browser that it is offline: Firefox, told so by a
+   * check, opens no page at all, not even one it has kept.
+   */
+  async function within(baseURL: string) {
+    const server = new URL(baseURL);
+    const open = new Set<Socket>();
+    const between = createTcpServer((near) => {
+      const far = connect(Number(server.port), server.hostname);
+      for (const [one, other] of [
+        [near, far],
+        [far, near],
+      ] as const) {
+        open.add(one);
+        one.on("error", () => other.destroy());
+        one.on("close", () => {
+          open.delete(one);
+          other.destroy();
+        });
+        one.pipe(other);
+      }
+    });
+    await new Promise<void>((ready) => between.listen(0, server.hostname, ready));
+    return {
+      at: `http://${server.hostname}:${(between.address() as AddressInfo).port}`,
+      leave() {
+        between.close();
+        for (const one of open) one.destroy();
+      },
+    };
+  }
+
+  test("a file that is deleted is not kept, on any page that hears of it", async ({
+    page,
+    baseURL,
+  }) => {
     const { room, path } = await withPhoto("deleted");
+    const { at, leave } = await within(baseURL!);
     await prepare(page, "always");
-    await visit(page, room);
+    await page.goto(`${at}/rooms/${room.id}`);
+    await page.getByRole("textbox", { name: /message/i }).waitFor();
     let listening = 0;
     page.on("websocket", (socket) =>
       socket.on("framereceived", ({ payload }) => {
@@ -792,11 +830,11 @@ test.describe("with what is kept to read offline", () => {
     await expect(messages(page).getByText("Photo removed")).toBeVisible();
     await expect.poll(files).toBe(0);
     // Nor drawn from what was last seen, with no connection to ask again.
-    await page.context().setOffline(true);
+    await page.unrouteAll();
+    leave();
     await page.reload();
     await expect(messages(page).locator("[data-file-removed]")).toBeVisible();
     await expect(photo(page)).toHaveCount(0);
-    await page.context().setOffline(false);
   });
 
   test("a file still on its way at sign-out is not kept", async ({ page, baseURL }) => {
@@ -829,7 +867,7 @@ test.describe("with what is kept to read offline", () => {
     await new Promise<void>((ready) => between.listen(0, server.hostname, ready));
     const at = `http://${server.hostname}:${(between.address() as AddressInfo).port}`;
     try {
-      await page.route("**/api/auth/signout", (route) => route.fulfill({ status: 204 }));
+      await becomes(page.context(), at, await founderAgain(baseURL!));
       await page.goto(`${at}/settings`);
       const files = await keepOne(page);
       await page.evaluate(

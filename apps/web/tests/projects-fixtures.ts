@@ -1,6 +1,4 @@
-import { expect, type Browser, type Page } from "@playwright/test";
-
-import { pastIntroductions } from "./introductions";
+import { expect, type Page } from "@playwright/test";
 
 /*
  * Fixtures for the projects checks, made without spending sign-ins.
@@ -10,8 +8,6 @@ import { pastIntroductions } from "./introductions";
  * already signed in — the stored session — with the same cookie the
  * application itself sends, rather than by signing in again for a token.
  */
-
-export const PASSWORD = "correct horse battery staple";
 
 /** A name nobody else's run has used: projects and channels outlive a run. */
 export function unique(prefix: string): string {
@@ -50,32 +46,6 @@ export async function must<T = unknown>(
   const answer = await api<T>(page, method, path, body);
   expect(answer.status, `${method} ${path}: ${JSON.stringify(answer.body)}`).toBeLessThan(300);
   return answer.body;
-}
-
-/**
- * A second person, signed in once for the whole file.
- *
- * Registered only when there is nobody yet: an address has five an hour, and
- * being told that a name is taken spends one too.
- */
-export async function secondPerson(browser: Browser, baseURL: string, username: string) {
-  const data = { username, password: PASSWORD };
-  const outside = await browser.newContext({ baseURL, storageState: undefined });
-  if (!(await outside.request.post("/api/auth/signin", { data })).ok()) {
-    const registered = await outside.request.post("/api/auth/register", { data });
-    expect(registered.status(), await registered.text()).toBe(201);
-  }
-  await outside.close();
-  const context = await browser.newContext({ baseURL });
-  const page = await context.newPage();
-
-  await page.goto("/signin");
-  await page.getByLabel("Username or email").fill(username);
-  await page.getByLabel("Password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/signin"));
-  await pastIntroductions(page);
-  return { context, page };
 }
 
 /** A project of the signed-in person's, with its states by name. */

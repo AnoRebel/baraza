@@ -1,6 +1,7 @@
 import { expect, request as playwrightRequest, test } from "@playwright/test";
 
 import { pastIntroductions } from "./introductions";
+import { asFounder } from "./stored-session";
 
 /*
  * What somebody cannot reach, reached from a browser.
@@ -80,27 +81,16 @@ async function aPrivateChannel(baseURL: string) {
   if (channel) return channel;
 
   /*
-   * Created with a bearer token rather than the stored browser session.
-   *
-   * baraza_session is a Secure cookie, so it is never sent over the plain HTTP
-   * this suite runs against and an API request context built from the stored
-   * state authenticates with nothing. A token is what a program outside the
-   * browser would use anyway.
-   *
-   * One sign-in for the whole file — the server allows eight per account per
-   * quarter hour, and the tests below deliberately hold no session of their
-   * own, which is the point of them.
+   * With the stored session as a bearer token, which is what a program outside
+   * the browser would use: the tests below deliberately hold no session of
+   * their own, which is the point of them.
    */
-  const asFounder = await playwrightRequest.newContext({ baseURL });
+  const outside = await playwrightRequest.newContext({ baseURL });
   try {
-    const signedIn = await asFounder.post("/api/auth/signin", {
-      data: { username: "founder", password },
-    });
-    expect(signedIn.ok(), "the founder could not sign in to set the fixture up").toBeTruthy();
-    const authorised = { Authorization: `Bearer ${(await signedIn.json()).token}` };
+    const authorised = asFounder();
 
     const slug = `secret-${Date.now().toString(36)}`;
-    const created = await asFounder.post("/api/rooms", {
+    const created = await outside.post("/api/rooms", {
       headers: authorised,
       data: { slug, name: "Private plans", topic: "Not for everybody", visibility: "private" },
     });
@@ -109,7 +99,7 @@ async function aPrivateChannel(baseURL: string) {
     channel = { id: (await created.json()).id as string, slug };
     return channel;
   } finally {
-    await asFounder.dispose();
+    await outside.dispose();
   }
 }
 

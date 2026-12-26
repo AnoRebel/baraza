@@ -1,14 +1,8 @@
-import {
-  expect,
-  request as playwrightRequest,
-  test,
-  type Browser,
-  type Page,
-} from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { SESSION } from "../playwright.config";
 
-import { pastIntroductions } from "./introductions";
+import { pageOf } from "./people";
 
 /*
  * A two-person call, in a real browser with fake camera and microphone.
@@ -23,11 +17,8 @@ import { pastIntroductions } from "./introductions";
  * devices and permission prompts answered.
  */
 
-const password = "correct horse battery staple";
 const run = Date.now().toString(36);
-// One callee across runs and engines, and the person message-actions.spec.ts
-// registers: registration is limited per address, to five an hour.
-const callee = "replier";
+const callee = "neighbour";
 
 // eslint-disable-next-line no-empty-pattern -- Playwright passes fixtures first
 test.beforeEach(({}, testInfo) => {
@@ -57,35 +48,6 @@ async function inPage(page: Page, method: string, path: string, body?: unknown) 
     },
     { method, path, body },
   );
-}
-
-/** The other person, in a browser of their own, signed in through the form. */
-async function calleePage(browser: Browser, baseURL: string) {
-  const context = await browser.newContext({
-    baseURL,
-    // Chromium and Firefox answer from their launch flags; WebKit only from
-    // granted permissions.
-    permissions: test.info().project.name === "calls-webkit" ? ["camera", "microphone"] : [],
-  });
-  // Registered only when signing in shows there is nobody yet: a registration
-  // for a taken name still spends one of the five an hour an address has.
-  const outside = await playwrightRequest.newContext({ baseURL });
-  const exists = await outside.post("/api/auth/signin", { data: { username: callee, password } });
-  if (!exists.ok()) {
-    const registered = await outside.post("/api/auth/register", {
-      data: { username: callee, password },
-    });
-    expect(registered.status(), `registering ${callee}`).toBe(201);
-  }
-  await outside.dispose();
-  const page = await context.newPage();
-  await page.goto("/signin");
-  await page.getByLabel("Username or email").fill(callee);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/signin"));
-  await pastIntroductions(page);
-  return page;
 }
 
 /*
@@ -119,10 +81,13 @@ function callWindow(page: Page) {
 }
 
 test("two people call, see each other, mute, and leave", async ({ browser, baseURL }) => {
+  // Chromium and Firefox answer from their launch flags; WebKit only from
+  // granted permissions.
+  const permissions = test.info().project.name === "calls-webkit" ? ["camera", "microphone"] : [];
   const founderContext = await browser.newContext({
     baseURL,
     storageState: SESSION,
-    permissions: test.info().project.name === "calls-webkit" ? ["camera", "microphone"] : [],
+    permissions,
   });
   const founder = await founderContext.newPage();
   await founder.goto("/");
@@ -153,7 +118,8 @@ test("two people call, see each other, mute, and leave", async ({ browser, baseU
   await callWindow(founder).getByRole("button", { name: "Turn camera on" }).click();
 
   // The other joins from the bar the conversation shows, with their camera.
-  const other = await calleePage(browser, baseURL!);
+  const other = await pageOf(browser, baseURL!, callee, { permissions });
+  await other.goto("/");
   const joined = await inPage(other, "POST", `/api/rooms/${roomId}/join`);
   expect(joined.status, "the callee joining the channel").toBeLessThan(300);
   await other.goto(`/rooms/${roomId}`);

@@ -4,6 +4,8 @@ import { createHmac } from "node:crypto";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { asFounder } from "./stored-session";
+
 /*
  * An outgoing webhook's whole life, through the interface: made, delivered
  * to, failing, retried, and turned off — with an operator able to tell which
@@ -18,13 +20,11 @@ import type { AddressInfo } from "node:net";
  * and three engines would triple the time for nothing new.
  */
 
-const password = "correct horse battery staple";
-
 let receiver: Server;
 let answer = 204;
 const received: { headers: IncomingHttpHeaders; body: string }[] = [];
 
-let token = "";
+let changing = false;
 const changed: Record<string, string> = {
   "integrations.allow_private_addresses": "true",
   "integrations.webhook_retry_base_seconds": "1",
@@ -44,13 +44,10 @@ test.beforeAll(async ({ browserName, request }) => {
   });
   await new Promise<void>((resolve) => receiver.listen(0, "127.0.0.1", resolve));
 
-  const signedIn = await request.post("/api/auth/signin", {
-    data: { username: "founder", password },
-  });
-  token = (await signedIn.json()).token;
+  changing = true;
   for (const [key, value] of Object.entries(changed)) {
     const set = await request.put(`/api/admin/settings/${key}`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: asFounder(),
       data: { value },
     });
     expect(set.ok(), `setting ${key}`).toBeTruthy();
@@ -58,7 +55,7 @@ test.beforeAll(async ({ browserName, request }) => {
 });
 
 test.afterAll(async ({ request }) => {
-  if (!token) return;
+  if (!changing) return;
   // Back to the defaults, so no other check runs against a server that
   // delivers to private addresses.
   const defaults: Record<string, string> = {
@@ -68,7 +65,7 @@ test.afterAll(async ({ request }) => {
   };
   for (const [key, value] of Object.entries(defaults)) {
     await request.put(`/api/admin/settings/${key}`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: asFounder(),
       data: { value },
     });
   }
@@ -79,7 +76,7 @@ test("a webhook is made, delivers, fails, retries and turns off, all visible", a
   page,
   request,
 }) => {
-  const auth = { Authorization: `Bearer ${token}` };
+  const auth = asFounder();
   const slug = `hooks-${Date.now().toString(36)}`;
   const room = await (
     await request.post("/api/rooms", { headers: auth, data: { slug, name: slug } })
@@ -168,7 +165,7 @@ test("a webhook is made, delivers, fails, retries and turns off, all visible", a
  * a person's, and revoking it final at once.
  */
 test("an incoming webhook posts as itself, and stops when revoked", async ({ page, request }) => {
-  const auth = { Authorization: `Bearer ${token}` };
+  const auth = asFounder();
   const slug = `alerts-${Date.now().toString(36)}`;
   const room = await (
     await request.post("/api/rooms", { headers: auth, data: { slug, name: slug } })

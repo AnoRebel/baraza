@@ -1,6 +1,5 @@
 import { randomInt } from "node:crypto";
 
-import AxeBuilder from "@axe-core/playwright";
 import {
   type APIRequestContext,
   expect,
@@ -9,20 +8,17 @@ import {
   test,
 } from "@playwright/test";
 
+import { violations } from "./axe.helpers";
 import { png, wav } from "./media.helpers";
+import { pageOf, sessionOf } from "./people";
 import { asFounder } from "./stored-session";
-
-import { pastIntroductions } from "./introductions";
 
 /*
  * The media and files shared in a conversation, opened beside it.
  *
- * Channels of this file's own for each engine, and one sign-in for each of the
- * two people in them.
+ * Channels of this file's own for each engine, with two people in them.
  */
 
-const password = "correct horse battery staple";
-const neighbour = "neighbour";
 const run = Date.now().toString(36);
 
 let outside: APIRequestContext;
@@ -90,18 +86,8 @@ async function newChannel(name: string): Promise<Channel> {
 test.beforeAll(async ({ baseURL }, testInfo) => {
   testInfo.setTimeout(120_000);
   outside = await playwrightRequest.newContext({ baseURL: baseURL! });
-  const signIn = async (username: string) => {
-    const signedIn = await outside.post("/api/auth/signin", { data: { username, password } });
-    return signedIn.ok() ? { Authorization: `Bearer ${(await signedIn.json()).token}` } : undefined;
-  };
   founder = asFounder();
-  let other = await signIn(neighbour);
-  if (!other) {
-    await outside.post("/api/auth/register", { data: { username: neighbour, password } });
-    other = await signIn(neighbour);
-  }
-  expect(other, "the other person could not sign in").toBeTruthy();
-  somebodyElse = other!;
+  somebodyElse = (await sessionOf(baseURL!, "neighbour")).headers;
 
   channel = await newChannel("files");
   threadRoot = (await share(channel, `${run} what does the venue look like?`, [])).id;
@@ -153,15 +139,6 @@ const filter = (page: Page, name: string) =>
   panel(page)
     .getByRole("group", { name: "Type of file" })
     .getByRole("button", { name, exact: true });
-
-async function violations(page: Page) {
-  // Colours part way through a fade are not the colours anybody reads.
-  await page.waitForTimeout(400);
-  const found = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-    .analyze();
-  return found.violations.map(({ id, nodes }) => `${id}: ${nodes.map((n) => n.target).join(", ")}`);
-}
 
 test("each type shows its own files", async ({ page }) => {
   await openPanel(page);
@@ -619,16 +596,7 @@ test("somebody removed from the channel is told so in place of its files", async
   const room = await newChannel("removed");
   await share(room, "ours", [["ours.png", png([60, 60, 160])]]);
 
-  const context = await browser.newContext({ baseURL: baseURL!, storageState: undefined });
-  const page = await context.newPage();
-  await page.goto("/signin");
-  await page.getByLabel("Username or email").fill(neighbour);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/signin"));
-  await page.getByRole("button", { name: /Search/ }).waitFor();
-  await pastIntroductions(page);
-
+  const page = await pageOf(browser, baseURL!, "neighbour");
   await openPanel(page, room);
   await file(page, "ours.png").click();
   await expect(viewer(page).getByRole("img", { name: "ours.png" })).toBeVisible();
@@ -638,7 +606,7 @@ test("somebody removed from the channel is told so in place of its files", async
   await expect(file(page, "ours.png")).toHaveCount(0);
   await expect(viewer(page)).toHaveCount(0);
   await expect(panel(page)).toBeFocused();
-  await context.close();
+  await page.context().close();
 });
 
 for (const [size, viewport] of [

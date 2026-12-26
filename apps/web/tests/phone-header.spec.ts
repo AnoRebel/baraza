@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 
+import { sessionOf } from "./people";
 import { asFounder } from "./stored-session";
 
 /*
@@ -11,7 +12,6 @@ import { asFounder } from "./stored-session";
  * room for the name.
  */
 
-const password = "correct horse battery staple";
 const other = "mwanaidi-makame";
 const translate = "Translate this conversation automatically";
 
@@ -23,12 +23,8 @@ const conversations: Record<string, Conversation> = {};
 
 test.beforeAll(async ({ playwright, baseURL }) => {
   const outside = await playwright.request.newContext({ baseURL: baseURL! });
-  const signIn = (username: string) =>
-    outside.post("/api/auth/signin", { data: { username, password } });
-  // Registered only when there is nobody yet: an address has five an hour.
-  if (!(await signIn(other)).ok()) {
-    await outside.post("/api/auth/register", { data: { username: other, password } });
-  }
+  // So that there is somebody of that name.
+  await sessionOf(baseURL!, other);
   const headers = asFounder();
   const send = async (method: "post" | "put", path: string, data?: unknown) => {
     const response = await outside[method](path, { headers, data });

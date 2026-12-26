@@ -1,17 +1,9 @@
-import {
-  type APIRequestContext,
-  expect,
-  type Locator,
-  type Page,
-  request as playwrightRequest,
-  test,
-} from "@playwright/test";
+import { type APIRequestContext, expect, type Locator, type Page, test } from "@playwright/test";
 
 import { png } from "./media.helpers";
 
+import { pageOf, sessionOf } from "./people";
 import { asFounder } from "./stored-session";
-
-import { SEEN } from "./introductions";
 
 /*
  * Answering a question from the keyboard alone.
@@ -220,37 +212,15 @@ test("one file is deleted from its message, by keyboard", async ({ page, request
  * does, and reads with a session of their own.
  */
 test.describe("deleting a message that has replies", () => {
-  const password = "correct horse battery staple";
   type Headers = Record<string, string>;
   const moderator: Headers = {};
   let author: Headers;
-  let authorState: Awaited<ReturnType<APIRequestContext["storageState"]>>;
   let room: { id: string };
 
   test.beforeAll(async ({ baseURL, request }) => {
-    const theirs = await playwrightRequest.newContext({
-      baseURL: baseURL!,
-      storageState: { cookies: [], origins: [] },
-    });
-    const username = "replier";
-    const signIn = () => theirs.post("/api/auth/signin", { data: { username, password } });
-    let signedIn = await signIn();
-    if (!signedIn.ok()) {
-      await theirs.post("/api/auth/register", { data: { username, password } });
-      signedIn = await signIn();
-    }
-    expect(signedIn.ok(), "the author could not sign in").toBeTruthy();
-    author = { Authorization: `Bearer ${(await signedIn.json()).token}` };
-    // A first visit is offered the tour, which would cover the conversation.
-    await theirs.put("/api/me/preferences/tours", {
-      headers: author,
-      data: SEEN,
-    });
-    authorState = await theirs.storageState();
-
+    author = (await sessionOf(baseURL!, "neighbour")).headers;
     room = await ourChannel(request, moderator);
-    await theirs.post(`/api/rooms/${room.id}/join`, { headers: author, data: {} });
-    await theirs.dispose();
+    await request.post(`/api/rooms/${room.id}/join`, { headers: author, data: {} });
   });
 
   async function say(request: APIRequestContext, headers: Headers, body: string, root?: string) {
@@ -308,9 +278,9 @@ test.describe("deleting a message that has replies", () => {
     return question;
   }
 
-  test("its author is told they stay, and they do", async ({ browser, request }) => {
+  test("its author is told they stay, and they do", async ({ browser, request, baseURL }) => {
     const { root, answers } = await thread(request, author, 2);
-    const page = await browser.newPage({ storageState: authorState });
+    const page = await pageOf(browser, baseURL!, "neighbour");
     const { message, question } = await ask(page, root);
 
     await expect(question).toContainText("Its 2 replies will stay.");
@@ -395,10 +365,10 @@ test.describe("deleting a message that has replies", () => {
     await expect(question.getByRole("checkbox")).toHaveCount(0);
   });
 
-  test("both follow the permission in this channel", async ({ browser, request }) => {
+  test("both follow the permission in this channel", async ({ browser, request, baseURL }) => {
     const theirs = (await thread(request, moderator, 1)).root;
     const own = (await thread(request, author, 1)).root;
-    const asAuthor = await browser.newPage({ storageState: authorState });
+    const asAuthor = await pageOf(browser, baseURL!, "neighbour");
     const somebodyElses = asAuthor.locator(`[id="message-${theirs}"]`);
     const offered = asAuthor.getByRole("menuitem", { name: "Delete message", exact: true });
 

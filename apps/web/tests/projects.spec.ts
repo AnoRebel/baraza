@@ -1,29 +1,27 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-import { api, must, project, secondPerson, unique } from "./projects-fixtures";
+import { pageOf } from "./people";
+import { api, must, project, unique } from "./projects-fixtures";
 
 /*
  * Projects, end to end, on every engine a release is gated on.
  *
  * The conversation link in both directions and what it withholds; two people
  * moving one card; and a batch that is only partly allowed. The founder is the
- * stored session; a second person signs in once for the file.
+ * stored session, and the second person has one of their own.
  */
 
 test.describe.configure({ mode: "serial" });
 
-let outsider: { context: BrowserContext; page: Page };
+let outsider: Page;
 
-test.beforeAll(async ({ browser }, info) => {
-  // A sign-in through the page, and the introduction waited for: slower on
-  // some engines than the default allowance for a hook.
-  test.setTimeout(90_000);
-  const baseURL = info.project.use.baseURL ?? "http://127.0.0.1:8099";
-  outsider = await secondPerson(browser, baseURL, "e2e-outsider");
+test.beforeAll(async ({ browser, baseURL }) => {
+  outsider = await pageOf(browser, baseURL!, "mwanaidi-makame");
+  await outsider.goto("/");
 });
 
 test.afterAll(async () => {
-  await outsider?.context.close();
+  await outsider?.context().close();
 });
 
 async function choose(page: Page, label: string, option: string | RegExp) {
@@ -71,8 +69,8 @@ test("a message becomes an issue that shows where it came from, and withholds it
   });
 
   await test.step("somebody outside the channel sees that there was one, and nothing of it", async () => {
-    await outsider.page.goto(`/issues/${key}-1`);
-    const origin = outsider.page.getByRole("region", { name: "Where this came from" });
+    await outsider.goto(`/issues/${key}-1`);
+    const origin = outsider.getByRole("region", { name: "Where this came from" });
     await expect(origin).toContainText(
       "This issue was made from a message in a conversation you cannot see.",
     );
@@ -80,7 +78,7 @@ test("a message becomes an issue that shows where it came from, and withholds it
     await expect(origin).not.toContainText("founder");
     await expect(origin.getByRole("link")).toHaveCount(0);
     // Nor can they ask the room which issues came from it.
-    const asked = await api(outsider.page, "GET", `/api/rooms/${room.id}/issues`);
+    const asked = await api(outsider, "GET", `/api/rooms/${room.id}/issues`);
     expect(asked.status).toBe(404);
   });
 });
@@ -144,17 +142,17 @@ test("a batch that is only partly allowed changes what it may and says what it r
   await must(page, "POST", `/api/projects/${key}/issues`, { title: "Filed by the founder" });
 
   // The outsider files one while a member, and then is not one.
-  await must(page, "PUT", `/api/projects/${key}/members/e2e-outsider`, { role: "member" });
-  await outsider.page.goto("/");
+  await must(page, "PUT", `/api/projects/${key}/members/mwanaidi-makame`, { role: "member" });
+  await outsider.goto("/");
   // Started up before anything else navigates it: a second navigation while
   // the first is still settling is aborted in Firefox.
-  await outsider.page.getByRole("button", { name: /Search/ }).waitFor();
-  await must(outsider.page, "POST", `/api/projects/${key}/issues`, {
+  await outsider.getByRole("button", { name: /Search/ }).waitFor();
+  await must(outsider, "POST", `/api/projects/${key}/issues`, {
     title: "Filed by the outsider",
   });
-  await must(page, "DELETE", `/api/projects/${key}/members/e2e-outsider`);
+  await must(page, "DELETE", `/api/projects/${key}/members/mwanaidi-makame`);
 
-  const you = outsider.page;
+  const you = outsider;
   await you.goto(`/projects/${key}`);
   for (const ref of [`${key}-1`, `${key}-2`]) {
     await you.getByRole("checkbox", { name: `Select ${ref}` }).check();

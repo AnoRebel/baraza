@@ -1,14 +1,13 @@
 import {
   type APIRequestContext,
-  type BrowserContext,
   expect,
   type Page,
   request as playwrightRequest,
   test,
 } from "@playwright/test";
 
-import { SEEN } from "./introductions";
 import { png } from "./media.helpers";
+import { pageOf, sessionOf } from "./people";
 import { asFounder } from "./stored-session";
 
 /*
@@ -16,13 +15,11 @@ import { asFounder } from "./stored-session";
  * device keeps of it, without the page being opened again.
  */
 
-const password = "correct horse battery staple";
 const run = Date.now().toString(36);
 
 let outside: APIRequestContext;
 let founder: Record<string, string>;
 let neighbour: Record<string, string>;
-let token: string;
 
 async function send(
   method: "post" | "put" | "delete",
@@ -65,12 +62,6 @@ async function visit(page: Page, room: string) {
   await page.locator("[data-message-id]").first().waitFor();
 }
 
-/** The other person's own browser. */
-async function asNeighbour(context: BrowserContext, baseURL: string) {
-  await context.addCookies([{ name: "baraza_session", value: token, url: baseURL }]);
-  return context.newPage();
-}
-
 const thread = (page: Page) => page.getByRole("complementary", { name: "Thread" });
 /** The request that reads one thread. */
 const reads = (root: string) => (url: URL) =>
@@ -80,15 +71,7 @@ const row = (page: Page, id: string) => page.locator(`[id="message-${id}"]`);
 test.beforeAll(async ({ baseURL }) => {
   outside = await playwrightRequest.newContext({ baseURL: baseURL! });
   founder = asFounder();
-  const data = { username: "neighbour", password };
-  let signedIn = await outside.post("/api/auth/signin", { data });
-  if (!signedIn.ok()) {
-    await outside.post("/api/auth/register", { data });
-    signedIn = await outside.post("/api/auth/signin", { data });
-  }
-  token = (await signedIn.json()).token;
-  neighbour = { Authorization: `Bearer ${token}` };
-  await send("put", "/api/me/preferences/tours", SEEN, neighbour);
+  neighbour = (await sessionOf(baseURL!, "neighbour")).headers;
 });
 test.afterAll(() => outside?.dispose());
 
@@ -101,9 +84,8 @@ test("blocking somebody takes away what they said, there and then", async ({
   await reply(room, mine, "a reply of theirs");
   await reply(room, mine, "a reply of mine", neighbour);
   const theirs = await say(room, "something unkind");
-  const context = await browser.newContext({ storageState: undefined });
+  const page = await pageOf(browser, baseURL!, "neighbour");
   try {
-    const page = await asNeighbour(context, baseURL!);
     await visit(page, room);
     await row(page, mine)
       .getByRole("button", { name: /2 replies/ })
@@ -123,7 +105,7 @@ test("blocking somebody takes away what they said, there and then", async ({
   } finally {
     const { id } = await (await outside.get("/api/me", { headers: founder })).json();
     await outside.delete(`/api/me/blocks/${id}`, { headers: neighbour });
-    await context.close();
+    await page.context().close();
   }
 });
 
@@ -136,9 +118,8 @@ test("blocking somebody while reading back takes what they said out of what is k
   await say(room, "good morning", neighbour);
   const theirs = await say(room, "something unkind");
   for (let n = 1; n <= 40; n += 1) await say(room, `line ${n}\nand another`, neighbour);
-  const context = await browser.newContext({ storageState: undefined });
+  const page = await pageOf(browser, baseURL!, "neighbour");
   try {
-    const page = await asNeighbour(context, baseURL!);
     await visit(page, room);
     const kept = () => page.evaluate(() => localStorage.getItem("baraza.lastseen"));
     await expect.poll(kept).toContain("something unkind");
@@ -161,7 +142,7 @@ test("blocking somebody while reading back takes what they said out of what is k
   } finally {
     const { id } = await (await outside.get("/api/me", { headers: founder })).json();
     await outside.delete(`/api/me/blocks/${id}`, { headers: neighbour });
-    await context.close();
+    await page.context().close();
   }
 });
 
@@ -373,28 +354,26 @@ test("a deleted message with nothing to do to it opens no menu", async ({ browse
     undefined,
     neighbour,
   );
-  const context = await browser.newContext({ storageState: undefined });
-  const page = await asNeighbour(context, baseURL!);
+  const page = await pageOf(browser, baseURL!, "neighbour");
   await visit(page, room);
   await row(page, gone).click({ button: "right" });
   await page.waitForTimeout(300);
   await expect(page.getByRole("menu")).toHaveCount(0);
-  await context.close();
+  await page.context().close();
 });
 
 test("somebody who has left is not offered to edit or delete", async ({ browser, baseURL }) => {
   const room = await newChannel();
   const mine = await say(room, "said before leaving", neighbour);
   await send("post", `/api/rooms/${room}/leave`, {}, neighbour);
-  const context = await browser.newContext({ storageState: undefined });
-  const page = await asNeighbour(context, baseURL!);
+  const page = await pageOf(browser, baseURL!, "neighbour");
   await visit(page, room);
   await expect(row(page, mine).getByRole("button", { name: "Delete message" })).toHaveCount(0);
   await row(page, mine).getByText("said before leaving").click({ button: "right" });
   await expect(page.getByRole("menuitem", { name: "Copy text" })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Edit" })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "Delete message" })).toHaveCount(0);
-  await context.close();
+  await page.context().close();
 });
 
 test("search and a new message are ready to type in as they open", async ({ page }) => {

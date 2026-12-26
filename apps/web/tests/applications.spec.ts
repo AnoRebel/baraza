@@ -1,6 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
+import { asFounder } from "./stored-session";
+
 /*
  * Applications, administered through the interface alone: registered, approved
  * having been shown exactly what it will hold and what it sends elsewhere,
@@ -14,17 +16,12 @@ import { expect, test } from "@playwright/test";
  * the engine.
  */
 
-const password = "correct horse battery staple";
-
 test.beforeEach(({ browserName }) => {
   test.skip(browserName !== "chromium", "the wiring, not the engine, is under test");
 });
 
 test("an administrator manages an application from start to finish", async ({ page, request }) => {
-  const signedIn = await request.post("/api/auth/signin", {
-    data: { username: "founder", password },
-  });
-  const auth = { Authorization: `Bearer ${(await signedIn.json()).token}` };
+  const auth = asFounder();
   const suffix = Date.now().toString(36);
   const allowed = await (
     await request.post("/api/rooms", {

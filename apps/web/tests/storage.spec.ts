@@ -1,4 +1,3 @@
-import AxeBuilder from "@axe-core/playwright";
 import {
   type APIRequestContext,
   expect,
@@ -7,8 +6,9 @@ import {
   test,
 } from "@playwright/test";
 
-import { SEEN } from "./introductions";
+import { violations } from "./axe.helpers";
 import { png } from "./media.helpers";
+import { pageOf, sessionOf } from "./people";
 import { asFounder } from "./stored-session";
 
 /*
@@ -19,10 +19,8 @@ import { asFounder } from "./stored-session";
  * first, and are looked for by the conversation they are in.
  */
 
-const password = "correct horse battery staple";
 const run = Date.now().toString(36);
 const megabyte = 1024 * 1024;
-// The same person each time: an address may register five an hour.
 const person = "keeper";
 
 let founder: APIRequestContext;
@@ -77,17 +75,7 @@ test.beforeAll(async ({ baseURL }) => {
   const calling = (extraHTTPHeaders: { Authorization: string }) =>
     playwrightRequest.newContext({ baseURL: baseURL!, extraHTTPHeaders, storageState: undefined });
   founder = await calling(asFounder());
-
-  const outside = await playwrightRequest.newContext({ baseURL: baseURL! });
-  const signIn = () => outside.post("/api/auth/signin", { data: { username: person, password } });
-  let signedIn = await signIn();
-  if (!signedIn.ok()) {
-    await outside.post("/api/auth/register", { data: { username: person, password } });
-    signedIn = await signIn();
-  }
-  expect(signedIn.ok(), await signedIn.text()).toBeTruthy();
-  keeper = await calling({ Authorization: `Bearer ${(await signedIn.json()).token}` });
-  await outside.dispose();
+  keeper = await calling((await sessionOf(baseURL!, person)).headers);
 });
 
 test.afterAll(async () => {
@@ -105,24 +93,9 @@ const question = (page: Page) => page.getByRole("dialog");
 const remove = (page: Page) => page.getByRole("button", { name: "Delete", exact: true });
 const why = (page: Page) => question(page).getByRole("textbox", { name: "Reason" });
 
-async function violations(page: Page) {
-  // Colours part way through a fade are not the colours anybody reads.
-  await page.waitForTimeout(400);
-  const found = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-    .analyze();
-  return found.violations.map(({ id, nodes }) => `${id}: ${nodes.map((n) => n.target).join(", ")}`);
-}
-
 /** The page of the person whose files they are, signed in as them. */
-async function asKeeper(page: Page, baseURL: string): Promise<Page> {
-  const context = await page.context().browser()!.newContext({ baseURL, storageState: undefined });
-  const signedIn = await context.request.post("/api/auth/signin", {
-    data: { username: person, password },
-  });
-  expect(signedIn.ok()).toBeTruthy();
-  return context.newPage();
-}
+const asKeeper = (page: Page, baseURL: string) =>
+  pageOf(page.context().browser()!, baseURL, person);
 
 test("a file nobody named is removed from a channel the admin is not in", async ({
   page,
@@ -542,18 +515,10 @@ test("a message goes a while after everybody has really seen it, in a channel an
   test.skip(!process.env.BARAZA_TEST_LIFETIMES, "takes up to eleven minutes");
   test.setTimeout(780_000);
   const nextPass = { timeout: 330_000, intervals: [2000] };
-  const outside = await playwrightRequest.newContext({ baseURL: baseURL! });
-  const third = { username: "sender", password };
-  let signedIn = await outside.post("/api/auth/signin", { data: third });
-  if (!signedIn.ok()) {
-    await outside.post("/api/auth/register", { data: third });
-    signedIn = await outside.post("/api/auth/signin", { data: third });
-  }
   const sender = await playwrightRequest.newContext({
     baseURL: baseURL!,
-    extraHTTPHeaders: { Authorization: `Bearer ${(await signedIn.json()).token}` },
+    extraHTTPHeaders: (await sessionOf(baseURL!, "sender")).headers,
   });
-  await outside.dispose();
 
   const room = await channel(founder, "on-time", "public");
   for (const who of [keeper, sender]) await send(who, "post", `/api/rooms/${room.id}/join`);
@@ -587,8 +552,6 @@ test("a message goes a while after everybody has really seen it, in a channel an
     return all.filter(({ redacted }) => redacted).map(({ id }) => id);
   };
 
-  // An introduction lies over the page until it is done with.
-  await send(keeper, "put", "/api/me/preferences/tours", SEEN);
   const other = await asKeeper(page, baseURL!);
   const readers = [page, other];
   const inThread = (one: Page) => one.getByRole("complementary", { name: "Thread" });
