@@ -365,10 +365,11 @@ duration after sending, expiry once everyone has read it, or a window that
 starts when each person first sees it. For "once everyone has read it", what
 counts is how far each person has read the conversation, so opening it counts for
 everything in it. For a window that starts when each person first sees it, a
-message counts once it has been loaded on their device, even if they have not
-scrolled to it. When the message expires the content is blanked the same way, and any files it carried are
-deleted. Another server that shares the channel is not told, and may keep its
-copy.
+message counts once it has been on their screen for about half a second. Their
+application tells the server which messages have been, and the server keeps when
+each person first saw each message. When the message expires the content is
+blanked the same way, and any files it carried are deleted. Another server that
+shares the channel is not told, and may keep its copy.
 
 **Attachments** live as long as the message carrying them, unless one is deleted
 on its own. The file is then gone, but the message it was on still holds its name,

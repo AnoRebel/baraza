@@ -545,8 +545,8 @@ much later they were made. Read on from the first or last of `messages`, never
 from one of the `changes`. `latest` is the channel's last position, which is
 what to give the live connection as `since`.
 
-Reading a page counts as having been shown the messages on it, which is what
-starts the time of one that disappears a while after it is read.
+Reading a page, or a thread, does not count as having seen the messages on it.
+Say which ones you have shown, as described next.
 
 ### Saying what has been read
 
@@ -560,12 +560,17 @@ curl -X POST "http://localhost:8080/api/rooms/$ROOM/read" \
 unread count, and a message set to go once everybody has read it goes by this
 mark.
 
-`shown` names the messages that reached you on the live connection and that you
-have put in front of the reader, at most 500 at a time. **A program that reads
-live and sends only `sequence` is never counted as having seen a message that
-disappears a while after it is read**, so that message waits for it. What you read a
-page of needs no `shown`. For a thread, send the same to
-`POST /api/rooms/:id/threads/:eventId/read`.
+`shown` names the messages you have really put in front of the reader, whether
+they came on a page, in a thread or on the live connection, at most 500 at a
+time. **If you never send it, a message set to go a while after each person reads
+it waits for your reader, and does not go.** This is so for a program that reads
+for itself as well. The first time a message is named is the one that counts.
+
+The two are separate, and either may be left out. `shown` alone leaves the unread
+count as it is. Replies may be named here with everything else. For how far a
+thread has been read, send `sequence` to
+`POST /api/rooms/:id/threads/:eventId/read`, which takes `shown` for that
+thread's replies too.
 
 ### Sending a message
 

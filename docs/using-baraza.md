@@ -383,11 +383,12 @@ pick when:
 - **A set time after each person reads it.** Everybody gets the same time from
   when they first see it. The message goes when the last person's time is up.
 
-With the last choice, the message waits until it has been shown to everybody who
-can see it, and only then does the time run out. Somebody who comes back to
-hundreds of new messages has not seen the oldest of them until they scroll up far
-enough. If everybody had already seen the message when you chose this, the time
-starts when you choose.
+With the last choice, the message waits until it has been on the screen of
+everybody who can see it, and only then does the time run out. Scrolling quickly
+past it does not count, and neither does opening the conversation or the thread
+it is in: somebody who comes back to many new messages has not seen the ones
+further up until they scroll to them. If everybody had already seen the message
+when you chose this, the time starts when you choose.
 
 Only the person who sent a message may set this, or a moderator. Everybody in
 the conversation can see that the message will go. You can make the time

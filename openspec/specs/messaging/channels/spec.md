@@ -291,7 +291,7 @@ A participant SHALL be able to give an individual message a lifetime, independen
 
 A lifetime SHALL be expressible either as a duration from sending, or as expiry once every other participant has seen it, or as expiry a chosen duration after each recipient first sees it.
 
-For expiry a duration after each recipient first sees it, a message SHALL count as seen by a member when it was shown to them: on a page of messages they loaded, or live, once they had the conversation in view and had reached the message. A read mark moving past a message MUST NOT count as having seen it, and nothing SHALL change the time of a first view. The duration MUST start no earlier than the moment the message was first given a lifetime, and replacing the lifetime MUST NOT start it again. A member from whom the message is hidden, because they blocked its sender, MUST NOT be waited for. Expiry once every other participant has seen it goes by each participant's read mark.
+For expiry a duration after each recipient first sees it, a message SHALL count as seen by a member once it has been on their screen: at least half of it, or enough of it to fill half of the list when it is taller than that, for about half a second, with the page visible and nothing covering the conversation. The same SHALL hold in a channel and in a thread, anywhere in the list, and for messages loaded and messages arriving live. The client SHALL report which messages have been on the screen, SHALL report none for the member's own messages, for the places of deleted ones, or for somebody only looking in, and a report MUST NOT change what counts as read. Loading a page of messages or a thread, and a read mark moving past a message, MUST NOT count as having seen it, and nothing SHALL change the time of a first view. The duration MUST start no earlier than the moment the message was first given a lifetime, and replacing the lifetime MUST NOT start it again. A member from whom the message is hidden, because they blocked its sender, MUST NOT be waited for. Expiry once every other participant has seen it goes by each participant's read mark.
 
 Once it is known when a message will be removed, that time SHALL be the latest it can be: a later change to its lifetime, or somebody joining, MUST NOT move it later.
 
@@ -314,9 +314,19 @@ An expired message SHALL leave the same placeholder a deleted message leaves, so
 
 #### Scenario: An unread message further back is not seen
 
-- **WHEN** a member with more than a page of unread messages opens the conversation, and a message that expires after being seen is older than the page they are given
+- **WHEN** a member opens a conversation with many unread messages, and one that expires after being seen is above what fits on the screen, loaded or not
 - **THEN** it does not count as seen by them, although their read mark has moved past it, and it is not removed
-- **AND** it counts as seen once they load the page it is on
+- **AND** it counts as seen once they have scrolled up to it
+
+#### Scenario: A message scrolled past
+
+- **WHEN** a member scrolls quickly past a message on the way somewhere else
+- **THEN** it does not count as seen by them
+
+#### Scenario: Going to a reply
+
+- **WHEN** a member follows a search result, a pin or a notification to one reply in a long thread
+- **THEN** the replies that have not been on their screen do not count as seen by them
 
 #### Scenario: A message read as it arrives
 

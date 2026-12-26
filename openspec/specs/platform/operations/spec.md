@@ -246,4 +246,4 @@ In a conversation the administrator is a member of, a file on a message that dis
 
 - **WHEN** an administrator lists the files of a conversation they are in, and one is on a message that disappears once read and that they have not seen
 - **THEN** the file cannot be chosen for removal
-- **AND** it can be once the message has been shown to them
+- **AND** it can be once the message has been on their screen

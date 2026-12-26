@@ -231,6 +231,9 @@ What to know about the release that follows 0.2.0:
   disappear for that person, including from blocks made before the upgrade.
 - **On mobile data, photos wait for a press.** Each person can change this under
   **Settings → Appearance**.
+- **Ask people to update the desktop application.** A message set to go a while
+  after each person reads it stays longer than it should while somebody in the
+  conversation still uses an older one.
 - **The desktop application asks once what closing its window should do**, even if
   this was chosen before.
 - **Take a new application backup afterwards**, as described
