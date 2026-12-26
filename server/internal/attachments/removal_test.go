@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -254,6 +255,82 @@ func TestBytesThatCouldNotBeRemovedAreTriedAgain(t *testing.T) {
 		}
 	}
 	s.downloads(used, other)
+	s.nothingQueued()
+}
+
+// Bytes that cannot be removed go behind the rest, so they never fill every pass.
+func TestBytesThatCannotBeRemovedDoNotHoldUpTheRest(t *testing.T) {
+	s := newShelf(t)
+	store := s.withStore()
+	s.exec("DELETE FROM storage_deletions")
+	s.exec(`INSERT INTO storage_deletions (key, queued_at) VALUES
+		('stuck/1', now() - interval '3 hours'), ('stuck/2', now() - interval '2 hours'), ('free', now() - interval '1 hour')`)
+	if err := store.Put(t.Context(), "free", strings.NewReader("x"), 1, "text/plain"); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"stuck/1", "stuck/2"} {
+		if err := store.Put(t.Context(), key, strings.NewReader("x"), 1, "text/plain"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store.refusing = func(key string) error {
+		if strings.HasPrefix(key, "stuck/") {
+			return errors.New("not allowed")
+		}
+		return nil
+	}
+
+	// A pass has room for only as many as cannot be removed.
+	for range 2 {
+		if _, err := s.files.ReclaimQueued(t.Context(), 2); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.Stat(t.Context(), "free"); !errors.Is(err, storage.ErrNotFound) {
+		t.Errorf("what could be removed is still stored: %v", err)
+	}
+	store.refusing = nil
+	if _, err := s.files.ReclaimQueued(t.Context(), 2); err != nil {
+		t.Fatal(err)
+	}
+	s.nothingQueued()
+}
+
+// A store that refuses everything is asked a few times, not once for each file.
+func TestAPassEndsWhenNothingCanBeRemoved(t *testing.T) {
+	s := newShelf(t)
+	store := s.withStore()
+	s.exec("DELETE FROM storage_deletions")
+	for i := range 20 {
+		key := fmt.Sprintf("stuck/%d", i)
+		s.exec("INSERT INTO storage_deletions (key, queued_at) VALUES ($1, now() - interval '1 hour')", key)
+		if err := store.Put(t.Context(), key, strings.NewReader("x"), 1, "text/plain"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asked := map[string]int{}
+	store.refusing = func(key string) error {
+		asked[key]++
+		return errors.New("the store is having a bad moment")
+	}
+	if _, err := s.files.ReclaimQueued(t.Context(), 100); err == nil {
+		t.Error("the pass ended early and did not say so")
+	}
+	if len(asked) == 0 || len(asked) > 5 {
+		t.Errorf("a store that refuses was asked for %d files", len(asked))
+	}
+
+	// The next pass begins with the ones not asked about yet.
+	_, _ = s.files.ReclaimQueued(t.Context(), 100)
+	for key, times := range asked {
+		if times > 1 {
+			t.Errorf("%s was asked for again before the rest", key)
+		}
+	}
+	store.refusing = nil
+	if removed, err := s.files.ReclaimQueued(t.Context(), 100); err != nil || removed != 20 {
+		t.Errorf("once it could, it removed %d: %v", removed, err)
+	}
 	s.nothingQueued()
 }
 

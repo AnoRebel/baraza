@@ -266,6 +266,16 @@ func (q *Queries) PendingUploadsBy(ctx context.Context, uploaderID uuid.UUID) (P
 	return i, err
 }
 
+const postponeStorageDeletion = `-- name: PostponeStorageDeletion :exec
+UPDATE storage_deletions SET queued_at = now() WHERE key = $1
+`
+
+// Puts an object that could not be removed behind the rest.
+func (q *Queries) PostponeStorageDeletion(ctx context.Context, key string) error {
+	_, err := q.db.Exec(ctx, postponeStorageDeletion, key)
+	return err
+}
+
 const queueStorageDeletions = `-- name: QueueStorageDeletions :exec
 INSERT INTO storage_deletions (key)
 SELECT DISTINCT key FROM unnest($1::text[]) AS held (key) WHERE key <> ''

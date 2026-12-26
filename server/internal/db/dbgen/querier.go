@@ -1271,6 +1271,8 @@ type Querier interface {
 	// A person's own pinned conversation, which says nothing to anybody else.
 	PinRoom(ctx context.Context, arg PinRoomParams) error
 	PostponeNotificationDigest(ctx context.Context, arg PostponeNotificationDigestParams) error
+	// Puts an object that could not be removed behind the rest.
+	PostponeStorageDeletion(ctx context.Context, key string) error
 	// Held back by a rate limit: not an attempt, so the count is given back.
 	PostponeWebhookDelivery(ctx context.Context, arg PostponeWebhookDeliveryParams) error
 	// Everybody here in a call another server holds, for the sweep to vouch for or

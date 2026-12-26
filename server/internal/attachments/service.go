@@ -782,10 +782,19 @@ as anyone can tell, and its bytes stay on the queue they are taken off here, for
 ReclaimQueued to try again.
 */
 func (s *Service) releaseBytes(ctx context.Context, key, previewKey string) (freed bool) {
+	freed, err := s.release(ctx, key, previewKey)
+	if err != nil {
+		s.log.Error("cannot remove a stored file nothing uses", "key", key, "error", err)
+	}
+	return freed
+}
+
+// release is releaseBytes for a caller that needs to know whether it failed.
+func (s *Service) release(ctx context.Context, key, previewKey string) (freed bool, err error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseTimeout)
 	defer cancel()
 
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		queries := s.queries.WithTx(tx)
 		if err := lockStored(ctx, queries, key, previewKey); err != nil {
 			return err
@@ -805,10 +814,7 @@ func (s *Service) releaseBytes(ctx context.Context, key, previewKey string) (fre
 		}
 		return err
 	})
-	if err != nil {
-		s.log.Error("cannot remove a stored file nothing uses", "key", key, "error", err)
-	}
-	return freed
+	return freed, err
 }
 
 // discardStored removes bytes that were stored and never recorded, unless
@@ -837,24 +843,41 @@ func (s *Service) removeUnused(ctx context.Context, queries *dbgen.Queries, key 
 	return err == nil, err
 }
 
+// refusalsInARow is how many removals may fail one after another before a pass
+// takes it that the store is at fault, and leaves the rest for the next.
+const refusalsInARow = 5
+
 /*
 ReclaimQueued removes stored objects whose record went without them: the bytes
 of a file that could not be removed when it was deleted, and the pieces of
 uploads that went with an account or a room. Each leaves the queue once it is
-gone, so a store having a bad moment is tried again next time.
+gone, so a store having a bad moment is tried again next time. One that cannot
+be removed goes behind the rest, which it would otherwise hold up for good.
 */
 func (s *Service) ReclaimQueued(ctx context.Context, limit int32) (int, error) {
 	keys, err := s.queries.ListStorageDeletions(ctx, limit)
 	if err != nil {
 		return 0, fmt.Errorf("attachments: listing queued objects: %w", err)
 	}
-	removed := 0
+	removed, refused := 0, 0
 	for _, key := range keys {
 		if err := ctx.Err(); err != nil {
 			return removed, err
 		}
-		if s.releaseBytes(ctx, key, "") {
+		freed, err := s.release(ctx, key, "")
+		if freed {
 			removed++
+		}
+		if err == nil {
+			refused = 0
+			continue
+		}
+		s.log.Error("cannot remove a stored file nothing uses", "key", key, "error", err)
+		if postponed := s.queries.PostponeStorageDeletion(ctx, key); postponed != nil {
+			return removed, fmt.Errorf("attachments: postponing a queued object: %w", postponed)
+		}
+		if refused++; refused == refusalsInARow {
+			return removed, fmt.Errorf("attachments: %d queued objects in a row could not be removed: %w", refused, err)
 		}
 	}
 	return removed, nil

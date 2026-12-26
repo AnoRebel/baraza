@@ -53,6 +53,10 @@ FROM (
 -- name: ListStorageDeletions :many
 SELECT key FROM storage_deletions ORDER BY queued_at LIMIT $1;
 
+-- Puts an object that could not be removed behind the rest.
+-- name: PostponeStorageDeletion :exec
+UPDATE storage_deletions SET queued_at = now() WHERE key = $1;
+
 -- Takes objects off the queue, leaving any that a file being deleted at this
 -- moment is adding: whoever is deleting it sees to its bytes afterwards.
 -- name: DequeueStorageDeletions :exec
