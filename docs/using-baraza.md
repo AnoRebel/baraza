@@ -700,6 +700,11 @@ Baraza asks first, and says how much space it frees where it can tell. The words
 and the other files of the message stay. Where the file was, the message says
 _Photo removed_, or whatever it was. A deleted file cannot be brought back.
 
+The file itself is gone, but the message still carries its name, type, size,
+caption and a fingerprint of its contents. They are not shown, though somebody
+who can read the conversation could still find them. To remove those as well,
+delete the whole message.
+
 You may delete your own files. Whoever may delete anybody's messages in a
 channel may delete anybody's files there too. In a channel shared with other
 barazas the file goes from yours only: _Other barazas may keep their copy._

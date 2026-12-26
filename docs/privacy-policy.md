@@ -355,9 +355,11 @@ around it stays intact and verifiable.
 
 **Messages with a lifetime.** You can give an individual message a lifetime: a
 duration after sending, expiry once everyone has read it, or a window that
-starts when each person first reads it. "Read" goes by how far each person has
-read the conversation, so opening it counts for everything in it. When the message
-expires the content is blanked the same way, and any files it carried are
+starts when each person first sees it. For "once everyone has read it", what
+counts is how far each person has read the conversation, so opening it counts for
+everything in it. For a window that starts when each person first sees it, a
+message counts once it has been loaded on their device, even if they have not
+scrolled to it. When the message expires the content is blanked the same way, and any files it carried are
 deleted. Another server that shares the channel is not told, and may keep its
 copy.
 
