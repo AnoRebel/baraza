@@ -959,12 +959,13 @@ test("somebody who does not administer the baraza is told so", async ({ page, ba
   await theirs.context().close();
 });
 
-test("the page passes the accessibility check, light and dark, on a phone", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const room = await channel(keeper, "checked");
-  await share(keeper, room.id, `secret-checked-${run}.pdf`, document(5 * megabyte));
-  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-  for (const colorScheme of ["light", "dark"] as const) {
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`the page passes the accessibility check on a phone, ${colorScheme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const room = await channel(keeper, `checked-${colorScheme}`);
+    await share(keeper, room.id, `secret-${colorScheme}-${run}.pdf`, document(5 * megabyte));
+    const fits = () =>
+      page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     await page.emulateMedia({ colorScheme });
     await page.goto("/storage");
     // Read with the pointer on it too, which changes what is behind the words.
@@ -981,5 +982,5 @@ test("the page passes the accessibility check, light and dark, on a phone", asyn
     expect(await fits()).toBe(true);
     await remove(page).click();
     expect(await violations(page), `${colorScheme}, question`).toEqual([]);
-  }
-});
+  });
+}
