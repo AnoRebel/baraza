@@ -271,7 +271,9 @@ discovering it cannot when somebody tries to sign in.
 Two exist without you doing anything. `Administrator` carries
 `server.administer`, which implies every other permission, and goes to the
 account created during first-run setup. `Member` goes to every account as it
-registers, and grants creating a channel and inviting somebody to one.
+registers. It lets people read and post in the channels they belong to, create
+channels, invite others to a channel, start projects, schedule events, and call
+where calls are switched on.
 
 `Member` is an ordinary role. A server where only administrators make channels
 is one withdrawal away:
@@ -340,7 +342,7 @@ other roles decide. `PATCH /api/admin/roles/{id}` renames or describes a role.
 /api/admin/users/{id}/permissions` (optionally `?channel=`) answers what
 somebody may do, with the role entries behind each answer.
 
-All forty-one catalogued permissions are enforced. Calls take `call.start` and
+Every permission in the list is enforced. Calls take `call.start` and
 `call.join`, which Member holds, and `call.link` and `call.record`, which nobody
 holds until you grant them. `channel.read` and
 `channel.post` are checked per channel, on top of membership, bans and posting
@@ -574,7 +576,7 @@ The settings that have no section of their own below:
 | `brand.initials`                                  | —         | At most three letters, shown where the name does not fit. Empty derives them        |
 | `brand.logo_url`                                  | —         | An `http` or `https` link to a logo shown in place of the initials                  |
 | `brand.accent`                                    | —         | The colour used for emphasis, as a CSS colour                                       |
-| `brand.palette`                                   | `default` | `default` or `congrator`, for anybody who has not chosen                            |
+| `brand.palette`                                   | `default` | `default`, `congrator`, or a material such as `folio`, until a person chooses       |
 | `integrations.presses_per_user_per_minute`        | `30`      | Message controls one person may activate a minute; `0` is no limit                  |
 | `integrations.presses_per_integration_per_minute` | `600`     | Activations of one integration's controls accepted a minute; `0` is no limit        |
 | `integrations.webhook_max_attempts`               | `12`      | Tries at one webhook delivery before it is abandoned                                |
@@ -623,7 +625,7 @@ A given-up name keeps resolving to its last owner — old profile links, saved
 filters naming an assignee, signing in — until somebody else takes it. A change
 asks for the person's password (or, for an account without one, a sign-in in
 the last 15 minutes), is refused to API tokens, is rate limited, and is refused
-while the person is in any room shared with another server, because peers know
+while the person is in any channel shared with another server, because peers know
 people by address and the protocol cannot carry a rename. Each change is in the
 audit log as `user.username.changed` with both names; display names as
 `user.display_name.changed`.
@@ -799,10 +801,10 @@ then.
 
 #### Files across servers
 
-In a room shared with another server, a message describes its files — name,
+In a channel shared with another server, a message describes its files — name,
 type, size and SHA-256 — in what its author's server signs, and every server
 records them. The bytes are copied the first time one of that server's members
-opens a file: a server holding a copy of somebody else's room asks the room's
+opens a file: a server holding a copy of somebody else's channel asks the channel's
 home server, and the home server asks the server whose member sent it. Each copy
 is checked against the signed digest, typed again, held to this server's own
 limits and scanner, and made **once per server** however many members open it.
@@ -810,8 +812,8 @@ See [the protocol](federation-protocol.md#files).
 
 **Who pays.** The sender's server stores the original. Your server stores a copy
 of each file from elsewhere that one of your members opened, and when you host
-a room, a copy of every file a member elsewhere sent that anybody anywhere
-opened — hosting a room is hosting its files. Copies count against
+a channel, a copy of every file a member elsewhere sent that anybody anywhere
+opened — hosting a channel is hosting its files. Copies count against
 `limits.max_storage_bytes`. Each copy costs its size once in, and serving it to
 other servers costs its size once out per server. A file larger than
 `files.federation_copy_max_bytes` is not copied, and your members see its name
@@ -883,7 +885,7 @@ curl -X POST https://your.server/api/admin/federation/ping \
 
 It answers `{"reached":true}` or reports why not — an unreachable address, an
 unpublished key, an expired signature from a bad clock. One request, before
-rooms and messages depend on it.
+channels and messages depend on it.
 
 ### Choosing who to federate with
 
@@ -925,10 +927,10 @@ project by address, refused if their server is one you do not federate with. See
 [People on other servers](projects.md#people-on-other-servers).
 
 A server hosting a member gets a copy of the project, kept up to date
-automatically, as are federated rooms: events are sent within seconds, retried
+automatically, as are federated channels: events are sent within seconds, retried
 with backoff while a server is away, and abandoned past the retry ceiling until
-you resume it. This server reaches another at the address its rooms' peers
-record for it, or at an entry in `federation.allowed_servers` written as a full
+you resume it. This server reaches another at the address recorded for it in
+the channels they share, or at an entry in `federation.allowed_servers` written as a full
 address — `https://their.server:8443` — or else at `https://` and its name.
 
 A **public** project opened to other servers can also be added to any server
@@ -1489,10 +1491,10 @@ configuring.
 
 **Clients.** Current Chrome, Edge, Firefox and Safari all place calls, on
 desktops and phones. The desktop application uses its platform's web view:
-Windows and macOS support calls; on Linux they depend on WebKitGTK being built
-with WebRTC and GStreamer's WebRTC plugins being installed — which the Linux
-packages depend on, and which the application names when they are missing,
-rather than offering calls that cannot connect. Picture-in-picture of the whole
+Windows and macOS support calls. On Linux they do not work in it yet: most
+distributions build WebKitGTK without WebRTC, and the application says so instead
+of offering a call; where it is built with it, a call connects but the person on
+Linux is neither seen nor heard. They should use a browser. Picture-in-picture of the whole
 call needs a Chromium-based browser; others put the main video there instead.
 
 #### The forwarding unit
@@ -1908,7 +1910,7 @@ another machine.
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
 | Server settings and branding            | Runtime policy, feature switches, statuses, the legal documents, the server's signing key                                                                                                    | —                            |
 | Accounts and roles                      | Accounts, password hashes and second factors, roles and grants, privacy settings, locations, automatic replies, calendar addresses, blocks                                                   | —                            |
-| Channels and messages                   | Every room (or chosen channels) and everything in it: members, messages, reactions, pins, calls held, events and who is going, followed calendars, attachment records                        | Accounts                     |
+| Channels and messages                   | Every conversation (or chosen channels) and everything in it: members, messages, reactions, pins, calls held, events and who is going, followed calendars, attachment records                | Accounts                     |
 | Attached files                          | The bytes of files uploaded here and their previews, and the pictures people chose (in a whole-server backup) — not copies of other servers' files, which are fetched again when next opened | Channels                     |
 | Projects and issues                     | Projects, issues, states, cycles, milestones, views                                                                                                                                          | Accounts, every channel      |
 | Directory                               | Profiles, companies, skills, enquiries, engagements and agreements                                                                                                                           | Accounts, channels, projects |
@@ -2073,9 +2075,9 @@ a running server keeps.
 
 - **Accounts** are tied to every grant, membership, session and message; putting
   some back beside the ones there would mix two servers' idea of who somebody is.
-- **Projects and issues** are rooms that refer to each other; part of them would
+- **Projects and issues** are records that refer to each other; part of them would
   point at states, cycles and projects that are not there.
-- **The directory** refers to projects, rooms and itself, and agreements cannot
+- **The directory** refers to projects, channels and itself, and agreements cannot
   change once made.
 - **Integrations** carry tokens and webhooks belonging to accounts and channels as
   they were; alone they could grant access to whatever now has the same
@@ -2299,9 +2301,9 @@ and keep being sent in the clear.
 `127.0.0.1`, and only for local development and tests, but remove it from a
 production file anyway.
 
-**Federation is off until you turn it on, room by room.** A server exchanges
+**Federation is off until you turn it on, channel by channel.** A server exchanges
 nothing with any other until federation is enabled, a peer is trusted, and a
-room is federated — see [Choosing who to federate with](#choosing-who-to-federate-with). A room that is not federated
+channel is federated — see [Choosing who to federate with](#choosing-who-to-federate-with). A channel that is not federated
 never leaves the server, whatever else is configured.
 
 **More than one node is optional, and one is enough.** One server process

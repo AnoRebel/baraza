@@ -631,7 +631,10 @@ once.
 
 On the desktop application, saving a file asks where to put it and writes it
 straight there, so a file of any size saves without filling the computer's
-memory.
+memory. A slow download takes as long as it needs. If nothing at all arrives for
+three minutes, Baraza gives it up. A download that is given up, or cut short
+because you quit, leaves no half-finished file behind, and you can start it
+again.
 
 **Saving mobile data.** Settings → Appearance → **Download photos and media
 automatically** has three choices: **Always**, **Not on mobile data** (the
@@ -784,10 +787,20 @@ you sent something, say so in a message.
 
 ### Sensitive media
 
-Anybody can mark their own upload as sensitive, and a moderator can mark
-anybody's. Marked media is covered until the viewer chooses to see it. Whether
-covering happens at all is the operator's policy rather than each client's, so
-that the same server behaves the same way in every client.
+Some photos and videos are not for everybody to see without a warning. Open the
+message's menu and choose **Mark as sensitive**. This marks every file on the
+message. You can mark your own messages, and a moderator can mark anybody's.
+
+A marked file is covered, for people who have the conversation open too. It
+says _Marked sensitive_, and pressing it shows the picture, to you alone. It is
+covered again the next time you open the conversation. The list of files covers
+it as well.
+
+**Unmark as sensitive**, in the same menu, takes the mark away. If a moderator
+put it there, only a moderator can remove it.
+
+Your operator can turn the covering off for the whole server. Marked files are
+then shown like any other.
 
 ## Knowing what happened
 
@@ -1223,11 +1236,18 @@ between the two of you.
 ### Blocking
 
 Blocking somebody is a personal boundary rather than an exercise of authority,
-so it needs no permission and **the person blocked is never told**. They cannot
-start a conversation with you, and in channels you no longer see their messages,
-their files or the threads they started. They go from the conversation you have
-open as soon as you block. What you already said to each other in
-a direct conversation stays there, and so do the files.
+so it needs no permission and **the person blocked is never told**. Open the menu
+of any message of theirs and choose **Block**, with their name beside it.
+
+They cannot start a conversation with you, and in channels you no longer see
+their messages, their files or the threads they started. They go from the
+conversation you have open as soon as you block. Search and the pinned messages
+leave them out too. What you already said to each other in a direct conversation
+stays there, and so do the files.
+
+**Settings → Privacy → Blocked** lists the people you have blocked, and only you
+see it. **Unblock** there lets them write to you again, and shows you their
+messages in channels again. They are not told of that either.
 
 Moderators keep their full view, because a moderation problem that can be hidden
 from moderators is not one anybody can deal with.
@@ -1298,14 +1318,14 @@ would leave the server with nobody to administer it is refused.
 
 ### Messages from other barazas
 
-If your baraza federates, some messages in a room come from people on other
-servers. Your moderators can act on them exactly as on local ones: remove them,
+If your baraza federates, some messages in a channel come from people on other
+barazas. Your moderators can act on them exactly as on local ones: remove them,
 filter them, and take reports about them. Nothing about a message being foreign
 puts it out of reach.
 
 **What your moderators cannot do is make it go away everywhere.** Removing a
 message here removes it here. The server it came from keeps its own copy, and
-so does every other server in the room, because no server can compel another to
+so does every other server that shares the channel, because no server can compel another to
 forget something. A protocol that claimed otherwise would be telling your
 moderators their decision travelled when it had not.
 
@@ -1737,8 +1757,8 @@ Adding it:
 - **Outlook** — **Calendar → Add calendar → Subscribe from web**, paste the
   address, **Import**.
 - **Apple Calendar** — **File → New Calendar Subscription**, paste the address.
-  On an iPhone: **Settings → More → Calendar → Accounts → Add Account → Other → Add
-  Subscribed Calendar**.
+  On an iPhone, in the phone's own settings: **Calendar → Accounts → Add
+  Account → Other → Add Subscribed Calendar**.
 - Anything else that subscribes to a calendar by address (Thunderbird, GNOME
   Calendar…) works the same way. **Open in your calendar application** offers it
   as a `webcal://` link, which most open directly.
@@ -2009,11 +2029,18 @@ and sent when one returns — or reported as failed, rather than silently
 vanishing — and the queue survives the tab being closed, because a message
 written on a train is still a message somebody wrote.
 
-Be clear about what "offline" covers, though. A conversation already open stays
-readable when the connection drops, and attachments you have seen are cached.
-Reloading while offline does not bring the history back: messages are fetched
-from the server rather than kept in the browser, so a cold start with no
-connection gets you the application and no conversations.
+You can also read without a connection. Baraza keeps the last 100 messages of the
+20 conversations you opened most recently, and up to 200 of the pictures and
+files you have looked at. Open one of those conversations offline and it says
+that this is how it looked when it was last loaded. Anything older, or a
+conversation you have not opened on this device, needs a connection.
+
+What is kept belongs to you alone. When you sign out, or your session ends, or
+somebody else signs in on the same browser, the kept messages and files go, and
+so does anything you had started writing. Messages still waiting to be sent stay,
+and go only when you sign in again. A message that is deleted or runs out of
+time loses its words here too. A picture from it can stay in the browser's own
+storage a while longer, for a month at most.
 
 Swiping does the obvious things: swipe a message to reply, swipe between
 channels, pull to refresh. Every one of those is reachable another way, because
@@ -2059,18 +2086,17 @@ What the desktop client adds:
   system wants permission first, **Settings → Notifications → This computer** is where to give
   it: Baraza asks only when you press the button there, because some systems ask
   only once.
-- **Window and update settings** alongside the rest, under the same heading:
-  how see-through the window is, starting at login, and when to look for a new
-  version.
+- **Window and update settings** under the same heading. **Window and
+  startup** has [how see-through the window is](#the-window), starting at login
+  and what closing does; **Updates** has when to look for a new version.
 - **Your session in the OS keychain**, so you are not asked for a password every
   launch. Where there is no keychain it says so and asks each time. It never
   falls back to storing anything in plain text.
 - **A tray icon** carrying the unread count, with the few things you want
   without opening the window: show or hide it, mute for fifteen minutes, an
   hour, or until tomorrow, jump to a recent conversation, add a server or a
-  channel, or quit. Whether closing the window quits or hides it is yours to
-  set, under Window and startup in Settings. On a desktop that shows no tray icons, closing the
-  window always quits, so that it is never out of reach.
+  channel, or quit. [Closing the window](#the-window) can leave Baraza running
+  there.
 - **Launching at login**, off unless you turn it on, and your window's position
   restored — adjusted if the display it was on has gone.
 - **Updates that verify what they downloaded**, refusing anything not signed
@@ -2090,9 +2116,9 @@ What works differently, because the window is not a browser:
   out. Signing in through another service happens there too, where the address
   bar shows whose page is asking for your password.
 - **Files are fetched and saved by the application**, which holds your session:
-  attachments, an event's `.ics` file, backup archives and exports. A file you
-  attach is sent the same way, so the tray shows it when it is done rather than
-  a progress bar.
+  attachments, an event's `.ics` file, backup archives and exports. Photos,
+  videos and sounds show in the conversation as they do in a browser. On Windows
+  a video or a sound may start only once all of it has arrived.
 - **A recording too large for the server** is saved through the system's own
   save dialog rather than as a browser download.
 - **Notifications come from the operating system, not from push.** The web
@@ -2102,6 +2128,30 @@ What works differently, because the window is not a browser:
 - **Translating on this device** depends on the browser engine, and the one the
   desktop window uses usually does not have it. **Settings → More → Translation** says
   so where it is missing; choose another provider there.
+
+### The window
+
+These are in **Settings → Notifications → This computer → Window and startup**.
+
+**See-through.** Move the slider under **Window** to let some of what is behind
+Baraza show through. Only the empty space becomes see-through; messages and
+menus stay on something solid. The slider stops at 65%, because below that text
+gets hard to read. **Blur what shows through** makes text easier to read. How
+strong the blur is depends on your computer: macOS and Windows offer a choice of
+styles, and on Linux it works only where your desktop allows it. Where it does
+not, the box is greyed out and says so. To see a change, close Baraza and open it
+again.
+
+**Closing.** The first time you close the window, Baraza asks whether to keep
+running. **Keep it running** leaves it in the tray, so new messages still reach
+you. **Quit on close** ends it. If you put the question away without choosing, the
+window stays open and Baraza asks again next time. To change your answer later, use
+**Stay in the tray when I close the window**. On a desktop that shows no tray
+icons, closing the window always quits, so that it is never out of reach.
+
+**Starting.** **Open Baraza when I log in** starts it with your computer. With
+**Start in the tray, without a window**, it starts without opening anything. Where
+there is no tray, the window opens anyway after a few seconds.
 
 ### Which Linux download to take
 
@@ -2130,12 +2180,12 @@ would only need to do after upgrading the operating system.
 
 macOS and Windows have one build each; there is nothing to choose.
 
-**Calls on Linux** are not possible from the desktop application yet. WebKitGTK,
-which draws its window, can place calls only when it is built with WebRTC, and
-no common distribution builds it that way: Arch, Fedora and Debian's packages
-and the GNOME runtime all leave it out, and no plugin adds it. The conversation
-header shows a crossed-out phone instead of the call buttons, and pressing it
-says why; calls work in Baraza in a browser on the same machine. On macOS the
+**Calls on Linux** do not work in the desktop application yet. Use Baraza in a
+browser on the same machine for them. What you see depends on WebKitGTK, which
+draws the window. On most distributions it comes without what calls need, and
+the conversation header shows a crossed-out phone that says why when you press
+it. Newer versions, such as the one in Arch, do show the call buttons, but the
+others in the call neither see nor hear you, and their picture may freeze. On macOS the
 first call asks for the camera and microphone in the system's own dialog; on
 Windows, calls need nothing extra.
 
@@ -2143,8 +2193,8 @@ Windows, calls need nothing extra.
 
 Anything irreversible asks first, in both clients, and the question says what
 will be lost rather than only whether to continue. Deleting a message, banning
-or blocking somebody, removing a server, signing out, ending a session, quitting
-with unsent messages.
+or blocking somebody, deleting a file, removing a server, signing out, ending a
+session, quitting the desktop application.
 
 The confirming button is never the one focus lands on, so a reflexive press of
 the space bar cannot destroy anything. Reversible actions do not interrupt you —
