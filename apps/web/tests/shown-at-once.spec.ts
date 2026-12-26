@@ -304,23 +304,29 @@ test("marking one's own photo keeps the place, and says when it failed", async (
   expect(Math.abs((await list.evaluate((element) => element.scrollTop)) - before)).toBeLessThan(80);
 });
 
-test("the count beside a conversation goes when it is opened", async ({ page }) => {
-  const room = await newChannel();
-  await visit(page, await newChannel().then(async (id) => (await say(id, "elsewhere"), id)));
-  await say(room, "news", neighbour);
-  // Opened by its address, so that the counts are asked for as it opens.
-  let letGo = () => {};
-  const held = new Promise<void>((resolve) => (letGo = resolve));
-  await page.route("**/api/rooms/*/read", async (route) => {
-    await held;
-    await route.continue();
+test.describe("with the answer to having read held back", () => {
+  // Which not every engine lets a check do once a service worker has the page,
+  // as it does from the second visit on.
+  test.use({ serviceWorkers: "block" });
+
+  test("the count beside a conversation goes when it is opened", async ({ page }) => {
+    const room = await newChannel();
+    await visit(page, await newChannel().then(async (id) => (await say(id, "elsewhere"), id)));
+    await say(room, "news", neighbour);
+    // Opened by its address, so that the counts are asked for as it opens.
+    let letGo = () => {};
+    const held = new Promise<void>((resolve) => (letGo = resolve));
+    await page.route("**/api/rooms/*/read", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(`/rooms/${room}`);
+    const link = page.locator(`nav a[href$="/rooms/${room}"]`);
+    await expect(link).toContainText("1");
+    letGo();
+    await expect(link).not.toContainText(/\b1\b(?!-)/);
+    await expect(page).not.toHaveTitle(/^\(1\)/);
   });
-  await page.goto(`/rooms/${room}`);
-  const link = page.locator(`nav a[href$="/rooms/${room}"]`);
-  await expect(link).toContainText("1");
-  letGo();
-  await expect(link).not.toContainText(/\b1\b(?!-)/);
-  await expect(page).not.toHaveTitle(/^\(1\)/);
 });
 
 test("Escape closes a picture opened from a thread, and not the thread", async ({ page }) => {
