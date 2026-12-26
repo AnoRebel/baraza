@@ -5,16 +5,12 @@ import {
   withoutExpired,
   withoutGone,
 } from "#layers/ui/app/lib/lastseen";
-
-type Store = Record<string, Remembered<Message, Room>>;
-
-/*
- * storageKey holds conversations across a restart.
- *
- * The point of keeping them at all is the visit that starts with no
- * connection, and that visit is usually a fresh page load.
- */
-const storageKey = "baraza.lastseen";
+import {
+  readLastSeen,
+  rewriteLastSeen,
+  type Store,
+  storageKey,
+} from "#layers/ui/app/lib/lastseen-store";
 
 /**
  * What each conversation looked like when the server was last reached.
@@ -28,22 +24,14 @@ const storageKey = "baraza.lastseen";
 export function useLastSeen() {
   /** Everything kept, without what a message whose time has run out since said. */
   function all(): Store {
-    if (import.meta.server) return {};
-
     try {
-      const stored = localStorage.getItem(storageKey);
-      if (!stored) return {};
-
-      const parsed: unknown = JSON.parse(stored);
-      if (typeof parsed !== "object" || parsed === null) return {};
-      const store = parsed as Store;
+      const store = readLastSeen();
       for (const kept of Object.values(store)) {
         kept.messages = withoutExpired(kept.messages, kept.room, Date.now());
       }
       return store;
     } catch {
-      // Unreadable or written by a version that shaped it differently.
-      // Nothing here is worth failing over: it is a convenience, not a record.
+      // Written by a version that shaped it differently.
       return {};
     }
   }
@@ -68,44 +56,10 @@ export function useLastSeen() {
     }
   }
 
-  /** Changes messages wherever they are kept, leaving when each was last seen. */
-  function amend(change: (message: Message) => Message) {
-    rewrite((messages) => messages.map(change));
-  }
-
   /** Takes out what a message said, once it has been deleted. */
   function discard(messageId: string) {
-    rewrite((messages) => withoutGone(messages, ({ id }) => id === messageId));
+    rewriteLastSeen((messages) => withoutGone(messages, ({ id }) => id === messageId));
   }
 
-  function rewrite(change: (messages: Message[]) => Message[]) {
-    if (import.meta.server) return;
-
-    try {
-      const store = all();
-      for (const kept of Object.values(store)) kept.messages = change(kept.messages);
-      localStorage.setItem(storageKey, JSON.stringify(store));
-    } catch {
-      // As in keep: what is stored goes on being what it was.
-    }
-  }
-
-  /** Forgets everything, for signing out. */
-  function forget() {
-    if (import.meta.server) return;
-
-    try {
-      localStorage.removeItem(storageKey);
-      // The sidebar's list too: it is the same person's conversations, kept
-      // under its own key because the layout writes it.
-      localStorage.removeItem("baraza.lastseen.rooms");
-      // Drafts too: what somebody was writing is theirs, and the next person
-      // at this browser is not them.
-      localStorage.removeItem("baraza.drafts");
-    } catch {
-      // Nothing to do. The next sign-in overwrites it anyway.
-    }
-  }
-
-  return { of, keep, amend, discard, forget };
+  return { of, keep, discard };
 }

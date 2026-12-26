@@ -1,5 +1,6 @@
 import type { Attachment, FileMarked, Message } from "@baraza/types";
 import { createGlobalState } from "@vueuse/core";
+import { amendLastSeen } from "#layers/ui/app/lib/lastseen-store";
 
 type Mark = Pick<Attachment, "sensitive" | "sensitiveSource">;
 
@@ -17,7 +18,7 @@ export const useSensitiveMarks = createGlobalState(() => {
     const mark = { sensitive, sensitiveSource: sensitiveSource || undefined };
     marks.set(attachmentId, mark);
 
-    useLastSeen().amend((message) =>
+    amendLastSeen((message) =>
       message.id === eventId && message.attachments
         ? {
             ...message,

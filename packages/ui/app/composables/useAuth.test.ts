@@ -16,7 +16,6 @@ const states = new Map<string, unknown>();
 
 vi.stubGlobal("computed", computed);
 vi.stubGlobal("readonly", readonly);
-vi.stubGlobal("useLastSeen", useLastSeen);
 vi.stubGlobal("useState", (key: string, init: () => unknown) => {
   if (!states.has(key)) states.set(key, ref(init()));
   return states.get(key);

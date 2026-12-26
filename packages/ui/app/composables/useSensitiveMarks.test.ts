@@ -7,7 +7,6 @@ import { useLastSeen } from "./useLastSeen";
 
 vi.stubGlobal("ref", ref);
 vi.stubGlobal("reactive", reactive);
-vi.stubGlobal("useLastSeen", useLastSeen);
 vi.stubGlobal("useServerInfo", () => ({ obscureSensitiveMedia: ref(true) }));
 vi.stubGlobal("useMediaLoading", () => ({ allow: () => {} }));
 vi.stubGlobal("useMediaUrl", () => (url: string) => url);

@@ -10,6 +10,7 @@ import type {
   User,
 } from "@baraza/types";
 import { isApiError, needsSecondFactor } from "@baraza/types";
+import { forgetLastSeen } from "#layers/ui/app/lib/lastseen-store";
 
 /*
  * rememberedUserKey holds who was last signed in.
@@ -60,7 +61,7 @@ export function useAuth() {
      * whoever was here: gone once they have signed out, once their session
      * has ended by itself, and before anybody else is let in.
      */
-    if (remembered()?.id !== who?.id) useLastSeen().forget();
+    if (remembered()?.id !== who?.id) forgetLastSeen();
 
     try {
       if (who) localStorage.setItem(rememberedUserKey, JSON.stringify(who));

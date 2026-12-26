@@ -6,7 +6,6 @@ import { reactive } from "vue";
 import { useLastSeen } from "./useLastSeen";
 
 vi.stubGlobal("reactive", reactive);
-vi.stubGlobal("useLastSeen", useLastSeen);
 
 const { useRemovedFiles } = await import("./useRemovedFiles");
 

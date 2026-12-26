@@ -1,5 +1,6 @@
 import type { FileGroup, FileRemoved, Message } from "@baraza/types";
 import { createGlobalState } from "@vueuse/core";
+import { amendLastSeen } from "#layers/ui/app/lib/lastseen-store";
 import { withoutRemoved } from "#layers/ui/app/lib/timeline";
 
 /**
@@ -19,7 +20,7 @@ export const useRemovedFiles = createGlobalState(() => {
     if (groups.has(attachmentId)) return;
     groups.set(attachmentId, group);
 
-    useLastSeen().amend((message) =>
+    amendLastSeen((message) =>
       message.id === eventId ? withoutRemoved(message, groups) : message,
     );
     // For an application that keeps files on the device: see the web client's
