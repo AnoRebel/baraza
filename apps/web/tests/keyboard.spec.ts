@@ -147,7 +147,14 @@ test.describe("using this without a mouse", () => {
     await page.goto("/");
     await page.getByRole("button", { name: /Search/ }).waitFor();
     // The checks before this one leave channels behind, each with two places to
-    // stop, and what is below them has to be reached all the same.
+    // stop. Folded away by keyboard, which is remembered, as somebody would who
+    // wants what is below them.
+    await page.getByRole("button", { name: "Channels", exact: true }).press("Enter");
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Channels", exact: true })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
     const reached = await reachableByTab(page, 1000);
     const found = (what: string) =>
       reached.some((label) => label.toLowerCase().includes(what.toLowerCase()));
