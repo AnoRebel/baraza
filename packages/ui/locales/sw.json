@@ -2109,7 +2109,8 @@
       "startInTrayHint": "Baraza lipo na linapokea ujumbe, bila dirisha kutokea juu ya chochote ulichokaa kufanya. Pasipo na trei, dirisha hufunguka kama kawaida.",
       "closing": "Kufunga dirisha",
       "stayInTray": "Baki kwenye trei ninapofunga dirisha",
-      "stayInTrayHint": "Ujumbe mpya utaendelea kukufikia. Pasipo na trei, kufunga dirisha hufunga Baraza kabisa."
+      "stayInTrayHint": "Ujumbe mpya utaendelea kukufikia. Pasipo na trei, kufunga dirisha hufunga Baraza kabisa.",
+      "stayInTrayUnanswered": "Bado hujachagua, kwa hiyo Baraza litakuuliza utakapofunga dirisha tena. Pasipo na trei, kufunga dirisha hufunga Baraza kabisa."
     },
     "signin": {
       "couldNotOpenBrowser": "Imeshindwa kufungua kivinjari kwa ajili ya kuingia huko.",

@@ -32,6 +32,11 @@ const props = defineProps<{
   error?: string;
   /** Whether it is being done, when a second press is not a second request. */
   busy?: boolean;
+  /**
+   * Heard as @dismiss, where Escape or a press outside is not the answer the
+   * cancel button gives. Without it, they are.
+   */
+  onDismiss?: () => void;
 }>();
 
 defineSlots<{
@@ -69,8 +74,13 @@ function confirm() {
   if (!props.busy) emit("confirm");
 }
 
+function dismiss() {
+  if (props.onDismiss) props.onDismiss();
+  else emit("cancel");
+}
+
 // Escape cancels, as everywhere else.
-onKeyStroke("Escape", () => emit("cancel"));
+onKeyStroke("Escape", dismiss);
 </script>
 
 <template>
@@ -81,7 +91,7 @@ onKeyStroke("Escape", () => emit("cancel"));
       aria-modal="true"
       :aria-label="props.title"
       :aria-describedby="about"
-      @click.self="emit('cancel')"
+      @click.self="dismiss"
     >
       <div
         class="animate-in fade-in zoom-in-95 w-full max-w-sm rounded-xl border bg-surface p-5 shadow-lg duration-150"

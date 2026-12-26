@@ -2109,7 +2109,8 @@
       "startInTrayHint": "Baraza is there and receiving messages, without a window appearing over whatever you sat down to do. Where there is no tray, the window opens as usual.",
       "closing": "Closing the window",
       "stayInTray": "Stay in the tray when I close the window",
-      "stayInTrayHint": "New messages still reach you. Where there is no tray, closing the window quits Baraza."
+      "stayInTrayHint": "New messages still reach you. Where there is no tray, closing the window quits Baraza.",
+      "stayInTrayUnanswered": "You have not chosen yet, so Baraza will ask the next time you close the window. Where there is no tray, closing the window quits Baraza."
     },
     "signin": {
       "couldNotOpenBrowser": "Could not open the browser for that sign-in.",

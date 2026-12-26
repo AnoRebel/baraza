@@ -192,7 +192,9 @@ onMounted(async () => {
         <span>
           {{ $t("desktop.appearance.stayInTray") }}
           <span class="block text-muted-foreground">{{
-            $t("desktop.appearance.stayInTrayHint")
+            closing.chosen.value
+              ? $t("desktop.appearance.stayInTrayHint")
+              : $t("desktop.appearance.stayInTrayUnanswered")
           }}</span>
         </span>
       </label>

@@ -160,13 +160,16 @@ const { about, showingAbout, confirmingQuit, quit } = useAppCommands();
     </div>
   </div>
 
+  <!-- Quitting is the answer that loses messages, so staying is the one the
+       keyboard starts on. Putting the question away answers neither. -->
   <ConfirmDialog
     v-if="askingCloseBehaviour"
     :title="$ts('desktop.keepRunningTitle')"
     :detail="$ts('desktop.keepRunningDetail')"
-    :confirm-label="$ts('desktop.keepRunning')"
-    :cancel-label="$ts('desktop.quitOnClose')"
-    @cancel="chooseCloseBehaviour('quit')"
-    @confirm="chooseCloseBehaviour('tray')"
+    :confirm-label="$ts('desktop.quitOnClose')"
+    :cancel-label="$ts('desktop.keepRunning')"
+    @dismiss="askingCloseBehaviour = false"
+    @cancel="chooseCloseBehaviour('tray')"
+    @confirm="chooseCloseBehaviour('quit')"
   />
 </template>

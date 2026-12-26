@@ -75,6 +75,11 @@ The window MUST NOT be hidden where nothing shows a tray icon at that moment, si
 - **WHEN** a user disables closing to the tray
 - **THEN** closing the window exits the application
 
+#### Scenario: Asked and not answered
+
+- **WHEN** a user who has not chosen closes the window, and puts the question away without pressing either answer
+- **THEN** the window stays open, nothing is remembered, and the next close asks again
+
 #### Scenario: A desktop with no tray
 
 - **WHEN** a user who chose closing to the tray closes the window on a desktop that shows no tray icons
