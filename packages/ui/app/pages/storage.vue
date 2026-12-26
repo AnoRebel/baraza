@@ -184,7 +184,7 @@ watch(of, async (id) => {
               <li v-for="row in rows" :key="row.id">
                 <NuxtLink
                   :to="to(by, row.id)"
-                  class="flex min-h-12 items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  class="flex min-h-12 items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 >
                   <bdi class="min-w-0 flex-1 truncate text-sm font-medium">{{
                     nameOfPlace(row)

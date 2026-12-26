@@ -967,7 +967,10 @@ test("the page passes the accessibility check, light and dark, on a phone", asyn
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await page.goto("/storage");
-    await expect(main(page).getByRole("link", { name: `#${room.name}` })).toBeVisible();
+    // Read with the pointer on it too, which changes what is behind the words.
+    await main(page)
+      .getByRole("link", { name: `#${room.name}` })
+      .hover();
     expect(await violations(page), colorScheme).toEqual([]);
     expect(await fits()).toBe(true);
     await main(page)
