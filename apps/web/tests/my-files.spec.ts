@@ -1,4 +1,3 @@
-import AxeBuilder from "@axe-core/playwright";
 import {
   type APIRequestContext,
   expect,
@@ -7,6 +6,7 @@ import {
   test,
 } from "@playwright/test";
 
+import { violations } from "./axe.helpers";
 import { png } from "./media.helpers";
 import { asFounder } from "./stored-session";
 
@@ -95,15 +95,6 @@ const attach = (page: Page) => page.locator("[data-composer-menu]").getByRole("b
 async function visit(page: Page) {
   await page.goto("/settings?tab=files");
   await expect(tab(page).getByRole("listitem").first()).toBeVisible();
-}
-
-async function violations(page: Page) {
-  // Colours part way through a fade are not the colours anybody reads.
-  await page.waitForTimeout(400);
-  const found = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-    .analyze();
-  return found.violations.map(({ id, nodes }) => `${id}: ${nodes.map((n) => n.target).join(", ")}`);
 }
 
 test("the largest is first, or the newest", async ({ page }) => {
