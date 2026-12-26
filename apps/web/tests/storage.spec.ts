@@ -7,6 +7,7 @@ import {
   test,
 } from "@playwright/test";
 
+import { SEEN } from "./introductions";
 import { png } from "./media.helpers";
 import { asFounder } from "./stored-session";
 
@@ -355,15 +356,12 @@ test("a file on a message that disappears is removed once the admin has seen it"
   );
   await page.keyboard.press("Escape");
 
-  const read = () =>
-    page.waitForResponse((answer) => answer.url().endsWith(`/rooms/${room.id}/read`));
-  const opened = read();
   await page.goto(`/rooms/${room.id}`);
-  await opened;
+  await nowSeen(room.id);
   // And one read as it arrives, without the conversation being loaded again.
-  const readLive = read();
   await shareBriefly("read as it arrives");
-  await readLive;
+  await expect(page.getByText("read as it arrives", { exact: true })).toBeInViewport();
+  await nowSeen(room.id);
   await page.goto(`/storage?by=conversation&of=${room.id}`);
   await expect(rows.getByRole("checkbox")).toHaveCount(3);
   await expect(rows.first()).toContainText("Name hidden");
@@ -376,8 +374,8 @@ test("a file on a message that disappears is removed once the admin has seen it"
 });
 
 /*
- * What counts as the admin having seen a message is what the page has shown
- * them, which the list tells: the file on it has an id from then on.
+ * What counts as the admin having seen a message is that it was on their screen,
+ * which the list tells: the file on it has an id from then on.
  */
 async function sendBriefly(roomId: string, body: string, path = "messages") {
   const file = await upload(keeper, roomId, `brief-${run}.pdf`, document(1 * megabyte));
@@ -398,6 +396,9 @@ async function seen(roomId: string) {
   expect(brief).not.toHaveLength(0);
   return brief.every(({ id }: { id: string }) => id);
 }
+const nowSeen = (roomId: string) => expect.poll(() => seen(roomId), { timeout: 8000 }).toBe(true);
+/** Longer than being on the screen takes to count, and to be told. */
+const untilTold = 3000;
 const marked = (page: Page, path: string) =>
   page.waitForResponse((answer) => answer.url().endsWith(`${path}/read`));
 
@@ -417,12 +418,199 @@ test("an older message is not seen until the reader scrolls up to it", async ({ 
   await expect(page.getByText("far back", { exact: true })).toHaveCount(0);
   expect(await seen(room.id)).toBe(false);
 
-  const timeline = page.locator("[aria-busy]").filter({ has: page.locator("time") });
   await expect(async () => {
-    await timeline.evaluate((element) => (element.scrollTop = 0));
+    await scrolling(page).evaluate((element) => (element.scrollTop = 0));
     await expect(page.getByText("far back", { exact: true })).toBeInViewport({ timeout: 500 });
   }).toPass();
-  expect(await seen(room.id)).toBe(true);
+  await nowSeen(room.id);
+});
+
+const scrolling = (page: Page) => page.locator("[aria-busy]").filter({ has: page.locator("time") });
+
+/** A channel with a message that disappears, and others around it. */
+async function amongOthers(name: string, before: number, after: number) {
+  const room = await channel(founder, name, "public");
+  await send(keeper, "post", `/api/rooms/${room.id}/join`);
+  const say = (body: string) => send(keeper, "post", `/api/rooms/${room.id}/messages`, { body });
+  for (let n = 0; n < before; n += 1) await say(`before ${n}`);
+  await sendBriefly(room.id, "in the middle");
+  for (let n = 0; n < after; n += 1) await say(`after ${n}`);
+  return room;
+}
+
+test("a message loaded above the screen is not seen until scrolled to", async ({ page }) => {
+  test.setTimeout(120_000);
+  const room = await amongOthers("above", 10, 40);
+  const opened = marked(page, room.id);
+  await page.goto(`/rooms/${room.id}`);
+  await opened;
+  await expect(page.getByText("after 39", { exact: true })).toBeInViewport();
+  const message = page.getByText("in the middle", { exact: true });
+  await expect(message).toHaveCount(1);
+  await expect(message).not.toBeInViewport();
+  await page.waitForTimeout(untilTold);
+  expect(await seen(room.id)).toBe(false);
+
+  await message.scrollIntoViewIfNeeded();
+  await nowSeen(room.id);
+});
+
+test("a message scrolled past quickly is not seen", async ({ page }) => {
+  test.setTimeout(120_000);
+  const room = await amongOthers("past", 40, 40);
+  await page.goto(`/rooms/${room.id}`);
+  await expect(page.getByText("after 39", { exact: true })).toBeInViewport();
+  const message = page.getByText("in the middle", { exact: true });
+  await expect(message).toHaveCount(1);
+
+  // To the top in a third of a second, a frame at a time, by way of it.
+  const passed = await scrolling(page).evaluate(async (list) => {
+    const row = [...list.querySelectorAll("[data-message-id]")].find((one) =>
+      one.textContent!.includes("in the middle"),
+    )!;
+    const from = list.scrollTop;
+    const begun = performance.now();
+    let drawn = false;
+    for (let part = 0; part < 1;) {
+      await new Promise(requestAnimationFrame);
+      part = Math.min(1, (performance.now() - begun) / 330);
+      list.scrollTop = from * (1 - part);
+      const { top, bottom } = row.getBoundingClientRect();
+      const view = list.getBoundingClientRect();
+      drawn ||= top >= view.top && bottom <= view.bottom;
+    }
+    return drawn;
+  });
+  expect(passed, "it was never on the screen, so this would not notice").toBe(true);
+  await expect(page.getByText("before 0", { exact: true })).toBeInViewport();
+  await expect(message).not.toBeInViewport();
+  await page.waitForTimeout(untilTold);
+  expect(await seen(room.id)).toBe(false);
+
+  await message.scrollIntoViewIfNeeded();
+  await nowSeen(room.id);
+});
+
+test("what was on the screen is told as the page is left", async ({ page }) => {
+  const room = await amongOthers("left", 0, 0);
+  await page.goto(`/rooms/${room.id}`);
+  await expect(page.getByText("in the middle", { exact: true })).toBeInViewport();
+  // On the screen long enough, and not yet told with others.
+  await page.waitForTimeout(1000);
+  await page.goto("about:blank");
+  await nowSeen(room.id);
+});
+
+test("going to a reply does not count the rest of its thread", async ({ page }) => {
+  test.setTimeout(120_000);
+  const room = await channel(founder, "found", "public");
+  await send(keeper, "post", `/api/rooms/${room.id}/join`);
+  const { id: root } = await send(keeper, "post", `/api/rooms/${room.id}/messages`, {
+    body: "a question",
+  });
+  const replies = `threads/${encodeURIComponent(root)}/replies`;
+  await sendBriefly(room.id, "the first answer", replies);
+  let found = "";
+  for (let n = 0; n < 40; n += 1) {
+    ({ id: found } = await send(keeper, "post", `/api/rooms/${room.id}/${replies}`, {
+      body: `answer ${n}`,
+    }));
+  }
+
+  // As a search result, a pin or a notification leads there.
+  await page.goto(`/rooms/${room.id}?at=${encodeURIComponent(found)}`);
+  const thread = page.getByRole("complementary", { name: "Thread" });
+  await expect(thread.getByText("answer 39", { exact: true })).toBeInViewport();
+  const first = thread.getByText("the first answer", { exact: true });
+  await expect(first).toHaveCount(1);
+  await expect(first).not.toBeInViewport();
+  await page.waitForTimeout(untilTold);
+  expect(await seen(room.id)).toBe(false);
+
+  await first.scrollIntoViewIfNeeded();
+  await nowSeen(room.id);
+});
+
+/*
+ * Messages are removed every five minutes, and this waits for that twice, so it
+ * runs only when asked for: BARAZA_TEST_LIFETIMES=1.
+ */
+test("a message goes a while after everybody has really seen it, in a channel and a thread", async ({
+  page,
+  baseURL,
+}) => {
+  test.skip(!process.env.BARAZA_TEST_LIFETIMES, "takes up to eleven minutes");
+  test.setTimeout(780_000);
+  const nextPass = { timeout: 330_000, intervals: [2000] };
+  const outside = await playwrightRequest.newContext({ baseURL: baseURL! });
+  const third = { username: "sender", password };
+  let signedIn = await outside.post("/api/auth/signin", { data: third });
+  if (!signedIn.ok()) {
+    await outside.post("/api/auth/register", { data: third });
+    signedIn = await outside.post("/api/auth/signin", { data: third });
+  }
+  const sender = await playwrightRequest.newContext({
+    baseURL: baseURL!,
+    extraHTTPHeaders: { Authorization: `Bearer ${(await signedIn.json()).token}` },
+  });
+  await outside.dispose();
+
+  const room = await channel(founder, "on-time", "public");
+  for (const who of [keeper, sender]) await send(who, "post", `/api/rooms/${room.id}/join`);
+  const say = async (body: string, path = "messages") =>
+    (await send(sender, "post", `/api/rooms/${room.id}/${path}`, { body })).id as string;
+  const inChannel = await say("brief in the channel");
+  for (let n = 0; n < 40; n += 1) await say(`since then ${n}`);
+  const root = await say("a question");
+  const replies = `threads/${encodeURIComponent(root)}/replies`;
+  const brief = [inChannel, await say("brief in the thread", replies)];
+  const goesSoon = (id: string) =>
+    send(sender, "put", `/api/rooms/${room.id}/messages/${id}/lifetime`, {
+      kind: "after_seeing",
+      seconds: 2,
+    });
+  for (const id of brief) await goesSoon(id);
+  let last = "";
+  for (let n = 0; n < 40; n += 1) last = await say(`answer ${n}`, replies);
+  // Where the conversation opens, so that both see it at once.
+  const atTheEnd = await say("brief at the end");
+  await goesSoon(atTheEnd);
+  // Asking for these is not seeing them.
+  const gone = async () => {
+    const channelled = await send(sender, "get", `/api/rooms/${room.id}/messages`);
+    const threaded = await send(
+      sender,
+      "get",
+      `/api/rooms/${room.id}/threads/${encodeURIComponent(root)}`,
+    );
+    const all: { id: string; redacted: boolean }[] = [...channelled.messages, ...threaded.replies];
+    return all.filter(({ redacted }) => redacted).map(({ id }) => id);
+  };
+
+  // An introduction lies over the page until it is done with.
+  await send(keeper, "put", "/api/me/preferences/tours", SEEN);
+  const other = await asKeeper(page, baseURL!);
+  const readers = [page, other];
+  const inThread = (one: Page) => one.getByRole("complementary", { name: "Thread" });
+  for (const one of readers) {
+    await one.goto(`/rooms/${room.id}?at=${encodeURIComponent(last)}`);
+    await expect(inThread(one).getByText("answer 39", { exact: true })).toBeInViewport();
+    await expect(one.getByText("brief at the end", { exact: true })).toBeInViewport();
+  }
+  const look = async (one: Page) => {
+    await one.getByText("brief in the channel", { exact: true }).scrollIntoViewIfNeeded();
+    await inThread(one).getByText("brief in the thread", { exact: true }).scrollIntoViewIfNeeded();
+  };
+  await look(page);
+  await expect.poll(gone, nextPass).toContain(atTheEnd);
+  expect(await gone(), "gone before the other had seen them").toEqual([atTheEnd]);
+
+  await look(other);
+  await expect
+    .poll(async () => (await gone()).sort(), nextPass)
+    .toEqual([...brief, atTheEnd].sort());
+  await other.context().close();
+  await sender.dispose();
 });
 
 test("a message that arrives below the reader is not seen until they reach it", async ({
@@ -438,20 +626,17 @@ test("a message that arrives below the reader is not seen until they reach it", 
   await page.goto(`/rooms/${room.id}`);
   await opened;
   await expect(page.getByText("before 39", { exact: true })).toBeInViewport();
-  const timeline = page.locator("[aria-busy]").filter({ has: page.locator("time") });
-  await timeline.evaluate((element) => (element.scrollTop = 0));
+  await scrolling(page).evaluate((element) => (element.scrollTop = 0));
   await expect(page.getByText("before 0", { exact: true })).toBeInViewport();
 
   await sendBriefly(room.id, "arrives below");
   const back = page.getByRole("button", { name: /back to latest/i });
   await expect(back).toContainText("1 new");
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(untilTold);
   expect(await seen(room.id)).toBe(false);
 
-  const reached = marked(page, room.id);
   await back.click();
-  await reached;
-  expect(await seen(room.id)).toBe(true);
+  await nowSeen(room.id);
 });
 
 test("a message that arrives in a tab out of sight is seen on coming back", async ({ page }) => {
@@ -470,13 +655,11 @@ test("a message that arrives in a tab out of sight is seen on coming back", asyn
   await inSight(false);
   await sendBriefly(room.id, "while away");
   await expect(page.getByText("while away", { exact: true })).toBeVisible();
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(untilTold);
   expect(await seen(room.id)).toBe(false);
 
-  const returned = marked(page, room.id);
   await inSight(true);
-  await returned;
-  expect(await seen(room.id)).toBe(true);
+  await nowSeen(room.id);
 });
 
 test("a reply that arrives below the reader is not seen until they reach it", async ({ page }) => {
@@ -506,7 +689,7 @@ test("a reply that arrives below the reader is not seen until they reach it", as
   await sendBriefly(room.id, "an answer below", `${thread}/replies`);
   const reply = panel.getByText("an answer below", { exact: true });
   await expect(reply).toHaveCount(1);
-  await page.waitForTimeout(500);
+  await page.waitForTimeout(untilTold);
   await expect(reply).not.toBeInViewport();
   expect(marks).toHaveLength(0);
   expect(await seen(room.id)).toBe(false);
@@ -515,7 +698,7 @@ test("a reply that arrives below the reader is not seen until they reach it", as
   const reached = threadMarked();
   await reply.scrollIntoViewIfNeeded();
   await reached;
-  expect(await seen(room.id)).toBe(true);
+  await nowSeen(room.id);
 
   // At the end by now, where what arrives is followed and read.
   const followed = threadMarked();
@@ -552,11 +735,9 @@ async function arrivesUnseen(page: Page, roomId: string, path?: string) {
   await expect(page.getByText("behind it", { exact: true }).first()).toBeAttached();
   // The mark has moved, and says nothing of it.
   await reported;
-  await page.waitForTimeout(1200);
+  await page.waitForTimeout(untilTold);
   expect(await seen(roomId)).toBe(false);
 }
-
-const nowSeen = (roomId: string) => expect.poll(() => seen(roomId), { timeout: 5000 }).toBe(true);
 
 test("on a phone, what arrives behind a thread is seen once it is closed", async ({ page }) => {
   const { room, reply, open } = await covered(page, "behind-thread");
@@ -746,7 +927,7 @@ test("somebody only looking in sends no read mark", async ({ page }) => {
   });
   await page.goto(`/rooms/${room.id}`);
   await expect(page.getByText("for all to read", { exact: true })).toBeVisible();
-  await page.waitForTimeout(1000);
+  await page.waitForTimeout(untilTold);
   expect(marks).toEqual([]);
 });
 

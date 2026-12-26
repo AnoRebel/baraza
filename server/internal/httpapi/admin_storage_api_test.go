@@ -104,9 +104,10 @@ func TestAnAdminDoesNotSeeNamesOutsideTheirConversations(t *testing.T) {
 	direct := captioned(directID, "secret-direct.png")
 	sendFiles(t, b.handler, b.asha, directID, "", direct)
 	brief := captioned(b.roomID, "secret-brief.png")
-	setLifetime(t, b.handler, b.asha, b.roomID, sendFiles(t, b.handler, b.asha, b.roomID, "", brief).ID, "once_seen", 0)
+	briefID := sendFiles(t, b.handler, b.asha, b.roomID, "", brief).ID
+	setLifetime(t, b.handler, b.asha, b.roomID, briefID, "once_seen", 0)
 	// Seen by the admin, without which it would have no id.
-	b.read(t, b.admin, "/api/rooms/"+b.roomID+"/timeline")
+	b.shown(t, b.admin, b.roomID, briefID)
 	open := captioned(b.roomID, "open.png")
 	sendFiles(t, b.handler, b.asha, b.roomID, "", open)
 

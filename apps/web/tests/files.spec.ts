@@ -371,8 +371,8 @@ test("looking at a file reads nothing that was said around it", async ({ page })
   await openPanel(page, room);
   await expect(file(page, "photo.png")).toBeVisible();
 
-  // Whatever answers with a message counts it as seen, which is what starts
-  // the clock on that reply.
+  // Nothing the viewer does brings the reply to the reader, so nothing asks for
+  // its thread or says that it was seen.
   const asked: string[] = [];
   page.on("request", (request) => asked.push(new URL(request.url()).pathname));
   await file(page, "another.png").click();
