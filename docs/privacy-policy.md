@@ -256,6 +256,13 @@ over HTTPS it is also marked Secure.
 It exists so you stay signed in. There are no analytics or advertising cookies,
 because there is no analytics and no advertising.
 
+**Kept on your own device.** So that you can read without a connection, the
+application keeps the last 100 messages of the 20 conversations you opened most
+recently, your list of conversations, what you have started writing, and up to 200
+pictures and files you have looked at. These are removed when you sign out, when
+your session ends, or when somebody else signs in on the same browser. Messages
+still waiting to be sent are kept until you sign in again.
+
 ## What leaves this server
 
 By default, almost nothing. Every item below is a feature the operator chose to
@@ -363,8 +370,11 @@ scrolled to it. When the message expires the content is blanked the same way, an
 deleted. Another server that shares the channel is not told, and may keep its
 copy.
 
-**Attachments** live as long as the message carrying them. A file uploaded but
-never sent is reclaimed.
+**Attachments** live as long as the message carrying them, unless one is deleted
+on its own. The file is then gone, but the message it was on still holds its name,
+type, size and caption, and a fingerprint of its contents, until the message is
+deleted too. The application does not show these. A file uploaded but never sent
+is reclaimed.
 
 **Sessions** expire at their stated time, or when you revoke them.
 
@@ -409,9 +419,9 @@ A forgotten password can be reset by email only by somebody who confirmed an
 email address, on a server that sends mail. Anybody else who loses their
 password needs you.
 
-**If you ask to be erased.** The operator can run an erasure, and this is
-exactly what it does — worth reading before anybody promises more than it
-delivers.
+**If you ask to be erased.** The software contains an erasure, but no button or
+command runs it yet: the operator needs a developer to run it. This is exactly
+what it does — worth reading before anybody promises more than it delivers.
 
 Removed: your account and everything attached to it (credentials, sessions, push
 subscriptions, notifications, memberships, reactions, blocks, preferences); the
@@ -457,6 +467,11 @@ display name, your presence and status, and your reactions.
 
 **Moderators and administrators** see reports, the moderation queue, the audit
 log, account details including email addresses, and session metadata.
+
+**An administrator who manages storage** sees a list of every file on the server:
+its size, type and date, who sent it, and the conversation it is in. A direct
+conversation is listed by the names of the people in it. The names and contents of
+files in conversations the administrator is not in are not shown.
 
 **Administrators cannot read your direct messages.** This is enforced by the
 server, not by policy: the ordinary endpoints will not return another person's

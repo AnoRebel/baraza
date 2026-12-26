@@ -217,6 +217,25 @@ For an upgrade you want to be able to walk away from:
 7. Sign in and read a message. The health check knows the database answers; it
    does not know the application works.
 
+## After 0.2.0
+
+What to know about the release that follows 0.2.0:
+
+- **The first start may take longer.** The server goes through the stored messages
+  once.
+- **Deleted messages are emptied more thoroughly, and for good.** The old wordings
+  of messages that were edited and then deleted go, and so do the words of
+  messages that were deleted on another baraza. Only a backup made before the
+  upgrade still has them.
+- **Blocking hides more.** Messages in channels from people somebody has blocked
+  disappear for that person, including from blocks made before the upgrade.
+- **On mobile data, photos wait for a press.** Each person can change this under
+  **Settings → Appearance**.
+- **The desktop application asks once what closing its window should do**, even if
+  this was chosen before.
+- **Take a new application backup afterwards**, as described
+  [above](#and-a-new-one-afterwards).
+
 ## Moving from TDC to Baraza (0.2.0)
 
 Release 0.2.0 renames the software from TDC to Baraza. It was first built for
