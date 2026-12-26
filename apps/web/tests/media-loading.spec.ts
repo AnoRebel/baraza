@@ -587,6 +587,12 @@ test.describe("with what is kept to read offline", () => {
   const covering = (page: Page) => messages(page).getByRole("button", { name: /Marked sensitive/ });
 
   test("a photo marked since its message was read arrives covered", async ({ page }) => {
+    // As for a page that was away when the server said so.
+    await page.routeWebSocket(/\/api\/live/, (socket) => {
+      socket.connectToServer().onMessage((frame) => {
+        if (!String(frame).includes('"file.marked"')) socket.send(frame);
+      });
+    });
     const { room, path, mark, cover, clear } = await withPhoto("since");
     await prepare(page, "never");
     await visit(page, room);
