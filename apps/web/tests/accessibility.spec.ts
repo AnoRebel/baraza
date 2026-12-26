@@ -200,7 +200,7 @@ test.describe("the pages somebody arrives at", () => {
 });
 
 test.describe("with many notifications waiting", () => {
-  // So that the answer below is the one the page is given, in every engine.
+  // So that the answer below is the one the page is given, and nothing kept.
   test.use({ serviceWorkers: "block" });
 
   test("the bell is called what it shows, with more waiting than it counts", async ({ page }) => {

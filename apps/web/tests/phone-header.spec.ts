@@ -1,6 +1,6 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 
+import { violations } from "./axe.helpers";
 import { sessionOf } from "./people";
 import { asFounder } from "./stored-session";
 
@@ -132,12 +132,7 @@ for (const width of [360, 390]) {
         await expect(menu.getByRole("menuitemcheckbox", { name: translate })).toBeVisible();
         const bans = menu.getByRole("menuitemcheckbox", { name: "Show who is banned" });
         await expect(bans).not.toBeChecked();
-        await page.waitForTimeout(300);
-        const found = await new AxeBuilder({ page })
-          .include('[role="menu"]')
-          .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-          .analyze();
-        expect(found.violations.map(({ id }) => id)).toEqual([]);
+        expect(await violations(page, '[role="menu"]')).toEqual([]);
 
         await page.keyboard.press("Escape");
         await expect(menu).toHaveCount(0);

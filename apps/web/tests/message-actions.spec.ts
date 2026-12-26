@@ -312,7 +312,7 @@ test.describe("deleting a message that has replies", () => {
     await panel.getByRole("textbox").press("Enter");
     await expect(replies).toContainText("2 replies");
     await expect(panel.locator("header")).toContainText("2 replies");
-    await page.close();
+    await page.context().close();
   });
 
   test("a moderator deletes somebody else's with them, by keyboard", async ({ page, request }) => {
@@ -415,7 +415,7 @@ test.describe("deleting a message that has replies", () => {
       await expect(somebodyElses).toContainText("This message was removed");
     } finally {
       await request.delete(role);
-      await asAuthor.close();
+      await asAuthor.context().close();
     }
   });
 
