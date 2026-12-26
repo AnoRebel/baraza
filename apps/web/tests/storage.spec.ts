@@ -911,10 +911,15 @@ test("the reason is as wide as the question", async ({ page }) => {
   await page.goto(`/storage?by=conversation&of=${room.id}`);
   await files(page).getByRole("checkbox").check();
   await remove(page).click();
-  const reason = (await why(page).boundingBox())!;
-  const button = (await question(page).getByRole("button", { name: "Delete" }).boundingBox())!;
-  // The button ends where the room for words does.
-  expect(Math.abs(reason.x + reason.width - (button.x + button.width))).toBeLessThan(3);
+  // The button ends where the room for words does, once the question has
+  // finished growing to its size.
+  await expect
+    .poll(async () => {
+      const reason = (await why(page).boundingBox())!;
+      const button = (await question(page).getByRole("button", { name: "Delete" }).boundingBox())!;
+      return Math.abs(reason.x + reason.width - (button.x + button.width));
+    })
+    .toBeLessThan(3);
 });
 
 test("a file already gone is not said to be kept somewhere else", async ({ page }) => {
