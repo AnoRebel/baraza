@@ -444,7 +444,7 @@ func (s *Server) handleRoomTimeline(c *echo.Context) error {
 		return roomError(err)
 	}
 
-	response, err := s.messagesFor(ctx, user.ID, timeline)
+	response, err := s.messagesFor(ctx, timeline)
 	if err != nil {
 		return err
 	}
@@ -457,8 +457,11 @@ messagesFor renders events as a reader sees them: with their files, and with
 their lifetimes, so a reader can see what is on a timer before they answer it.
 The channel's timeline and a thread are drawn by this one function, so a reply
 can never come to show less than a message does.
+
+Being given a message is not having seen it: that is for the application to say,
+once it has been on the reader's screen. See markReadRequest.
 */
-func (s *Server) messagesFor(ctx context.Context, readerID uuid.UUID, page []dbgen.Event) ([]messageResponse, error) {
+func (s *Server) messagesFor(ctx context.Context, page []dbgen.Event) ([]messageResponse, error) {
 	response := make([]messageResponse, 0, len(page))
 	eventIDs := make([]string, 0, len(page))
 	names := newNameBook(s.rooms)
@@ -482,18 +485,6 @@ func (s *Server) messagesFor(ctx context.Context, readerID uuid.UUID, page []dbg
 				resolved := lifetimeResponseOf(lifetime)
 				response[i].Lifetime = &resolved
 			}
-		}
-
-		/*
-			Reading a message starts the clock on anything that expires after
-			seeing.
-
-			Stored before the page is answered, so that whatever goes by it holds
-			from the moment they have the page. Failing to must not keep them
-			from reading.
-		*/
-		if err := s.recordViews(ctx, readerID, page[0].RoomID, nil, eventIDs); err != nil {
-			s.log.Error("cannot record message views", "error", err)
 		}
 	}
 

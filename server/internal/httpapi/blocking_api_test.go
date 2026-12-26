@@ -504,10 +504,11 @@ func TestAMessageExpiresWithoutThoseWhoBlockedItsSender(t *testing.T) {
 	for _, token := range []string{b.asha, zuri, b.neema} {
 		b.read(t, token, timeline)
 	}
+	b.shown(t, b.neema, b.roomID, said)
 	if expireNow(t, b.roomID, said) {
 		t.Fatal("the message expired before the administrator had seen it")
 	}
-	b.read(t, b.admin, timeline)
+	b.shown(t, b.admin, b.roomID, said)
 	if !expireNow(t, b.roomID, said) {
 		t.Error("the message never expires, though everybody it is shown to has seen it")
 	}
@@ -518,19 +519,18 @@ func TestAMessageExpiresWithoutThoseWhoBlockedItsSender(t *testing.T) {
 func TestAMessageWaitsForAMemberWhoUnblockedItsSender(t *testing.T) {
 	b := newBlockingChannel(t)
 	block(t, b.handler, b.asha, b.juma)
-	timeline := "/api/rooms/" + b.roomID + "/timeline"
 
 	said := sendMessage(t, b.handler, b.juma, b.roomID, "read this")
 	setLifetime(t, b.handler, b.juma, b.roomID, said, "after_seeing", 60)
 	mustCall(t, b.handler, http.MethodDelete, "/api/me/blocks/"+accountID(t, b.handler, b.juma),
 		nil, b.asha, http.StatusNoContent)
 	for _, token := range []string{b.juma, b.neema, b.admin} {
-		b.read(t, token, timeline)
+		b.shown(t, token, b.roomID, said)
 	}
 	if expireNow(t, b.roomID, said) {
 		t.Fatal("the message expired unread by somebody who can see it")
 	}
-	b.read(t, b.asha, timeline)
+	b.shown(t, b.asha, b.roomID, said)
 	if !expireNow(t, b.roomID, said) {
 		t.Error("the message did not expire once everybody had seen it")
 	}
@@ -550,11 +550,11 @@ func TestADirectMessageWaitsForWhoeverBlockedItsSender(t *testing.T) {
 			}
 			block(t, b.handler, b.asha, b.juma)
 
-			b.read(t, b.juma, "/api/rooms/"+direct+"/timeline")
+			b.shown(t, b.juma, direct, said)
 			if expireNow(t, direct, said) {
 				t.Fatal("the message expired unread by the other person")
 			}
-			b.read(t, b.asha, "/api/rooms/"+direct+"/timeline")
+			b.shown(t, b.asha, direct, said)
 			markRead(t, b.handler, b.asha, direct)
 			if !expireNow(t, direct, said) {
 				t.Error("the message did not expire once the other person had seen it")

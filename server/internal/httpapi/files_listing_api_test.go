@@ -330,10 +330,10 @@ func TestAskingForAFileReadsNothing(t *testing.T) {
 		t.Errorf("asking for a file changed what has been read from\n%s\nto\n%s", before, after)
 	}
 
-	// The thread itself does count, so what is compared is what would change.
-	b.read(t, b.asha, "/api/rooms/"+b.roomID+"/threads/"+rootID)
+	// Having seen the reply does count, so what is compared is what would change.
+	b.shown(t, b.asha, b.roomID, replyID)
 	if marks() == before {
-		t.Error("opening the thread changed nothing, so this would not notice a view")
+		t.Error("seeing the reply changed nothing, so this would not notice a view")
 	}
 }
 

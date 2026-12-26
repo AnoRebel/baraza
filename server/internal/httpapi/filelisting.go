@@ -116,8 +116,7 @@ handleRoomFile answers for one file as the list would, and not at all where the
 list would leave it out.
 
 It is how somebody looking at a list from a while ago learns whether a file may
-still be shown. Reading its message would say so too, and would count as having
-seen that and every reply to it, some of which may go once they are seen.
+still be shown, without being given its message and every reply to that.
 */
 func (s *Server) handleRoomFile(c *echo.Context) error {
 	user, _ := currentUser(c)

@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -17,7 +16,7 @@ import (
 )
 
 // readTo moves somebody's read mark to a message: the channel's mark, or that of
-// the thread named. With it go the messages they were shown as they arrived.
+// the thread named. With it go the messages they say were on their screen.
 func (b blockingChannel) readTo(t *testing.T, token, threadID, eventID string, shown ...string) {
 	t.Helper()
 
@@ -30,6 +29,13 @@ func (b blockingChannel) readTo(t *testing.T, token, threadID, eventID string, s
 		path += "/threads/" + threadID
 	}
 	mustCall(t, b.handler, http.MethodPost, path+"/read", map[string]any{"sequence": sequence, "shown": shown}, token, http.StatusNoContent)
+}
+
+// shown reports messages that were on somebody's screen, as the application does:
+// without moving any mark.
+func (b blockingChannel) shown(t *testing.T, token, roomID string, eventIDs ...string) {
+	t.Helper()
+	mustCall(t, b.handler, http.MethodPost, "/api/rooms/"+roomID+"/read", map[string]any{"shown": eventIDs}, token, http.StatusNoContent)
 }
 
 // viewsOf is when each person first saw a message, by username.
@@ -108,14 +114,14 @@ func newLiveChannel(t *testing.T) blockingChannel {
 
 /*
 Opening a conversation gives its latest hundred messages and moves the mark to
-the last. An older unread one was never sent to that reader, and waits until it
-is.
+the last. An older unread one waits until it has been on that reader's screen,
+which being given the page it is on is not.
 */
-func TestAnUnreadMessageOffThePageIsNotSeen(t *testing.T) {
+func TestAnUnreadMessageFurtherBackIsNotSeen(t *testing.T) {
 	b := newLiveChannel(t)
 	old := sendMessage(t, b.handler, b.asha, b.roomID, "far back")
 	b.afterSeeing(t, b.asha, old)
-	b.read(t, b.admin, "/api/rooms/"+b.roomID+"/timeline")
+	b.shown(t, b.admin, b.roomID, old)
 	var last string
 	for range 101 {
 		last = sendMessage(t, b.handler, b.asha, b.roomID, "said since")
@@ -129,7 +135,7 @@ func TestAnUnreadMessageOffThePageIsNotSeen(t *testing.T) {
 	// Nor does giving it the lifetime again go by the mark.
 	b.afterSeeing(t, b.asha, old)
 	if views := viewsOf(t, old); !views["juma"].IsZero() {
-		t.Errorf("a message never sent to juma counts as seen: %v", views)
+		t.Errorf("a message juma was never shown counts as seen: %v", views)
 	}
 	if at := goesAt(t, old); at != nil {
 		t.Fatalf("the message goes at %s, unseen by juma", at)
@@ -143,10 +149,14 @@ func TestAnUnreadMessageOffThePageIsNotSeen(t *testing.T) {
 		"SELECT min(sequence) FROM events WHERE room_id = $1 AND content->>'body' = 'said since'", b.roomID).Scan(&first); err != nil {
 		t.Fatal(err)
 	}
-	from := time.Now()
 	if page := b.read(t, b.juma, fmt.Sprintf("/api/rooms/%s/messages?before=%d", b.roomID, first+1)); !strings.Contains(page, "far back") {
 		t.Fatalf("the page above is %s, want the message", truncate(page))
 	}
+	if at := goesAt(t, old); at != nil {
+		t.Fatalf("the message goes at %s, given to juma and not seen", at)
+	}
+	from := time.Now()
+	b.shown(t, b.juma, b.roomID, old)
 	goesAfter(t, old, from, time.Now())
 }
 
@@ -332,67 +342,71 @@ func TestAMarkThatDoesNotMoveWritesNothing(t *testing.T) {
 	}
 }
 
-// By the time somebody has a page of messages, it is stored that they saw them.
-func TestAPagesViewsAreStoredBeforeItIsAnswered(t *testing.T) {
+// Being given messages is not having seen them, whichever way they are asked for.
+func TestReadingAPageRecordsNoView(t *testing.T) {
+	b := newLiveChannel(t)
+	root := sendMessage(t, b.handler, b.asha, b.roomID, "a question")
+	reply, _ := replyIn(t, b.handler, b.asha, b.roomID, root, map[string]any{"body": "an answer"})["id"].(string)
+	last := sendMessage(t, b.handler, b.asha, b.roomID, "said since")
+	var sequence int64
+	if err := poolForTest.QueryRow(t.Context(), "SELECT sequence FROM events WHERE id = $1", last).Scan(&sequence); err != nil {
+		t.Fatal(err)
+	}
+
+	room := "/api/rooms/" + b.roomID
+	for path, want := range map[string]string{
+		room + "/timeline": "a question",
+		room + "/messages": "said since",
+		fmt.Sprintf("%s/messages?before=%d", room, sequence): "a question",
+		room + "/messages?around=" + root:                    "a question",
+		room + "/threads/" + root:                            "an answer",
+		room + "/threads/" + reply:                           "a question",
+	} {
+		if page := b.read(t, b.juma, path); !strings.Contains(page, want) {
+			t.Fatalf("%s is %s, want %q", path, truncate(page), want)
+		}
+		for _, id := range []string{root, reply, last} {
+			if views := viewsOf(t, id); len(views) != 0 {
+				t.Errorf("%s records views: %v", path, views)
+			}
+		}
+	}
+}
+
+// Saying what was on the screen leaves what has been read as it was, in the
+// channel and in a thread.
+func TestAReportLeavesTheUnreadCountsAlone(t *testing.T) {
+	b := newLiveChannel(t)
+	root := sendMessage(t, b.handler, b.juma, b.roomID, "a question")
+	reply, _ := replyIn(t, b.handler, b.asha, b.roomID, root, map[string]any{"body": "an answer"})["id"].(string)
+	replyIn(t, b.handler, b.asha, b.roomID, root, map[string]any{"body": "another"})
+	old := sendMessage(t, b.handler, b.asha, b.roomID, "further back")
+	sendMessage(t, b.handler, b.asha, b.roomID, "not reached yet")
+	b.readTo(t, b.juma, "", root)
+
+	unread := func() string {
+		t.Helper()
+		return b.read(t, b.juma, "/api/me/unread") + b.read(t, b.juma, "/api/rooms/"+b.roomID+"/threads")
+	}
+	before := unread()
+	if !strings.Contains(before, `"`+b.roomID+`":2`) || !strings.Contains(before, `"unread":2`) {
+		t.Fatalf("the counts are %s, want two in the channel and two in the thread", before)
+	}
+	b.shown(t, b.juma, b.roomID, old, reply)
+	for _, id := range []string{old, reply} {
+		if views := viewsOf(t, id); views["juma"].IsZero() {
+			t.Errorf("the report was not recorded: %v", views)
+		}
+	}
+	if after := unread(); after != before {
+		t.Errorf("a report changed the counts from %s to %s", before, after)
+	}
+}
+
+// A report that cannot be stored is refused, so that it is made again.
+func TestAReportThatIsNotStoredIsRefused(t *testing.T) {
 	b := newLiveChannel(t)
 	said := sendMessage(t, b.handler, b.asha, b.roomID, "read this")
-
-	// Held up from outside, which only something waited for would notice.
-	holding, err := poolForTest.Begin(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = holding.Rollback(context.Background()) }()
-	if _, err := holding.Exec(t.Context(), "LOCK TABLE message_views IN EXCLUSIVE MODE"); err != nil {
-		t.Fatal(err)
-	}
-	request := httptest.NewRequest(http.MethodGet, "/api/rooms/"+b.roomID+"/timeline", nil)
-	request.Header.Set("Authorization", "Bearer "+b.juma)
-	page := &announcedAnswer{ResponseRecorder: httptest.NewRecorder(), begun: make(chan struct{})}
-	finished := make(chan struct{})
-	go func() {
-		defer close(finished)
-		b.handler.ServeHTTP(page, request)
-	}()
-	select {
-	case <-page.begun:
-		t.Error("the page was answered before its views were stored")
-	case <-time.After(500 * time.Millisecond):
-	}
-	if err := holding.Commit(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	<-finished
-	if page.Code != http.StatusOK {
-		t.Errorf("the page answered %d", page.Code)
-	}
-	if views := viewsOf(t, said); views["juma"].IsZero() {
-		t.Errorf("the views are %v, want juma's", views)
-	}
-}
-
-// announcedAnswer says when an answer begins. The harness waits for work left
-// in the background before a request returns, which would hide that some was.
-type announcedAnswer struct {
-	*httptest.ResponseRecorder
-	begun chan struct{}
-	once  sync.Once
-}
-
-func (a *announcedAnswer) WriteHeader(status int) {
-	a.once.Do(func() { close(a.begun) })
-	a.ResponseRecorder.WriteHeader(status)
-}
-
-func (a *announcedAnswer) Write(data []byte) (int, error) {
-	a.once.Do(func() { close(a.begun) })
-	return a.ResponseRecorder.Write(data)
-}
-
-// Not being able to store a view keeps nobody from reading.
-func TestAPageIsAnsweredThoughItsViewsAreNotStored(t *testing.T) {
-	b := newLiveChannel(t)
-	sendMessage(t, b.handler, b.asha, b.roomID, "read this")
 	if _, err := poolForTest.Exec(t.Context(), "ALTER TABLE message_views RENAME TO message_views_away"); err != nil {
 		t.Fatal(err)
 	}
@@ -401,15 +415,18 @@ func TestAPageIsAnsweredThoughItsViewsAreNotStored(t *testing.T) {
 			t.Error(err)
 		}
 	}()
+	mustCall(t, b.handler, http.MethodPost, "/api/rooms/"+b.roomID+"/read",
+		map[string]any{"shown": []string{said}}, b.juma, http.StatusInternalServerError)
 	if page := b.read(t, b.juma, "/api/rooms/"+b.roomID+"/timeline"); !strings.Contains(page, "read this") {
 		t.Errorf("the page is %s, want the message", truncate(page))
 	}
 }
 
-// Nor does being kept waiting to.
-func TestAPageDoesNotWaitLongToStoreItsViews(t *testing.T) {
+// While views cannot be written, a report is given up soon and a page is not
+// held up at all.
+func TestNobodyWaitsLongForViews(t *testing.T) {
 	b := newLiveChannel(t)
-	sendMessage(t, b.handler, b.asha, b.roomID, "read this")
+	said := sendMessage(t, b.handler, b.asha, b.roomID, "read this")
 	holding, err := poolForTest.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -419,23 +436,18 @@ func TestAPageDoesNotWaitLongToStoreItsViews(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	page := make(chan string, 1)
-	go func() {
-		request := httptest.NewRequest(http.MethodGet, "/api/rooms/"+b.roomID+"/timeline", nil)
-		request.Header.Set("Authorization", "Bearer "+b.juma)
-		answer := httptest.NewRecorder()
-		b.handler.ServeHTTP(answer, request)
-		page <- answer.Body.String()
-	}()
-	select {
-	case answer := <-page:
-		if !strings.Contains(answer, "read this") {
-			t.Errorf("the page is %s, want the message", truncate(answer))
-		}
-	case <-time.After(10 * time.Second):
-		_ = holding.Rollback(context.Background())
-		<-page
-		t.Error("the page was held up for as long as its views were")
+	begun := time.Now()
+	if page := b.read(t, b.juma, "/api/rooms/"+b.roomID+"/timeline"); !strings.Contains(page, "read this") {
+		t.Errorf("the page is %s, want the message", truncate(page))
+	}
+	if took := time.Since(begun); took > time.Second {
+		t.Errorf("the page took %s, held up by views", took)
+	}
+	begun = time.Now()
+	mustCall(t, b.handler, http.MethodPost, "/api/rooms/"+b.roomID+"/read",
+		map[string]any{"shown": []string{said}}, b.juma, http.StatusInternalServerError)
+	if took := time.Since(begun); took > 8*time.Second {
+		t.Errorf("the report took %s to be given up", took)
 	}
 }
 

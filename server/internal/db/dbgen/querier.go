@@ -1327,8 +1327,7 @@ type Querier interface {
 	// Who accepted, for the audit trail. ON CONFLICT DO NOTHING because somebody
 	// accepting twice is one person, not two.
 	RecordInvitationUser(ctx context.Context, arg RecordInvitationUserParams) error
-	// Notes that somebody has been shown messages: a page of them, or those that
-	// arrived while they had the conversation open.
+	// Notes that messages have been on somebody's screen, as their application says.
 	//
 	// First view only: the clock starts when they first read it, and a second
 	// look does not restart it. A message that is not in the conversation, or not a

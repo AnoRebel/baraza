@@ -34,8 +34,7 @@ SELECT * FROM message_lifetimes WHERE event_id = $1;
 SELECT * FROM message_lifetimes WHERE event_id = ANY(@event_ids::text[]);
 
 -- name: RecordMessageViews :exec
--- Notes that somebody has been shown messages: a page of them, or those that
--- arrived while they had the conversation open.
+-- Notes that messages have been on somebody's screen, as their application says.
 --
 -- First view only: the clock starts when they first read it, and a second
 -- look does not restart it. A message that is not in the conversation, or not a

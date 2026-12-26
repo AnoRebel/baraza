@@ -47,7 +47,7 @@ func (s *Server) handleThread(c *echo.Context) error {
 	}
 
 	// The root and its replies, drawn as the timeline draws messages.
-	rendered, err := s.messagesFor(ctx, user.ID, append([]dbgen.Event{root}, replies...))
+	rendered, err := s.messagesFor(ctx, append([]dbgen.Event{root}, replies...))
 	if err != nil {
 		return err
 	}
@@ -228,14 +228,16 @@ func (s *Server) handleListDirect(c *echo.Context) error {
 }
 
 type markReadRequest struct {
-	Sequence int64 `json:"sequence"`
-	// Shown is which messages the reader was shown as they arrived, and so on
-	// no page they asked for. The mark says nothing of that: opening a
-	// conversation moves it past older messages the reader was never sent.
+	// Sequence is how far the reader has read. A mark never moves back, so
+	// leaving it out reports what was shown and nothing else.
+	Sequence int64 `json:"sequence,omitempty"`
+	// Shown is which messages have been on the reader's screen, which nothing
+	// else tells: a page holds more than fits on it, and opening a conversation
+	// moves the mark past messages nobody has scrolled up to.
 	Shown []string `json:"shown,omitempty"`
 }
 
-// maxShown is how many messages one read mark may say were shown.
+// maxShown is how many messages one request may say were shown.
 const maxShown = 500
 
 func (r markReadRequest) check() error {
@@ -247,9 +249,9 @@ func (r markReadRequest) check() error {
 }
 
 /*
-recordViews stores that somebody was shown messages of a conversation, or of one
-thread in it. Given little time of its own, so that a table that cannot be
-written to holds up nobody's reading.
+recordViews stores that messages of a conversation, or of one thread in it, were
+on somebody's screen. Given little time of its own, so that a table that cannot
+be written to holds nothing else up.
 */
 func (s *Server) recordViews(ctx context.Context, viewer, roomID uuid.UUID, threadRoot *string, eventIDs []string) error {
 	if s.moderation == nil || len(eventIDs) == 0 {

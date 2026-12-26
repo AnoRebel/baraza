@@ -78,11 +78,11 @@ func (s *Server) handleRoomMessages(c *echo.Context) error {
 		return roomError(err)
 	}
 
-	messages, err := s.messagesFor(ctx, user.ID, page.Messages)
+	messages, err := s.messagesFor(ctx, page.Messages)
 	if err != nil {
 		return err
 	}
-	changes, err := s.messagesFor(ctx, user.ID, page.Changes)
+	changes, err := s.messagesFor(ctx, page.Changes)
 	if err != nil {
 		return err
 	}

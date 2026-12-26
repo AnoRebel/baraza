@@ -256,8 +256,8 @@ func (s *Service) LifetimesFor(ctx context.Context, eventIDs []string) (map[stri
 }
 
 /*
-RecordViews notes that somebody has been shown messages of a conversation, or of
-one thread in it when a root is given.
+RecordViews notes that messages of a conversation, or of one thread in it when a
+root is given, have been on somebody's screen.
 
 Only the first view of each message counts, so a second look does not restart
 anybody's clock. A read mark is no view: it moves past whatever was said since
