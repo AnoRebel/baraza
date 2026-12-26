@@ -234,6 +234,10 @@ What to know about the release that follows 0.2.0:
 - **Ask people to update the desktop application.** A message set to go a while
   after each person reads it stays longer than it should while somebody in the
   conversation still uses an older one.
+- **A program that reads messages must now say which ones it showed.** If it is a
+  member of a conversation and does not, a message set to go a while after each
+  person reads it waits for it and does not go. How is under
+  [Saying what has been read](integrating.md#saying-what-has-been-read).
 - **The desktop application asks once what closing its window should do**, even if
   this was chosen before.
 - **Take a new application backup afterwards**, as described

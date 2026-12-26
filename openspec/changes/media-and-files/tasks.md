@@ -392,6 +392,9 @@ Kept in `localStorage` as `baraza.media.loading` and `baraza.media.loading.rooms
 2. Marking a file sensitive answers for somebody else's unsent file exactly as for an unknown id.
 
 **Then, behaviour:**
+
+Rules 1, 2 and 6 were replaced on 2026-12-26, and so were the tests below that go with them. A message now counts as seen once it has been on the reader's screen for about half a second, at least half of it, with nothing covering the conversation. The app reports those messages, loaded or live, apart from the read mark, and answering a page or a thread records no view. "Disappearing messages" in `openspec/specs/messaging/channels/spec.md` has the whole rule. The three are kept here as they were first built.
+
 1. A message counts as seen by a member when it was shown to them: on a page of messages, as today, or when it arrived live and the reader got to it. A read mark by itself proves nothing, because opening a conversation moves the mark past older unread messages that were never sent to that reader.
 2. When the page moves a read mark, in the channel or in a thread, it sends with it the ids of the messages it is showing that arrived live and have not been reported yet. The server records a view of each for that member, whatever the message's lifetime, as a page does. Ids outside that conversation, or that thread for a thread's mark, are passed over. At most 500 in one request. A mark without ids, as older apps send, records no views.
 3. The first view stays: nothing moves an existing `seen_at`.
