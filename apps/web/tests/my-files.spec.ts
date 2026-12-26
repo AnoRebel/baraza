@@ -479,6 +479,15 @@ test("small pictures wait where nothing downloads by itself", async ({ page }) =
   expect(asked).toEqual([]);
 });
 
+test("its tab stays in sight when the phone is turned upright", async ({ page }) => {
+  await page.setViewportSize({ width: 740, height: 360 });
+  await visit(page);
+  const own = page.getByRole("tab", { name: "Files" });
+  await expect(own).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 360, height: 740 });
+  await expect(own).toBeInViewport({ ratio: 0.9 });
+});
+
 test("the tab passes the accessibility check, light and dark, with a question open", async ({
   page,
 }) => {

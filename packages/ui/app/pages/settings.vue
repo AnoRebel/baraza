@@ -182,10 +182,21 @@ const tab = computed(() => {
 const filesOpened = ref(false);
 watch(tab, (now) => (filesOpened.value ||= now === "files"), { immediate: true });
 
-// On a phone the tabs are wider than the screen, and a link may open the last.
-onMounted(() =>
-  document.getElementById(`settings-tab-${tab.value}`)?.scrollIntoView({ block: "nearest" }),
-);
+/*
+ * On a phone the tabs are wider than the screen, and a link may open the last.
+ * Kept in sight whenever the room for them changes: the phone is turned, or what
+ * has loaded below them brings a scrollbar. Only sideways, so that the page
+ * stays where the reader has it.
+ */
+const tabList = useTemplateRef<HTMLElement>("tabList");
+useResizeObserver(tabList, () => {
+  const list = tabList.value;
+  const selected = document.getElementById(`settings-tab-${tab.value}`);
+  if (!list || !selected) return;
+  const { left, right } = selected.getBoundingClientRect();
+  const room = list.getBoundingClientRect();
+  list.scrollLeft += Math.max(0, right - room.right) + Math.min(0, left - room.left);
+});
 
 function open(name: string) {
   if (name !== tab.value) void router.push({ query: { ...route.query, tab: name }, hash: "" });
@@ -376,6 +387,7 @@ function deviceName(userAgent: string): string {
            scrolling. Which tab is open is in the address, so a link can open
            one and the back button returns to the last. -->
       <div
+        ref="tabList"
         role="tablist"
         :aria-label="$ts('settings.title')"
         class="-mx-1 flex gap-1 overflow-x-auto border-b px-1 pb-px lg:-mr-16"
