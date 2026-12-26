@@ -505,7 +505,9 @@ function isCurrent(roomId: string): boolean {
         data-tour="notifications"
         :label="
           notifications.unread.value
-            ? $ts('nav.notificationsUnread', { count: notifications.unread.value })
+            ? $ts('nav.notificationsUnread', {
+                count: notifications.unread.value > 9 ? '9+' : notifications.unread.value,
+              })
             : $ts('notification.title')
         "
         @click="showNotifications = !showNotifications"

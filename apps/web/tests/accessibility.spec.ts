@@ -1,6 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
+import { violations } from "./axe.helpers";
+import { asFounder } from "./stored-session";
+
 /*
  * Whether somebody who cannot see the screen, or cannot use a mouse, can use
  * this at all.
@@ -96,11 +99,7 @@ test.describe("the pages somebody arrives at", () => {
    * the first.
    */
   test("a message offering choices has no accessibility violations", async ({ page, request }) => {
-    const signIn = await request.post("/api/auth/signin", {
-      data: { username: "founder", password: "correct horse battery staple" },
-    });
-    expect(signIn.ok(), "could not sign in to post the fixture").toBeTruthy();
-    const authorised = { Authorization: `Bearer ${(await signIn.json()).token}` };
+    const authorised = asFounder();
 
     /*
      * A channel of its own rather than "General".
@@ -198,4 +197,19 @@ test.describe("the pages somebody arrives at", () => {
       expect(violations, `\n  ${describe(violations)}\n`).toEqual([]);
     });
   }
+});
+
+test.describe("with many notifications waiting", () => {
+  // So that the answer below is the one the page is given, in every engine.
+  test.use({ serviceWorkers: "block" });
+
+  test("the bell is called what it shows, with more waiting than it counts", async ({ page }) => {
+    await page.route("**/api/me/notifications/count", (route) =>
+      route.fulfill({ json: { unread: 12 } }),
+    );
+    await page.goto("/");
+    await expect(page.getByRole("button", { name: "Notifications, 9+ unread" })).toHaveText("9+");
+
+    expect(await violations(page)).toEqual([]);
+  });
 });
