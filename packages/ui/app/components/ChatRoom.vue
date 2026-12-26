@@ -494,7 +494,7 @@ async function blockSender(sender: string) {
   // Read again, without what they said. A thread they began goes altogether.
   const root = visible.value.find(({ id }) => id === openThreadId.value);
   if (root?.sender === sender) openThreadId.value = null;
-  await Promise.all([refresh(), threadPanel.value?.reload()]);
+  await Promise.all([refresh(true), threadPanel.value?.reload()]);
 }
 
 /*
@@ -965,11 +965,15 @@ async function load(at?: string) {
 /**
  * Reads again what is on screen, after something changed that no event says:
  * the latest, or for somebody reading back, the page around where they are.
+ * That page is kept for reading offline only when asked, for what must not be
+ * there any more: otherwise the latest is what belongs there.
  */
-async function refresh() {
+async function refresh(keeping = false) {
   void filesPanel.value?.reload();
+  const here = roomId.value;
   try {
     if (!(await place.reread())) return void load();
+    if (keeping && roomId.value === here) lastSeen.keep(here, messages.value, room.value);
 
     // All of it is accounted for: a reconnection asks for what came after.
     live.markRead(roomId.value, timeline.position());

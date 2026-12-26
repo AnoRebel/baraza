@@ -127,6 +127,44 @@ test("blocking somebody takes away what they said, there and then", async ({
   }
 });
 
+test("blocking somebody while reading back takes what they said out of what is kept", async ({
+  browser,
+  baseURL,
+}) => {
+  const room = await newChannel();
+  // Above it, so that there is a place to stay at once it has gone.
+  await say(room, "good morning", neighbour);
+  const theirs = await say(room, "something unkind");
+  for (let n = 1; n <= 40; n += 1) await say(room, `line ${n}\nand another`, neighbour);
+  const context = await browser.newContext({ storageState: undefined });
+  try {
+    const page = await asNeighbour(context, baseURL!);
+    await visit(page, room);
+    const kept = () => page.evaluate(() => localStorage.getItem("baraza.lastseen"));
+    await expect.poll(kept).toContain("something unkind");
+
+    await page
+      .locator("[data-message-id]")
+      .first()
+      .locator("xpath=ancestor::*[contains(@class,'overflow-y-auto')]")
+      .evaluate((element) => (element.scrollTop = 0));
+    await row(page, theirs).getByText("something unkind").click({ button: "right" });
+    await page.getByRole("menuitem", { name: /^Block / }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: /^Block/ })
+      .click();
+
+    await expect(page.getByText("something unkind")).toHaveCount(0);
+    await expect.poll(kept).not.toContain("something unkind");
+    expect(await kept()).toContain("line 1");
+  } finally {
+    const { id } = await (await outside.get("/api/me", { headers: founder })).json();
+    await outside.delete(`/api/me/blocks/${id}`, { headers: neighbour });
+    await context.close();
+  }
+});
+
 test("a thread that answers late is not shown under another", async ({ page }) => {
   const room = await newChannel();
   const first = await say(room, "the first thread");
