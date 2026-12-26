@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -84,6 +85,51 @@ func TestADownloadThatIsStoppedLeavesNothing(t *testing.T) {
 				}
 			case <-time.After(5 * time.Second):
 				t.Fatal("it went on")
+			}
+			if left, _ := os.ReadDir(folder); len(left) != 0 {
+				t.Errorf("%d files were left behind", len(left))
+			}
+		})
+	}
+}
+
+/*
+A server that stays connected and sends nothing more is given up on, however
+much it sent before, and so is one that never sent any. Nothing is left behind.
+*/
+func TestADownloadThatStallsIsGivenUp(t *testing.T) {
+	before := stallAfter
+	t.Cleanup(func() { stallAfter = before })
+	stallAfter = 300 * time.Millisecond
+
+	for name, pieces := range map[string]int{"from the start": 0, "after a while": 5} {
+		t.Run(name, func(t *testing.T) {
+			service, _ := signedInTo(t, func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusOK)
+				w.(http.Flusher).Flush()
+				// Longer in all than the wait, which is for each piece.
+				for range pieces {
+					time.Sleep(100 * time.Millisecond)
+					_, _ = w.Write([]byte("a piece, "))
+					w.(http.Flusher).Flush()
+				}
+				<-r.Context().Done()
+			})
+			folder := t.TempDir()
+			UseSaveChooser(service, func(name string) (string, error) { return filepath.Join(folder, name), nil })
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			began := time.Now()
+			_, err := service.SaveMedia(ctx, "/api/attachments/"+fileID, "recording.mp4")
+			if ctx.Err() != nil {
+				t.Fatal("it was still waiting after five seconds")
+			}
+			if !errors.Is(err, errStalled) {
+				t.Errorf("it ended with %v", err)
+			}
+			if sending := time.Duration(pieces) * 100 * time.Millisecond; time.Since(began) < sending {
+				t.Error("it was given up while pieces were still coming")
 			}
 			if left, _ := os.ReadDir(folder); len(left) != 0 {
 				t.Errorf("%d files were left behind", len(left))
