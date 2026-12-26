@@ -453,18 +453,25 @@ test("a message scrolled past quickly is not seen", async ({ page }) => {
   const message = page.getByText("in the middle", { exact: true });
   await expect(message).toHaveCount(1);
 
-  // To the top in a third of a second, a frame at a time, by way of it.
+  // To the top in a third of a second, a frame at a time, and not past it before
+  // it was drawn, however few frames there are.
   const passed = await scrolling(page).evaluate(async (list) => {
     const row = [...list.querySelectorAll("[data-message-id]")].find((one) =>
       one.textContent!.includes("in the middle"),
     )!;
     const from = list.scrollTop;
+    const middle =
+      from +
+      row.getBoundingClientRect().top -
+      list.getBoundingClientRect().top -
+      (list.clientHeight - row.offsetHeight) / 2;
     const begun = performance.now();
     let drawn = false;
-    for (let part = 0; part < 1;) {
+    for (let to = from; to > 0;) {
       await new Promise(requestAnimationFrame);
-      part = Math.min(1, (performance.now() - begun) / 330);
-      list.scrollTop = from * (1 - part);
+      to = from * Math.max(0, 1 - (performance.now() - begun) / 330);
+      if (!drawn) to = Math.max(to, middle);
+      list.scrollTop = to;
       const { top, bottom } = row.getBoundingClientRect();
       const view = list.getBoundingClientRect();
       drawn ||= top >= view.top && bottom <= view.bottom;
@@ -807,10 +814,11 @@ for (const sidebar of ["shown", "put away"]) {
   test(`what arrives behind an expanded call is seen once it is small, the sidebar ${sidebar}`, async ({
     page,
   }) => {
-    // A microphone that hears nothing, in whichever engine this is.
+    // A microphone that hears nothing, in whichever engine this is. Of the kind
+    // rather than the one object, which WebKit may let go of and make again.
     await page.addInitScript(() => {
       if (!navigator.mediaDevices) return;
-      navigator.mediaDevices.getUserMedia = async () =>
+      MediaDevices.prototype.getUserMedia = async () =>
         new AudioContext().createMediaStreamDestination().stream;
     });
     if (sidebar === "put away") {
