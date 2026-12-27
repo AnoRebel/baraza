@@ -173,17 +173,15 @@ export const useRingtones = createGlobalState(() => {
     const byPerson = Object.fromEntries(
       Object.entries(settings.value.byPerson).filter(([, tone]) => tone !== id),
     );
-    update({
-      custom: settings.value.custom.filter((tone) => tone.id !== id),
-      tone: settings.value.tone === id ? defaultTone : settings.value.tone,
-      byPerson,
-    });
+    const chosen = stored.value[serverKey.value];
+    if (chosen?.tone === id) delete chosen.tone;
+    update({ custom: settings.value.custom.filter((tone) => tone.id !== id), byPerson });
   }
 
   /**
    * Plays a tone, repeating every two seconds until stopped. Returns the stop.
-   * A browser that has not been interacted with yet may stay silent; the
-   * incoming window is the ring then.
+   * A page nobody has touched yet stays silent until somebody does; the
+   * incoming window is the ring until then.
    */
   function play(id: string, repeat = true): () => void {
     const custom = settings.value.custom.find((tone) => tone.id === id);
@@ -198,15 +196,13 @@ export const useRingtones = createGlobalState(() => {
     }
 
     const { notes = [], knocks = [] } = (builtIn[id] ?? builtIn[defaultTone])!;
-    let context: AudioContext | null = null;
+    let context: AudioContext;
     try {
       context = new AudioContext();
-      void context.resume().catch(() => {});
     } catch {
       return () => {};
     }
     const sound = () => {
-      if (!context) return;
       for (const offset of knocks) knock(context, context.currentTime + offset);
       for (const [offset, pitch, length] of notes) {
         const tone = context.createOscillator();
@@ -221,12 +217,22 @@ export const useRingtones = createGlobalState(() => {
         tone.stop(at + length + 0.03);
       }
     };
-    sound();
-    const timer = repeat ? setInterval(sound, 2000) : null;
+    // Nothing is scheduled while the context is not running: its clock stands
+    // still, so every repeat would land on one moment and sound together.
+    let stopped = false;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    void context
+      .resume()
+      .then(() => {
+        if (stopped) return;
+        sound();
+        if (repeat) timer = setInterval(() => context.state === "running" && sound(), 2000);
+      })
+      .catch(() => {});
     return () => {
+      stopped = true;
       if (timer) clearInterval(timer);
-      void context?.close();
-      context = null;
+      void context.close();
     };
   }
 
