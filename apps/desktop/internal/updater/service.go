@@ -41,8 +41,6 @@ type State struct {
 	Current string `json:"current"`
 	// Available is the newest version found, or empty.
 	Available string `json:"available,omitempty"`
-	// Notes is what changed in it.
-	Notes string `json:"notes,omitempty"`
 	// Ready is true once an update has been downloaded and verified.
 	Ready bool `json:"ready"`
 	// Checking is true while a check is in flight.
@@ -62,6 +60,9 @@ const (
 	checkWait = time.Minute
 	// wordsWait is how long the words may keep an offer waiting.
 	wordsWait = 5 * time.Second
+	// stallWait is how long a download may bring nothing. How long it takes in
+	// all has no limit: a slow link is not a broken one.
+	stallWait = time.Minute
 	// settleTime is left alone after starting: an application's first seconds
 	// belong to showing somebody their messages, not to a request about itself.
 	settleTime = 30 * time.Second
@@ -163,11 +164,17 @@ func (s *Service) Use(updater *wails.Updater) error {
 	return nil
 }
 
+var errStalled = errors.New("the download stopped arriving")
+
 /*
-noted says which version is about to be downloaded.
+noted says which version is about to be downloaded, and ends a download that
+has stopped arriving.
 
 Wails downloads whatever its own last check found, and restarts into whatever
 it last downloaded, naming neither. Only here is it certain which that is.
+
+A connection can stay up with nothing coming through it. Downloads go one at a
+time and the schedule waits for its own, so one like that would be the last.
 */
 type noted struct {
 	wails.Provider
@@ -176,7 +183,19 @@ type noted struct {
 
 func (n noted) Download(ctx context.Context, release *wails.Release, to io.Writer, progress func(written, total int64)) error {
 	n.fetching(release.Version)
-	return n.Provider.Download(ctx, release, to, progress)
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stalled := time.AfterFunc(stallWait, func() { cancel(errStalled) })
+	defer stalled.Stop()
+
+	err := n.Provider.Download(ctx, release, to, func(written, total int64) {
+		stalled.Reset(stallWait)
+		progress(written, total)
+	})
+	if err != nil && errors.Is(context.Cause(ctx), errStalled) {
+		return errStalled
+	}
+	return err
 }
 
 // fetching notes a download that has begun. What was ready before it is gone.
@@ -312,7 +331,7 @@ func (s *Service) check(ctx context.Context) bool {
 	}
 	s.store.MarkChecked(time.Now())
 	if release == nil {
-		s.state.Available, s.state.Notes, s.state.News = "", "", nil
+		s.state.Available, s.state.News = "", nil
 		s.state.Ready, s.state.Offer = false, false
 		// Whatever was put off is installed by now, or withdrawn.
 		if settings := s.store.Settings(); settings.PutOff != "" {
@@ -325,7 +344,6 @@ func (s *Service) check(ctx context.Context) bool {
 		s.state.Ready, s.state.Offer = false, false
 	}
 	s.state.Available = release.Version
-	s.state.Notes = release.Notes
 	s.state.News = news
 	return true
 }
@@ -449,7 +467,8 @@ the digest its signature vouches for.
 
 Separate from installing, so somebody can have it ready without having agreed
 to replace what they are running. Where a download is under way already, begun
-by itself or from another page, this waits for it instead of failing.
+by itself or from another page, this waits for it instead of failing, for as
+long as whoever asked does.
 */
 func (s *Service) DownloadUpdate(ctx context.Context) State {
 	updater, problem := s.installable()
@@ -460,7 +479,11 @@ func (s *Service) DownloadUpdate(ctx context.Context) State {
 		return s.state
 	}
 
-	s.downloads <- struct{}{}
+	select {
+	case s.downloads <- struct{}{}:
+	case <-ctx.Done():
+		return s.UpdateState()
+	}
 	defer func() { <-s.downloads }()
 	if state := s.UpdateState(); state.Ready {
 		return state

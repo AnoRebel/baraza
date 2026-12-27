@@ -45,7 +45,8 @@ type feed struct {
 	words     []byte
 	down      bool
 	spoilt    bool
-	slow      time.Duration
+	slow      time.Duration // how long a download takes
+	stopsAt   int           // the byte after which a slow one stops arriving
 	checks    int
 	downloads int
 	// during is what happens while an address is being asked for, by the end
@@ -73,7 +74,7 @@ func (f *feed) counted() (checks, downloads int) {
 
 func (f *feed) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
-	version, words, down, spoilt, slow := f.version, f.words, f.down, f.spoilt, f.slow
+	version, words, down, spoilt := f.version, f.words, f.down, f.spoilt
 	switch r.URL.Path {
 	case "/latest/baraza-update-manifest.json":
 		f.checks++
@@ -102,7 +103,6 @@ func (f *feed) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/latest/baraza-whats-new.json" && words != nil:
 		_, _ = w.Write(words)
 	case r.URL.Path == "/latest/artifact":
-		time.Sleep(slow)
 		if spoilt {
 			payload = []byte("something else")
 		}
@@ -123,8 +123,42 @@ func (f *feed) RoundTrip(r *http.Request) (*http.Response, error) {
 	f.ServeHTTP(recorder, r)
 	response := recorder.Result()
 	response.Request = r
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if path.Base(r.URL.Path) == "artifact" && f.slow > 0 {
+		each := f.slow / time.Duration(recorder.Body.Len())
+		response.Body = &trickle{Buffer: recorder.Body, ctx: r.Context(), each: each, stopsAt: f.stopsAt}
+	}
 	return response, nil
 }
+
+// trickle gives a byte at a time, and after stopsAt of them no more, with the
+// connection still up.
+type trickle struct {
+	*bytes.Buffer
+	ctx     context.Context
+	each    time.Duration
+	stopsAt int
+	read    int
+}
+
+func (b *trickle) Read(p []byte) (int, error) {
+	if b.Len() == 0 {
+		return 0, io.EOF
+	}
+	if b.stopsAt > 0 && b.read == b.stopsAt {
+		return stalled{b.ctx}.Read(p)
+	}
+	select {
+	case <-b.ctx.Done():
+		return 0, b.ctx.Err()
+	case <-time.After(b.each):
+	}
+	b.read++
+	return b.Buffer.Read(p[:1])
+}
+
+func (b *trickle) Close() error { return nil }
 
 // service is an application started with these settings, or a new person's
 // where the path is empty.
@@ -632,6 +666,68 @@ func TestADownloadAskedForTwiceIsMadeOnce(t *testing.T) {
 		}
 		if _, downloads := f.counted(); downloads != 1 {
 			t.Errorf("downloaded %d times", downloads)
+		}
+	})
+}
+
+// However long it takes: only a minute with nothing at all is given up on.
+func TestASlowDownloadThatStillMovesGoesOn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		key, public := newKey(t)
+		f := &feed{t: t, key: key, version: "2.0.0", slow: 14 * time.Minute}
+		s := f.service(public, "", true)
+		s.CheckForUpdate(t.Context())
+		if state := s.DownloadUpdate(t.Context()); !state.Ready || state.Problem != "" {
+			t.Errorf("gave %+v", state)
+		}
+	})
+}
+
+// One that never ended would hold every later download, and the schedule.
+func TestADownloadThatStopsArrivingIsGivenUpOn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		key, public := newKey(t)
+		f := &feed{t: t, key: key, version: "2.0.0", slow: 15 * time.Second, stopsAt: 5}
+		s := f.service(public, "", true)
+		s.CheckForUpdate(t.Context())
+		ended := make(chan State, 1)
+		began := time.Now()
+		go func() { ended <- s.DownloadUpdate(t.Context()) }()
+		select {
+		case state := <-ended:
+			if took := time.Since(began); took != 65*time.Second || state.Ready || !strings.Contains(state.Problem, "stopped arriving") {
+				t.Errorf("after %s: %+v", took, state)
+			}
+		case <-time.After(24 * time.Hour):
+			t.Fatal("a day later it is still waiting")
+		}
+
+		f.set(func() { f.stopsAt = 0 })
+		if state := s.DownloadUpdate(t.Context()); !state.Ready || state.Problem != "" {
+			t.Errorf("trying again gave %+v", state)
+		}
+	})
+}
+
+func TestWaitingForADownloadCanBeGivenUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		key, public := newKey(t)
+		f := &feed{t: t, key: key, version: "2.0.0", slow: 10 * time.Minute}
+		s := f.service(public, "", true)
+		s.CheckForUpdate(t.Context())
+		go s.DownloadUpdate(t.Context())
+		synctest.Wait()
+
+		waiting, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		began := time.Now()
+		state := s.DownloadUpdate(waiting)
+		if took := time.Since(began); took != time.Second || state.Ready || state.Problem != "" {
+			t.Errorf("after %s: %+v", took, state)
+		}
+		after(10 * time.Minute)
+		if !s.UpdateState().Ready {
+			t.Error("the download itself was given up too")
 		}
 	})
 }

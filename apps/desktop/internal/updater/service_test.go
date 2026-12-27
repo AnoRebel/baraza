@@ -102,7 +102,7 @@ func release(t *testing.T, key ed25519.PrivateKey, version string, signed, serve
 		artifact["signature"] = base64.StdEncoding.EncodeToString(signature)
 	}
 	manifest, _ := json.Marshal(map[string]any{
-		"schemaVersion": 1, "version": version, "notes": "what changed", "artifacts": []any{artifact},
+		"schemaVersion": 1, "version": version, "artifacts": []any{artifact},
 	})
 	downloads := &atomic.Int32{}
 	mux := http.NewServeMux()
@@ -129,7 +129,7 @@ func service(t *testing.T, manifest string, publicKey []byte, self bool) *Servic
 func TestANewerReleaseIsReportedAndTheSameIsNot(t *testing.T) {
 	key, public := newKey(t)
 	newer, _ := release(t, key, "2.0.0", []byte("x"), []byte("x"), true)
-	if state := service(t, newer, public, true).CheckForUpdate(context.Background()); state.Available != "2.0.0" || state.Notes != "what changed" {
+	if state := service(t, newer, public, true).CheckForUpdate(context.Background()); state.Available != "2.0.0" {
 		t.Errorf("a newer release gave %+v", state)
 	}
 	same, _ := release(t, key, buildinfo.Version, []byte("x"), []byte("x"), true)
