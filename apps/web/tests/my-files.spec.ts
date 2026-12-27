@@ -479,12 +479,22 @@ test("small pictures wait where nothing downloads by itself", async ({ page }) =
   expect(asked).toEqual([]);
 });
 
-test("its tab stays in sight when the phone is turned upright", async ({ page }) => {
+test("the open tab is in sight, whatever changes", async ({ page }) => {
+  await share(`turned-${run}.pdf`, document(1 * megabyte));
   await page.setViewportSize({ width: 740, height: 360 });
   await visit(page);
   const own = page.getByRole("tab", { name: "Files" });
   await expect(own).toBeInViewport({ ratio: 1 });
+  // The phone is turned upright.
   await page.setViewportSize({ width: 360, height: 740 });
+  await expect(own).toBeInViewport({ ratio: 0.9 });
+  // The words grow, as when their font arrives.
+  await page.addStyleTag({ content: '[role="tab"] { letter-spacing: 0.2em }' });
+  await expect(own).toBeInViewport({ ratio: 0.9 });
+  // Another opens by its address, and the back button returns to this one.
+  await page.getByRole("tab", { name: "Profile" }).evaluate((tab: HTMLElement) => tab.click());
+  await expect(page.getByRole("tab", { name: "Profile" })).toBeInViewport({ ratio: 0.9 });
+  await page.goBack();
   await expect(own).toBeInViewport({ ratio: 0.9 });
 });
 

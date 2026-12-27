@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useResizeObserver } from "@vueuse/core";
 import { nameOf } from "#layers/ui/app/lib/names";
 import type { Session } from "@baraza/types";
 import { isApiError } from "@baraza/types";
@@ -184,14 +185,18 @@ watch(tab, (now) => (filesOpened.value ||= now === "files"), { immediate: true }
 
 /*
  * On a phone the tabs are wider than the screen, and a link may open the last.
- * Kept in sight whenever the room for them changes: the phone is turned, or what
- * has loaded below them brings a scrollbar. Only sideways, so that the page
- * stays where the reader has it.
+ * Kept in sight when another opens, by a link or the back button, and when the
+ * room for them or their own size changes: the phone is turned, what has loaded
+ * below them brings a scrollbar, or the font arrives. Only sideways, so that the
+ * page stays where the reader has it.
  */
 const tabList = useTemplateRef<HTMLElement>("tabList");
-useResizeObserver(tabList, () => {
+const openTab = computed(() =>
+  tabList.value?.querySelector<HTMLElement>(`#settings-tab-${tab.value}`),
+);
+useResizeObserver([tabList, openTab], () => {
   const list = tabList.value;
-  const selected = document.getElementById(`settings-tab-${tab.value}`);
+  const selected = openTab.value;
   if (!list || !selected) return;
   const { left, right } = selected.getBoundingClientRect();
   const room = list.getBoundingClientRect();
