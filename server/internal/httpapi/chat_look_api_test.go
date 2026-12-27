@@ -183,11 +183,11 @@ func TestAChatBackgroundIsDrawnAgain(t *testing.T) {
 	if kind := mustCall(t, handler, http.MethodGet, opaque, nil, token, http.StatusOK).Header().Get("Content-Type"); kind != "image/jpeg" {
 		t.Errorf("an opaque PNG is kept as %s", kind)
 	}
-	var clear bytes.Buffer
-	if err := png.Encode(&clear, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+	var seeThrough bytes.Buffer
+	if err := png.Encode(&seeThrough, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
 		t.Fatal(err)
 	}
-	through := chooseBackground(t, handler, token, clear.Bytes())
+	through := chooseBackground(t, handler, token, seeThrough.Bytes())
 	if kind := mustCall(t, handler, http.MethodGet, through, nil, token, http.StatusOK).Header().Get("Content-Type"); kind != "image/png" {
 		t.Errorf("a PNG that can be seen through is kept as %s", kind)
 	}
