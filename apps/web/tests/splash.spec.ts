@@ -19,6 +19,12 @@ const SPLASH = "#splash";
 const words = (page: Page) => page.locator(`${SPLASH} p`);
 const signIn = (page: Page) => page.getByRole("button", { name: "Sign in", exact: true });
 
+/** The first page is there and the splash is not, however long a slow device takes. */
+async function opened(page: Page) {
+  await expect(signIn(page)).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator(SPLASH)).toHaveCount(0, { timeout: 20_000 });
+}
+
 /** What this device remembers, there before the page looks. */
 const remember = (page: Page, stored: Record<string, string>) =>
   page.addInitScript((entries) => {
@@ -62,8 +68,7 @@ test.describe("while Baraza opens", () => {
 
     const wrapper = await page.locator(SPLASH).evaluateHandle((splash) => splash.parentElement!);
     letGo();
-    await expect(signIn(page)).toBeVisible();
-    await expect(page.locator(SPLASH)).toHaveCount(0);
+    await opened(page);
     expect(await wrapper.evaluate((it) => it.isConnected)).toBe(false);
   });
 
@@ -80,9 +85,7 @@ test.describe("while Baraza opens", () => {
     // a page that waited for them would never be there.
     await at(page, 300);
     letGo();
-    // However long a slow device takes, since nothing here is timed.
-    await expect(signIn(page)).toBeVisible({ timeout: 20_000 });
-    await expect(page.locator(SPLASH)).toHaveCount(0);
+    await opened(page);
   });
 
   test("an address that leads nowhere says so, with nothing over it", async ({ page }) => {
@@ -124,8 +127,7 @@ test.describe("while Baraza opens", () => {
       await expect.poll(moving).toEqual(["splash-end"]);
 
       letGo();
-      await expect(signIn(page)).toBeVisible();
-      await expect(page.locator(SPLASH)).toHaveCount(0);
+      await opened(page);
       expect(await page.locator("html").getAttribute("data-faded")).toBeNull();
     });
   }
@@ -186,8 +188,7 @@ test.describe("while Baraza opens", () => {
     expect(await accent()).toBe(pair.light);
 
     letGo();
-    await expect(signIn(page)).toBeVisible();
-    await expect(page.locator(SPLASH)).toHaveCount(0);
+    await opened(page);
     expect(await accent()).toBe(pair.light);
   });
 });
@@ -233,7 +234,6 @@ async function readableOnOneGround(page: Page, stored: Record<string, string>) {
   expect(contrastRatio(opening.bubble!, opening.tile!)!).toBeGreaterThanOrEqual(3);
 
   letGo();
-  await expect(signIn(page)).toBeVisible();
-  await expect(page.locator(SPLASH)).toHaveCount(0);
+  await opened(page);
   expect((await colours(page)).ground).toBe(opening.ground);
 }
