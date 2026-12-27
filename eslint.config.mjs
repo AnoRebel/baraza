@@ -158,7 +158,7 @@ export default typescript.config(
         "error",
         {
           selector:
-            "VElement[name='img'] VAttribute:matches([key.name='src'], [key.argument.name='src']) ~ VAttribute[key.name=/^(loading|referrerpolicy)$/]",
+            "VElement[name='img'] VAttribute:matches([key.name=/^src(set)?$/], [key.argument.name=/^src(set)?$/]) ~ VAttribute:matches([key.name=/^(loading|referrerpolicy)$/], [key.argument.name=/^(loading|referrerpolicy)$/])",
           message:
             "Write loading and referrerpolicy before src, or WebKit downloads it regardless.",
         },

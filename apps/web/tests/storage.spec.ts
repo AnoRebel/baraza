@@ -467,7 +467,7 @@ test("a message scrolled past quickly is not seen", async ({ page }) => {
       (list.clientHeight - row.offsetHeight) / 2;
     const begun = performance.now();
     let drawn = false;
-    for (let to = from; to > 0;) {
+    for (let to = from; to > 0 && performance.now() - begun < 5000;) {
       await new Promise(requestAnimationFrame);
       to = from * Math.max(0, 1 - (performance.now() - begun) / 330);
       if (!drawn) to = Math.max(to, middle);

@@ -203,6 +203,7 @@ test("a conversation set to Always loads everything, and others still nothing", 
   await expect
     .poll(() => new Set(asked).size, { message: "four files, the card and its picture" })
     .toBe(6);
+  await settle(page);
   // Once, and the site it is on is not told where it was linked.
   expect(toldFrom).toEqual([undefined]);
 

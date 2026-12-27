@@ -146,6 +146,13 @@ test.describe("using this without a mouse", () => {
   test("the controls that matter can all be reached", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("button", { name: /Search/ }).waitFor();
+    // Out of the list of channels, and not held by its last one.
+    const channels = page.locator("#sidebar-section-channels");
+    await channels.locator("a, button").last().focus();
+    await page.keyboard.press("Tab");
+    await expect(page.locator(":focus")).toHaveCount(1);
+    await expect(channels.locator(":focus")).toHaveCount(0);
+
     // The checks before this one leave channels behind, each with two places to
     // stop. Folded away by keyboard, which is remembered, as somebody would who
     // wants what is below them.
