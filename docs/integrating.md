@@ -264,8 +264,10 @@ add `"invitation":"<code or token>"`; under `domain`, the email must be in an
 admitted domain. An invitation to a channel is accepted along with the account
 under any policy that lets it be made, so the new person is in that channel at
 once; one that cannot be used is ignored where none was needed. A refusal under
-policy is 403, and a server at its account
-limit refuses cleanly before creating anything.
+policy is 403, and a server at its account limit refuses cleanly before creating
+anything. Where an invitation is needed, the refusal carries a `code`:
+`invitation_required` when none was sent, `invitation_unusable` when the one sent
+cannot be used. Signing up through a provider answers the same.
 
 A display name is at most 64 characters and may not carry control or invisible
 formatting characters, or spell one of the reserved names; a refusal is 400. A

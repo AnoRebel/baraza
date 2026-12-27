@@ -2,8 +2,11 @@ package httpapi_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -595,5 +598,318 @@ func TestSigningUpThroughAProviderAcceptsTheInvitation(t *testing.T) {
 	person, _ := done["token"].(string)
 	if !canRead(t, handler, person, roomID) {
 		t.Error("signing up through a provider left the person outside")
+	}
+}
+
+// refusalOf reads the word a refusal carries for an application to act on.
+func refusalOf(t *testing.T, recorder *httptest.ResponseRecorder) string {
+	t.Helper()
+	code, _ := decode(t, recorder)["code"].(string)
+	return code
+}
+
+// usesOf counts who has used an invitation, by both of the places it is kept.
+func usesOf(t *testing.T, id string) (counted, people int) {
+	t.Helper()
+	if err := poolForTest.QueryRow(t.Context(),
+		`SELECT uses, (SELECT count(*) FROM invitation_uses WHERE invitation_id = invitations.id)
+		 FROM invitations WHERE id = $1`, id).Scan(&counted, &people); err != nil {
+		t.Fatal(err)
+	}
+	return counted, people
+}
+
+// refusedAlike fails unless looking and redeeming both give the one refusal.
+func refusedAlike(t *testing.T, handler http.Handler, person, invitation string) {
+	t.Helper()
+	never := look(t, handler, person, map[string]any{"token": "never-existed"}).Body.String()
+	for _, route := range []string{"look", "redeem"} {
+		recorder := call(t, handler, http.MethodPost, "/api/invitations/"+route,
+			map[string]any{"token": invitation}, person)
+		if recorder.Code != http.StatusNotFound || recorder.Body.String() != never {
+			t.Errorf("%s answered %d %s", route, recorder.Code, truncate(recorder.Body.String()))
+		}
+	}
+}
+
+// ban keeps somebody out of a channel.
+func ban(t *testing.T, handler http.Handler, by, roomID, userID string) {
+	t.Helper()
+	mustCall(t, handler, http.MethodPost, "/api/rooms/"+roomID+"/bans",
+		map[string]any{"user": userID, "reason": "matusi"}, by, http.StatusNoContent)
+}
+
+// TestABannedPersonIsRefused covers an invitation the person has not used: a
+// ban is how a channel keeps somebody out, whichever way they come.
+func TestABannedPersonIsRefused(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+	issued := issueInvitation(t, handler, owner, roomID, nil)
+	amina := registerAndSignIn(t, handler, "amina")
+
+	ban(t, handler, owner, roomID, accountID(t, handler, amina))
+	refusedAlike(t, handler, amina, issued.Token)
+	if canRead(t, handler, amina, roomID) {
+		t.Error("an invitation let a banned person in")
+	}
+	if counted, people := usesOf(t, issued.ID); counted != 0 || people != 0 {
+		t.Errorf("refusing used it up: %d uses by %d people", counted, people)
+	}
+
+	mustCall(t, handler, http.MethodDelete,
+		"/api/rooms/"+roomID+"/bans/"+accountID(t, handler, amina), nil, owner, http.StatusNoContent)
+	if code := redeem(t, handler, amina, map[string]any{"token": issued.Token}); code != http.StatusOK {
+		t.Errorf("redeeming after the ban was lifted returned %d", code)
+	}
+}
+
+// TestASuspendedPersonCannotUseAnInvitation covers somebody kept out of the
+// whole baraza.
+func TestASuspendedPersonCannotUseAnInvitation(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+	issued := issueInvitation(t, handler, owner, roomID, nil)
+	amina := registerAndSignIn(t, handler, "amina")
+	mustCall(t, handler, http.MethodPost, "/api/admin/users/"+accountID(t, handler, amina)+"/suspend",
+		map[string]any{"reason": "matusi"}, owner, http.StatusNoContent)
+
+	for _, route := range []string{"look", "redeem"} {
+		if code := call(t, handler, http.MethodPost, "/api/invitations/"+route,
+			map[string]any{"token": issued.Token}, amina).Code; code != http.StatusUnauthorized {
+			t.Errorf("%s returned %d for somebody suspended", route, code)
+		}
+	}
+	if counted, people := usesOf(t, issued.ID); counted != 0 || people != 0 {
+		t.Errorf("a suspended person used it: %d uses by %d people", counted, people)
+	}
+}
+
+/*
+TestAChannelOfAnotherBarazaHasNoInvitationsHere covers a channel this server
+only holds a copy of. Who is in it is decided where it is hosted, so nothing
+issued here could let anybody in.
+*/
+func TestAChannelOfAnotherBarazaHasNoInvitationsHere(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+	issued := issueInvitation(t, handler, owner, roomID, nil)
+	amina := registerAndSignIn(t, handler, "amina")
+	if _, err := poolForTest.Exec(t.Context(),
+		"UPDATE rooms SET home_server = 'elsewhere.example' WHERE id = $1", roomID); err != nil {
+		t.Fatal(err)
+	}
+
+	refused := call(t, handler, http.MethodPost, "/api/rooms/"+roomID+"/invitations", nil, owner)
+	if refused.Code != http.StatusConflict || !strings.Contains(refused.Body.String(), "another baraza") {
+		t.Errorf("issuing answered %d %s", refused.Code, truncate(refused.Body.String()))
+	}
+	refusedAlike(t, handler, amina, issued.Token)
+
+	if canRead(t, handler, registerInvited(t, handler, "juma", issued.Token), roomID) {
+		t.Error("signing up let somebody into another baraza's channel")
+	}
+	setSetting(t, handler, owner, "registration.policy", "invitation")
+	recorder := call(t, handler, http.MethodPost, "/api/auth/register",
+		map[string]any{"username": "neema", "password": testPassword, "invitation": issued.Token}, "")
+	if recorder.Code != http.StatusForbidden || refusalOf(t, recorder) != "invitation_unusable" {
+		t.Errorf("signing up where one is needed answered %d %s", recorder.Code, truncate(recorder.Body.String()))
+	}
+	if counted, people := usesOf(t, issued.ID); counted != 0 || people != 0 {
+		t.Errorf("left half used: %d uses by %d people", counted, people)
+	}
+}
+
+// TestRegistrationSaysWhyAnInvitationIsNeeded is what lets an application tell
+// "bring one" from "that one is no good" without reading the message.
+func TestRegistrationSaysWhyAnInvitationIsNeeded(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	setSetting(t, handler, owner, "registration.policy", "invitation")
+
+	for invitation, want := range map[string]string{
+		"": "invitation_required", "  ": "invitation_required", "invented": "invitation_unusable",
+	} {
+		recorder := call(t, handler, http.MethodPost, "/api/auth/register",
+			map[string]any{"username": "amina", "password": testPassword, "invitation": invitation}, "")
+		if recorder.Code != http.StatusForbidden || refusalOf(t, recorder) != want {
+			t.Errorf("%q answered %d %s, want %s",
+				invitation, recorder.Code, truncate(recorder.Body.String()), want)
+		}
+	}
+}
+
+// atOnce does something for several people at the same moment.
+func atOnce(people []string, do func(person string) int) map[int]int {
+	answers := make(chan int, len(people))
+	ready := make(chan struct{})
+	for _, person := range people {
+		go func() {
+			<-ready
+			answers <- do(person)
+		}()
+	}
+	close(ready)
+	counts := map[int]int{}
+	for range people {
+		counts[<-answers]++
+	}
+	return counts
+}
+
+// TestTheLastUseGoesToOnePerson covers two people pressing Join together.
+func TestTheLastUseGoesToOnePerson(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	people := []string{
+		registerAndSignIn(t, handler, "amina"), registerAndSignIn(t, handler, "juma"),
+		registerAndSignIn(t, handler, "neema"),
+	}
+	for round := range 5 {
+		roomID := makeRoom(t, handler, owner, fmt.Sprintf("wageni-%d", round), "private")
+		issued := issueInvitation(t, handler, owner, roomID, map[string]any{"maxUses": 1})
+		answers := atOnce(people, func(person string) int {
+			return call(t, handler, http.MethodPost, "/api/invitations/redeem",
+				map[string]any{"token": issued.Token}, person).Code
+		})
+		inside := 0
+		for _, person := range people {
+			if canRead(t, handler, person, roomID) {
+				inside++
+			}
+		}
+		counted, used := usesOf(t, issued.ID)
+		if answers[http.StatusOK] != 1 || answers[http.StatusNotFound] != 2 || inside != 1 || counted != 1 || used != 1 {
+			t.Errorf("answers %v, %d inside, %d uses by %d people", answers, inside, counted, used)
+		}
+	}
+}
+
+/*
+TestTheLastUseMakesOneAccount covers two people signing up together where an
+account needs an invitation. The account and the use of the invitation are one
+step, so the second is refused and nothing is left of the attempt.
+*/
+func TestTheLastUseMakesOneAccount(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+	setSetting(t, handler, owner, "registration.policy", "invitation")
+
+	for name, issued := range map[string]issuedInvitation{
+		"channel": issueInvitation(t, handler, owner, roomID, map[string]any{"maxUses": 1}),
+		"server":  issueServerInvitation(t, handler, owner, map[string]any{"maxUses": 1}),
+	} {
+		answers := atOnce([]string{"amina-" + name, "juma-" + name}, func(username string) int {
+			return tryRegister(t, handler, map[string]any{
+				"username": username, "password": testPassword, "invitation": issued.Token,
+			})
+		})
+		var accounts int
+		if err := poolForTest.QueryRow(t.Context(),
+			"SELECT count(*) FROM users WHERE username LIKE '%-' || $1", name).Scan(&accounts); err != nil {
+			t.Fatal(err)
+		}
+		if answers[http.StatusCreated] != 1 || answers[http.StatusForbidden] != 1 || accounts != 1 {
+			t.Errorf("%s: answers %v, %d accounts", name, answers, accounts)
+		}
+	}
+}
+
+// signUpThroughProvider follows a link into a provider and names a new account.
+func signUpThroughProvider(t *testing.T, handler http.Handler, next, username string) *httptest.ResponseRecorder {
+	t.Helper()
+	started := decode(t, mustCall(t, handler, http.MethodGet,
+		"/api/auth/oauth/testing/start?next="+url.QueryEscape(next), nil, "", http.StatusOK))
+	state, _ := started["state"].(string)
+	return finish(t, handler, map[string]any{"handle": callback(t, handler, state), "username": username})
+}
+
+/*
+TestWhatAProviderSignUpBrings covers what the page somebody came from may be:
+the link with something added by whatever it was shared through, one that no
+longer works, one with a short code for its secret, and none.
+*/
+func TestWhatAProviderSignUpBrings(t *testing.T) {
+	for name, one := range map[string]struct {
+		next    func(issuedInvitation) string
+		refusal string
+	}{
+		"added to":       {next: func(i issuedInvitation) string { return "/invite/" + i.Token + "?fbclid=x#top" }},
+		"trailing slash": {next: func(i issuedInvitation) string { return "/invite/" + i.Token + "/" }},
+		"dead":           {next: func(issuedInvitation) string { return "/invite/invented" }, refusal: "invitation_unusable"},
+		"short code":     {next: func(i issuedInvitation) string { return "/invite/" + i.Code }, refusal: "invitation_required"},
+		"none":           {next: func(issuedInvitation) string { return "/files" }, refusal: "invitation_required"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			handler := withProvider(t, newFakeProvider(t, map[string]any{
+				"sub": "subject", "email": "amina@example.test", "email_verified": true,
+			}))
+			owner := completeSetup(t, handler)
+			roomID := makeRoom(t, handler, owner, "wageni", "private")
+			issued := issueInvitation(t, handler, owner, roomID, map[string]any{"withCode": true})
+			setSetting(t, handler, owner, "registration.policy", "invitation")
+
+			recorder := signUpThroughProvider(t, handler, one.next(issued), "amina")
+			if one.refusal != "" {
+				if recorder.Code != http.StatusForbidden || refusalOf(t, recorder) != one.refusal {
+					t.Errorf("answered %d %s", recorder.Code, truncate(recorder.Body.String()))
+				}
+				return
+			}
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("answered %d %s", recorder.Code, truncate(recorder.Body.String()))
+			}
+			person, _ := decode(t, recorder)["token"].(string)
+			if !canRead(t, handler, person, roomID) {
+				t.Error("left outside the channel")
+			}
+		})
+	}
+}
+
+// TestAnUnprovedAddressDoesNotMatchAnInvitation covers one meant for a single
+// address, brought by somebody whose provider only repeats what they typed.
+func TestAnUnprovedAddressDoesNotMatchAnInvitation(t *testing.T) {
+	for _, verified := range []bool{true, false} {
+		handler := withProvider(t, newFakeProvider(t, map[string]any{
+			"sub": "subject", "email": "amina@example.test", "email_verified": verified,
+		}))
+		owner := completeSetup(t, handler)
+		roomID := makeRoom(t, handler, owner, "wageni", "private")
+		issued := issueInvitation(t, handler, owner, roomID, map[string]any{"boundTo": "amina@example.test"})
+
+		// Open to all, so the account is made either way.
+		recorder := signUpThroughProvider(t, handler, "/invite/"+issued.Token, "amina")
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("verified %v: answered %d %s", verified, recorder.Code, truncate(recorder.Body.String()))
+		}
+		person, _ := decode(t, recorder)["token"].(string)
+		if canRead(t, handler, person, roomID) != verified {
+			t.Errorf("verified %v: let in is %v", verified, !verified)
+		}
+	}
+}
+
+// TestSigningInThroughAProviderDoesNotLetABannedPersonIn covers an account that
+// exists already, coming back from the provider with another invitation.
+func TestSigningInThroughAProviderDoesNotLetABannedPersonIn(t *testing.T) {
+	handler := withProvider(t, newFakeProvider(t, map[string]any{
+		"sub": "subject", "email": "amina@example.test", "email_verified": true,
+	}))
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+	first := issueInvitation(t, handler, owner, roomID, nil)
+	second := issueInvitation(t, handler, owner, roomID, nil)
+
+	amina, _ := decode(t, signUpThroughProvider(t, handler, "/invite/"+first.Token, "amina"))["token"].(string)
+	ban(t, handler, owner, roomID, accountID(t, handler, amina))
+
+	again, _ := decode(t, signUpThroughProvider(t, handler, "/invite/"+second.Token, ""))["token"].(string)
+	refusedAlike(t, handler, again, second.Token)
+	if canRead(t, handler, again, roomID) {
+		t.Error("let back in")
 	}
 }

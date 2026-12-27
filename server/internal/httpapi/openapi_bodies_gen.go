@@ -1468,6 +1468,7 @@ var routeBodies = map[string]routeBodySet{
 		Request: reflect.TypeFor[oauthFinishRequest](),
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[map[string]any]()},
+			{Status: 403, Type: reflect.TypeFor[invitationNeededResponse]()},
 		},
 	},
 	"POST /api/auth/passkey/signin/begin": {
@@ -1496,6 +1497,7 @@ var routeBodies = map[string]routeBodySet{
 		Request: reflect.TypeFor[registerRequest](),
 		Responses: []responseBody{
 			{Status: 201, Type: reflect.TypeFor[userResponse]()},
+			{Status: 403, Type: reflect.TypeFor[invitationNeededResponse]()},
 		},
 	},
 	"POST /api/auth/second-factor": {

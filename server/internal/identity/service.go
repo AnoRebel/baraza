@@ -159,10 +159,27 @@ func (s *Service) CreateUser(ctx context.Context, input NewUser) (dbgen.User, er
 		}
 	}
 
+	s.Created(ctx, user)
+	return user, nil
+}
+
+/*
+CreateUserIn is CreateUser as part of a transaction the caller holds. Nothing
+is told of the account until it stands: that is the caller's to pass to Created
+once committed.
+*/
+func (s *Service) CreateUserIn(ctx context.Context, store Store, input NewUser) (dbgen.User, error) {
+	within := *s
+	within.store = store
+	within.created = nil
+	return within.CreateUser(ctx, input)
+}
+
+// Created tells whatever OnCreated set about an account that now exists.
+func (s *Service) Created(ctx context.Context, user dbgen.User) {
 	if s.created != nil {
 		s.created(ctx, user)
 	}
-	return user, nil
 }
 
 /*

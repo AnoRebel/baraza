@@ -108,6 +108,11 @@ func (s *Server) handleIssueChannelInvitation(c *echo.Context) error {
 	if room.Kind == "event" {
 		return echo.NewHTTPError(http.StatusNotFound, "no such room")
 	}
+	// Who is in a channel is decided where it is hosted.
+	if !s.rooms.HostedHere(room) {
+		return echo.NewHTTPError(http.StatusConflict,
+			"this channel belongs to another baraza, and only people there can invite somebody to it")
+	}
 
 	var request issueInvitationRequest
 	_ = c.Bind(&request)
@@ -204,10 +209,10 @@ type seenInvitation struct {
 /*
 lookAtInvitation reads what an invitation is for, or refuses it.
 
-Beyond the invitation itself, its channel has to be one that can still be
-joined, and somebody who has used it already has to be still in: an invitation
-lets a person in once, so one who was removed since is refused like anybody
-else.
+Beyond the invitation itself, its channel has to be one of this server's that
+can still be joined, by somebody not banned from it. Somebody who has used it
+already has to be still in: an invitation lets a person in once, so one who was
+removed since is refused like anybody else.
 */
 func (s *Server) lookAtInvitation(
 	ctx context.Context,
@@ -234,12 +239,29 @@ func (s *Server) lookAtInvitation(
 	if err != nil {
 		return seenInvitation{}, err
 	}
+	if !s.rooms.HostedHere(room) {
+		return seenInvitation{}, invitations.ErrNotUsable
+	}
 	seen.room = &room
 	seen.member, err = s.queries.IsRoomMember(ctx, dbgen.IsRoomMemberParams{RoomID: room.ID, UserID: userID})
 	if err != nil {
 		return seenInvitation{}, err
 	}
-	if !seen.member && (used || room.ArchivedAt != nil) {
+	if seen.member {
+		return seen, nil
+	}
+	if used || room.ArchivedAt != nil {
+		return seenInvitation{}, invitations.ErrNotUsable
+	}
+	// Asked directly, not of the moderation service, which answers "not
+	// banned" when it cannot tell.
+	banned, err := s.queries.IsBannedFromChannel(ctx, dbgen.IsBannedFromChannelParams{
+		RoomID: room.ID, UserID: userID,
+	})
+	if err != nil {
+		return seenInvitation{}, err
+	}
+	if banned {
 		return seenInvitation{}, invitations.ErrNotUsable
 	}
 	return seen, nil
@@ -259,21 +281,13 @@ func (s *Server) acceptInvitation(
 		return seenInvitation{}, err
 	}
 
-	var joined *dbgen.Event
-	err = s.invitations.Redeem(ctx, seen.invitation, userID,
-		func(ctx context.Context, queries *dbgen.Queries, roomID uuid.UUID) error {
-			var err error
-			joined, err = s.rooms.AddMemberByInvitationIn(ctx, queries, roomID, userID)
-			return err
-		})
+	joined, err := s.redeemOn(ctx, s.db, seen.invitation, userID)
 	switch {
 	case errors.Is(err, invitations.ErrAlreadyUsed):
 		// Still in, or looking would have refused; or let in this moment, by
 		// the same press twice.
 		seen.member = true
 		return seen, err
-	case errors.Is(err, rooms.ErrArchived), errors.Is(err, rooms.ErrRoomNotFound):
-		return seenInvitation{}, invitations.ErrNotUsable
 	case err != nil:
 		return seenInvitation{}, err
 	}
@@ -282,6 +296,30 @@ func (s *Server) acceptInvitation(
 	}
 	seen.member = true
 	return seen, nil
+}
+
+// redeemOn uses up an invitation and lets its person in, on the database or
+// within a transaction. The event it returns, nil where nobody joined, is for
+// Told once committed.
+func (s *Server) redeemOn(
+	ctx context.Context,
+	on invitations.Beginner,
+	invitation invitations.Invitation,
+	userID uuid.UUID,
+) (joined *dbgen.Event, err error) {
+	err = s.invitations.Redeem(ctx, on, invitation, userID,
+		func(ctx context.Context, queries *dbgen.Queries, roomID uuid.UUID) error {
+			var err error
+			joined, err = s.rooms.AddMemberByInvitationIn(ctx, queries, roomID, userID)
+			return err
+		})
+	if errors.Is(err, rooms.ErrArchived) || errors.Is(err, rooms.ErrRoomNotFound) {
+		err = invitations.ErrNotUsable
+	}
+	if err != nil {
+		return nil, err
+	}
+	return joined, nil
 }
 
 // viewOf says what an invitation is for.

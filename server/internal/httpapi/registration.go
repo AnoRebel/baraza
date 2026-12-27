@@ -7,10 +7,12 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 
 	"github.com/AnoRebel/baraza/server/internal/audit"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/identity"
 	"github.com/AnoRebel/baraza/server/internal/invitations"
 	"github.com/AnoRebel/baraza/server/internal/settings"
 )
@@ -27,35 +29,37 @@ at two in the morning is the reason this is not a configuration file entry.
 var (
 	// errRegistrationClosed is returned when nobody may register.
 	errRegistrationClosed = errors.New("this server is not accepting new accounts")
-	// errInvitationRequired is returned when only invited people may.
+	// errInvitationRequired is returned when only invited people may, to
+	// somebody who brought no invitation.
 	errInvitationRequired = errors.New("an invitation is required to create an account here")
+	// errInvitationUnusable is returned there to somebody whose invitation is
+	// no good.
+	errInvitationUnusable = errors.New("that invitation cannot be used")
 	// errDomainNotAllowed is returned when an address is outside the permitted
 	// domains.
 	errDomainNotAllowed = errors.New("accounts here are limited to particular email domains")
 )
 
 /*
-mayRegister reports why registration is refused, or nil.
+mayRegister reports why registration is refused, or nil. Whether an invitation
+is needed, and is good, is invitationFor's to say.
 
 Existing accounts are never affected: this governs creating one, and somebody
 who registered under an open policy keeps their account when it closes. That is
 what makes a policy change safe to try.
 */
-func (s *Server) mayRegister(ctx context.Context, email, invitation string) error {
+func (s *Server) mayRegister(ctx context.Context, email string) error {
 	switch s.registrationPolicy(ctx) {
 	case "closed":
 		return errRegistrationClosed
-
-	case "invitation":
-		return s.invitationAdmits(ctx, invitation, email)
 
 	case "domain":
 		return s.emailDomainAllowed(ctx, email)
 
 	default:
-		// "open", and anything unrecognised. A policy nobody can parse falls
-		// back to the documented default rather than locking a server out of
-		// its own registration.
+		// "open", "invitation", and anything unrecognised. A policy nobody can
+		// parse falls back to the documented default rather than locking a
+		// server out of its own registration.
 		return nil
 	}
 }
@@ -71,30 +75,41 @@ func (s *Server) registrationPolicy(ctx context.Context) string {
 }
 
 /*
-invitationAdmits checks the invitation somebody registered with.
+invitationFor reads the invitation somebody is registering with, nil for none.
 
-Only whether it would be accepted, not accepting it: the account does not exist
-yet, so there is nobody to record as having used it. That happens once it does,
-in acceptWhileRegistering.
+An invitation that cannot be used is a refusal only where an account needs one.
+Elsewhere it leads nowhere, which the person is told when they open it.
 
-That leaves a window in which two people both pass this check with one use left.
-The second still gets an account, which is the lesser of the two failures
-available, but not into the channel.
-
-Every refusal is the same refusal, for the same reason the redemption endpoint
-gives one: distinguishing "expired" from "no such invitation" during
-registration would make the registration form an oracle for guessing codes.
+Every invitation that is no good is refused alike, for the same reason the
+redemption endpoint gives one answer: distinguishing "expired" from "no such
+invitation" during registration would make the registration form an oracle for
+guessing codes.
 */
-func (s *Server) invitationAdmits(ctx context.Context, secret, email string) error {
-	if !s.invitationsOffered(ctx) {
-		return errInvitationRequired
+func (s *Server) invitationFor(ctx context.Context, secret, email string) (*seenInvitation, error) {
+	required := s.registrationPolicy(ctx) == "invitation"
+	if strings.TrimSpace(secret) == "" {
+		if required {
+			return nil, errInvitationRequired
+		}
+		return nil, nil
 	}
 
-	_, err := s.lookAtInvitation(ctx, secret, invitations.IsCode(secret), uuid.Nil(), email)
-	if errors.Is(err, invitations.ErrNotUsable) {
-		return errInvitationRequired
+	err := invitations.ErrNotUsable
+	if s.invitationsOffered(ctx) {
+		var seen seenInvitation
+		seen, err = s.lookAtInvitation(ctx, secret, invitations.IsCode(secret), uuid.Nil(), email)
+		if err == nil {
+			return &seen, nil
+		}
 	}
-	return err
+	switch {
+	case !errors.Is(err, invitations.ErrNotUsable):
+		return nil, err
+	case required:
+		return nil, errInvitationUnusable
+	default:
+		return nil, nil
+	}
 }
 
 // invitationsOffered reports whether invitations work here at all: turning
@@ -105,28 +120,73 @@ func (s *Server) invitationsOffered(ctx context.Context) bool {
 }
 
 /*
-acceptWhileRegistering accepts, for a new account, the invitation it was made
-with, and lets it into the channel that names.
+createAccount makes an account, and accepts the invitation it is made with.
 
-Nothing here refuses: the account exists by now, and under an open policy it
-needed no invitation. One that cannot be used leads nowhere, which the person
-is told when they open it.
+One transaction, so that where an account needs an invitation, whoever comes
+second to its last use is refused with nothing left behind. Elsewhere the
+account stands without it.
+
+attach is anything else the account cannot do without, or nil.
 */
-func (s *Server) acceptWhileRegistering(c *echo.Context, user dbgen.User, secret, email string) {
+func (s *Server) createAccount(
+	c *echo.Context,
+	input identity.NewUser,
+	invited *seenInvitation,
+	attach func(ctx context.Context, queries *dbgen.Queries, user dbgen.User) error,
+) (dbgen.User, error) {
 	ctx := c.Request().Context()
-	if strings.TrimSpace(secret) == "" || !s.invitationsOffered(ctx) {
-		return
+	required := s.registrationPolicy(ctx) == "invitation"
+
+	var (
+		user     dbgen.User
+		joined   *dbgen.Event
+		accepted bool
+	)
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		queries := s.queries.WithTx(tx)
+		var err error
+		if user, err = s.identity.CreateUserIn(ctx, queries, input); err != nil {
+			return registrationError(err)
+		}
+		if attach != nil {
+			if err := attach(ctx, queries, user); err != nil {
+				return err
+			}
+		}
+		if invited == nil {
+			return nil
+		}
+
+		joined, err = s.redeemOn(ctx, tx, invited.invitation, user.ID)
+		unusable := errors.Is(err, invitations.ErrNotUsable)
+		switch {
+		case err == nil:
+			accepted = true
+		case required && unusable:
+			return errInvitationUnusable
+		case required:
+			return err
+		case !unusable:
+			s.log.Error("cannot accept the invitation an account was made with",
+				"userId", user.ID, "error", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return dbgen.User{}, err
 	}
 
-	seen, err := s.acceptInvitation(ctx, secret, invitations.IsCode(secret), user.ID, email)
-	switch {
-	case errors.Is(err, invitations.ErrNotUsable):
-	case err != nil:
-		s.log.Error("cannot accept the invitation an account was made with",
-			"userId", user.ID, "error", err)
-	default:
-		s.recordInvitation(c, user, seen.invitation, audit.ActionInvitationAccepted)
+	s.identity.Created(ctx, user)
+	// What every account holds, so somebody who has just joined can make a
+	// channel rather than waiting for an administrator to notice them.
+	s.grantMembership(ctx, user.ID)
+	if joined != nil {
+		s.rooms.Told(ctx, *joined)
 	}
+	if accepted {
+		s.recordInvitation(c, user, invited.invitation, audit.ActionInvitationAccepted)
+	}
+	return user, nil
 }
 
 /*
@@ -161,6 +221,14 @@ func (s *Server) emailDomainAllowed(ctx context.Context, email string) error {
 	return errDomainNotAllowed
 }
 
+// invitationNeededResponse refuses an account for want of a good invitation.
+type invitationNeededResponse struct {
+	Message string `json:"message"`
+	// Code says which: invitation_required for somebody who brought none, or
+	// invitation_unusable for one that cannot be used.
+	Code string `json:"code"`
+}
+
 /*
 policyRefusal maps a policy refusal to a response.
 
@@ -168,14 +236,17 @@ Every one is 403 with its own message. A person refused registration needs to
 know whether to ask for an invitation, use a different address, or give up —
 and none of those is a client error to be corrected by retrying.
 */
-func policyRefusal(err error) error {
+func policyRefusal(c *echo.Context, err error) error {
 	switch {
 	case errors.Is(err, errRegistrationClosed):
 		return echo.NewHTTPError(http.StatusForbidden,
 			"this server is not accepting new accounts")
 	case errors.Is(err, errInvitationRequired):
-		return echo.NewHTTPError(http.StatusForbidden,
-			"an invitation is required to create an account here")
+		return c.JSON(http.StatusForbidden,
+			invitationNeededResponse{Message: err.Error(), Code: "invitation_required"})
+	case errors.Is(err, errInvitationUnusable):
+		return c.JSON(http.StatusForbidden,
+			invitationNeededResponse{Message: err.Error(), Code: "invitation_unusable"})
 	case errors.Is(err, errDomainNotAllowed):
 		return echo.NewHTTPError(http.StatusForbidden,
 			"accounts here are limited to particular email domains")

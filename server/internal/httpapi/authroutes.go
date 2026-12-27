@@ -133,8 +133,12 @@ func (s *Server) handleRegister(c *echo.Context) error {
 
 	// The operator's policy, checked before anything is created. Existing
 	// accounts are untouched by a policy change; this governs making one.
-	if err := s.mayRegister(ctx, request.Email, request.Invitation); err != nil {
-		return policyRefusal(err)
+	if err := s.mayRegister(ctx, request.Email); err != nil {
+		return policyRefusal(c, err)
+	}
+	invited, err := s.invitationFor(ctx, request.Invitation, request.Email)
+	if err != nil {
+		return policyRefusal(c, err)
 	}
 
 	// A server at its limit refuses cleanly rather than part way through.
@@ -142,23 +146,15 @@ func (s *Server) handleRegister(c *echo.Context) error {
 		return err
 	}
 
-	user, err := s.identity.CreateUser(ctx, identity.NewUser{
+	user, err := s.createAccount(c, identity.NewUser{
 		Username:    request.Username,
 		Email:       request.Email,
 		Password:    request.Password,
 		DisplayName: request.DisplayName,
-	})
+	}, invited, nil)
 	if err != nil {
-		return registrationError(err)
+		return policyRefusal(c, err)
 	}
-
-	// What every account holds, so somebody who has just joined can make a
-	// channel rather than waiting for an administrator to notice them.
-	s.grantMembership(ctx, user.ID)
-
-	// Accepted once the account exists, since there was nobody to let in
-	// before. A failure here costs the invitation, not the account.
-	s.acceptWhileRegistering(c, user, request.Invitation, request.Email)
 
 	// Recorded before the response, so an account never exists without the
 	// record of its creation.

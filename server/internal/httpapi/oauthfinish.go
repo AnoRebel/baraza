@@ -23,6 +23,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/audit"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/identity"
+	"github.com/AnoRebel/baraza/server/internal/invitations"
 	"github.com/AnoRebel/baraza/server/internal/oauth"
 )
 
@@ -397,6 +398,23 @@ func (s *Server) finishNewAccount(
 	return s.createAccountFromIdentity(c, request, detail, address)
 }
 
+/*
+invitationFrom reads the invitation out of the page a sign-in came from, or "".
+
+Only its path: whatever a link was shared through may have added to it. And
+only a link's secret: a short code is for typing in, and no link carries one.
+*/
+func invitationFrom(page string) string {
+	secret, found := strings.CutPrefix(page, "/invite/")
+	if end := strings.IndexAny(secret, "/?#"); end >= 0 {
+		secret = secret[:end]
+	}
+	if !found || invitations.IsCode(secret) {
+		return ""
+	}
+	return secret
+}
+
 func (s *Server) createAccountFromIdentity(
 	c *echo.Context,
 	request oauthFinishRequest,
@@ -407,14 +425,29 @@ func (s *Server) createAccountFromIdentity(
 
 	// The operator's policy governs this as it governs any other registration:
 	// signing in through a provider is a way of proving who you are, not a way
-	// past who may join. Somebody who came from an invitation's link is on
-	// their way back to it, which is how this knows they hold one.
-	invitation, invited := strings.CutPrefix(detail.RedirectTo, "/invite/")
-	if !invited {
-		invitation = ""
+	// past who may join.
+	if err := s.mayRegister(ctx, detail.Email); err != nil {
+		return policyRefusal(c, err)
 	}
-	if err := s.mayRegister(ctx, detail.Email, invitation); err != nil {
-		return policyRefusal(err)
+
+	/*
+		The email is carried onto the account, and compared with who an
+		invitation is for, only when the provider verified it.
+
+		An unverified address would otherwise arrive here as a verified one by
+		another route: the account is created with it, and the next sign-in
+		finds a matching address on an account with no password.
+	*/
+	email := ""
+	if detail.EmailVerified {
+		email = detail.Email
+	}
+
+	// Somebody who came from an invitation's link is on their way back to it,
+	// which is how this knows they hold one.
+	invited, err := s.invitationFor(ctx, invitationFrom(detail.RedirectTo), email)
+	if err != nil {
+		return policyRefusal(c, err)
 	}
 	if err := s.withinUserLimit(ctx); err != nil {
 		return err
@@ -432,20 +465,7 @@ func (s *Server) createAccountFromIdentity(
 		displayName = detail.DisplayName
 	}
 
-	/*
-		The email is carried onto the account only when the provider verified
-		it.
-
-		An unverified address would otherwise arrive here as a verified one by
-		another route: the account is created with it, and the next sign-in
-		finds a matching address on an account with no password.
-	*/
-	email := ""
-	if detail.EmailVerified {
-		email = detail.Email
-	}
-
-	user, err := s.identity.CreateUser(ctx, identity.NewUser{
+	user, err := s.createAccount(c, identity.NewUser{
 		Username:    username,
 		Email:       email,
 		DisplayName: displayName,
@@ -453,18 +473,13 @@ func (s *Server) createAccountFromIdentity(
 		// condition, so the account cannot end up holding an address it is not
 		// marked as having proved.
 		EmailVerified: detail.EmailVerified,
+	}, invited, func(ctx context.Context, queries *dbgen.Queries, user dbgen.User) error {
+		_, err := s.oauth.Attach(ctx, queries, user.ID, identityFrom(detail))
+		return err
 	})
 	if err != nil {
-		return registrationError(err)
+		return policyRefusal(c, err)
 	}
-
-	if _, err := s.oauth.Attach(ctx, s.queries, user.ID, identityFrom(detail)); err != nil {
-		return err
-	}
-
-	// The same membership an account made with a password gets.
-	s.grantMembership(ctx, user.ID)
-	s.acceptWhileRegistering(c, user, invitation, detail.Email)
 
 	if err := s.audit.Record(ctx, audit.Entry{
 		ActorID:    &user.ID,

@@ -89,12 +89,11 @@ func (i Invitation) Usable() bool {
 
 // Service issues and redeems invitations.
 type Service struct {
-	pool    *db.Pool
 	queries *dbgen.Queries
 }
 
 func NewService(pool *db.Pool) *Service {
-	return &Service{pool: pool, queries: dbgen.New(pool)}
+	return &Service{queries: dbgen.New(pool)}
 }
 
 // Terms are the conditions an invitation is issued under.
@@ -177,6 +176,12 @@ func (s *Service) Issue(
 	return issued, nil
 }
 
+// Beginner starts a transaction: the database, or a transaction already held,
+// inside which the new one can be undone alone.
+type Beginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
 // Admit lets somebody into the channel an invitation is for, using the queries
 // it is given so that it is undone if the invitation turns out not to be theirs.
 type Admit func(ctx context.Context, queries *dbgen.Queries, roomID uuid.UUID) error
@@ -188,9 +193,18 @@ Using it up and letting them in are one transaction, so nobody loses an
 invitation without getting in, and nobody gets in without using one. The check
 and the increment are one statement, so two people accepting the last use of an
 invitation cannot both succeed.
+
+Given a transaction rather than the database, all of it stands or falls with
+that one, which is how an account and the invitation it needs are made one step.
 */
-func (s *Service) Redeem(ctx context.Context, invitation Invitation, userID uuid.UUID, admit Admit) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+func (s *Service) Redeem(
+	ctx context.Context,
+	on Beginner,
+	invitation Invitation,
+	userID uuid.UUID,
+	admit Admit,
+) error {
+	return pgx.BeginFunc(ctx, on, func(tx pgx.Tx) error {
 		queries := s.queries.WithTx(tx)
 
 		// Who, before how many: the same person pressing twice is one use.
