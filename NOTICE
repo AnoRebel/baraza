@@ -18,3 +18,9 @@ This product includes place names and positions from GeoNames
 4.0 License (https://creativecommons.org/licenses/by/4.0/). The data is the
 "cities15000" and "countryInfo" exports, reduced to each town's name, country
 and position, in server/internal/places/places.tsv.gz.
+
+The words "Karibu barazani", shown while the application opens, are set in
+Bricolage Grotesque, reduced to the letters they need. Copyright 2022 The
+Bricolage Grotesque Project Authors
+(https://github.com/ateliertriay/bricolage), licensed under the SIL Open Font
+License, Version 1.1 (https://openfontlicense.org).

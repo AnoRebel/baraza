@@ -22,6 +22,9 @@
    */
   --app-alpha: 100%;
   --app-ground: color-mix(in oklch, var(--background) var(--app-alpha), transparent);
+  /* What is shown while the application opens sits on this ground, too: one of
+     its own would be a second tint over the window. */
+  --splash-ground: transparent;
 }
 
 /* High contrast promises no see-through surfaces, whatever the window opened as. */

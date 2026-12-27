@@ -1,0 +1,35 @@
+<div id="splash" aria-hidden="true">
+<!-- Explained in plugins/splash.client.ts. -->
+<style>
+@font-face { font-family: Splash; src: url(data:font/woff2;base64,d09GMgABAAAAAAWMAA8AAAAACygAAAUyAAEAQgAAAAAAAAAAAAAAAAAAAAAAAAAAGhwbglIcKgZgP1NUQVRIAGwRCAqGAIUBATYCJAMwCxoABCAFhwwHIBuKCREVpLtT/EzI5C7sXRuv7EYicJg2+a85eP4fN+u+nyBNUtHDVEQYNUbcdIGuuHOkZzEtN5YfaSqMmA3wr/4zAP7/wz2/tmbputhATmiN2zh+Wzinr3U8sQJdGzdQggGWUGCeeQ5/vk2pwtgXaxTmnISIh/uSggAWAKBQCDqCnSAEAWIIwUCIRYb0Gz2cZJSnftO2JA7tNXY4iSicKOJxAwLoAIEAAYTbANg5zn4Oc5mzHEZxFR14yqc4cQIABAIABICJdgL/o6Wazwz8h8DffUuhIfgnmWt3IYeYRYdtUmij3I4DzeNEXfrS4hMX1NuoIGyAQge2T3CgJOhrJKMtI67GLQA/uSGtIvwo1VWUWowNxhzVEWjS/hWkO26pCsq023RdoXRAAAAAardt2pqbJDNZ2/3/z6AvlJWAAChLrQWSCUYQnGhAFArIR40YOWayABP6jh0oCpkwYOBYERQ6YQiAmIQAgqAkkr4AKEADotAQIAqdjkAEYWgokmlCbwYxnNGMY3IgkEwTeiFPoHe+XW1pY+ta0woSg6sDCQUECwAXYALfg7gBa5gNIChUIAJ7gSTmh8dH6a6YMpZl2kz1pLRKksyd3sMqcc73zFfQzmi/+7bfMFS7xX6/zDrzorTBgQtHnqXXjcUPr7ra77gzTzWX+Hww875PgrHZn2hsfentsOTClRtx7TP23i1pFw8y81qvL9alGhiaZjJz506Xuaf09dUzvd72S16Uyiz/c2PxxaNHt8LMXccemTZTNzUx2+4HUYa2qavBl95kUKZxSkP7otuuPw/sqWa7xX7RTDXTd/CVM6VJYiqMDsZOr9eUAWJJMH0Jpsfi6zLrRn4jXWPm1SZrF+SV61K7UQt3hytbPqrcq1m7DrVvh3zYKPpoft1Q9/JNyaN//q9JQrWqiutWft2UjNoluX990tX18NeN/eiEzYUJkY1GTEg7cOSrVpFFTXoUF/Rt0S1NNbQ1TJ1Y2VYrPNxXs3Gao1fktE6OTbQfmxDSoPLKpWVS1jLJcjfKyG80O2L9aHm44Iir/aYW0bfyGtbLKqnTvW65Ke1auyf1qDtqeEaH+EZud1zDSpllVn/Y8XBUuOv37y081gILT81no2RbxJuFTRtllHTuNmN+1AJ7W3ez4tzR8W3U93iUMZrTEY5amW092WWDer5hW/55enD22NT6I3/hF+vWdcr0pIWhzQubuOOPfBzmcX07v3zpcPZEvFfQ3JNG2piwhBBr2KWRUUkhruH075y9OzllV3buquSU3dgzsQF2zBRxApQH3lUfT3iJAEKdFxevZPcIrfabs6p9CfBOcJM9AF+0l56BBaJ1S1sO2FEACPxMWzFF9P/6Pgg93VKraKIOX6+pHjlqEh4Jp7yE4VGj8MgxPGog1ZSDNL4BIAoBLPpgpwN2UdTKpmB2oyF6EHAXFiB4uAuKEHGCRl+JAZ22MhlstJfnYKe5SleEUEGNVhJwqYMgWOomKAz1FEycyn/LSCz1PnVprpcHuqpFQOIkCXtNhm6g/1zroyJsNMqN5NCPEe6aGfiTS+/EkYZkByHUzqyKvFDEMFWnReMvSkEbaywKWvpIQaRh+E+OffX0pq4xKrCeOhpk0vTpcsX/LalxepSAQDhOSJ39fCsdKwMWKAct2qn+2ltBo6Ps92DddcCMLjEFXf554Q1HAqIo9JcTvqlG4BMSZEJQHuZbxoDC3xGDBIXIAlkoOKNUbDWcr0gGLeyDQC0u5JMcX91Cqv8jImgWLuOHNvNuVWgr2QEAAA==) }
+[data-theme=refraction], [data-theme=hybrid] { --background: #eef0f5; --primary: var(--accent-light, #4a46d6) }
+[data-theme=tactile] { --background: #e9edf3; --primary: var(--accent-light, #2448f0) }
+[data-theme=signal] { --background: #dcdbd8; --primary: var(--accent-light, #c2440e) }
+[data-theme=folio] { --background: #f6f7f7; --primary: var(--accent-light, #0d6b62) }
+[data-theme=bloom] { --background: #fbf3f8; --primary: var(--accent-light, #a3197a) }
+.dark[data-theme=refraction], .dark[data-theme=hybrid] { --background: #0d0f15; --primary: var(--accent-dark, #8c89ff) }
+.dark[data-theme=tactile] { --background: #0e1116; --primary: var(--accent-dark, #7d95ff) }
+.dark[data-theme=signal] { --background: #121212; --primary: var(--accent-dark, #ff6a2b) }
+.dark[data-theme=folio] { --background: #0f1312; --primary: var(--accent-dark, #5fc7b9) }
+.dark[data-theme=bloom] { --background: #170b13; --primary: var(--accent-dark, #ff8fd6) }
+.dark[data-contrast=more] { --background: #000000; --primary: #ffd400 }
+#splash { position: fixed; inset: 0; z-index: 999; display: grid; place-content: center; justify-items: center; gap: 24px; pointer-events: none; color: var(--foreground, CanvasText); background: var(--splash-ground, var(--background, Canvas)); animation: splash-end 1ms 15s forwards !important }
+#splash div { position: relative; overflow: hidden; width: 104px; height: 104px; border-radius: 23px; color: var(--primary-foreground, Canvas); background: var(--primary, CanvasText) }
+#splash svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: currentColor; --from: 24px }
+#splash svg + svg { --from: -24px }
+#splash p { margin: 0; font: 650 28px/1.2 Splash, sans-serif; --from: 0 8px }
+#splash div, #splash p { animation: splash-in 1ms .15s both !important }
+[data-motion=full] #splash div { animation: splash-in .3s .15s both !important }
+[data-motion=full] #splash svg { animation: splash-in .6s .45s cubic-bezier(.2, .7, .2, 1) both, splash-breathe 4s 3.5s ease-in-out infinite }
+[data-motion=full] #splash svg + svg { animation-delay: .2s, 1.5s }
+[data-motion=full] #splash p { animation: splash-in .5s .65s ease-out both !important }
+@keyframes splash-in { from { opacity: 0; translate: var(--from, 0) } }
+@keyframes splash-breathe { 50% { scale: 1.05 } }
+@keyframes splash-end { from, to { visibility: hidden } }
+</style>
+<div>
+<svg viewBox="0 0 512 512"><path fill-opacity=".5" d="M262 96h134a54 54 0 0 1 54 54v92a54 54 0 0 1-54 54h-6v54l-56-54h-72a54 54 0 0 1-54-54v-92a54 54 0 0 1 54-54z"/></svg>
+<svg viewBox="0 0 512 512"><path d="M116 226h150a54 54 0 0 1 54 54v96a54 54 0 0 1-54 54h-72l-62 52 8-52h-24a54 54 0 0 1-54-54v-96a54 54 0 0 1 54-54z"/></svg>
+</div>
+<p lang="sw">Karibu barazani</p>
+</div>
