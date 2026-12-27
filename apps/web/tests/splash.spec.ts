@@ -22,7 +22,7 @@ const signIn = (page: Page) => page.getByRole("button", { name: "Sign in", exact
 /** The first page is there and the splash is not, however long a slow device takes. */
 async function opened(page: Page) {
   await expect(signIn(page)).toBeVisible({ timeout: 20_000 });
-  await expect(page.locator(SPLASH)).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.locator(SPLASH)).toHaveCount(0, { timeout: 10_000 });
 }
 
 /** What this device remembers, there before the page looks. */

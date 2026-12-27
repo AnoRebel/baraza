@@ -231,7 +231,7 @@ export function useTheme() {
     let sent: StoredAppearance | undefined;
     while (saving.value === mine && onAccount.value && onAccount.value !== sent) {
       sent = onAccount.value;
-      // Not signed in, or nothing reachable. This browser still has it.
+      // Not signed in, or nothing reachable. It stays until the account is next read.
       await api.put<StoredAppearance>("/api/me/preferences/appearance", sent).catch(() => {});
     }
     if (saving.value === mine) saving.value = undefined;

@@ -396,14 +396,21 @@ test.describe("the appearance toggle", () => {
     await expect(menu).toBeHidden();
   });
 
-  /* The choice survives a reload, which is the whole point of storing it. */
+  /* The choice reaches the account and survives a reload, which is the whole point of storing it. */
   test("remembers the choice", async ({ page }) => {
     await page.goto("/");
+    const saved = page.waitForResponse(
+      (response) =>
+        response.ok() &&
+        response.url().includes("/preferences/appearance") &&
+        response.request().method() === "PUT",
+    );
     await page.getByRole("button", { name: "Appearance" }).click();
     await page
       .getByRole("menu", { name: "Appearance" })
       .getByRole("menuitemradio", { name: "Warm" })
       .click();
+    await saved;
 
     await page.reload();
 
