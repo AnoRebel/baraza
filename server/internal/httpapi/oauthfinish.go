@@ -426,7 +426,8 @@ func (s *Server) createAccountFromIdentity(
 	// The operator's policy governs this as it governs any other registration:
 	// signing in through a provider is a way of proving who you are, not a way
 	// past who may join.
-	if err := s.mayRegister(ctx, detail.Email); err != nil {
+	needsInvitation, err := s.mayRegister(ctx, detail.Email)
+	if err != nil {
 		return policyRefusal(c, err)
 	}
 
@@ -445,7 +446,7 @@ func (s *Server) createAccountFromIdentity(
 
 	// Somebody who came from an invitation's link is on their way back to it,
 	// which is how this knows they hold one.
-	invited, err := s.invitationFor(ctx, invitationFrom(detail.RedirectTo), email)
+	invited, err := s.invitationFor(ctx, invitationFrom(detail.RedirectTo), email, needsInvitation)
 	if err != nil {
 		return policyRefusal(c, err)
 	}
@@ -473,7 +474,7 @@ func (s *Server) createAccountFromIdentity(
 		// condition, so the account cannot end up holding an address it is not
 		// marked as having proved.
 		EmailVerified: detail.EmailVerified,
-	}, invited, func(ctx context.Context, queries *dbgen.Queries, user dbgen.User) error {
+	}, invited, needsInvitation, func(ctx context.Context, queries *dbgen.Queries, user dbgen.User) error {
 		_, err := s.oauth.Attach(ctx, queries, user.ID, identityFrom(detail))
 		return err
 	})

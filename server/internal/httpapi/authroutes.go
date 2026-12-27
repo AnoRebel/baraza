@@ -133,10 +133,11 @@ func (s *Server) handleRegister(c *echo.Context) error {
 
 	// The operator's policy, checked before anything is created. Existing
 	// accounts are untouched by a policy change; this governs making one.
-	if err := s.mayRegister(ctx, request.Email); err != nil {
+	needsInvitation, err := s.mayRegister(ctx, request.Email)
+	if err != nil {
 		return policyRefusal(c, err)
 	}
-	invited, err := s.invitationFor(ctx, request.Invitation, request.Email)
+	invited, err := s.invitationFor(ctx, request.Invitation, request.Email, needsInvitation)
 	if err != nil {
 		return policyRefusal(c, err)
 	}
@@ -151,7 +152,7 @@ func (s *Server) handleRegister(c *echo.Context) error {
 		Email:       request.Email,
 		Password:    request.Password,
 		DisplayName: request.DisplayName,
-	}, invited, nil)
+	}, invited, needsInvitation, nil)
 	if err != nil {
 		return policyRefusal(c, err)
 	}

@@ -41,26 +41,30 @@ var (
 )
 
 /*
-mayRegister reports why registration is refused, or nil. Whether an invitation
-is needed, and is good, is invitationFor's to say.
+mayRegister reports why registration is refused, or nil, and whether it takes an
+invitation. That answer is for invitationFor and createAccount: the policy is
+read once for each account, so one changed meanwhile cannot half apply.
 
 Existing accounts are never affected: this governs creating one, and somebody
 who registered under an open policy keeps their account when it closes. That is
 what makes a policy change safe to try.
 */
-func (s *Server) mayRegister(ctx context.Context, email string) error {
+func (s *Server) mayRegister(ctx context.Context, email string) (needsInvitation bool, err error) {
 	switch s.registrationPolicy(ctx) {
 	case "closed":
-		return errRegistrationClosed
+		return false, errRegistrationClosed
 
 	case "domain":
-		return s.emailDomainAllowed(ctx, email)
+		return false, s.emailDomainAllowed(ctx, email)
+
+	case "invitation":
+		return true, nil
 
 	default:
-		// "open", "invitation", and anything unrecognised. A policy nobody can
-		// parse falls back to the documented default rather than locking a
-		// server out of its own registration.
-		return nil
+		// "open", and anything unrecognised. A policy nobody can parse falls
+		// back to the documented default rather than locking a server out of
+		// its own registration.
+		return false, nil
 	}
 }
 
@@ -76,6 +80,7 @@ func (s *Server) registrationPolicy(ctx context.Context) string {
 
 /*
 invitationFor reads the invitation somebody is registering with, nil for none.
+required is whether an account needs one, as mayRegister said.
 
 An invitation that cannot be used is a refusal only where an account needs one.
 Elsewhere it leads nowhere, which the person is told when they open it.
@@ -85,8 +90,9 @@ redemption endpoint gives one answer: distinguishing "expired" from "no such
 invitation" during registration would make the registration form an oracle for
 guessing codes.
 */
-func (s *Server) invitationFor(ctx context.Context, secret, email string) (*seenInvitation, error) {
-	required := s.registrationPolicy(ctx) == "invitation"
+func (s *Server) invitationFor(
+	ctx context.Context, secret, email string, required bool,
+) (*seenInvitation, error) {
 	if strings.TrimSpace(secret) == "" {
 		if required {
 			return nil, errInvitationRequired
@@ -130,16 +136,17 @@ Everything that needs no transaction comes first, and within it only its own
 queries are used: asking the database for a second connection while holding one
 is how many people signing up at once would leave each other waiting for ever.
 
-attach is anything else the account cannot do without, or nil.
+required is whether an account needs the invitation, as mayRegister said. attach
+is anything else the account cannot do without, or nil.
 */
 func (s *Server) createAccount(
 	c *echo.Context,
 	input identity.NewUser,
 	invited *seenInvitation,
+	required bool,
 	attach func(ctx context.Context, queries *dbgen.Queries, user dbgen.User) error,
 ) (dbgen.User, error) {
 	ctx := c.Request().Context()
-	required := s.registrationPolicy(ctx) == "invitation"
 	prepared, err := s.identity.PrepareUser(ctx, input)
 	if err != nil {
 		return dbgen.User{}, registrationError(err)

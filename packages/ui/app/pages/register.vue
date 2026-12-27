@@ -26,14 +26,22 @@ const submitting = ref(false);
  * The invitation somebody signs up with.
  *
  * One followed here from its link is filled in, from the page they are on their
- * way back to. Otherwise it is asked for only where an account needs one.
+ * way back to. Otherwise it is asked for where an account needs one: because the
+ * server says so beforehand, or because it has just refused for want of one. An
+ * older server says nothing beforehand, so there it is offered and not required.
  */
 const next = returnAddress(route.query.next);
 const serverBase = useMediaBase();
 const readInvitation = (given: string) =>
   invitationSecret(given, [info.value?.canonicalAddress, serverBase, window.location.host]);
 const brought = next?.startsWith("/invite/") ? (readInvitation(next) ?? "") : "";
-const needsInvitation = computed(() => info.value?.registration === "invitation");
+const refusedWithout = ref(false);
+const needsInvitation = computed(
+  () => refusedWithout.value || info.value?.registration === "invitation",
+);
+const offersInvitation = computed(
+  () => needsInvitation.value || brought !== "" || (info.value && !info.value.registration),
+);
 
 /*
  * What an account needs, stated once.
@@ -103,6 +111,7 @@ const form = useForm({
       // password — so its message is shown rather than a generic one.
       // Except about the invitation, which has words of its own.
       const refusal = invitationRefusal(cause);
+      if (refusal === "invitation.needed") refusedWithout.value = true;
       if (refusal) error.value = $ts(refusal);
       else error.value = isApiError(cause) ? cause.message : $ts("error.couldNotReach");
     } finally {
@@ -128,7 +137,7 @@ const form = useForm({
         {{ error }}
       </p>
 
-      <form.Field v-if="needsInvitation || brought" name="invitation">
+      <form.Field v-if="offersInvitation" name="invitation">
         <template #default="{ field }">
           <Field
             :label="$ts('invitation.label')"

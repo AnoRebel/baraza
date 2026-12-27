@@ -209,6 +209,52 @@ test("where an account needs an invitation, the short code is enough", async ({ 
   });
 });
 
+test.describe("where the page did not know that an invitation is needed", () => {
+  // So that the answers below are the ones the page is given, and nothing kept.
+  test.use({ serviceWorkers: "block" });
+
+  // Played here, since each refusal spends one of the five.
+  const refuse = async (page: Page) => {
+    const sent: (string | undefined)[] = [];
+    await page.route("**/api/auth/register", (route) => {
+      const { invitation } = route.request().postDataJSON() as { invitation?: string };
+      sent.push(invitation);
+      const code = invitation ? "invitation_unusable" : "invitation_required";
+      return route.fulfill({ status: 403, json: { message: "refused", code } });
+    });
+    return sent;
+  };
+  const describedAs = (page: Page, registration?: string) =>
+    page.route("**/api/server", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ json: { ...(await response.json()), registration } });
+    });
+
+  test("being refused for want of one brings the box", async ({ page }) => {
+    await describedAs(page, "open");
+    const sent = await refuse(page);
+    await page.goto("/register");
+    await expect(page.getByRole("button", { name: "Create account" })).toBeVisible();
+    await signUp(page, `sanduku${run}`);
+    await expect(page.getByRole("alert")).toContainText("You need an invitation");
+
+    await field(page).fill("AAAAA-AAAAA");
+    await page.getByRole("button", { name: "Create account" }).click();
+    await expect(page.getByRole("alert").filter({ hasText: REFUSAL })).toBeVisible();
+    expect(sent).toEqual([undefined, "AAAAAAAAAA"]);
+  });
+
+  test("a server that does not say has the box, which may be left empty", async ({ page }) => {
+    await describedAs(page);
+    const sent = await refuse(page);
+    await page.goto("/register");
+    await expect(field(page)).toBeVisible();
+    await signUp(page, `sanduku${run}`);
+    await expect(page.getByRole("alert")).toContainText("You need an invitation");
+    expect(sent).toEqual([undefined]);
+  });
+});
+
 test("a refusal on the way back from a provider is in the same words", async ({ page }) => {
   const refused = (code: string) => ({ status: 403, json: { message: "refused", code } });
   const answers = [
