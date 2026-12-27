@@ -120,8 +120,25 @@ jobs:
         run: bun run build:docs
 
   accessibility:
-    name: Browsers
+    name: Browsers (${{ matrix.engine }})
     runs-on: ubuntu-latest
+    # Side by side, each on a machine, a server and a database of its own: one
+    # after another they took most of an hour. One that fails does not stop the
+    # others, whose answers are wanted too.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: chromium
+            # The first arrivals are looked at in this engine only.
+            groups: chromium calls-chromium arrival
+            directory: directory
+          - engine: firefox
+            groups: firefox calls-firefox
+            directory: directory-firefox
+          - engine: webkit
+            groups: webkit calls-webkit
+            directory: directory-webkit
     # Needs the database the server runs against, since almost nothing in this
     # application is reachable without signing in.
     services:
@@ -164,25 +181,24 @@ jobs:
         id: playwright-cache
         with:
           path: ~/.cache/ms-playwright
-          # The engine list is part of the key, not only the lockfile. Adding
-          # Firefox and WebKit does not change bun.lock, so a key derived from
-          # it alone would restore the Chromium-only cache, skip the install,
-          # and fail on the two engines that were never downloaded.
-          key: playwright-chromium-firefox-webkit-${{ hashFiles('bun.lock') }}
+          # The engine is part of the key, not only the lockfile: each job
+          # keeps the browsers it installed, and another's would lack its own.
+          key: playwright-${{ matrix.engine }}-${{ hashFiles('bun.lock') }}
 
       - name: Install the browsers
         # Only when the cache missed: they are several hundred megabytes, and
         # these checks are worth having on every run rather than only when
         # cheap.
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: bunx --bun playwright install chromium firefox webkit
+        # Chromium in each, which signs in for the others.
+        run: bunx --bun playwright install chromium ${{ matrix.engine }}
         working-directory: apps/web
 
       - name: Install what the browsers need from the system
         # Every run, cache or not: the cache restores the browsers but not the
         # libraries they load, and a runner image without one of those (WebKit's
         # libevent, once) fails every WebKit check at launch.
-        run: bunx --bun playwright install-deps chromium firefox webkit
+        run: bunx --bun playwright install-deps chromium ${{ matrix.engine }}
         working-directory: apps/web
 
       - name: Serve the application
@@ -213,7 +229,7 @@ jobs:
       # each engine with fake camera and microphone; WebKit takes them as
       # granted permissions, and skips saying so where its build has no WebRTC.
       #
-      # Each engine, the calls and the first arrivals run against the server
+      # The engine, its calls and the first arrivals run against the server
       # started afresh on the same database, as the directory's journeys below
       # do: the allowance for signing in and registering lives in the server's
       # memory, and none of them should be left with what another spent.
@@ -226,20 +242,18 @@ jobs:
           BARAZA_TEST_FAILURES: ${{ runner.temp }}/failures.txt
         run: |
           status=0
-          for projects in chromium firefox webkit "calls-chromium calls-firefox calls-webkit" arrival; do
+          for project in ${{ matrix.groups }}; do
             ../../scripts/restart-test-server.sh /tmp/baraza-server
             # A folder for each, since a run empties the one it writes to.
-            bunx playwright test --project=setup $(printf -- '--project=%s ' $projects) --output="test-results/${projects%% *}" || status=1
+            bunx playwright test --project=setup --project="$project" --output="test-results/$project" || status=1
           done
           exit $status
         working-directory: apps/web
 
-      # The directory's journeys, in the same three engines, each against the
-      # server started afresh on the same database. Each engine signs its two
-      # people in about as often as the server allows one account in a quarter
-      # hour, and registration is limited per address; both allowances live in
-      # the server's memory, so a restart is what lets the next engine run —
-      # as an operator's deployment would. The specs switch the directory on
+      # The directory's journeys, against the server started afresh on the same
+      # database. They sign their two people in about as often as the server
+      # allows one account in a quarter hour, and registration is limited per
+      # address; both allowances live in the server's memory. The specs switch the directory on
       # themselves, so nothing above depends on it.
       - name: Check the directory
         env:
@@ -253,19 +267,17 @@ jobs:
           BARAZA_DIRECTORY_RUN: ci${{ github.run_id }}${{ github.run_attempt }}
           BARAZA_TEST_FAILURES: ${{ runner.temp }}/failures.txt
         run: |
-          for project in directory directory-webkit directory-firefox; do
-            ../../scripts/restart-test-server.sh /tmp/baraza-server
-            bunx playwright test --project="$project"
-          done
+          ../../scripts/restart-test-server.sh /tmp/baraza-server
+          bunx playwright test --project=${{ matrix.directory }}
         working-directory: apps/web
 
-      # A project shared between two servers, in the same three engines: an
+      # A project shared between two servers: an
       # administrator on one opens it and adds somebody from the other, who
-      # works in it there. The script starts both servers afresh for each
-      # engine, on databases of their own beside the suite's.
+      # works in it there. The script starts both servers afresh,
+      # on databases of their own beside the suite's.
       - name: Check a project shared between servers
         env:
-          ENGINES: chromium firefox webkit
+          ENGINES: ${{ matrix.engine }}
           SKIP_WEB_BUILD: "1"
           BARAZA_DEMO_DATABASE_SERVER: postgres://baraza:baraza@127.0.0.1:5432
         run: |
@@ -281,7 +293,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: browser-failures
+          name: browser-failures-${{ matrix.engine }}
           path: apps/web/test-results/
           retention-days: 7
 
