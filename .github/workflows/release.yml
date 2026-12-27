@@ -58,6 +58,15 @@ jobs:
 
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Check that every file says the same version
+        # Each program reports the number in its own files, and VERSION only
+        # reaches those when somebody runs the sync.
+        run: bun run scripts/sync-version.ts --check
+
       - uses: actions/setup-go@v7
         with:
           go-version-file: apps/desktop/go.mod
