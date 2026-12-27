@@ -92,9 +92,9 @@
 }
 
 .driver-popover-footer .driver-popover-next-btn:hover {
-  /* Lightly, because a tour button is not a call to action. */
-  opacity: 0.9;
-  background-color: var(--primary);
+  /* A colour of its own: fading the button fades its words too, and they are
+     too faint to read in some palettes. */
+  background-color: var(--primary-hover);
 }
 
 .driver-popover-close-btn {

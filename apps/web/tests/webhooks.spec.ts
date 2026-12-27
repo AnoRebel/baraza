@@ -1,9 +1,9 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { createHmac } from "node:crypto";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { violations } from "./axe.helpers";
 import { asFounder } from "./stored-session";
 
 /*
@@ -99,10 +99,7 @@ test("a webhook is made, delivers, fails, retries and turns off, all visible", a
   const secret = (await notice.locator("code").textContent())?.trim() ?? "";
   expect(secret).toMatch(/^whsec_/);
 
-  const audit = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-    .analyze();
-  expect(audit.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+  expect(await violations(page)).toEqual([]);
 
   await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByRole("status").filter({ hasText: "not shown again" })).toHaveCount(0);

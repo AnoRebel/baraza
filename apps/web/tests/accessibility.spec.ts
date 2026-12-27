@@ -1,4 +1,3 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 import { violations } from "./axe.helpers";
@@ -13,19 +12,6 @@ import { asFounder } from "./stored-session";
  * actually resolves to, where the focus ring goes. jsdom answers none of those
  * and would let all three pass while being wrong.
  */
-
-/**
- * The rules to hold this application to.
- *
- * WCAG 2.1 A and AA, which is the level most public bodies are held to and a
- * reasonable floor for something a community relies on. Deliberately not
- * "everything axe knows": best-practice rules include opinions this project
- * has not agreed to, and a check nobody believes is a check people learn to
- * skip.
- */
-function auditor(page: Page) {
-  return new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]);
-}
 
 /**
  * Waits until the application has finished taking the page over.
@@ -43,25 +29,13 @@ async function settled(page: Page) {
   await expect.poll(async () => await page.title(), { timeout: 10_000 }).not.toBe("");
 }
 
-/** A readable summary, so a failure says what to fix rather than how many. */
-function describe(violations: Awaited<ReturnType<AxeBuilder["analyze"]>>["violations"]) {
-  return violations
-    .map((violation) => {
-      const where = violation.nodes.map((node) => node.target.join(" ")).join(", ");
-      return `${violation.id} (${violation.impact}): ${violation.help}\n    at ${where}`;
-    })
-    .join("\n  ");
-}
-
 test.describe("the pages somebody arrives at", () => {
   test("signing in has no accessibility violations", async ({ page }) => {
     await page.goto("/signin");
 
     await settled(page);
 
-    const { violations } = await auditor(page).analyze();
-
-    expect(violations, `\n  ${describe(violations)}\n`).toEqual([]);
+    expect(await violations(page)).toEqual([]);
   });
 
   test("the conversation list has no accessibility violations", async ({ page }) => {
@@ -69,9 +43,7 @@ test.describe("the pages somebody arrives at", () => {
     await page.getByRole("button", { name: /Search/ }).waitFor();
     await settled(page);
 
-    const { violations } = await auditor(page).analyze();
-
-    expect(violations, `\n  ${describe(violations)}\n`).toEqual([]);
+    expect(await violations(page)).toEqual([]);
   });
 
   test("a conversation has no accessibility violations", async ({ page }) => {
@@ -84,9 +56,7 @@ test.describe("the pages somebody arrives at", () => {
 
     await settled(page);
 
-    const { violations } = await auditor(page).analyze();
-
-    expect(violations, `\n  ${describe(violations)}\n`).toEqual([]);
+    expect(await violations(page)).toEqual([]);
   });
 
   /*
@@ -143,9 +113,7 @@ test.describe("the pages somebody arrives at", () => {
 
     await settled(page);
 
-    const { violations } = await auditor(page).analyze();
-
-    expect(violations, `\n  ${describe(violations)}\n`).toEqual([]);
+    expect(await violations(page)).toEqual([]);
   });
 
   /*
@@ -180,9 +148,7 @@ test.describe("the pages somebody arrives at", () => {
 
     await settled(page);
 
-    const { violations } = await auditor(page).analyze();
-
-    expect(violations, `\n  ${describe(violations)}\n`).toEqual([]);
+    expect(await violations(page)).toEqual([]);
   });
 
   // Each tab, since a hidden panel is not audited.
@@ -192,9 +158,7 @@ test.describe("the pages somebody arrives at", () => {
 
       await settled(page);
 
-      const { violations } = await auditor(page).analyze();
-
-      expect(violations, `\n  ${describe(violations)}\n`).toEqual([]);
+      expect(await violations(page)).toEqual([]);
     });
   }
 });

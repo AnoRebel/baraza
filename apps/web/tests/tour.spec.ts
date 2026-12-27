@@ -1,7 +1,7 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 import { SESSION } from "../playwright.config";
+import { violations } from "./axe.helpers";
 import { SEEN } from "./introductions";
 import { asFounder } from "./stored-session";
 
@@ -182,8 +182,7 @@ test.describe("the introduction to files", () => {
     await page.goto(`/rooms/${rooms[0]}`);
     await expect(title(page)).toHaveText("Media and files");
     await expect(pointedAt(page)).toHaveAccessibleName("Media and files");
-    const { violations } = await new AxeBuilder({ page }).include(".driver-popover").analyze();
-    expect(violations).toEqual([]);
+    expect(await violations(page, ".driver-popover")).toEqual([]);
 
     await page.keyboard.press("ArrowRight");
     await expect(title(page)).toHaveText("Downloading photos and media");
@@ -200,6 +199,22 @@ test.describe("the introduction to files", () => {
     await page.goto(`/rooms/${rooms[1]}`);
     await loaded(page);
     await neverAppears(page);
+  });
+
+  test("can be read with the pointer on its button", async ({ page }) => {
+    await starting(page, hadTheFirst);
+    await page.goto(`/rooms/${rooms[0]}`);
+    await next(page).hover();
+    // The palettes whose buttons have the least contrast to spare.
+    for (const palette of ["default", "signal"]) {
+      await page.evaluate((name) => {
+        const root = document.documentElement;
+        root.dataset.theme = name;
+        root.classList.remove("dark");
+        root.classList.add("light");
+      }, palette);
+      expect(await violations(page, ".driver-popover"), palette).toEqual([]);
+    }
   });
 
   test("does not follow straight on from the first", async ({ page }) => {

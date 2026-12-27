@@ -1,6 +1,6 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
+import { violations } from "./axe.helpers";
 import { asFounder } from "./stored-session";
 
 /*
@@ -60,11 +60,7 @@ test("an administrator manages an application from start to finish", async ({ pa
   await expect(dialog.locator("[data-approval-disclosure]")).toContainText(
     "Build numbers, to ci.example.org",
   );
-  const audit = await new AxeBuilder({ page })
-    .include('[role="dialog"]')
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-    .analyze();
-  expect(audit.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+  expect(await violations(page, '[role="dialog"]')).toEqual([]);
 
   await dialog.getByText(`#${allowed.name}`, { exact: true }).click();
   await dialog.getByRole("button", { name: "Approve with these 1 permissions" }).click();

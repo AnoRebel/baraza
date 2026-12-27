@@ -1,6 +1,6 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
+import { violations } from "./axe.helpers";
 import { must, project, unique } from "./projects-fixtures";
 
 /*
@@ -14,19 +14,6 @@ import { must, project, unique } from "./projects-fixtures";
  * Chromium only, like the rest of the accessibility pass: axe reports the
  * same violations on every engine.
  */
-
-function auditor(page: Page) {
-  return new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]);
-}
-
-function describe(violations: Awaited<ReturnType<AxeBuilder["analyze"]>>["violations"]) {
-  return violations
-    .map((violation) => {
-      const where = violation.nodes.map((node) => node.target.join(" ")).join(", ");
-      return `${violation.id} (${violation.impact}): ${violation.help}\n    at ${where}`;
-    })
-    .join("\n  ");
-}
 
 async function settled(page: Page) {
   await expect.poll(async () => await page.title(), { timeout: 10_000 }).not.toBe("");
@@ -77,8 +64,7 @@ test("a board with cards, filters and figures has no accessibility violations", 
   await expect(page.locator("[data-card]")).not.toHaveCount(0);
   await expect(page.locator("[data-progress] [aria-live]")).toBeVisible();
   await settled(page);
-  const { violations } = await auditor(page).analyze();
-  expect(violations, `\n  ${describe(violations)}\n`).toEqual([]);
+  expect(await violations(page)).toEqual([]);
 });
 
 test("a board with a card picked up and another being planned has no accessibility violations", async ({
@@ -94,8 +80,7 @@ test("a board with a card picked up and another being planned has no accessibili
   await page.keyboard.press("Enter");
   await expect(handle).toHaveAttribute("aria-pressed", "true");
   await settled(page);
-  const { violations } = await auditor(page).analyze();
-  expect(violations, `\n  ${describe(violations)}\n`).toEqual([]);
+  expect(await violations(page)).toEqual([]);
   await page.keyboard.press("Escape");
 });
 
@@ -106,14 +91,12 @@ test("an issue with every field filled has no accessibility violations", async (
   );
   await expect(page.getByRole("region", { name: "History" })).toContainText("milestone");
   await settled(page);
-  const { violations } = await auditor(page).analyze();
-  expect(violations, `\n  ${describe(violations)}\n`).toEqual([]);
+  expect(await violations(page)).toEqual([]);
 });
 
 test("a project's progress, with its chart, has no accessibility violations", async ({ page }) => {
   await page.goto(`/projects/${key}/progress`);
   await expect(page.getByRole("img").first()).toBeVisible();
   await settled(page);
-  const { violations } = await auditor(page).analyze();
-  expect(violations, `\n  ${describe(violations)}\n`).toEqual([]);
+  expect(await violations(page)).toEqual([]);
 });

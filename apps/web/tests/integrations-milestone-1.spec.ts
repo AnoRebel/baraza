@@ -1,6 +1,6 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 
+import { violations } from "./axe.helpers";
 import { pastIntroductions } from "./introductions";
 
 /*
@@ -113,12 +113,8 @@ test("menus, fields, private answers and updates in place", async ({ page, reque
   const field = page.getByRole("textbox", { name: "Release note" });
   await expect(field).toBeVisible();
 
-  const audit = await new AxeBuilder({ page })
-    .include(`[data-message-id="${question.id}"]`)
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-    .analyze();
   expect(
-    audit.violations.map((violation) => `${violation.id}: ${violation.help}`),
+    await violations(page, `[data-message-id="${question.id}"]`),
     "the message's controls have accessibility violations",
   ).toEqual([]);
 
