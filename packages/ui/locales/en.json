@@ -94,6 +94,7 @@
     "keptTheseSafe": "I have kept these safe",
     "addToAuthenticator": "Add this to your authenticator app",
     "addToAuthenticatorHint": "Scan the code in your app, or type the key below if you cannot scan.",
+    "codeToScan": "Code to scan with your authenticator app",
     "codeFromApp": "Code from your app",
     "checking": "Checking",
     "cancelSettingUp": "Cancel setting this up",

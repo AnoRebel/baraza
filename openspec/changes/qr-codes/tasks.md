@@ -68,11 +68,11 @@ useInvitations(): { look(secret: string): Promise<InvitationView>; redeem(secret
 
 **Interfaces, produces:** `<QrCode :value="string" :label="string" />`, a square SVG image with a spoken name.
 
-- [ ] **Step 1: Write the failing tests:** black on white whatever the theme; a clear edge of 4 squares; the label is its spoken name; a value too long to draw shows nothing but keeps the text beside it; and the two-step screen draws `setup.url` with the key still below it.
-- [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement** with `encode` from `uqr`, `ecc: "M"`, `border: 4`, drawn in the template rather than as raw HTML.
-- [ ] **Step 4: Run** the interface checks. Expected: PASS.
-- [ ] **Step 5: Commit** "Show the code to scan when setting up two-step sign-in".
+- [x] **Step 1: Write the failing tests:** black on white whatever the theme; a clear edge of 4 squares; the label is its spoken name; a value too long to draw shows nothing but keeps the text beside it; and the two-step screen draws `setup.url` with the key still below it.
+- [x] **Step 2: Run them.** Expected: FAIL.
+- [x] **Step 3: Implement** with `encode` from `uqr`, `ecc: "M"`, `border: 4`, drawn in the template rather than as raw HTML.
+- [x] **Step 4: Run** the interface checks. Expected: PASS.
+- [x] **Step 5: Commit** "Show the code to scan when setting up two-step sign-in".
 
 ### Task 3: My code, and a person's page
 
