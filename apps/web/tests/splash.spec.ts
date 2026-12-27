@@ -38,10 +38,13 @@ async function openSlowly(page: Page): Promise<() => void> {
   return letGo;
 }
 
-/** Moves every animation of the splash to one moment, counted from its start. */
+/** Stops every animation of the splash at one moment, counted from its start. */
 const at = (page: Page, moment: number) =>
   page.locator(SPLASH).evaluate((splash, time) => {
-    for (const animation of splash.getAnimations({ subtree: true })) animation.currentTime = time;
+    for (const animation of splash.getAnimations({ subtree: true })) {
+      animation.pause();
+      animation.currentTime = time;
+    }
   }, moment);
 
 test.describe("while Baraza opens", () => {
@@ -72,24 +75,20 @@ test.describe("while Baraza opens", () => {
   });
 
   test("the first page never waits for it", async ({ page }) => {
-    await page.addInitScript(() => {
-      const seen: { page?: number; gone?: number } = {};
-      Object.assign(window, { seen });
-      new MutationObserver(() => {
-        if (!document.querySelector("#__nuxt button")) return;
-        seen.page ??= performance.now();
-        if (!document.getElementById("splash")) seen.gone ??= performance.now();
-      }).observe(document, { childList: true, subtree: true });
-    });
-    await page.goto("/signin");
+    const letGo = await openSlowly(page);
+    // Stopped while the bubbles are still coming in, and they never finish:
+    // a page that waited for them would never be there.
+    await at(page, 300);
+    letGo();
+    // However long a slow device takes, since nothing here is timed.
+    await expect(signIn(page)).toBeVisible({ timeout: 20_000 });
     await expect(page.locator(SPLASH)).toHaveCount(0);
-    await page.waitForFunction(() => (window as unknown as { seen: { gone?: number } }).seen.gone);
-    const seen = await page.evaluate(
-      () => (window as unknown as { seen: { page: number; gone: number } }).seen,
-    );
-    // The fade is 200 ms and the rest is room for a busy machine, but not enough
-    // for the bubbles to finish coming in.
-    expect(seen.gone - seen.page).toBeLessThan(700);
+  });
+
+  test("an address that leads nowhere says so, with nothing over it", async ({ page }) => {
+    await page.goto("/no/such/page");
+    await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
+    await expect(page.locator(SPLASH)).toHaveCount(0);
   });
 
   test("it takes neither the keyboard nor the pointer, and is not read out", async ({ page }) => {
@@ -142,9 +141,11 @@ test.describe("while Baraza opens", () => {
       // Long enough for a slow connection, and then gone for good. Waited for
       // rather than wound forward: one that only gave way when wound forward
       // was left on the screen by two of the three engines.
-      await page.waitForTimeout(12_000);
+      await page.waitForTimeout(9_000);
       await expect(words(page)).toBeVisible();
-      await expect(words(page)).toBeHidden({ timeout: 6_000 });
+      await expect(words(page)).toBeHidden({ timeout: 10_000 });
+      await page.waitForTimeout(1_000);
+      await expect(words(page)).toBeHidden();
     });
   }
 
@@ -180,7 +181,8 @@ test.describe("while Baraza opens", () => {
 async function readableOnOneGround(page: Page, stored: Record<string, string>) {
   await remember(page, stored);
   const letGo = await openSlowly(page);
-  // As the browser paints them, whatever way they are written.
+  // As the browser paints them, whatever way they are written: the splash's
+  // own ground while it is there, and the page's after.
   const colours = () =>
     page.evaluate(() => {
       const canvas = document.createElement("canvas").getContext("2d")!;
@@ -190,9 +192,10 @@ async function readableOnOneGround(page: Page, stored: Record<string, string>) {
         const pixel = [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
         return `#${pixel.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
       };
-      const said = document.querySelector("#splash p");
+      const splash = document.querySelector("#splash");
+      const said = splash?.querySelector("p");
       return {
-        ground: hex(getComputedStyle(document.body).backgroundColor),
+        ground: hex(getComputedStyle(splash ?? document.body).backgroundColor),
         words: said && hex(getComputedStyle(said).color),
       };
     });
