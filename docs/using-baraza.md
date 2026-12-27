@@ -2222,7 +2222,8 @@ instead, and pressing it brings Baraza up. You then have these buttons:
   changes yet. When the download is done, the button becomes **Restart and
   update**, which closes Baraza and opens the new version.
 - **Later** puts the window away. It asks again the next day, or the next time
-  you start Baraza. If you press it during a download, the download goes on.
+  you start Baraza, unless you chose **Only when I ask** below: then it waits
+  for you to ask. If you press it during a download, the download goes on.
 - **Skip this version** stops asking about this one. You hear again when there
   is a newer one.
 - **Open the download page** is there in place of **Update now** if your copy
@@ -2235,8 +2236,8 @@ download fails, the window says so, and you can press **Update now** again.
 You choose how often the desktop application looks for a new version in
 **Settings → Notifications → This computer → Updates**: every day, every week,
 or **Only when I ask**. With **Only when I ask** it never looks by itself, not
-even after starting, so no window comes. Press **Check now** there when you want
-to know. The same page
+even after starting, and no window comes by itself. Press **Check now** there
+when you want to know: if there is a new version, the window opens. The same page
 shows what a version you skipped or put off would bring.
 
 To read what each version brought, go to **Help → What's new**. It goes back
