@@ -11,6 +11,7 @@ import type {
 } from "@baraza/types";
 import { isApiError, needsSecondFactor } from "@baraza/types";
 import { forgetLastSeen } from "#layers/ui/app/lib/lastseen-store";
+import { forgetColours } from "#layers/ui/app/lib/theme";
 
 /*
  * rememberedUserKey holds who was last signed in.
@@ -59,9 +60,13 @@ export function useAuth() {
     /*
      * What was kept to read offline, and what was being written, belong to
      * whoever was here: gone once they have signed out, once their session
-     * has ended by itself, and before anybody else is let in.
+     * has ended by itself, and before anybody else is let in. So do their
+     * colours, which nobody can choose before they have signed in.
      */
-    if (remembered()?.id !== who?.id) forgetLastSeen();
+    if (remembered()?.id !== who?.id) {
+      forgetLastSeen();
+      forgetColours();
+    }
 
     try {
       if (who) localStorage.setItem(rememberedUserKey, JSON.stringify(who));

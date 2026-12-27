@@ -64,8 +64,14 @@ const BUDGETS = {
    * needed at once: clearing what was kept for reading offline before anybody
    * else is shown a page, and hearing that a file was deleted. The lists of
    * files and the viewer load with the pages that show them.
+   *
+   * And to 227 for what people see while Baraza opens: the two speech bubbles
+   * and "Karibu barazani", with the letters those words are drawn in. It has
+   * to be in the page itself, because it is there for the wait before anything
+   * else has arrived. The rest is keeping each person's own colours, so that
+   * it opens in them and the next person at the same computer does not.
    */
-  blocking: 224,
+  blocking: 227,
   prefetched: 90,
 };
 

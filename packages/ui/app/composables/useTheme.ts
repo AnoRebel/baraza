@@ -43,23 +43,25 @@ export function useTheme() {
   /** Empty means the palette's own accent, which is the common case. */
   const accent = useState<string>("accent", () => "");
 
+  const api = useApi();
+  /** What the account holds, shared with the appearance sync that reads it. */
+  const onAccount = useState<StoredAppearance | undefined>("appearance-mine", () => undefined);
+  /** Asking the account, while that is under way: once for everybody waiting. */
+  const asking = useState<Promise<void> | undefined>("appearance-asking", () => undefined);
   /**
-   * Whether this person has chosen each of the three for themselves.
+   * What was chosen here before the account answered, which neither its answer
+   * nor the operator's defaults may undo.
    *
    * Kept separately from the values above because "chose the default palette"
    * and "chose nothing" have to stay distinguishable: an operator who changes
    * the instance's palette should move everybody who chose nothing, and nobody
    * who chose.
    */
-  const chosen = useState("theme-chosen", () => ({
-    palette: false,
-    mode: false,
-    accent: false,
-  }));
-
-  const api = useApi();
-  /** What the account holds, shared with the appearance sync that reads it. */
-  const onAccount = useState<StoredAppearance | undefined>("appearance-mine", () => undefined);
+  const early = useState<Partial<StoredAppearance>>("appearance-early", () => ({}));
+  /** The saving under way, if any. */
+  const saving = useState<symbol | undefined>("appearance-saving", () => undefined);
+  /** Who is signed in, as useAuth keeps it. */
+  const user = useState<{ id: string } | null>("auth.user", () => null);
 
   /** Whether dark is what should currently be shown. */
   function resolve(choice: Appearance): boolean {
@@ -137,8 +139,71 @@ export function useTheme() {
     }
   }
 
+  /** Stores the accent somebody chose, and the shades the head script draws. */
+  function rememberAccent(colour: string) {
+    const derived = colour ? deriveAccent(colour) : undefined;
+    const usable = derived && "light" in derived;
+    remember(ACCENT_STORAGE_KEY, usable ? colour : "");
+    remember(ACCENT_PAIR_STORAGE_KEY, usable ? JSON.stringify(derived) : "");
+  }
+
   /**
-   * Sends the three choices to the server, where there is one to send to.
+   * Makes these the account's choices, and this browser's too, so that the
+   * next start opens in these colours instead of changing to them.
+   */
+  function hold(mine: StoredAppearance) {
+    onAccount.value = mine;
+    remember(PALETTE_STORAGE_KEY, mine.palette === "default" ? "" : mine.palette);
+    rememberAccent(mine.accent);
+    // Empty is no choice, and leaves the one made on this device alone.
+    if (mine.mode) remember(THEME_STORAGE_KEY, mine.mode);
+  }
+
+  /**
+   * Asks what the account holds, unless that is known, and takes it except
+   * where something was chosen here while the answer was on its way.
+   *
+   * No answer is not an error: somebody signed out or offline still has what
+   * this browser remembers, which was applied before the first paint.
+   */
+  function ask(): Promise<void> {
+    if (onAccount.value) return Promise.resolve();
+    if (asking.value) return asking.value;
+
+    const who = user.value?.id;
+    const answer: Promise<void> = api
+      .get<StoredAppearance>("/api/me/preferences/appearance")
+      .then((held) => {
+        // Somebody else may be here by now, and this is not about them.
+        if (asking.value === answer && user.value?.id === who) hold({ ...held, ...early.value });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (asking.value === answer) asking.value = undefined;
+      });
+    asking.value = answer;
+    return answer;
+  }
+
+  /** Lets go of one person's choices, before the next person's are known. */
+  function forget() {
+    onAccount.value = undefined;
+    asking.value = undefined;
+    early.value = {};
+    saving.value = undefined;
+    palette.value = "default";
+    accent.value = "";
+  }
+
+  /**
+   * Sends a choice to the server, where there is one to send to.
+   *
+   * The server keeps all three choices as one, so the other two have to be
+   * what the account holds. Where that was never heard, it is asked for first:
+   * sending nothing in their place would wipe what somebody had saved.
+   *
+   * One is sent at a time, and always the latest: two sent together may arrive
+   * in either order, and the account would end on whichever was slower.
    *
    * Failures are swallowed deliberately. The choice has already been applied
    * and stored in this browser, so somebody signed out or offline still gets
@@ -146,44 +211,46 @@ export function useTheme() {
    * request failed would be a worse answer than the theme not following them
    * to another client yet.
    */
-  async function publish() {
+  async function publish(changed: Partial<StoredAppearance>) {
     if (import.meta.server) return;
 
-    const choice = {
-      palette: chosen.value.palette ? palette.value : "",
-      mode: chosen.value.mode ? preference.value : "",
-      accent: chosen.value.accent ? accent.value : "",
-    };
     /*
-     * What the account holds, as the appearance sync last read it, made what
-     * was just chosen. Otherwise the copy read at startup outranks every later
-     * choice: somebody who had saved Warm, and chose Cool, saw Warm come back
-     * the moment anything made the sync settle again.
+     * What the account holds, as it was last read, made what was just chosen.
+     * Otherwise the copy read at startup outranks every later choice: somebody
+     * who had saved Warm, and chose Cool, saw Warm come back the moment
+     * anything made the sync settle again.
      */
-    onAccount.value = choice;
-    try {
-      await api.put<StoredAppearance>("/api/me/preferences/appearance", choice);
-    } catch {
-      // Not signed in, or nothing reachable. This browser still has it.
+    if (onAccount.value) hold({ ...onAccount.value, ...changed });
+    else early.value = { ...early.value, ...changed };
+
+    // The saving under way sends this too, once it gets there.
+    if (saving.value) return;
+    const mine = (saving.value = Symbol("saving"));
+    await ask();
+
+    let sent: StoredAppearance | undefined;
+    while (saving.value === mine && onAccount.value && onAccount.value !== sent) {
+      sent = onAccount.value;
+      // Not signed in, or nothing reachable. It stays until the account is next read.
+      await api.put<StoredAppearance>("/api/me/preferences/appearance", sent).catch(() => {});
     }
+    if (saving.value === mine) saving.value = undefined;
   }
 
   function set(choice: Appearance) {
     preference.value = choice;
-    chosen.value = { ...chosen.value, mode: true };
     apply(choice);
     remember(THEME_STORAGE_KEY, choice);
-    void publish();
+    void publish({ mode: choice });
   }
 
   function setPalette(choice: Palette) {
     palette.value = choice;
-    chosen.value = { ...chosen.value, palette: true };
 
     if (!import.meta.server) showPalette(choice);
 
     remember(PALETTE_STORAGE_KEY, choice === "default" ? "" : choice);
-    void publish();
+    void publish({ palette: choice });
   }
 
   /**
@@ -210,16 +277,13 @@ export function useTheme() {
 
       accent.value = wanted;
       if (!import.meta.server) applyAccent(derived.light, derived.dark);
-      remember(ACCENT_PAIR_STORAGE_KEY, JSON.stringify(derived));
     } else {
       accent.value = "";
       if (!import.meta.server) applyAccent(null, null);
-      remember(ACCENT_PAIR_STORAGE_KEY, "");
     }
 
-    chosen.value = { ...chosen.value, accent: Boolean(wanted) };
-    remember(ACCENT_STORAGE_KEY, wanted);
-    void publish();
+    rememberAccent(wanted);
+    void publish({ accent: wanted });
     return {};
   }
 
@@ -286,27 +350,33 @@ export function useTheme() {
      * next run of the appearance watcher resolved the operator's default over
      * the top of them.
      *
-     * `chosen.palette` is the record of a deliberate choice in this session,
-     * which has not reached the account yet. It outranks an operator default
+     * `early` is the record of a deliberate choice in this session, which has
+     * not reached the account yet. It outranks an operator default
      * for the same reason a stored choice does: the operator says what somebody
      * starts with, not what they must keep.
+     *
+     * So does what this browser remembers, until the account answers and where
+     * nobody is signed in. The head script has already drawn it, and the
+     * operator's put in its place for a moment is a page that changes colour
+     * twice while it opens.
      */
-    const chosenHere = chosen.value.palette;
-    const wantedPalette = isPalette(mine?.palette)
-      ? mine.palette
-      : chosenHere
-        ? palette.value
-        : isPalette(operator.palette)
-          ? operator.palette
-          : palette.value;
-    chosen.value = { ...chosen.value, palette: isPalette(mine?.palette) || chosenHere };
+    const remembered = (key: string) => {
+      try {
+        return (!mine && localStorage.getItem(key)) || "";
+      } catch {
+        return "";
+      }
+    };
+    const wantedPalette =
+      [mine?.palette, early.value.palette, remembered(PALETTE_STORAGE_KEY), operator.palette].find(
+        isPalette,
+      ) ?? palette.value;
     palette.value = wantedPalette;
     showPalette(wantedPalette);
 
     // Light or dark. The operator has no say here: it is a property of the
     // room somebody is sitting in, not of the instance they are using.
     if (isAppearance(mine?.mode)) {
-      chosen.value = { ...chosen.value, mode: true };
       preference.value = mine.mode;
       apply(mine.mode);
     }
@@ -316,8 +386,8 @@ export function useTheme() {
      * Removing the property is only right when neither this person nor the
      * operator has set one — which is what the old watcher got wrong.
      */
-    const wantedAccent = mine?.accent || operator.accent || "";
-    chosen.value = { ...chosen.value, accent: Boolean(mine?.accent) };
+    const wantedAccent =
+      (mine ?? early.value).accent || remembered(ACCENT_STORAGE_KEY) || operator.accent || "";
     accent.value = wantedAccent;
 
     if (wantedAccent) {
@@ -335,6 +405,8 @@ export function useTheme() {
     preference,
     set,
     settle,
+    ask,
+    forget,
     palette,
     setPalette,
     palettes: PALETTES,

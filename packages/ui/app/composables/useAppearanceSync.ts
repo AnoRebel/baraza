@@ -15,22 +15,23 @@ import type { Appearance } from "@baraza/types";
 export function useAppearanceSync() {
   const theme = useTheme();
   const { branding } = useServerInfo();
-  const api = useApi();
 
   /** What the server has stored for this person, once it is known. */
   const mine = useState<Appearance | undefined>("appearance-mine", () => undefined);
 
-  onMounted(async () => {
-    try {
-      mine.value = await api.get<Appearance>("/api/me/preferences/appearance");
-    } catch {
-      /*
-       * Signed out, or nothing reachable. The operator's defaults still apply,
-       * and this browser's own stored choice was applied before the first
-       * paint — so somebody sees what they chose either way.
-       */
-    }
-  });
+  const { user } = useAuth();
+
+  onMounted(theme.ask);
+
+  // Signing in and out does not load the page again, so whoever comes next
+  // would otherwise go on seeing the last person's colours.
+  watch(
+    () => user.value?.id,
+    (who) => {
+      theme.forget();
+      if (who) void theme.ask();
+    },
+  );
 
   watchEffect(() => {
     theme.settle({ accent: branding.value.accent, palette: branding.value.palette }, mine.value);
