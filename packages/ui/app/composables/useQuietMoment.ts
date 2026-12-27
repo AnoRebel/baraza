@@ -1,5 +1,5 @@
 import { useEventListener, useTimeoutFn } from "@vueuse/core";
-import { onScopeDispose, ref, type Ref } from "vue";
+import { nextTick, onScopeDispose, ref, type Ref } from "vue";
 
 import { isTyping } from "#layers/ui/app/lib/shortcuts";
 
@@ -11,6 +11,8 @@ const OPEN = [
   // Some lists of choices stay on the page while they are closed.
   '[role="listbox"]:not([style*="display: none"])',
   "[data-call-window]",
+  // Answered, or asked to be let in, with no call yet to see.
+  "[data-call-joining]",
   ".driver-popover",
 ].join();
 
@@ -31,8 +33,8 @@ export function onPageChange(look: () => void) {
 
 /**
  * Whether something may open by itself without interrupting anybody: nobody has
- * typed for five seconds, the text box in use is empty, no call is on or
- * ringing, and no other dialog, menu or tour is open.
+ * typed for five seconds, the text box in use is empty, no call is on, ringing
+ * or being joined, and no other dialog, menu or tour is open.
  *
  * Read from the page, where all of those already say what they are, so that
  * nothing has to report to this. It watches only while its owner lives.
@@ -63,11 +65,13 @@ export function useQuietMoment(): Ref<boolean> {
     },
     { capture: true },
   );
-  useEventListener(document, "focusin", look);
+  // Once Vue has drawn: a list may close because the keyboard left its box.
+  const lookOnceDrawn = () => void nextTick(look);
+  useEventListener(document, "focusin", lookOnceDrawn);
   // Only when the keyboard goes nowhere. On its way to another box it is for a
   // moment in neither.
   useEventListener(document, "focusout", (event: FocusEvent) => {
-    if (!event.relatedTarget) look();
+    if (!event.relatedTarget) lookOnceDrawn();
   });
 
   // What was typed before this was asked is not known, and somebody in an empty

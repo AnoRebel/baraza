@@ -45,15 +45,17 @@ const component = compileComponent(join(import.meta.dirname, "UpdateNews.vue"), 
   "#layers/ui/app/composables/useQuietMoment": quietMoment,
   "#layers/ui/app/lib/whats-new": whatsNew,
 });
+/** Whether it is busy, which here disables the button that was pressed. */
+const busy = vue.ref(false);
 async function mount(props: Record<string, unknown> = {}) {
   app = vue.createApp({
     render: () =>
       vue.h(
         component,
-        { version: "0.3.0", news: NEWS, onLater: later, ...props },
+        { version: "0.3.0", news: NEWS, busy: busy.value, onLater: later, ...props },
         {
           progress: () => vue.h("p", "Halfway"),
-          buttons: () => vue.h("button", { id: "go" }, "Go"),
+          buttons: () => vue.h("button", { id: "go", disabled: busy.value }, "Go"),
         },
       ),
   });
@@ -61,19 +63,22 @@ async function mount(props: Record<string, unknown> = {}) {
   await settled();
 }
 
-// The page's changes are told of, the window is drawn, and the keyboard moves.
-const settled = () => vi.advanceTimersByTimeAsync(300);
+// A second of quiet, and then the window is drawn and the keyboard moves.
+const settled = () => vi.advanceTimersByTimeAsync(1_300);
 const news = () => document.querySelector<HTMLElement>("[data-update-news]");
 const headings = () =>
   [...news()!.querySelectorAll("h2, h3, h4")].map(
     (each) => `${each.tagName} ${each.textContent!.trim()}`,
   );
-const escape = () =>
-  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+const escape = (repeat = false) =>
+  document.body.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true, repeat }),
+  );
 
 beforeEach(() => {
   vi.useFakeTimers();
   language = "en";
+  busy.value = false;
   later = vi.fn();
   document.body.innerHTML = "<main><textarea></textarea><button id=before>Before</button></main>";
   for (const name of ["ref", "computed", "useTemplateRef", "useId", "watch"])
@@ -151,6 +156,12 @@ describe("putting it off", () => {
     expect(later).toHaveBeenCalledOnce();
   });
 
+  it("is not done by an Escape still held from closing something else", async () => {
+    await mount();
+    escape(true);
+    expect(later).not.toHaveBeenCalled();
+  });
+
   it("is what pressing outside it does, unless it is busy", async () => {
     await mount();
     news()!.parentElement!.click();
@@ -186,7 +197,46 @@ describe("the keyboard", () => {
   });
 });
 
+describe("the keyboard while it is busy", () => {
+  it("stays in the window when the button pressed can no longer be", async () => {
+    await mount();
+    const go = document.querySelector<HTMLButtonElement>("#go")!;
+    go.focus();
+    busy.value = true;
+    await settled();
+    expect(go.disabled).toBe(true);
+    expect(document.activeElement).toBe(news());
+  });
+
+  it("is left where it is on anything else", async () => {
+    await mount({ more: "https://baraza.example/more" });
+    const link = news()!.querySelector("a")!;
+    link.focus();
+    busy.value = true;
+    await settled();
+    expect(document.activeElement).toBe(link);
+  });
+});
+
 describe("waiting for a quiet moment", () => {
+  it("lets a second go by after whatever was open", async () => {
+    document.body.insertAdjacentHTML("beforeend", '<div role="dialog"></div>');
+    const open = document.body.lastElementChild!;
+    await mount();
+    open.remove();
+    await vi.advanceTimersByTimeAsync(800);
+    expect(news()).toBeNull();
+
+    // One thing after another: the second begins again.
+    document.body.append(open);
+    await vi.advanceTimersByTimeAsync(100);
+    open.remove();
+    await vi.advanceTimersByTimeAsync(800);
+    expect(news()).toBeNull();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(news()).not.toBeNull();
+  });
+
   it.each([
     ["a call", "<div data-call-window></div>"],
     ["a tour", '<div class="driver-popover"></div>'],
@@ -230,10 +280,17 @@ describe("waiting for a quiet moment", () => {
     expect(news()).toBeNull();
     expect(later).not.toHaveBeenCalled();
 
-    // Answered.
+    // Answered: the ring ends at once, and the call is there only when the
+    // microphone and the server have answered.
+    document.body.insertAdjacentHTML("beforeend", "<span data-call-joining></span>");
+    const joining = document.body.lastElementChild!;
+    ringing.remove();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(news()).toBeNull();
+
     document.body.insertAdjacentHTML("beforeend", "<div data-call-window></div>");
     const call = document.body.lastElementChild!;
-    ringing.remove();
+    joining.remove();
     await settled();
     expect(news()).toBeNull();
 

@@ -38,9 +38,12 @@ let channel: string;
 /** The answer at /whats-new.json: words, another text, or none ever. */
 let news: { body?: string; type?: string };
 let released: boolean;
+/** What the next version's worker does besides, as a line of its own. */
+let besides: string;
 
 test.beforeEach(async ({ baseURL }, { workerIndex }) => {
   released = false;
+  besides = "";
   // Kept by the browser for an hour, where it is allowed to.
   news = { body: "[]" };
 
@@ -61,7 +64,7 @@ test.beforeEach(async ({ baseURL }, { workerIndex }) => {
     const onward = ask(
       { host: inside.hostname, port: inside.port, method, path: url, headers },
       (answer) => {
-        const extra = url === "/sw.js" && released ? "\n// The next version.\n" : "";
+        const extra = url === "/sw.js" && released ? `\n// The next version.\n${besides}\n` : "";
         if (extra) delete answer.headers["content-length"];
         outgoing.writeHead(answer.statusCode!, answer.headers);
         answer.pipe(outgoing, { end: false });
@@ -225,11 +228,81 @@ test("reloads somebody on their first visit too", async ({ page }) => {
   await page.waitForFunction(() => !(window as { old?: boolean }).old);
 });
 
+test("reloads into the new version when no worker runs the page and another tab is open", async ({
+  page,
+  context,
+}) => {
+  await visit(page, `${home}/help`);
+  const other = await context.newPage();
+  await other.goto(`${home}/help`);
+  await other.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  // Loaded past the worker, as holding Shift does.
+  const browser = await context.newCDPSession(page);
+  await browser.send("Page.reload", { ignoreCache: true });
+  await page.waitForFunction(() => navigator.serviceWorker?.controller === null);
+  await page.locator("nav").first().waitFor();
+
+  // Slow to take over, and says which one it is.
+  besides = `
+    const take = self.skipWaiting.bind(self);
+    self.skipWaiting = () => new Promise((done) => setTimeout(done, 1000)).then(take);
+    self.addEventListener("message", ({ ports }) => ports[0]?.postMessage("next"));`;
+  news.body = JSON.stringify(WORDS);
+  await release(page);
+  let loads = 0;
+  page.on("load", () => (loads += 1));
+  await box(page).getByRole("button", { name: "Reload now" }).click();
+  // Into the old version first, it would load again as soon as the next one
+  // takes over.
+  await expect.poll(() => loads).toBeGreaterThan(0);
+  await page.waitForTimeout(3_000);
+  expect(loads).toBe(1);
+  // The worker that answered for this page, which stays with it.
+  const which = await page.evaluate(
+    () =>
+      new Promise((done) => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = ({ data }) => done(data);
+        setTimeout(done, 2_000, "the one before");
+        navigator.serviceWorker.controller!.postMessage({ type: "which" }, [port2]);
+      }),
+  );
+  expect(which).toBe("next");
+});
+
+test("can be put off again when the new version never takes over", async ({ page }) => {
+  await visit(page, `${home}/help`);
+  besides = "self.skipWaiting = async () => {};";
+  news.body = JSON.stringify(WORDS);
+  await release(page);
+  await box(page).getByRole("button", { name: "Reload now" }).click();
+
+  // Not while it may yet reload, and the keyboard stays in the window.
+  const later = box(page).getByRole("button", { name: "Later" });
+  await expect(later).toBeDisabled();
+  await expect(box(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(1_000);
+  await expect(box(page)).toBeVisible();
+
+  await expect(later).toBeEnabled({ timeout: 12_000 });
+  await later.click();
+  await expect(box(page)).toHaveCount(0);
+  await expect(strip(page)).toHaveCount(0);
+});
+
 test("makes way for another dialog and for somebody calling", async ({ page }) => {
   let say: (type: string, payload: object) => void = () => {};
   await page.routeWebSocket(/\/api\/live/, (socket) => {
     socket.connectToServer();
     say = (type, payload) => socket.send(JSON.stringify({ type, payload }));
+  });
+  // A microphone that is asked for until the check says otherwise.
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = () =>
+      new Promise((_, refuse) => {
+        (window as { refuse?: () => void }).refuse = () => refuse(new Error("refused"));
+      });
   });
   await visit(page, `${home}/help`);
   await page.keyboard.press("?");
@@ -256,7 +329,13 @@ test("makes way for another dialog and for somebody calling", async ({ page }) =
   // Really there to be pressed, with nothing over it.
   await ringing.getByRole("button", { name: "Decline", exact: true }).click({ trial: true });
 
-  say("call.ring_ended", { call: "00000000-0000-4000-8000-000000000001" });
+  // Answered: the ring goes at once, and there is no call to see until the
+  // microphone has been given.
+  await ringing.getByRole("button", { name: "Answer", exact: true }).click();
   await expect(ringing).toHaveCount(0);
+  await page.waitForTimeout(3_000);
+  await expect(box(page)).toHaveCount(0);
+
+  await page.evaluate(() => (window as { refuse?: () => void }).refuse!());
   await expect(box(page)).toBeVisible();
 });

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onKeyStroke } from "@vueuse/core";
+import { onKeyStroke, useTimeoutFn } from "@vueuse/core";
 import { FocusScope } from "reka-ui";
 
 import { onPageChange, useQuietMoment } from "#layers/ui/app/composables/useQuietMoment";
@@ -58,7 +58,10 @@ const several = computed(() => versions.value.length > 1);
 
 const open = ref(false);
 const quiet = useQuietMoment();
-watch(quiet, (now) => now && (open.value = true), { immediate: true });
+// A second of quiet, so that it does not come up under a finger that has just
+// closed something else.
+const { start, stop } = useTimeoutFn(() => (open.value = true), 1_000, { immediate: false });
+watch(quiet, (now) => (now ? start() : stop()), { immediate: true });
 
 /*
  * Once open it stays, except that somebody calling is never behind it: a ring,
@@ -72,8 +75,20 @@ onPageChange(() => {
 const panel = useTemplateRef<HTMLElement>("panel");
 const title = useId();
 
+// What was pressed may have no more to do once it is busy, and a button that
+// is switched off lets go of the keyboard.
+watch(
+  () => props.busy,
+  () => {
+    const at = document.activeElement;
+    if (panel.value && (!panel.value.contains(at) || at?.matches(":disabled"))) panel.value.focus();
+  },
+  { flush: "post" },
+);
+
 onKeyStroke("Escape", (event) => {
-  if (!open.value) return;
+  // One still held down was meant for whatever it closed before this.
+  if (!open.value || event.repeat) return;
   event.preventDefault();
   emit("later");
 });

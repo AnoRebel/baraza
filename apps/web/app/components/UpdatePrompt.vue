@@ -56,17 +56,27 @@ watch(
 async function update() {
   updating.value = true;
 
-  try {
-    // Reloads the page, which is why nothing may live only in memory by now.
-    await $pwa?.updateServiceWorker(true);
-    // On a first visit no worker runs the page yet, and so none hands over to
-    // the next, which is what reloads it.
-    if (!navigator.serviceWorker.controller) location.reload();
-  } catch {
-    // The old version keeps working, which is the point of not forcing this.
-    updating.value = false;
-    dismissed.value = true;
+  // The page is gone well before this. Where it is not, the old version keeps
+  // working, and they can try again or put it off.
+  setTimeout(() => (updating.value = false), 10_000);
+
+  const next = $pwa?.getSWRegistration()?.waiting;
+  // Reloads the page, which is why nothing may live only in memory by now.
+  await $pwa?.updateServiceWorker(true);
+
+  // On a first visit no worker runs the page yet, and so none hands over to
+  // the next, which is what reloads it. One may still be waiting for another
+  // tab, and until it is active a reload is answered by the one before.
+  if (!navigator.serviceWorker.controller) {
+    for (let tries = 0; next?.state === "installed" && tries < 30; tries++)
+      await new Promise((done) => setTimeout(done, 100));
+    location.reload();
   }
+}
+
+/** Not while it is being applied: the page may be about to go. */
+function later() {
+  if (!updating.value) dismissed.value = true;
 }
 </script>
 
@@ -78,13 +88,13 @@ async function update() {
     :news="words.news"
     :busy="updating"
     :more="`https://github.com/AnoRebel/baraza/releases/tag/v${words.news[0]!.version}`"
-    @later="dismissed = true"
+    @later="later"
   >
     <template #progress>
       <p class="text-xs text-muted-foreground">{{ $t("update.typedIsKept") }}</p>
     </template>
     <template #buttons>
-      <Button variant="outline" class="pointer-coarse:h-11" @click="dismissed = true">
+      <Button variant="outline" class="pointer-coarse:h-11" :disabled="updating" @click="later">
         {{ $t("update.later") }}
       </Button>
       <Button class="pointer-coarse:h-11" :disabled="updating" @click="update">
@@ -119,7 +129,8 @@ async function update() {
         variant="ghost"
         class="size-8 shrink-0 p-0"
         :label="$ts('update.notNow')"
-        @click="dismissed = true"
+        :disabled="updating"
+        @click="later"
       >
         <X class="size-3.5" />
       </Button>

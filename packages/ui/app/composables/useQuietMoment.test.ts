@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { effectScope, type EffectScope, type Ref } from "vue";
+import { effectScope, nextTick, type EffectScope, type Ref } from "vue";
 
 import { useQuietMoment } from "./useQuietMoment";
 
@@ -49,6 +49,7 @@ describe("a quiet moment", () => {
     ["a dialog", '<div role="dialog"></div>'],
     ["a call ringing", '<div role="alertdialog"></div>'],
     ["a call", "<div data-call-window></div>"],
+    ["a call being joined", "<span data-call-joining></span>"],
     ["a menu", '<div role="menu"></div>'],
     ["an open list of choices", '<div role="listbox"></div>'],
     ["a tour", '<div class="driver-popover"></div>'],
@@ -69,6 +70,20 @@ describe("a quiet moment", () => {
   it("does not wait for a list that is there but put away", () => {
     add('<ul role="listbox" style="display: none"></ul>');
     begin();
+    expect(quiet.value).toBe(true);
+  });
+
+  it("sees a list that closes as the keyboard leaves its box", async () => {
+    // As v-show does: put away when Vue next draws, and still on the page.
+    const list = add('<ul role="listbox"></ul>');
+    box().addEventListener("blur", () => nextTick(() => (list.style.display = "none")));
+    box().focus();
+    begin();
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(quiet.value).toBe(false);
+
+    box().blur();
+    await settled();
     expect(quiet.value).toBe(true);
   });
 
@@ -93,8 +108,10 @@ describe("a quiet moment", () => {
     expect(quiet.value).toBe(false);
 
     document.querySelector("button")!.focus();
+    await settled();
     expect(quiet.value).toBe(true);
     box().focus();
+    await settled();
     expect(quiet.value).toBe(false);
   });
 

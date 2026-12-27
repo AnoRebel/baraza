@@ -32,10 +32,16 @@ c.setSignaller((call, to, body) => live.signal(call, to, body));
 
 // Every call ringing at once, in one window: a stack of windows would be worse.
 const ringing = computed(() => c.incoming.value);
+
+// The ring goes as soon as it is answered, and the call window comes only when
+// the microphone and the server have answered. Said on the page in between, so
+// that nothing opens by itself over somebody on the way into a call.
+const joining = computed(() => c.joining.value || c.waitingIn.value?.outcome === "waiting");
 </script>
 
 <template>
   <CallIncoming v-if="ringing.length" :rings="ringing" />
   <CallRecordingNotice v-if="c.recordingNotice.value" />
   <CallWindow />
+  <span v-if="joining" data-call-joining hidden />
 </template>
