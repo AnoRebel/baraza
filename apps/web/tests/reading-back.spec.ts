@@ -7,6 +7,7 @@ import {
   test,
 } from "@playwright/test";
 
+import { goToMessage } from "./going-to.helpers";
 import { sessionOf } from "./people";
 import { asFounder } from "./stored-session";
 
@@ -68,8 +69,10 @@ const message = (page: Page, n: number) => page.getByText(said(n), { exact: true
 const timeline = (page: Page) => page.locator("[aria-busy]").filter({ has: page.locator("time") });
 const back = (page: Page) => page.getByRole("button", { name: /back to latest/i });
 
-async function open(page: Page, query = "") {
-  await page.goto(`/rooms/${channel.id}${query}`);
+/** Opens the channel at its latest, or at a message that is not among them. */
+async function open(page: Page, at?: string) {
+  if (at) await goToMessage(page, channel.id, at);
+  else await page.goto(`/rooms/${channel.id}`);
   await page.getByRole("textbox", { name: /message/i }).waitFor();
 }
 
@@ -241,7 +244,7 @@ test("an old message is gone to, and the latest returned to", async ({ page }) =
 });
 
 test("an old page can be read forward to the latest", async ({ page }) => {
-  await open(page, `?at=${encodeURIComponent(messages[9]!.id)}`);
+  await open(page, messages[9]!.id);
   await expect(message(page, 10)).toBeInViewport();
 
   await expect(async () => {
@@ -252,7 +255,7 @@ test("an old page can be read forward to the latest", async ({ page }) => {
 });
 
 test("a dropped connection leaves an old page where it was", async ({ page, context }) => {
-  await open(page, `?at=${encodeURIComponent(messages[99]!.id)}`);
+  await open(page, messages[99]!.id);
   await expect(message(page, 100)).toBeInViewport();
   const place = await topOf(message(page, 100));
 
@@ -282,7 +285,7 @@ test("a gap too long to repeat is read again without moving the reader", async (
       if (!dropping) socket.send(data);
     });
   });
-  await open(page, `?at=${encodeURIComponent(messages[119]!.id)}`);
+  await open(page, messages[119]!.id);
   await expect(message(page, 120)).toBeInViewport();
   const place = await topOf(message(page, 120));
 
@@ -327,14 +330,14 @@ test("a reply on an old message opens its thread", async ({ page }) => {
     { body },
   );
 
-  await open(page, `?at=${encodeURIComponent(reply.id)}`);
+  await open(page, reply.id);
   await expect(page.getByText(body, { exact: true })).toBeInViewport();
   // And the channel behind it is at the message it answers.
   await expect(message(page, 30).first()).toBeInViewport();
 });
 
 test("a message that is gone is said to be, and the view stays", async ({ page }) => {
-  await open(page, "?at=%24nothing");
+  await open(page, "$nothing");
   await expect(page.getByText("That message is no longer here")).toBeVisible();
   await expect(back(page)).toHaveCount(0);
   await expect(message(page, COUNT)).toHaveCount(1);
@@ -349,7 +352,7 @@ test("of two jumps that overlap, the second is where the reader ends", async ({ 
 
   const release = await hold(page, /\/messages\?around=/);
   const asked = page.waitForRequest(/\/messages\?around=/);
-  await open(page, `?at=${encodeURIComponent(messages[9]!.id)}`);
+  await open(page, messages[9]!.id);
   await asked;
   await page.getByRole("button", { name: /pinned/i }).click();
   await page
@@ -368,7 +371,7 @@ test("of two jumps that overlap, the second is where the reader ends", async ({ 
 });
 
 test("sending from an old page goes to the message sent", async ({ page }) => {
-  await open(page, `?at=${encodeURIComponent(messages[9]!.id)}`);
+  await open(page, messages[9]!.id);
   await expect(message(page, 10)).toBeInViewport();
 
   // Refused first: the words are kept, and so is the view.
@@ -395,7 +398,7 @@ test("sending from an old page goes to the message sent", async ({ page }) => {
 test("what the reader sends from elsewhere is not news, and does not move them", async ({
   page,
 }) => {
-  await open(page, `?at=${encodeURIComponent(messages[9]!.id)}`);
+  await open(page, messages[9]!.id);
   await expect(message(page, 10)).toBeInViewport();
   const place = await topOf(message(page, 10));
 

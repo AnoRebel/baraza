@@ -7,6 +7,7 @@ import {
 } from "@playwright/test";
 
 import { violations } from "./axe.helpers";
+import { goToMessage } from "./going-to.helpers";
 import { png } from "./media.helpers";
 import { pageOf, sessionOf } from "./people";
 import { asFounder } from "./stored-session";
@@ -437,7 +438,7 @@ test("on a phone in Swahili, the wide button back to the latest hides nothing", 
   const room = await amongOthers("way-back", 20, 120);
   await page.context().addCookies([{ name: "user-locale", value: "sw", url: baseURL! }]);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`/rooms/${room.id}?at=${encodeURIComponent(room.brief)}`);
+  await goToMessage(page, room.id, room.brief);
   const back = page.getByRole("button", { name: "Rudi kwenye ujumbe wa karibuni" });
   await expect(page.getByText("in the middle", { exact: true })).toBeInViewport();
   await expect(back).toBeInViewport();
@@ -515,7 +516,7 @@ test("going to a reply does not count the rest of its thread", async ({ page }) 
   }
 
   // As a search result, a pin or a notification leads there.
-  await page.goto(`/rooms/${room.id}?at=${encodeURIComponent(found)}`);
+  await goToMessage(page, room.id, found);
   const thread = page.getByRole("complementary", { name: "Thread" });
   await expect(thread.getByText("answer 39", { exact: true })).toBeInViewport();
   const first = thread.getByText("the first answer", { exact: true });
@@ -580,7 +581,7 @@ test("a message goes a while after everybody has really seen it, in a channel an
   const readers = [page, other];
   const inThread = (one: Page) => one.getByRole("complementary", { name: "Thread" });
   for (const one of readers) {
-    await one.goto(`/rooms/${room.id}?at=${encodeURIComponent(last)}`);
+    await goToMessage(one, room.id, last);
     await expect(inThread(one).getByText("answer 39", { exact: true })).toBeInViewport();
     await expect(one.getByText("brief at the end", { exact: true })).toBeInViewport();
   }
@@ -670,7 +671,7 @@ test("a reply that arrives below the reader is not seen until they reach it", as
   });
 
   // Opened at its first reply, so with the rest still below.
-  await page.goto(`/rooms/${room.id}?at=${encodeURIComponent(first)}`);
+  await goToMessage(page, room.id, first);
   const panel = page.getByRole("complementary", { name: "Thread" });
   await expect(panel.getByText("answer 0", { exact: true })).toBeInViewport();
   await sendBriefly(room.id, "an answer below", `${thread}/replies`);
@@ -711,7 +712,10 @@ async function covered(page: Page, name: string) {
   );
   await page.setViewportSize({ width: 390, height: 844 });
   const opened = marked(page, room.id);
-  const open = (query = "") => page.goto(`/rooms/${room.id}${query}`);
+  const open = async (at?: string) => {
+    if (at) await goToMessage(page, room.id, at);
+    else await page.goto(`/rooms/${room.id}`);
+  };
   return { room, reply: reply as string, root: root as string, opened, open };
 }
 
@@ -728,7 +732,7 @@ async function arrivesUnseen(page: Page, roomId: string, path?: string) {
 
 test("on a phone, what arrives behind a thread is seen once it is closed", async ({ page }) => {
   const { room, reply, open } = await covered(page, "behind-thread");
-  await open(`?at=${encodeURIComponent(reply)}`);
+  await open(reply);
   const thread = page.getByRole("complementary", { name: "Thread" });
   await expect(thread.getByText("an answer", { exact: true })).toBeInViewport();
   await arrivesUnseen(page, room.id);
@@ -768,7 +772,7 @@ test("what arrives behind a picture is seen once it is closed", async ({ page })
 test("a reply that arrives behind a picture is seen once it is closed", async ({ page }) => {
   const { room, root, reply, open } = await covered(page, "thread-picture");
   const threadMarked = page.waitForResponse(/\/threads\/.*\/read$/);
-  await open(`?at=${encodeURIComponent(reply)}`);
+  await open(reply);
   await threadMarked;
   const thread = page.getByRole("complementary", { name: "Thread" });
   await thread
@@ -787,7 +791,7 @@ test("a reply that arrives behind a picture is seen once it is closed", async ({
 test("beside a thread, on a wide screen, the channel is still seen", async ({ page }) => {
   const { room, reply, open } = await covered(page, "beside-thread");
   await page.setViewportSize({ width: 1280, height: 800 });
-  await open(`?at=${encodeURIComponent(reply)}`);
+  await open(reply);
   await expect(page.getByRole("complementary", { name: "Thread" })).toBeVisible();
   await sendBriefly(room.id, "beside it");
   await expect(page.getByText("beside it", { exact: true })).toBeVisible();
@@ -881,7 +885,7 @@ test("on a phone, what arrives behind a new channel's form is seen once it is cl
 
 test("on a phone, a message is seen as it arrives, with a notice showing", async ({ page }) => {
   const { room, open } = await covered(page, "in-sight");
-  await open("?at=%24nothing");
+  await open("$nothing");
   const notice = page.getByText("That message is no longer here");
   await expect(notice).toBeVisible();
   await sendBriefly(room.id, "in front of them");
