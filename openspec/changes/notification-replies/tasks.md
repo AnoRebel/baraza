@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work on branch `notification-replies`, cut from `media-and-files` once that work is finished. Never commit `openspec/config.yaml` or `.agents/`.
+- Work on branch `chats-replies-codes`, after the chat colours. Never commit `openspec/config.yaml` or `.agents/`.
 - Commit messages describe the software in plain sentences: no task numbers, no tool references, no `Co-Authored-By` or session trailers. Never `--no-verify`.
 - After changing a handler's request or response: `go generate ./internal/httpapi`, and give each new route an entry in `internal/httpapi/documentation.go`.
 - Go uses the standard library `uuid` package, where `uuid.Nil()` is a function.
