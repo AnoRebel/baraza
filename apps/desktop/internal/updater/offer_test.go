@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -47,6 +48,9 @@ type feed struct {
 	slow      time.Duration
 	checks    int
 	downloads int
+	// during is what happens while an address is being asked for, by the end
+	// of that address.
+	during map[string]func(*http.Request) error
 }
 
 func (f *feed) offer(version string) {
@@ -110,6 +114,11 @@ func (f *feed) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // RoundTrip answers without a network.
 func (f *feed) RoundTrip(r *http.Request) (*http.Response, error) {
+	if happen := f.during[path.Base(r.URL.Path)]; happen != nil {
+		if err := happen(r); err != nil {
+			return nil, err
+		}
+	}
 	recorder := httptest.NewRecorder()
 	f.ServeHTTP(recorder, r)
 	response := recorder.Result()
@@ -327,7 +336,7 @@ func TestLaterAsksAgainAfterADay(t *testing.T) {
 			if got := offered(); len(got) != day {
 				t.Fatalf("on day %d, offered %v", day, got)
 			}
-			s.LaterUpdate()
+			s.LaterUpdate("2.0.0")
 			if s.UpdateState().Offer {
 				t.Fatal("still offered after being put off")
 			}
@@ -339,7 +348,7 @@ func TestLaterAsksAgainAfterADay(t *testing.T) {
 		}
 
 		// With no connection when the day is over, as soon as there is one.
-		s.LaterUpdate()
+		s.LaterUpdate("2.0.0")
 		f.set(func() { f.down = true })
 		after(40 * time.Hour)
 		if s.UpdateState().Offer {
@@ -362,7 +371,7 @@ func TestTheDailyCheckLeavesWhatWasPutOff(t *testing.T) {
 		offered, quit := running(s)
 		defer quit()
 		after(5 * time.Hour)
-		s.LaterUpdate()
+		s.LaterUpdate("2.0.0")
 		after(22 * time.Hour)
 		if checks, _ := f.counted(); checks != 2 || len(offered()) != 1 {
 			t.Errorf("after 22 hours: %d checks, offered %v", checks, offered())
@@ -387,16 +396,16 @@ func TestLaterAsksAgainAtTheNextStart(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				key, public := newKey(t)
-				path := filepath.Join(t.TempDir(), "updates.json")
+				settings := filepath.Join(t.TempDir(), "updates.json")
 				f := &feed{t: t, key: key, version: "2.0.0"}
-				before := f.service(public, path, true)
+				before := f.service(public, settings, true)
 				if err := before.SetUpdateSettings(Settings{Every: c.every}); err != nil {
 					t.Fatal(err)
 				}
 				before.CheckForUpdate(t.Context())
-				before.LaterUpdate()
+				before.LaterUpdate("2.0.0")
 
-				s := f.service(public, path, true)
+				s := f.service(public, settings, true)
 				_, quit := running(s)
 				after(31 * time.Second)
 				if got := s.UpdateState().Offer; got != c.want {
@@ -412,7 +421,7 @@ func TestLaterAsksAgainAtTheNextStart(t *testing.T) {
 				f.offer(buildinfo.Version)
 				s.CheckForUpdate(t.Context())
 				asked, _ := f.counted()
-				_, quit = running(f.service(public, path, true))
+				_, quit = running(f.service(public, settings, true))
 				after(31 * time.Second)
 				if checks, _ := f.counted(); checks != asked {
 					t.Error("it checked shortly after starting, which is switched off")
@@ -426,12 +435,12 @@ func TestLaterAsksAgainAtTheNextStart(t *testing.T) {
 func TestASkippedVersionStaysQuietUntilANewerOne(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		key, public := newKey(t)
-		path := filepath.Join(t.TempDir(), "updates.json")
+		settings := filepath.Join(t.TempDir(), "updates.json")
 		f := &feed{t: t, key: key, version: "2.0.0"}
-		s := f.service(public, path, true)
+		s := f.service(public, settings, true)
 		offered, quit := running(s)
 		after(time.Minute)
-		s.SkipUpdate()
+		s.SkipUpdate("2.0.0")
 		if s.UpdateState().Offer {
 			t.Error("still offered after being skipped")
 		}
@@ -441,7 +450,7 @@ func TestASkippedVersionStaysQuietUntilANewerOne(t *testing.T) {
 		}
 		quit()
 
-		s = f.service(public, path, true)
+		s = f.service(public, settings, true)
 		offered, quit = running(s)
 		defer quit()
 		after(10 * 24 * time.Hour)
@@ -452,7 +461,7 @@ func TestASkippedVersionStaysQuietUntilANewerOne(t *testing.T) {
 		if state := s.CheckForUpdate(t.Context()); !state.Offer {
 			t.Error("asked for by hand, and still not offered")
 		}
-		s.SkipUpdate()
+		s.SkipUpdate("2.0.0")
 
 		f.offer("2.1.0")
 		after(25 * time.Hour)
@@ -462,29 +471,184 @@ func TestASkippedVersionStaysQuietUntilANewerOne(t *testing.T) {
 	})
 }
 
+// An answer on its way when a newer version is offered is not about that one.
+func TestAnAnswerAboutAnotherVersionIsIgnored(t *testing.T) {
+	key, public := newKey(t)
+	f := &feed{t: t, key: key, version: "2.0.0"}
+	s := f.service(public, "", true)
+	s.CheckForUpdate(t.Context())
+	f.offer("2.1.0")
+	s.CheckForUpdate(t.Context())
+	s.SkipUpdate("2.0.0")
+	s.LaterUpdate("2.0.0")
+	s.LaterUpdate("")
+	if got := s.UpdateSettings(); !s.UpdateState().Offer || got.Skipped != "" || got.PutOff != "" {
+		t.Errorf("answers about 2.0.0 were taken for 2.1.0: %+v", got)
+	}
+	s.SkipUpdate("2.1.0")
+	if got := s.UpdateSettings(); s.UpdateState().Offer || got.Skipped != "2.1.0" {
+		t.Errorf("skipping 2.1.0 gave %+v", got)
+	}
+}
+
+// Choosing not to be told takes back what was told unasked, and only that.
+func TestOnlyWhenIAskWithdrawsWhatCameByItself(t *testing.T) {
+	key, public := newKey(t)
+	for name, c := range map[string]struct {
+		byItself, byHand bool
+	}{
+		"by itself":             {true, false},
+		"by hand":               {false, true},
+		"by itself, then asked": {true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &feed{t: t, key: key, version: "2.0.0"}
+			s := f.service(public, "", true)
+			if c.byItself {
+				s.checkAndMaybeDownload(t.Context())
+			}
+			if c.byHand {
+				s.CheckForUpdate(t.Context())
+			}
+			if err := s.SetUpdateSettings(Settings{Every: Weekly}); err != nil || !s.UpdateState().Offer {
+				t.Fatalf("another choice took the offer back (%v)", err)
+			}
+			if err := s.SetUpdateSettings(Settings{Every: NeverCheck}); err != nil {
+				t.Fatal(err)
+			}
+			if got := s.UpdateState().Offer; got != c.byHand {
+				t.Errorf("still offered = %v", got)
+			}
+		})
+	}
+}
+
+func TestOnlyWhenIAskStopsTheDownloadToo(t *testing.T) {
+	key, public := newKey(t)
+	f := &feed{t: t, key: key, version: "2.0.0"}
+	s := f.service(public, "", true)
+	if err := s.SetUpdateSettings(Settings{Every: Daily, Download: true}); err != nil {
+		t.Fatal(err)
+	}
+	f.during = map[string]func(*http.Request) error{"baraza-update-manifest.json": func(*http.Request) error {
+		return s.SetUpdateSettings(Settings{Every: NeverCheck, Download: true})
+	}}
+	s.checkAndMaybeDownload(t.Context())
+	if _, downloads := f.counted(); downloads != 0 || s.UpdateState().Offer {
+		t.Errorf("chosen during a check, and yet %d downloads and %+v", downloads, s.UpdateState())
+	}
+}
+
+// A feed that never answers does not keep every later check waiting.
+func TestAStalledFeedIsGivenUpOn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		key, public := newKey(t)
+		f := &feed{t: t, key: key, version: "2.0.0"}
+		s := f.service(public, "", true)
+		f.during = map[string]func(*http.Request) error{"baraza-update-manifest.json": func(r *http.Request) error {
+			select {
+			case <-r.Context().Done():
+				return r.Context().Err()
+			case <-time.After(10 * time.Hour):
+				return nil
+			}
+		}}
+		began := time.Now()
+		state := s.CheckForUpdate(t.Context())
+		if took := time.Since(began); took != time.Minute || state.Problem == "" || state.Offer || state.Checking {
+			t.Errorf("after %s: %+v", took, state)
+		}
+		if !s.UpdateSettings().LastChecked.IsZero() {
+			t.Error("it counts as a check")
+		}
+		f.during = nil
+		if !s.CheckForUpdate(t.Context()).Offer {
+			t.Error("the next check found nothing")
+		}
+	})
+}
+
+/*
+A download that ends after a newer version was found is not that version.
+
+Restarting puts in place whatever was last downloaded, so calling it ready
+would install 2.0.0 under the name of 2.1.0.
+*/
+func TestADownloadOvertakenByANewerVersionIsNotReady(t *testing.T) {
+	key, public := newKey(t)
+	f := &feed{t: t, key: key, version: "2.0.0"}
+	s := f.service(public, "", true)
+	s.CheckForUpdate(t.Context())
+	f.during = map[string]func(*http.Request) error{"artifact": func(*http.Request) error {
+		f.offer("2.1.0")
+		s.CheckForUpdate(t.Context())
+		return nil
+	}}
+	if state := s.DownloadUpdate(t.Context()); state.Available != "2.1.0" || state.Ready {
+		t.Fatalf("2.0.0 passes for 2.1.0: %+v", state)
+	}
+
+	f.during = nil
+	if state := s.DownloadUpdate(t.Context()); !state.Ready || state.Available != "2.1.0" {
+		t.Errorf("2.1.0 itself gave %+v", state)
+	}
+}
+
+/*
+The same the other way: a download begun once the newer one is known to the
+updater, and before its words have come.
+*/
+func TestADownloadBegunAheadOfItsWordsIsNotTheOlderVersion(t *testing.T) {
+	key, public := newKey(t)
+	f := &feed{t: t, key: key, version: "2.0.0"}
+	s := f.service(public, "", true)
+	s.CheckForUpdate(t.Context())
+	f.offer("2.1.0")
+	var state State
+	f.during = map[string]func(*http.Request) error{"baraza-whats-new.json": func(*http.Request) error {
+		state = s.DownloadUpdate(t.Context())
+		return nil
+	}}
+	s.CheckForUpdate(t.Context())
+	if state.Available != "2.0.0" || state.Ready {
+		t.Errorf("2.1.0 passes for 2.0.0: %+v", state)
+	}
+}
+
+// Restarting would otherwise put in place whatever was downloaded last.
+func TestOnlyWhatIsReadyIsInstalled(t *testing.T) {
+	key, public := newKey(t)
+	f := &feed{t: t, key: key, version: "2.0.0"}
+	s := f.service(public, "", true)
+	s.CheckForUpdate(t.Context())
+	if err := s.InstallUpdate(t.Context()); err == nil || !strings.Contains(err.Error(), "download it first") {
+		t.Errorf("installing what was not downloaded gave %v", err)
+	}
+}
+
 // The last answer is the one that holds, and answering what was never asked
 // changes nothing.
 func TestTheLastAnswerHolds(t *testing.T) {
 	key, public := newKey(t)
-	path := filepath.Join(t.TempDir(), "updates.json")
+	settings := filepath.Join(t.TempDir(), "updates.json")
 	f := &feed{t: t, key: key, version: "2.0.0"}
-	s := f.service(public, path, true)
+	s := f.service(public, settings, true)
 	s.CheckForUpdate(t.Context())
-	s.LaterUpdate()
-	s.SkipUpdate()
+	s.LaterUpdate("2.0.0")
+	s.SkipUpdate("2.0.0")
 	if got := s.UpdateSettings(); got.Skipped != "2.0.0" || got.PutOff != "" {
 		t.Errorf("put off and then skipped: %+v", got)
 	}
 
-	s = f.service(public, path, true)
-	s.LaterUpdate()
-	s.SkipUpdate()
+	s = f.service(public, settings, true)
+	s.LaterUpdate("2.0.0")
+	s.SkipUpdate("2.0.0")
 	if got := s.UpdateSettings(); got.Skipped != "2.0.0" || got.PutOff != "" {
 		t.Errorf("answered with nothing offered: %+v", got)
 	}
 
 	s.CheckForUpdate(t.Context())
-	s.LaterUpdate()
+	s.LaterUpdate("2.0.0")
 	if got := s.UpdateSettings(); got.Skipped != "" || got.PutOff != "2.0.0" {
 		t.Errorf("skipped and then put off: %+v", got)
 	}
@@ -496,13 +660,13 @@ func TestACheckByHandOffersWhatWasPutOff(t *testing.T) {
 	f := &feed{t: t, key: key, version: "2.0.0"}
 	s := f.service(public, "", true)
 	s.CheckForUpdate(t.Context())
-	s.LaterUpdate()
+	s.LaterUpdate("2.0.0")
 	if state := s.CheckForUpdate(t.Context()); !state.Offer {
 		t.Errorf("gave %+v", state)
 	}
 
 	// One that finds out nothing offers nothing.
-	s.LaterUpdate()
+	s.LaterUpdate("2.0.0")
 	f.set(func() { f.down = true })
 	if state := s.CheckForUpdate(t.Context()); state.Offer || state.Problem == "" {
 		t.Errorf("a failed check gave %+v", state)
@@ -527,7 +691,7 @@ func TestOnlyWhenIAskNeverChecksByItself(t *testing.T) {
 		if !s.CheckForUpdate(t.Context()).Offer {
 			t.Error("asked for by hand, and not offered")
 		}
-		s.LaterUpdate()
+		s.LaterUpdate("2.0.0")
 		after(30 * 24 * time.Hour)
 		if checks, _ := f.counted(); checks != 1 || len(offered()) != 1 {
 			t.Errorf("what was put off came by itself: %d checks, offered %v", checks, offered())
@@ -544,7 +708,7 @@ func TestOnlyWhenIAskNeverChecksByItself(t *testing.T) {
 		if err := s.SetUpdateSettings(Settings{OnLaunch: true, Every: NeverCheck}); err != nil {
 			t.Fatal(err)
 		}
-		s.LaterUpdate()
+		s.LaterUpdate("2.0.0")
 		asked, _ := f.counted()
 		after(30 * 24 * time.Hour)
 		if checks, _ := f.counted(); checks != asked {
@@ -599,7 +763,7 @@ func TestTheOfferWaitsForTheDownload(t *testing.T) {
 			f, s, offered, quit := start(t, func(*feed) {})
 			defer quit()
 			s.CheckForUpdate(t.Context())
-			s.SkipUpdate()
+			s.SkipUpdate("2.0.0")
 			after(3 * 24 * time.Hour)
 			if s.UpdateState().Offer || len(offered()) != 1 {
 				t.Errorf("skipped while it was downloading, and offered %v", offered())
@@ -622,7 +786,7 @@ func TestTheOfferWaitsForTheDownload(t *testing.T) {
 			if state := s.UpdateState(); state.Available != "2.1.0" || state.Offer {
 				t.Fatalf("while the newer one downloads: %+v", state)
 			}
-			s.SkipUpdate()
+			s.SkipUpdate("2.0.0")
 			after(time.Hour)
 			if got := offered(); !slices.Equal(got, []string{"2.0.0", "2.1.0"}) {
 				t.Errorf("skipping 2.0.0 lost the one after it: %v", got)
@@ -672,7 +836,7 @@ func TestPuttingOffByAClockThatMoves(t *testing.T) {
 	f := &feed{t: t, key: key, version: "2.0.0"}
 	s := f.service(public, "", true)
 	s.CheckForUpdate(t.Context())
-	s.LaterUpdate()
+	s.LaterUpdate("2.0.0")
 	if s.putOffAt != s.putOffAt.Round(0) || s.putOffAt.IsZero() {
 		t.Errorf("put off at %v", s.putOffAt)
 	}

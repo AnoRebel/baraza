@@ -57,6 +57,9 @@ type State struct {
 }
 
 const (
+	// checkWait is how long the feed may take to say what is newest. Checks go
+	// one at a time, so one that never ended would be the last.
+	checkWait = time.Minute
 	// wordsWait is how long the words may keep an offer waiting.
 	wordsWait = 5 * time.Second
 	// settleTime is left alone after starting: an application's first seconds
@@ -97,6 +100,10 @@ type Service struct {
 	// offered is the version last offered, which is the one an answer is about:
 	// a check may have found another since.
 	offered string
+	// byHand is whether the offer open now is one that somebody asked for.
+	byHand bool
+	// fetched is the version last downloaded, or being downloaded.
+	fetched string
 	/*
 		putOffAt is when somebody last said "Later", by the clock on the wall:
 		the other one stops while a laptop sleeps. Not kept across a restart,
@@ -138,7 +145,7 @@ func (s *Service) Use(updater *wails.Updater) error {
 	}
 	if err := updater.Init(wails.Config{
 		CurrentVersion: buildinfo.Version,
-		Providers:      []wails.Provider{source},
+		Providers:      []wails.Provider{noted{source, s.fetching}},
 		PublicKey:      s.publicKey,
 		Window:         wails.WindowNone,
 	}); err != nil {
@@ -151,6 +158,30 @@ func (s *Service) Use(updater *wails.Updater) error {
 	s.state.SelfUpdate, s.state.NotSelf = self, why
 	s.mu.Unlock()
 	return nil
+}
+
+/*
+noted says which version is about to be downloaded.
+
+Wails downloads whatever its own last check found, and restarts into whatever
+it last downloaded, naming neither. Only here is it certain which that is.
+*/
+type noted struct {
+	wails.Provider
+	fetching func(version string)
+}
+
+func (n noted) Download(ctx context.Context, release *wails.Release, to io.Writer, progress func(written, total int64)) error {
+	n.fetching(release.Version)
+	return n.Provider.Download(ctx, release, to, progress)
+}
+
+// fetching notes a download that has begun. What was ready before it is gone.
+func (s *Service) fetching(version string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fetched = version
+	s.state.Ready = false
 }
 
 /*
@@ -190,9 +221,15 @@ func (s *Service) UpdateSettings() Settings {
 }
 
 // SetUpdateSettings records a change, refusing what it cannot use. What it
-// changes about when to check holds from now on, not from the next start.
+// changes about when to check holds from now on, not from the next start: with
+// "only when I ask", an offer nobody asked for is taken back.
 func (s *Service) SetUpdateSettings(settings Settings) error {
 	err := s.store.Save(settings)
+	s.mu.Lock()
+	if s.store.Settings().Every == NeverCheck && !s.byHand {
+		s.state.Offer = false
+	}
+	s.mu.Unlock()
 	select {
 	case s.changed <- struct{}{}:
 	default: // Already woken, and it reads the settings when it gets there.
@@ -257,7 +294,7 @@ func (s *Service) check(ctx context.Context) bool {
 	s.state.Problem = ""
 	s.mu.Unlock()
 
-	release, err := updater.Check(ctx)
+	release, err := checkWithin(ctx, updater)
 	var news []whatsnew.Version
 	if err == nil && release != nil {
 		news = s.news(ctx, release.Version)
@@ -288,6 +325,12 @@ func (s *Service) check(ctx context.Context) bool {
 	s.state.Notes = release.Notes
 	s.state.News = news
 	return true
+}
+
+func checkWithin(ctx context.Context, updater *wails.Updater) (*wails.Release, error) {
+	ctx, cancel := context.WithTimeout(ctx, checkWait)
+	defer cancel()
+	return updater.Check(ctx)
 }
 
 /*
@@ -340,12 +383,15 @@ already or, where nobody checked by hand, they said they would rather not be.
 func (s *Service) offer(byHand bool) {
 	s.mu.Lock()
 	version := s.state.Available
+	if s.state.Offer && byHand {
+		s.byHand = true // Asked for now, however it came.
+	}
 	if version == "" || s.state.Offer || (!byHand && s.unwanted(version)) {
 		s.mu.Unlock()
 		return
 	}
 	s.state.Offer = true
-	s.offered = version
+	s.offered, s.byHand = version, byHand
 	s.mu.Unlock()
 
 	if s.Offered != nil {
@@ -369,28 +415,29 @@ func asksAgain(putOffAt, now time.Time) bool {
 	return waited < 0 || waited >= askAgainAfter
 }
 
-// LaterUpdate puts off the version offered until tomorrow or the next start,
-// whichever is first.
-func (s *Service) LaterUpdate() {
+// LaterUpdate puts off a version until tomorrow or the next start, whichever is
+// first. An answer about any but the one offered came too late, and is ignored.
+func (s *Service) LaterUpdate(version string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.offered == "" {
-		return // Nothing was asked, so there is no answer to keep.
-	}
-	s.state.Offer = false
-	s.putOffAt = time.Now().Round(0)
-	s.store.Answer(s.offered, "")
-}
-
-// SkipUpdate keeps quiet about the version offered, until there is a newer one.
-func (s *Service) SkipUpdate() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.offered == "" {
+	if version == "" || version != s.offered {
 		return
 	}
 	s.state.Offer = false
-	s.store.Answer("", s.offered)
+	s.putOffAt = time.Now().Round(0)
+	s.store.Answer(version, "")
+}
+
+// SkipUpdate keeps quiet about a version until there is a newer one, with the
+// same care for which was offered.
+func (s *Service) SkipUpdate(version string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if version == "" || version != s.offered {
+		return
+	}
+	s.state.Offer = false
+	s.store.Answer("", version)
 }
 
 /*
@@ -422,7 +469,8 @@ func (s *Service) DownloadUpdate(ctx context.Context) State {
 		s.state.Ready = false
 		return s.state
 	}
-	s.state.Ready = true
+	// A newer version may have been found meanwhile, and this is not it.
+	s.state.Ready = s.fetched == s.state.Available
 	s.state.Problem = ""
 	return s.state
 }
@@ -431,12 +479,17 @@ func (s *Service) DownloadUpdate(ctx context.Context) State {
 InstallUpdate puts the downloaded update in place and restarts into it.
 
 The application quits; Wails' helper swaps the files once it has, and starts
-the new version — rolling back to this one if the new one will not start.
+the new version — rolling back to this one if the new one will not start. It
+takes whatever was last downloaded, so only what is ready, which is the version
+on screen, gets that far.
 */
 func (s *Service) InstallUpdate(ctx context.Context) error {
 	updater, problem := s.installable()
 	if updater == nil {
 		return errors.New(problem)
+	}
+	if !s.UpdateState().Ready {
+		return errors.New("the new version is not ready to install; download it first")
 	}
 	if err := updater.Restart(ctx); err != nil {
 		s.mu.Lock()
@@ -522,7 +575,7 @@ func (s *Service) checkAndMaybeDownload(ctx context.Context) {
 		return
 	}
 	state, settings := s.UpdateState(), s.store.Settings()
-	if settings.Download && state.SelfUpdate && !state.Ready && settings.Skipped != state.Available {
+	if settings.Download && settings.Every != NeverCheck && state.SelfUpdate && !state.Ready && settings.Skipped != state.Available {
 		s.DownloadUpdate(ctx)
 	}
 	s.offer(false)
