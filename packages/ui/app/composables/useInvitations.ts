@@ -1,4 +1,5 @@
 import type { InvitationView } from "@baraza/types";
+import { isApiError } from "@baraza/types";
 
 const withoutSpacing = (text: string) => text.replace(/[\s_-]/g, "");
 
@@ -29,6 +30,18 @@ export function invitationSecret(given: string, here: (string | undefined)[]): s
   }
   if (!text || /[/:?#]/.test(text)) return null;
   return isCode(text) ? withoutSpacing(text) : text;
+}
+
+/** What to say to somebody refused an account for want of a good invitation. */
+export function invitationRefusal(cause: unknown) {
+  switch (isApiError(cause) ? cause.reason : undefined) {
+    case "invitation_required":
+      return "invitation.needed";
+    case "invitation_unusable":
+      return "invitation.unusable";
+    default:
+      return undefined;
+  }
 }
 
 /** Looking at an invitation, and accepting it. */

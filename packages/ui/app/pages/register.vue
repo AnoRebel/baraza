@@ -101,12 +101,10 @@ const form = useForm({
     } catch (cause) {
       // The server names which field is the problem — a taken username, a weak
       // password — so its message is shown rather than a generic one.
-      // Except about the invitation, where one that is no good says one thing.
-      // Told by its words from a baraza that is full, which is refused alike.
-      if (!isApiError(cause)) error.value = $ts("error.couldNotReach");
-      else if (cause.code === "forbidden" && invitation && cause.message.includes("invitation"))
-        error.value = $ts("invitation.unusable");
-      else error.value = cause.message;
+      // Except about the invitation, which has words of its own.
+      const refusal = invitationRefusal(cause);
+      if (refusal) error.value = $ts(refusal);
+      else error.value = isApiError(cause) ? cause.message : $ts("error.couldNotReach");
     } finally {
       submitting.value = false;
     }
@@ -141,6 +139,7 @@ const form = useForm({
             <template #default="{ id, invalid, describedBy }">
               <Input
                 :id="id"
+                class="h-11"
                 :model-value="field.state.value"
                 autocomplete="off"
                 autocapitalize="off"

@@ -146,7 +146,9 @@ if (handle) {
       returned.value = result;
     }
   } catch (cause) {
-    error.value = isApiError(cause) ? cause.message : $ts("auth.couldNotCompleteSignIn");
+    const refusal = invitationRefusal(cause);
+    if (refusal) error.value = $ts(refusal);
+    else error.value = isApiError(cause) ? cause.message : $ts("auth.couldNotCompleteSignIn");
   }
 }
 

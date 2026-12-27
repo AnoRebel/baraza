@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@baraza/types";
+
 const sent: { path: string; body: unknown }[] = [];
 vi.stubGlobal("useApi", () => ({
   post: async (path: string, body: unknown) => {
@@ -8,7 +10,7 @@ vi.stubGlobal("useApi", () => ({
   },
 }));
 
-const { invitationSecret, useInvitations } = await import("./useInvitations");
+const { invitationRefusal, invitationSecret, useInvitations } = await import("./useInvitations");
 
 const token = "wUvZ0a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7r-_A";
 const here = ["https://baraza.example", "localhost:8099", undefined, ""];
@@ -49,5 +51,17 @@ describe("asking about an invitation", () => {
       { path: "/api/invitations/look", body: { token } },
       { path: "/api/invitations/redeem", body: { code: "ABCDEFGH23" } },
     ]);
+  });
+});
+
+describe("refused an account", () => {
+  it.each([
+    ["invitation_required", "invitation.needed"],
+    ["invitation_unusable", "invitation.unusable"],
+    [undefined, undefined],
+  ])("says what a refusal marked %s means", (reason, words) => {
+    // The message is never read: another refusal may speak of invitations too.
+    const refusal = new ApiError({ code: "forbidden", reason, message: "an invitation" }, 403);
+    expect(invitationRefusal(refusal)).toBe(words);
   });
 });

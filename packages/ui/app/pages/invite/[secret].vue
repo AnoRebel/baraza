@@ -32,7 +32,8 @@ useHead({ title: () => $ts("invitation.title", { baraza: baraza.value }) });
 
 // A guest of a call has no account here yet, whatever their session says.
 const signedIn = computed(() => Boolean(user.value && !user.value.guest));
-const back = { next: route.fullPath };
+// The page alone, without whatever the link was given on its way here.
+const back = { next: `/invite/${encodeURIComponent(secret)}` };
 
 const invitation = ref<InvitationView | null>(null);
 const unusable = ref(false);

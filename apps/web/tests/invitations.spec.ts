@@ -83,7 +83,8 @@ async function inChannel(page: Page, room: { id: string; name: string }) {
 
 test("a new person follows a link, signs up and is in the channel", async ({ page }) => {
   const { room, token, link } = await invitation();
-  await page.goto(link);
+  // As it arrives from an app that adds something to every link it carries.
+  await page.goto(`${link}/?fbclid=x`);
   await expect(invited(page)).toBeVisible();
 
   // Before anybody has said who they are, only the baraza is named: here, in
@@ -100,6 +101,7 @@ test("a new person follows a link, signs up and is in the channel", async ({ pag
 
   await page.getByRole("link", { name: "Create an account" }).click();
   await expect(field(page)).toHaveValue(token);
+  expect((await field(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await signUp(page, `mgeni${run}`);
   await inChannel(page, room);
 });
@@ -110,7 +112,7 @@ test("somebody with an account signs in, comes back to the link and joins", asyn
 }) => {
   await sessionOf(baseURL!, "outsider");
   const { room, link } = await invitation();
-  await page.goto(link);
+  await page.goto(`${link}?fbclid=x`);
   await page.getByRole("link", { name: "Sign in" }).click();
   await page.getByLabel("Username or email").fill("outsider");
   await page.getByLabel("Password").fill(PASSWORD);
@@ -193,7 +195,7 @@ test("where an account needs an invitation, the short code is enough", async ({ 
       (route) =>
         route.fulfill({
           status: 403,
-          json: { message: "an invitation is required to create an account here" },
+          json: { message: "that invitation cannot be used", code: "invitation_unusable" },
         }),
       { times: 1 },
     );
@@ -205,6 +207,25 @@ test("where an account needs an invitation, the short code is enough", async ({ 
     await page.getByRole("button", { name: "Create account" }).click();
     await inChannel(page, room);
   });
+});
+
+test("a refusal on the way back from a provider is in the same words", async ({ page }) => {
+  const refused = (code: string) => ({ status: 403, json: { message: "refused", code } });
+  const answers = [
+    refused("invitation_unusable"),
+    { json: { status: "link-offered", email: "mtu@example.org" } },
+    refused("invitation_required"),
+  ];
+  await page.route("**/api/auth/oauth/finish", (route) => route.fulfill(answers.shift()!));
+
+  await page.goto("/signin#oauth=handle");
+  await expect(page.getByRole("alert").filter({ hasText: REFUSAL })).toBeVisible();
+
+  // And where it is this page that asks for an account of its own.
+  await page.goto("/register");
+  await page.goto("/signin#oauth=handle");
+  await page.getByRole("button", { name: "Create a separate account" }).click();
+  await expect(page.getByText("You need an invitation to create an account here.")).toBeVisible();
 });
 
 test("where nobody new is taken, the link offers only signing in", async ({ page }) => {

@@ -96,7 +96,10 @@ async function chooseProvider(provider: string) {
   } catch (cause) {
     openingProvider.value = null;
     waitingForProvider.value = false;
-    error.value = isApiError(cause) ? cause.message : $ts("desktop.signin.couldNotOpenBrowser");
+    const refusal = invitationRefusal(cause);
+    if (refusal) error.value = $ts(refusal);
+    else
+      error.value = isApiError(cause) ? cause.message : $ts("desktop.signin.couldNotOpenBrowser");
   }
 }
 
