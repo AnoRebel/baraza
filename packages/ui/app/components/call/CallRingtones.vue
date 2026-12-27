@@ -2,6 +2,7 @@
 import { Play, Trash2, Upload } from "lucide-vue-next";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Input } from "#layers/ui/app/components/ui/input";
+import { defaultTone } from "#layers/ui/app/composables/useRingtones";
 
 /**
  * How calls ring on this device: on or off, the default tone, tones somebody
@@ -16,7 +17,7 @@ const r = useRingtones();
 const vibrates = canVibrate();
 const problem = ref<string | null>(null);
 const newPerson = ref("");
-const newPersonTone = ref("classic");
+const newPersonTone = ref(defaultTone);
 
 let stopPreview: (() => void) | null = null;
 function preview(id: string) {

@@ -21,8 +21,13 @@ export interface Tone {
   source?: string;
 }
 
-/** The tones made here, by note and timing. */
-const builtIn: Record<string, { notes: [number, number, number][] }> = {
+/** What rings until somebody chooses: hodi, the knock before coming in. */
+export const defaultTone = "knock";
+
+/** The tones made here, by note and timing, or by when a door is knocked on. */
+const builtIn: Record<string, { notes?: [number, number, number][]; knocks?: number[] }> = {
+  // Three knocks: [offset seconds].
+  knock: { knocks: [0, 0.2, 0.4] },
   // [offset seconds, frequency, length seconds]
   classic: {
     notes: [
@@ -53,6 +58,43 @@ const builtIn: Record<string, { notes: [number, number, number][] }> = {
   },
 };
 
+/**
+ * One knuckle on a wooden door: the panel's two low notes, falling a little as
+ * they die away, and the short click of the knuckle. The higher note and the
+ * click are what a phone's small speaker can still play.
+ */
+function knock(context: AudioContext, at: number) {
+  for (const [pitch, loudness, length] of [
+    [210, 0.5, 0.13],
+    [470, 0.28, 0.07],
+  ] as const) {
+    const wood = context.createOscillator();
+    const level = context.createGain();
+    wood.frequency.setValueAtTime(pitch * 1.25, at);
+    wood.frequency.exponentialRampToValueAtTime(pitch, at + 0.03);
+    level.gain.setValueAtTime(0.0001, at);
+    level.gain.exponentialRampToValueAtTime(loudness, at + 0.003);
+    level.gain.exponentialRampToValueAtTime(0.0001, at + length);
+    wood.connect(level).connect(context.destination);
+    wood.start(at);
+    wood.stop(at + length + 0.02);
+  }
+
+  const noise = context.createBuffer(1, Math.ceil(context.sampleRate * 0.03), context.sampleRate);
+  const samples = noise.getChannelData(0);
+  for (let i = 0; i < samples.length; i++)
+    samples[i] = (Math.random() * 2 - 1) * (1 - i / samples.length) ** 3;
+  const click = context.createBufferSource();
+  const band = context.createBiquadFilter();
+  const level = context.createGain();
+  click.buffer = noise;
+  band.type = "bandpass";
+  band.frequency.value = 1500;
+  level.gain.value = 0.45;
+  click.connect(band).connect(level).connect(context.destination);
+  click.start(at);
+}
+
 /** The largest tone a person may add: a ringtone, not a song. */
 export const maxToneBytes = 400 * 1024;
 
@@ -70,7 +112,7 @@ interface Settings {
 const defaults = (): Settings => ({
   muted: false,
   vibrate: true,
-  tone: "classic",
+  tone: defaultTone,
   byPerson: {},
   custom: [],
 });
@@ -84,11 +126,14 @@ export const useRingtones = createGlobalState(() => {
   const { info } = useServerInfo();
   const { $ts } = useI18n();
   const serverKey = computed(() => info.value?.canonicalAddress || info.value?.name || "server");
-  const stored = useLocalStorage<Record<string, Settings>>("baraza.ringtones", {});
+  const stored = useLocalStorage<Record<string, Partial<Settings>>>("baraza.ringtones", {});
 
   const settings = computed<Settings>(() => ({ ...defaults(), ...stored.value[serverKey.value] }));
   function update(change: Partial<Settings>) {
-    stored.value = { ...stored.value, [serverKey.value]: { ...settings.value, ...change } };
+    // Only what was chosen: a default kept as if it were a choice would stay
+    // behind when the default changes.
+    const chosen = stored.value[serverKey.value];
+    stored.value = { ...stored.value, [serverKey.value]: { ...chosen, ...change } };
   }
 
   const tones = computed<Tone[]>(() => [
@@ -99,7 +144,7 @@ export const useRingtones = createGlobalState(() => {
   /** Which tone rings for somebody: theirs if set, otherwise the default. */
   function toneFor(address: string): string {
     const chosen = settings.value.byPerson[address] ?? settings.value.tone;
-    return tones.value.some((tone) => tone.id === chosen) ? chosen : "classic";
+    return tones.value.some((tone) => tone.id === chosen) ? chosen : defaultTone;
   }
 
   function setPersonTone(address: string, tone: string | null) {
@@ -130,7 +175,7 @@ export const useRingtones = createGlobalState(() => {
     );
     update({
       custom: settings.value.custom.filter((tone) => tone.id !== id),
-      tone: settings.value.tone === id ? "classic" : settings.value.tone,
+      tone: settings.value.tone === id ? defaultTone : settings.value.tone,
       byPerson,
     });
   }
@@ -152,7 +197,7 @@ export const useRingtones = createGlobalState(() => {
       };
     }
 
-    const notes = (builtIn[id] ?? builtIn.classic)!.notes;
+    const { notes = [], knocks = [] } = (builtIn[id] ?? builtIn[defaultTone])!;
     let context: AudioContext | null = null;
     try {
       context = new AudioContext();
@@ -162,6 +207,7 @@ export const useRingtones = createGlobalState(() => {
     }
     const sound = () => {
       if (!context) return;
+      for (const offset of knocks) knock(context, context.currentTime + offset);
       for (const [offset, pitch, length] of notes) {
         const tone = context.createOscillator();
         const level = context.createGain();

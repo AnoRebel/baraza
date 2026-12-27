@@ -2566,7 +2566,8 @@
       "counts": "Hisia wakati wa uwasilishaji wako"
     },
     "tones": {
-      "classic": "Ya kawaida",
+      "knock": "Kubisha hodi",
+      "classic": "Ya zamani",
       "soft": "Laini",
       "bright": "Angavu",
       "pulse": "Mapigo",

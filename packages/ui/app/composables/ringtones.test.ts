@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ref } from "vue";
+import { nextTick, ref } from "vue";
 
 /*
  * How calls ring, on this device.
@@ -34,7 +34,18 @@ describe("ringtones", () => {
     expect(r.toneFor("amina@one.example")).toBe("soft");
 
     server.value = { canonicalAddress: "two.example", name: "Two" };
-    expect(r.toneFor("amina@one.example")).toBe("classic");
+    expect(r.toneFor("amina@one.example")).toBe("knock");
+  });
+
+  it("knocks until somebody chooses, and never keeps the default as a choice", async () => {
+    const r = await ringtones();
+    expect(r.tones.value[0]!.id).toBe("knock");
+    r.setMuted(true);
+    r.setPersonTone("baraka@one.example", "low");
+    r.setPersonTone("baraka@one.example", null);
+    await nextTick();
+    expect(r.toneFor("amina@one.example")).toBe("knock");
+    expect(localStorage.getItem("baraza.ringtones")).not.toContain('"tone"');
   });
 
   it("rings somebody's own tone, and falls back when it is gone", async () => {
@@ -45,7 +56,7 @@ describe("ringtones", () => {
     expect(r.toneFor("amina@one.example")).toBe("low");
 
     r.setPersonTone("baraka@one.example", "custom-missing");
-    expect(r.toneFor("baraka@one.example")).toBe("classic");
+    expect(r.toneFor("baraka@one.example")).toBe("knock");
   });
 
   it("refuses a file that is not audio, or too large to keep", async () => {

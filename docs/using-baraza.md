@@ -1422,8 +1422,9 @@ round the setting. A separate switch decides whether people on connected barazas
 ring you, where your server allows that at all. Whoever is refused is not told
 why.
 
-**How it sounds** is in **Settings → Notifications → Ringing**, kept on each device and, in
-the desktop application, for each server separately: turn the ringer off,
+**How it sounds.** A call knocks, as somebody at the door would, until you
+choose another tone. That is in **Settings → Notifications → Ringing**, kept on
+each device and, in the desktop application, for each server separately: turn the ringer off,
 choose a tone, add your own (an audio file under 400 KB), give particular
 people their own tone by address (`name@server`), and, on phones whose browser
 supports it, vibrate for incoming calls. The incoming window has a ringer

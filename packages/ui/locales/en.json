@@ -2566,6 +2566,7 @@
       "counts": "Reactions during your presentation"
     },
     "tones": {
+      "knock": "Knocking",
       "classic": "Classic",
       "soft": "Soft",
       "bright": "Bright",
