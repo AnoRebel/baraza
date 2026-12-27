@@ -325,6 +325,9 @@ test.describe("the appearance toggle", () => {
      */
     await page.addInitScript(() => {
       try {
+        // Only for the first page, so that a reload finds what was chosen.
+        if (sessionStorage.getItem("cleared")) return;
+        sessionStorage.setItem("cleared", "yes");
         localStorage.removeItem("baraza-palette");
         localStorage.removeItem("baraza-accent");
       } catch {
