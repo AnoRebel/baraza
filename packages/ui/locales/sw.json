@@ -2086,9 +2086,6 @@
       "version": "Toleo",
       "isAvailable": "linapatikana.",
       "noNewer": "Hakuna toleo jipya zaidi.",
-      "downloadVersion": "Pakua {version}",
-      "downloadIt": "Lipakue",
-      "installIt": "Sakinisha na uianzishe upya",
       "byHand": "Nakala hii haiwezi kujisasisha yenyewe, kwa hivyo pakua toleo jipya na ulisakinishe kwa njia ileile uliyosakinisha hili.",
       "downloadingLabel": "Inapakua toleo jipya",
       "downloadedOf": "MB {done} kati ya {total}, kwa MB {rate} kwa sekunde",
@@ -2106,7 +2103,8 @@
       "openDownloadPage": "Fungua ukurasa wa kupakua",
       "downloadFailed": "Sasisho halikuweza kupakuliwa.",
       "installFailed": "Sasisho halikuweza kusakinishwa.",
-      "launchCheckOff": "Haitumiki ukiwa umechagua “Ninapoomba tu”."
+      "whatWentWrong": "Nini kilitokea",
+      "offWhenAsked": "Haitumiki ukiwa umechagua “Ninapoomba tu”."
     },
     "appearance": {
       "window": "Mwonekano wa Baraza",

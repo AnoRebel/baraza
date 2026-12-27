@@ -102,7 +102,7 @@ const intervals = [
             <span class="tabular font-medium">{{ state.available }}</span>
             {{ $t("desktop.updates.isAvailable") }}
           </span>
-          <span v-else-if="!state.checking" class="text-sm text-muted-foreground">
+          <span v-else-if="!state.checking && !state.problem" class="text-sm text-muted-foreground">
             {{ $t("desktop.updates.noNewer") }}
           </span>
         </div>
@@ -137,16 +137,16 @@ const intervals = [
             target="_blank"
             rel="noreferrer"
           >
-            {{ $t("desktop.updates.downloadVersion", { version: state.available }) }}
+            {{ $t("desktop.updates.openDownloadPage") }}
           </a>
 
           <Button v-else-if="!state.ready" :disabled="busy" @click="download">
-            {{ $t("desktop.updates.downloadIt") }}
+            {{ $t("desktop.updates.updateNow") }}
           </Button>
 
           <template v-else>
             <Button :disabled="busy" @click="install">
-              {{ $t("desktop.updates.installIt") }}
+              {{ $t("desktop.updates.restartAndUpdate") }}
             </Button>
             <Button variant="ghost" :disabled="busy" @click="discard">
               {{ $t("update.notNow") }}
@@ -185,7 +185,7 @@ const intervals = [
             {{ $t("desktop.updates.checkOnLaunch") }}
             <!-- That choice stops every check nobody asked for, this one too. -->
             <span v-if="settings.every === Interval.NeverCheck" class="block text-muted-foreground">
-              {{ $t("desktop.updates.launchCheckOff") }}
+              {{ $t("desktop.updates.offWhenAsked") }}
             </span>
           </span>
         </label>
@@ -194,13 +194,18 @@ const intervals = [
           <input
             type="checkbox"
             class="mt-0.5"
-            :checked="settings.download"
+            :checked="settings.download && settings.every !== Interval.NeverCheck"
+            :disabled="settings.every === Interval.NeverCheck"
             @change="change('download', ($event.target as HTMLInputElement).checked)"
           />
           <span>
             {{ $t("desktop.updates.autoDownload") }}
             <span class="block text-muted-foreground">
-              {{ $t("desktop.updates.autoDownloadHint") }}
+              {{
+                settings.every === Interval.NeverCheck
+                  ? $t("desktop.updates.offWhenAsked")
+                  : $t("desktop.updates.autoDownloadHint")
+              }}
             </span>
           </span>
         </label>

@@ -271,6 +271,48 @@ describe("Update now", () => {
     expect(go.DownloadUpdate).not.toHaveBeenCalled();
   });
 
+  it("shows a download that began by itself and failed, without a word of failure", async () => {
+    await show(UpdateOffer);
+    say("wails:updater:download-progress", [{ written: 1, total: 4, rate: 1 }]);
+    await vi.advanceTimersByTimeAsync(10);
+    now = { ...now, problem: "updater: HTTP 502" };
+    say("wails:updater:error", [{ message: "HTTP 502" }]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(offer()!.querySelector("[role=progressbar]")).toBeNull();
+    // Nobody here asked for it. They can still ask.
+    expect(offer()!.querySelector("[role=alert]")).toBeNull();
+    expect(labels()).toEqual(["Skip this version", "Later", "Update now"]);
+    await press("Update now");
+    expect(go.DownloadUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("tells a screen reader of each stage once, and not of every megabyte", async () => {
+    await show(UpdatesPage);
+    await show(UpdateOffer);
+    const said = async () => {
+      await vi.advanceTimersByTimeAsync(10);
+      return [...document.querySelectorAll("[role=status], [aria-live]")]
+        .map((each) => each.textContent!.trim())
+        .filter(Boolean);
+    };
+    expect(await said()).toEqual([]);
+    const end = downloading();
+    await press("Update now");
+    expect(await said()).toEqual(["Starting the download…"]);
+    for (const written of [10_000_000, 20_000_000]) {
+      say("wails:updater:download-progress", [{ written, total: 100_000_000, rate: 1 }]);
+      expect(await said()).toEqual(["Starting the download…"]);
+    }
+    expect(document.querySelectorAll("[role=progressbar]")).toHaveLength(2);
+    say("wails:updater:verifying");
+    expect(await said()).toEqual(["Checking it was signed by Baraza…"]);
+    await end({ ready: true });
+    expect(await said()).toEqual([]);
+    await press("Restart and update");
+    expect(await said()).toEqual(["Putting it in place and restarting…"]);
+    expect(offer()!.querySelector("[role=status]")!.textContent).toContain("restarting");
+  });
+
   it("says that it failed, with why folded away, and can be pressed again", async () => {
     await show(UpdateOffer);
     let end = downloading();
@@ -279,6 +321,8 @@ describe("Update now", () => {
     const alert = offer()!.querySelector("[role=alert]")!;
     expect(alert.querySelector("p")!.textContent).toBe("The update could not be downloaded.");
     expect(alert.querySelector("details")!.textContent).toContain("HTTP 502");
+    // "More details" is the link to the version's own page.
+    expect(alert.querySelector("summary")!.textContent!.trim()).toBe("What went wrong");
 
     end = downloading();
     await press("Update now");
@@ -424,9 +468,53 @@ describe("the Updates page", () => {
     expect(document.body.textContent).toContain("New in 0.3.0.");
   });
 
-  it("switches off checking after starting under Only when I ask", async () => {
+  it("names its buttons as the window does", async () => {
+    now = found("0.3.0", { offer: false });
     await show(UpdatesPage);
-    const box = () => document.querySelector<HTMLInputElement>("input[type=checkbox]")!;
+    const names = () =>
+      [...document.querySelectorAll("button, a.btn")].map((each) => each.textContent!.trim());
+    expect(names()).toContain("Update now");
+    now = { ...now, ready: true };
+    say("wails:updater:update-ready");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(names()).toContain("Restart and update");
+    now = { ...now, ready: false, selfUpdate: false };
+    say("wails:updater:update-ready");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(names()).toContain("Open the download page");
+  });
+
+  it("tells a screen reader of a stage where no window does", async () => {
+    now = found("0.3.0", { offer: false });
+    await show(UpdatesPage);
+    await show(UpdateOffer);
+    say("wails:updater:verifying");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(document.querySelector("[role=status]")!.textContent).toContain("signed by Baraza");
+  });
+
+  it("does not say there is nothing newer after a check that failed", async () => {
+    now = found("", { offer: false, news: [] });
+    await show(UpdatesPage);
+    expect(document.body.textContent).toContain("No newer version.");
+    go.CheckForUpdate.mockImplementation(
+      async () => (now = { ...now, problem: "dial tcp: no route to host" }),
+    );
+    [...document.querySelectorAll("button")]
+      .find((each) => each.textContent!.trim() === "Check now")!
+      .click();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(document.body.textContent).toContain("no route to host");
+    expect(document.body.textContent).not.toContain("No newer version.");
+  });
+
+  it.each([
+    ["checking after starting", 0, "onLaunch"],
+    ["downloading by itself", 1, "download"],
+  ] as const)("switches off %s under Only when I ask", async (_, at, field) => {
+    settings.download = true;
+    await show(UpdatesPage);
+    const box = () => document.querySelectorAll<HTMLInputElement>("input[type=checkbox]")[at]!;
     expect([box().checked, box().disabled]).toEqual([true, false]);
     expect(document.body.textContent).not.toContain("Not used while");
 
@@ -439,6 +527,6 @@ describe("the Updates page", () => {
     expect(box().closest("label")!.textContent).toContain(
       "Not used while “Only when I ask” is chosen.",
     );
-    expect(settings.onLaunch).toBe(true);
+    expect(settings[field]).toBe(true);
   });
 });

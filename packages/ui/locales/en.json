@@ -2086,9 +2086,6 @@
       "version": "Version",
       "isAvailable": "is available.",
       "noNewer": "No newer version.",
-      "downloadVersion": "Download {version}",
-      "downloadIt": "Download it",
-      "installIt": "Install and restart",
       "byHand": "This copy cannot update itself, so download the new version and install it the way you installed this one.",
       "downloadingLabel": "Downloading the update",
       "downloadedOf": "{done} of {total} MB, at {rate} MB a second",
@@ -2106,7 +2103,8 @@
       "openDownloadPage": "Open the download page",
       "downloadFailed": "The update could not be downloaded.",
       "installFailed": "The update could not be installed.",
-      "launchCheckOff": "Not used while “Only when I ask” is chosen."
+      "whatWentWrong": "What went wrong",
+      "offWhenAsked": "Not used while “Only when I ask” is chosen."
     },
     "appearance": {
       "window": "Window",

@@ -11,7 +11,7 @@ import { menuEvents } from "~/lib/menu-events";
  * Go decides when there is something to ask, and says so. The window then waits
  * by itself for a moment when it interrupts nobody.
  */
-const { $t } = useI18n();
+const { $t, $ts } = useI18n();
 const { state, step, refresh, download, install, later, skip, releasePage } = useUpdates();
 
 const offered = computed(() => (state.value?.offer && state.value.available) || undefined);
@@ -65,7 +65,7 @@ async function run(go: () => Promise<string | undefined>, what: string) {
       <UpdateProgress />
       <div v-if="failure" role="alert">
         <p class="text-sm text-destructive">{{ $t(failure.what) }}</p>
-        <MoreDetails>{{ failure.why }}</MoreDetails>
+        <MoreDetails :label="$ts('desktop.updates.whatWentWrong')">{{ failure.why }}</MoreDetails>
       </div>
       <p v-if="!state.selfUpdate" class="text-xs text-muted-foreground">
         {{ $t("desktop.updates.byHand") }}
