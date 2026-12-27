@@ -512,6 +512,16 @@ func (s *Server) routes() {
 	s.echo.GET("/api/avatars", s.handleListAvatars, requireAuthentication)
 	s.echo.GET("/api/avatars/:user/:token", s.handleAvatar)
 	/*
+		How somebody chose to have their own chats look, which nobody else
+		sees. The picture is outside the group so that being signed out is
+		answered as any other address that is not one's own: not found.
+	*/
+	me.GET("/preferences/chats", s.handleGetChatLook)
+	me.PUT("/preferences/chats", s.handleSetChatLook)
+	me.PUT("/chat-background", s.handleSetChatBackground)
+	me.DELETE("/chat-background", s.handleRemoveChatBackground)
+	s.echo.GET("/api/me/chat-background/:token", s.handleChatBackground)
+	/*
 		Which introductions have been given, on the account for the same
 		reason: one shown on the web client should not be shown again on the
 		desktop one.

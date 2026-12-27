@@ -88,8 +88,9 @@ type Querier interface {
 	// between messages after the fact.
 	AttachToEvent(ctx context.Context, arg AttachToEventParams) (int64, error)
 	// What one person's files occupy, counted once per stored file: sending the
-	// same file twice costs no more space, so it costs no more quota.
-	AttachmentBytesBy(ctx context.Context, uploaderID *uuid.UUID) (int64, error)
+	// same file twice costs no more space, so it costs no more quota. The picture
+	// behind their chats is theirs too.
+	AttachmentBytesBy(ctx context.Context, id uuid.UUID) (int64, error)
 	// Re-banning somebody already banned updates the terms rather than failing:
 	// a moderator extending a ban means the new terms, not an error.
 	BanFromChannel(ctx context.Context, arg BanFromChannelParams) error
@@ -553,6 +554,7 @@ type Querier interface {
 	GetCalendarRSVP(ctx context.Context, arg GetCalendarRSVPParams) (CalendarRsvp, error)
 	GetCalendarSubscription(ctx context.Context, id uuid.UUID) (CalendarSubscription, error)
 	GetCallPolicy(ctx context.Context, userID uuid.UUID) (GetCallPolicyRow, error)
+	GetChatLook(ctx context.Context, id uuid.UUID) (GetChatLookRow, error)
 	// For the company's own administrators, whatever its visibility.
 	GetCompanyBySlug(ctx context.Context, slug string) (CompanyProfile, error)
 	GetCompanyMembership(ctx context.Context, arg GetCompanyMembershipParams) (CompanyMember, error)
@@ -1359,6 +1361,8 @@ type Querier interface {
 	// A project's members on one server, which an offer names.
 	RemoteMembersOn(ctx context.Context, arg RemoteMembersOnParams) ([]string, error)
 	RemoveApplication(ctx context.Context, arg RemoveApplicationParams) (Application, error)
+	// Goes back to a plain background where the picture was in use.
+	RemoveChatBackground(ctx context.Context, id uuid.UUID) error
 	// Leaving, declining, or being removed. The row goes, so neither side displays
 	// it from this moment.
 	RemoveCompanyMember(ctx context.Context, arg RemoveCompanyMemberParams) (int64, error)
@@ -1543,6 +1547,11 @@ type Querier interface {
 	SetCallPolicy(ctx context.Context, arg SetCallPolicyParams) error
 	SetCallScreen(ctx context.Context, arg SetCallScreenParams) error
 	SetCallStartedEvent(ctx context.Context, arg SetCallStartedEventParams) error
+	SetChatBackground(ctx context.Context, arg SetChatBackgroundParams) (int64, error)
+	// Changes nothing where the look needs a picture and there is none, decided
+	// here so that one being removed at the same moment cannot leave a look that
+	// shows it.
+	SetChatLook(ctx context.Context, arg SetChatLookParams) (int64, error)
 	// After a project's zone changes: the same days, at different instants.
 	SetCycleInstants(ctx context.Context, arg SetCycleInstantsParams) error
 	SetDirectMessagePolicy(ctx context.Context, arg SetDirectMessagePolicyParams) error
@@ -1666,7 +1675,8 @@ type Querier interface {
 	// as TotalAttachmentBytes decides it.
 	StorageByConversation(ctx context.Context, arg StorageByConversationParams) ([]StorageByConversationRow, error)
 	// The same for each person's files, wherever they sent them. Somebody without
-	// an account here is known by address alone.
+	// an account here is known by address alone. The picture behind somebody's
+	// chats takes room, but is private, so it is not one of the files counted.
 	StorageByPerson(ctx context.Context, arg StorageByPersonParams) ([]StorageByPersonRow, error)
 	StoreForeignEvent(ctx context.Context, arg StoreForeignEventParams) ([]Event, error)
 	// Older translations of the same message, of a body it no longer has, go:
@@ -1691,6 +1701,7 @@ type Querier interface {
 	// against space that is not being used.
 	// A file from another server counts once its bytes have been copied here, and
 	// not before: until then it occupies nothing.
+	// The pictures people put behind their chats are counted with the files.
 	TotalAttachmentBytes(ctx context.Context) (int64, error)
 	// When it was last used, for the list where somebody decides what to revoke.
 	//

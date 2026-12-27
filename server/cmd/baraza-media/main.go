@@ -156,7 +156,7 @@ func generateSafely(body io.Reader, contentType string) (thumbnail *attachments.
 		}
 	}()
 
-	return attachments.GenerateThumbnail(body, contentType)
+	return attachments.GenerateThumbnail(body, contentType, attachments.ThumbnailMaxDimension)
 }
 
 func respond(w http.ResponseWriter, status int, body thumbnailResponse) {

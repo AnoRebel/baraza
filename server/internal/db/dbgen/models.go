@@ -1268,6 +1268,10 @@ type User struct {
 	RemoteServer          *string
 	AvatarKey             string
 	AvatarType            string
+	ChatLook              []byte
+	ChatBackgroundKey     *string
+	ChatBackgroundType    *string
+	ChatBackgroundSize    *int64
 }
 
 type UserBlock struct {

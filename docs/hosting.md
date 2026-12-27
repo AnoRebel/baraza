@@ -742,7 +742,8 @@ The rows can add up to more than the total: a file sent twice is stored once,
 and counted in each conversation it is in and for each person who sent it. Previews,
 profile pictures and backups are not counted, nor is a file from another server
 that nobody here has opened. Backups have a page of their own; see
-[Backup](#backup).
+[Backup](#backup). The picture somebody put behind their own chats counts
+towards what they take, but is not among the files: only they can see it.
 
 **You see what a file is called only where you could open it.** Everybody's
 files are listed with their size, type, date, uploader and conversation. The

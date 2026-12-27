@@ -44,8 +44,8 @@ Produces, on `users`: `chat_look JSONB NOT NULL DEFAULT '{}'`, `chat_background_
                colour: colour or ""; pattern: "" | "dots" | "lines" | "waves" | "weave";
                strength: 10–100, 40 when never chosen; picture: url or "", which PUT ignores }
 
-- [ ] 1.1 Failing tests: what was put comes back; each field refused by name when unknown; "picture" with none stored is refused; the picture is redrawn at 2,560 or less, holds no EXIF, and has a new address each time; somebody else, and nobody signed in, get 404 for its address; replaced, removed and an erased account queue the file; too large, not a picture and an impossible size are refused and leave the old one; an account's stored size counts it; a backup and its restore carry it.
-- [ ] 1.2 Build it. `GenerateThumbnail` gains a size rather than a copy of itself. Run the migration down and up.
+- [x] 1.1 Failing tests: what was put comes back; each field refused by name when unknown; "picture" with none stored is refused; the picture is redrawn at 2,560 or less, holds no EXIF, and has a new address each time; somebody else, and nobody signed in, get 404 for its address; replaced, removed and an erased account queue the file; too large, not a picture and an impossible size are refused and leave the old one; an account's stored size counts it; a backup and its restore carry it.
+- [x] 1.2 Build it. `GenerateThumbnail` gains a size rather than a copy of itself. Run the migration down and up.
 
 ## Task 2: how it is drawn
 Files: create `packages/ui/app/lib/chat-look.ts`, `packages/ui/app/composables/useChatLook.ts`, `packages/ui/app/assets/css/chat-look.css`, tests; change `ui/bubble/index.ts`, `ChatRoom.vue`, `ThreadPanel.vue`, `TimelineMessage.vue` and the parts that put words straight on the ground, `useAppearanceSync.ts`, `lib/theme.ts` (`forgetColours`), `packages/types`; web: `service-worker/sw.ts`, `keptAttachments.ts`; desktop: `internal/api/mediahandler.go`.

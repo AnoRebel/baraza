@@ -102,7 +102,7 @@ func (s *Server) withinPersonQuota(ctx context.Context, userID uuid.UUID, adding
 
 // usedBy is what somebody's files occupy, with their uploads in progress.
 func (s *Server) usedBy(ctx context.Context, userID uuid.UUID) (int64, error) {
-	stored, err := s.queries.AttachmentBytesBy(ctx, &userID)
+	stored, err := s.queries.AttachmentBytesBy(ctx, userID)
 	if err != nil {
 		return 0, err
 	}

@@ -55,7 +55,7 @@ func encodeJPEG(t *testing.T, img image.Image) []byte {
 func TestThumbnailReducesLargeImages(t *testing.T) {
 	source := encodePNG(t, drawTestImage(2000, 1500))
 
-	thumbnail, err := attachments.GenerateThumbnail(bytes.NewReader(source), "image/png")
+	thumbnail, err := attachments.GenerateThumbnail(bytes.NewReader(source), "image/png", attachments.ThumbnailMaxDimension)
 	if err != nil {
 		t.Fatalf("generating the preview: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestThumbnailReducesLargeImages(t *testing.T) {
 func TestThumbnailDoesNotEnlarge(t *testing.T) {
 	source := encodePNG(t, drawTestImage(64, 48))
 
-	thumbnail, err := attachments.GenerateThumbnail(bytes.NewReader(source), "image/png")
+	thumbnail, err := attachments.GenerateThumbnail(bytes.NewReader(source), "image/png", attachments.ThumbnailMaxDimension)
 	if err != nil {
 		t.Fatalf("generating the preview: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestThumbnailPreservesAspectRatio(t *testing.T) {
 	} {
 		source := encodePNG(t, drawTestImage(shape.width, shape.height))
 
-		thumbnail, err := attachments.GenerateThumbnail(bytes.NewReader(source), "image/png")
+		thumbnail, err := attachments.GenerateThumbnail(bytes.NewReader(source), "image/png", attachments.ThumbnailMaxDimension)
 		if err != nil {
 			t.Errorf("%dx%d: %v", shape.width, shape.height, err)
 			continue
@@ -170,7 +170,7 @@ func TestDecompressionBombIsRefusedCheaply(t *testing.T) {
 	runtime.ReadMemStats(&before)
 
 	started := time.Now()
-	_, err := attachments.GenerateThumbnail(bytes.NewReader(bomb), "image/png")
+	_, err := attachments.GenerateThumbnail(bytes.NewReader(bomb), "image/png", attachments.ThumbnailMaxDimension)
 	elapsed := time.Since(started)
 
 	runtime.ReadMemStats(&after)
@@ -222,7 +222,7 @@ func TestMalformedFilesFailCleanly(t *testing.T) {
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				attachments.GenerateThumbnail(bytes.NewReader(content), "image/png")
+				attachments.GenerateThumbnail(bytes.NewReader(content), "image/png", attachments.ThumbnailMaxDimension)
 			}()
 
 			select {
@@ -252,7 +252,7 @@ func TestUnpreviewableTypesAreReportedNotFailed(t *testing.T) {
 			t.Errorf("%q is reported as previewable", contentType)
 		}
 
-		_, err := attachments.GenerateThumbnail(bytes.NewReader([]byte("x")), contentType)
+		_, err := attachments.GenerateThumbnail(bytes.NewReader([]byte("x")), contentType, attachments.ThumbnailMaxDimension)
 		if !errors.Is(err, attachments.ErrNotThumbnailable) {
 			t.Errorf("%q gave %v, expected ErrNotThumbnailable", contentType, err)
 		}
@@ -272,7 +272,7 @@ func TestUnpreviewableTypesAreReportedNotFailed(t *testing.T) {
 func TestJPEGSourceStaysJPEG(t *testing.T) {
 	source := encodeJPEG(t, drawTestImage(1024, 768))
 
-	thumbnail, err := attachments.GenerateThumbnail(bytes.NewReader(source), "image/jpeg")
+	thumbnail, err := attachments.GenerateThumbnail(bytes.NewReader(source), "image/jpeg", attachments.ThumbnailMaxDimension)
 	if err != nil {
 		t.Fatalf("generating the preview: %v", err)
 	}
@@ -293,7 +293,7 @@ func TestTransparencyIsPreserved(t *testing.T) {
 	}
 
 	thumbnail, err := attachments.GenerateThumbnail(
-		bytes.NewReader(encodePNG(t, transparent)), "image/png")
+		bytes.NewReader(encodePNG(t, transparent)), "image/png", attachments.ThumbnailMaxDimension)
 	if err != nil {
 		t.Fatalf("generating the preview: %v", err)
 	}

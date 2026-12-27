@@ -34,7 +34,7 @@ type Processor interface {
 type LocalProcessor struct{}
 
 func (LocalProcessor) Process(_ context.Context, content io.Reader, contentType string) (*Thumbnail, error) {
-	return GenerateThumbnail(content, contentType)
+	return GenerateThumbnail(content, contentType, ThumbnailMaxDimension)
 }
 
 // SidecarProcessor sends the work to another container.

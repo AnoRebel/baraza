@@ -62,7 +62,7 @@ func (s *Service) PutAvatar(ctx context.Context, userID uuid.UUID, body io.Reade
 		return nil, ErrNotAnImage
 	}
 
-	rewritten, err := GenerateThumbnail(bytes.NewReader(data), contentType)
+	rewritten, err := GenerateThumbnail(bytes.NewReader(data), contentType, ThumbnailMaxDimension)
 	if err != nil {
 		if errors.Is(err, ErrSourceTooLarge) {
 			return nil, ErrAvatarTooLarge
@@ -70,20 +70,29 @@ func (s *Service) PutAvatar(ctx context.Context, userID uuid.UUID, body io.Reade
 		return nil, ErrNotAnImage
 	}
 
-	token := make([]byte, 12)
-	if _, err := rand.Read(token); err != nil {
-		return nil, fmt.Errorf("attachments: naming the picture: %w", err)
-	}
-	key := "avatars/" + userID.String() + "/" + hex.EncodeToString(token)
-
-	if err := s.store.Put(ctx, key, bytes.NewReader(rewritten.Data), int64(len(rewritten.Data)), rewritten.ContentType); err != nil {
-		return nil, fmt.Errorf("attachments: storing the picture: %w", err)
+	key, err := s.putPicture(ctx, "avatars/", userID, rewritten)
+	if err != nil {
+		return nil, err
 	}
 	return &Avatar{Key: key, ContentType: rewritten.ContentType}, nil
 }
 
-// OpenAvatar reads a stored picture. The caller closes it.
-func (s *Service) OpenAvatar(ctx context.Context, key string) (io.ReadCloser, error) {
+// putPicture stores a picture somebody chose, at a key nobody can guess.
+func (s *Service) putPicture(ctx context.Context, prefix string, userID uuid.UUID, picture *Thumbnail) (string, error) {
+	token := make([]byte, 12)
+	if _, err := rand.Read(token); err != nil {
+		return "", fmt.Errorf("attachments: naming the picture: %w", err)
+	}
+	key := prefix + userID.String() + "/" + hex.EncodeToString(token)
+
+	if err := s.store.Put(ctx, key, bytes.NewReader(picture.Data), int64(len(picture.Data)), picture.ContentType); err != nil {
+		return "", fmt.Errorf("attachments: storing the picture: %w", err)
+	}
+	return key, nil
+}
+
+// OpenPicture reads a picture somebody chose. The caller closes it.
+func (s *Service) OpenPicture(ctx context.Context, key string) (io.ReadCloser, error) {
 	body, _, err := s.store.Get(ctx, key)
 	return body, err
 }

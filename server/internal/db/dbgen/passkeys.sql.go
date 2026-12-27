@@ -124,7 +124,7 @@ func (q *Queries) GetPasskeyByCredentialID(ctx context.Context, externalID *stri
 }
 
 const getUserByWebauthnHandle = `-- name: GetUserByWebauthnHandle :one
-SELECT id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type FROM users WHERE webauthn_handle = $1
+SELECT id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type, chat_look, chat_background_key, chat_background_type, chat_background_size FROM users WHERE webauthn_handle = $1
 `
 
 func (q *Queries) GetUserByWebauthnHandle(ctx context.Context, webauthnHandle []byte) (User, error) {
@@ -158,6 +158,10 @@ func (q *Queries) GetUserByWebauthnHandle(ctx context.Context, webauthnHandle []
 		&i.RemoteServer,
 		&i.AvatarKey,
 		&i.AvatarType,
+		&i.ChatLook,
+		&i.ChatBackgroundKey,
+		&i.ChatBackgroundType,
+		&i.ChatBackgroundSize,
 	)
 	return i, err
 }

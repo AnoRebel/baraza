@@ -137,7 +137,9 @@ WHERE id = $1 AND uploader_id = $2 AND event_id IS NULL;
 -- against space that is not being used.
 -- A file from another server counts once its bytes have been copied here, and
 -- not before: until then it occupies nothing.
-SELECT COALESCE(SUM(size_bytes), 0)::bigint
+-- The pictures people put behind their chats are counted with the files.
+SELECT (COALESCE(SUM(size_bytes), 0)
+    + (SELECT COALESCE(SUM(chat_background_size), 0) FROM users))::bigint
 FROM (
     SELECT DISTINCT ON (storage_key) storage_key, size_bytes FROM attachments
     WHERE origin_server IS NULL OR fetched_at IS NOT NULL
@@ -162,13 +164,14 @@ LIMIT @max_rows::integer OFFSET @skip::integer;
 
 -- name: StorageByPerson :many
 -- The same for each person's files, wherever they sent them. Somebody without
--- an account here is known by address alone.
+-- an account here is known by address alone. The picture behind somebody's
+-- chats takes room, but is private, so it is not one of the files counted.
 SELECT held.uploader_id, held.address::text AS address,
        COALESCE(users.username, '')::text AS username,
        COALESCE(users.display_name, '')::text AS display_name,
        held.bytes, held.files
 FROM (
-    SELECT uploader_id, address, SUM(size_bytes)::bigint AS bytes, count(*) AS files
+    SELECT uploader_id, address, SUM(size_bytes)::bigint AS bytes, count(storage_key) AS files
     FROM (
         SELECT DISTINCT ON (uploader_id, address, storage_key) uploader_id, address, storage_key, size_bytes
         FROM (
@@ -177,6 +180,8 @@ FROM (
             FROM attachments
             WHERE origin_server IS NULL OR fetched_at IS NOT NULL
         ) AS stored
+        UNION ALL
+        SELECT id, '', NULL, chat_background_size FROM users WHERE chat_background_size IS NOT NULL
     ) AS unique_objects
     GROUP BY uploader_id, address
 ) AS held

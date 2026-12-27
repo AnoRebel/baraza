@@ -159,6 +159,11 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 204, Type: nil},
 		},
 	},
+	"DELETE /api/me/chat-background": {
+		Responses: []responseBody{
+			{Status: 204, Type: nil},
+		},
+	},
 	"DELETE /api/me/passkeys/:id": {
 		Responses: []responseBody{
 			{Status: 204, Type: nil},
@@ -821,6 +826,11 @@ var routeBodies = map[string]routeBodySet{
 	"GET /api/me/preferences/appearance": {
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[appearance]()},
+		},
+	},
+	"GET /api/me/preferences/chats": {
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[chatLook]()},
 		},
 	},
 	"GET /api/me/preferences/digest": {
@@ -2452,6 +2462,11 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 200, Type: reflect.TypeFor[map[string]string]()},
 		},
 	},
+	"PUT /api/me/chat-background": {
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[map[string]string]()},
+		},
+	},
 	"PUT /api/me/display-name": {
 		Request: reflect.TypeFor[displayNameRequest](),
 		Responses: []responseBody{
@@ -2474,6 +2489,12 @@ var routeBodies = map[string]routeBodySet{
 		Request: reflect.TypeFor[appearance](),
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[appearance]()},
+		},
+	},
+	"PUT /api/me/preferences/chats": {
+		Request: reflect.TypeFor[chatLook](),
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[chatLook]()},
 		},
 	},
 	"PUT /api/me/preferences/digest": {

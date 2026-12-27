@@ -59,7 +59,8 @@ func (q *Queries) AddFileUploadPiece(ctx context.Context, arg AddFileUploadPiece
 }
 
 const attachmentBytesBy = `-- name: AttachmentBytesBy :one
-SELECT COALESCE(SUM(size_bytes), 0)::bigint
+SELECT (COALESCE(SUM(size_bytes), 0)
+    + COALESCE((SELECT chat_background_size FROM users WHERE users.id = $1), 0))::bigint
 FROM (
     SELECT DISTINCT ON (storage_key) storage_key, size_bytes
     FROM attachments
@@ -68,9 +69,10 @@ FROM (
 `
 
 // What one person's files occupy, counted once per stored file: sending the
-// same file twice costs no more space, so it costs no more quota.
-func (q *Queries) AttachmentBytesBy(ctx context.Context, uploaderID *uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, attachmentBytesBy, uploaderID)
+// same file twice costs no more space, so it costs no more quota. The picture
+// behind their chats is theirs too.
+func (q *Queries) AttachmentBytesBy(ctx context.Context, id uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, attachmentBytesBy, id)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
