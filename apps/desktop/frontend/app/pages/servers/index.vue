@@ -90,7 +90,7 @@ async function useAndSignIn(url: string) {
           id="address"
           v-model="typed"
           class="flex-1"
-          placeholder="tdc.or.tz"
+          placeholder="baraza.example.com"
           autocomplete="off"
           :label="$ts('desktop.servers.address')"
           :invalid="Boolean(refusal)"
