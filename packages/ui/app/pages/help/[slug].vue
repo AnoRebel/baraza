@@ -33,6 +33,12 @@ const router = useRouter();
 
 const slug = computed(() => String(route.params.slug ?? ""));
 const guide = computed(() => guideFor(slug.value));
+/*
+ * What each version brought is a page here too, without an address of its own
+ * in the application's list of them: everybody downloads that list on their
+ * first visit.
+ */
+const whatsNew = computed(() => slug.value === "whats-new");
 
 type State =
   | { status: "loading" }
@@ -44,9 +50,10 @@ const state = ref<State>({ status: "loading" });
 const scroller = ref<HTMLElement | null>(null);
 const active = ref("");
 
-const title = computed(() =>
-  guide.value ? $ts(`help.guides.${guideKey(guide.value.slug)}.title`) : $ts("help.title"),
-);
+const title = computed(() => {
+  if (whatsNew.value) return $ts("help.whatsNew.title");
+  return guide.value ? $ts(`help.guides.${guideKey(guide.value.slug)}.title`) : $ts("help.title");
+});
 useHead({ title });
 
 /** Whether somebody reading in another language is being shown English. */
@@ -206,7 +213,8 @@ const sourceUrl = computed(() => `${SOURCE_REPOSITORY}docs/${slug.value}.md`);
 </script>
 
 <template>
-  <div ref="scroller" class="flex-1 overflow-y-auto">
+  <LazyHelpWhatsNew v-if="whatsNew" />
+  <div v-else ref="scroller" class="flex-1 overflow-y-auto">
     <HelpHeader :current="title">
       <a
         v-if="guide"

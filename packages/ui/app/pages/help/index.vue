@@ -1,6 +1,15 @@
 <script setup lang="ts">
 import type { Component } from "vue";
-import { Braces, ChevronRight, CodeXml, FileText, Search, ServerCog, Users } from "lucide-vue-next";
+import {
+  Braces,
+  ChevronRight,
+  CodeXml,
+  FileText,
+  Search,
+  ServerCog,
+  Sparkles,
+  Users,
+} from "lucide-vue-next";
 import type { SearchableGuide, SectionHit } from "#layers/ui/app/lib/guide-search";
 import { GUIDES, guideKey, type GuideGroup } from "#layers/ui/app/lib/guides";
 import { Input } from "#layers/ui/app/components/ui/input";
@@ -27,7 +36,33 @@ const groups: { id: GuideGroup; icon: Component }[] = [
   { id: "templates", icon: FileText },
 ];
 
-const byGroup = (group: GuideGroup) => GUIDES.filter((guide) => guide.group === group);
+interface Card {
+  to: ReturnType<typeof localeRoute>;
+  icon: Component;
+  /** Where its title and description are in the translations. */
+  words: string;
+}
+
+/** What each group ends with that is not a guide. */
+const pages: Partial<Record<GuideGroup, Card>> = {
+  // From the words written for each release.
+  using: {
+    to: localeRoute({ name: "help-slug", params: { slug: "whats-new" } }),
+    icon: Sparkles,
+    words: "help.whatsNew",
+  },
+  // The API, described by the server itself.
+  developers: { to: localeRoute({ name: "help-api" }), icon: Braces, words: "help.apiReference" },
+};
+
+const cards = (group: GuideGroup): Card[] => [
+  ...GUIDES.filter((guide) => guide.group === group).map(({ slug, icon }) => ({
+    to: localeRoute({ name: "help-slug", params: { slug } }),
+    icon,
+    words: `help.guides.${guideKey(slug)}`,
+  })),
+  ...(pages[group] ? [pages[group]] : []),
+];
 
 const query = ref("");
 const searching = ref(false);
@@ -173,46 +208,22 @@ const showingResults = computed(() => Boolean(query.value.trim()));
           </header>
 
           <ul class="grid gap-2 sm:grid-cols-2">
-            <li v-for="guide in byGroup(group.id)" :key="guide.slug">
+            <li v-for="card in cards(group.id)" :key="card.words">
               <NuxtLink
-                :to="localeRoute({ name: 'help-slug', params: { slug: guide.slug } })"
+                :to="card.to"
                 class="group flex h-full items-start gap-3 rounded-xl border bg-surface p-3.5 transition-[border-color,background-color] hover:border-border-strong hover:bg-surface-raised"
               >
                 <span
                   class="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground transition-colors group-hover:bg-primary/10 group-hover:text-primary"
                 >
-                  <component :is="guide.icon" class="size-4" aria-hidden="true" />
+                  <component :is="card.icon" class="size-4" aria-hidden="true" />
                 </span>
                 <span class="min-w-0 flex-1">
                   <span class="block text-sm font-medium">
-                    {{ $t(`help.guides.${guideKey(guide.slug)}.title`) }}
+                    {{ $t(`${card.words}.title`) }}
                   </span>
                   <span class="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
-                    {{ $t(`help.guides.${guideKey(guide.slug)}.description`) }}
-                  </span>
-                </span>
-                <ChevronRight
-                  class="mt-2 size-4 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5"
-                  aria-hidden="true"
-                />
-              </NuxtLink>
-            </li>
-
-            <!-- The API, described by the server itself rather than a guide. -->
-            <li v-if="group.id === 'developers'">
-              <NuxtLink
-                :to="localeRoute({ name: 'help-api' })"
-                class="group flex h-full items-start gap-3 rounded-xl border bg-surface p-3.5 transition-[border-color,background-color] hover:border-border-strong hover:bg-surface-raised"
-              >
-                <span
-                  class="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground transition-colors group-hover:bg-primary/10 group-hover:text-primary"
-                >
-                  <Braces class="size-4" aria-hidden="true" />
-                </span>
-                <span class="min-w-0 flex-1">
-                  <span class="block text-sm font-medium">{{ $t("help.apiReference.title") }}</span>
-                  <span class="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
-                    {{ $t("help.apiReference.description") }}
+                    {{ $t(`${card.words}.description`) }}
                   </span>
                 </span>
                 <ChevronRight

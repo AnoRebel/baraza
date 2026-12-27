@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { compareVersions, groupsOf, spokenVersion } from "./whats-new";
+import { compareVersions, groupsOf, spokenVersion, upTo } from "./whats-new";
 
 describe("versions", () => {
   it("are compared as numbers", () => {
@@ -9,6 +9,11 @@ describe("versions", () => {
     expect(compareVersions("1.0.0", "0.99.99")).toBeGreaterThan(0);
     expect(compareVersions("0.3.0", "0.3.0")).toBe(0);
     expect(compareVersions("0.3.0-beta.1", "0.2.0")).toBeGreaterThan(0);
+  });
+
+  it("are told of up to the one running, and none after it", () => {
+    const all = ["0.10.0", "0.3.1", "0.3.0", "0.2.0"].map((version) => ({ version }));
+    expect(upTo(all, "0.3.0").map((each) => each.version)).toEqual(["0.3.0", "0.2.0"]);
   });
 
   it.each([

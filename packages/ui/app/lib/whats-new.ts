@@ -28,6 +28,13 @@ export function compareVersions(a: string, b: string): number {
   return left[0]! - right[0]! || left[1]! - right[1]! || left[2]! - right[2]!;
 }
 
+/**
+ * The versions there are, up to this one. The words are written before a
+ * release, and a build made in between must not tell of it.
+ */
+export const upTo = <V extends { version: string }>(all: V[], version: string): V[] =>
+  all.filter((each) => compareVersions(each.version, version) <= 0);
+
 /** As people say it: 0.3.0 is "0.3", and 0.3.1 is itself. */
 export const spokenVersion = (version: string) => version.replace(/^(\d+\.\d+)\.0$/, "$1");
 

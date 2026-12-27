@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { compareVersions } from "../../packages/ui/app/lib/whats-new.ts";
+import { upTo } from "../../packages/ui/app/lib/whats-new.ts";
 import manifest from "./package.json" with { type: "json" };
 
 const { version } = manifest;
@@ -204,15 +204,14 @@ export default defineNuxtConfig({
      * keeps no .json (globPatterns above), and must not: the page wants the new
      * version's words, and what is kept is the old one's.
      *
-     * Only up to the version being built. The words are written before a
-     * release, and a build made in between must not announce it.
+     * Only up to the version being built.
      */
     "nitro:build:public-assets": (nitro) => {
       const source = fileURLToPath(new URL("../../whats-new.json", import.meta.url));
       const words = JSON.parse(readFileSync(source, "utf8")) as { version: string }[];
       writeFileSync(
         join(nitro.options.output.publicDir, "whats-new.json"),
-        JSON.stringify(words.filter((each) => compareVersions(each.version, version) <= 0)),
+        JSON.stringify(upTo(words, version)),
       );
     },
   },

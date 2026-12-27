@@ -1,5 +1,7 @@
 import { fileURLToPath } from "node:url";
 
+import manifest from "./package.json" with { type: "json" };
+
 const here = fileURLToPath(new URL(".", import.meta.url));
 
 export default defineNuxtConfig({
@@ -20,6 +22,9 @@ export default defineNuxtConfig({
   // There is no server here. Wails serves the built files from inside the
   // binary, and everything is decided in the webview.
   ssr: false,
+
+  // The version this is, for Help to say what is new up to it.
+  runtimeConfig: { public: { version: manifest.version } },
 
   nitro: {
     output: {
