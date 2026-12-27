@@ -1,6 +1,7 @@
 import type { ApiClient, Attachment } from "@baraza/types";
 import { isApiError } from "@baraza/types";
 
+import { useMediaLoading } from "#layers/ui/app/composables/useMediaLoading";
 import type { UploadTransfer } from "#layers/ui/app/composables/useUploadTransfer";
 
 /**
@@ -114,7 +115,11 @@ export function sendInPieces(
       }
 
       const attachment = await api.post<Attachment>(`/api/uploads/${state.id}/finish`);
-      settle(() => handlers.onDone(attachment));
+      settle(() => {
+        // Whichever way it was sent, a person's own file is not one to ask them about.
+        useMediaLoading().allow(attachment.id);
+        handlers.onDone(attachment);
+      });
     } catch (cause) {
       if (controller.signal.aborted) return;
       settle(() => handlers.onError(isApiError(cause) ? cause.message : unreachable));

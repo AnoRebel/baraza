@@ -3,6 +3,7 @@ import { createApiClient } from "@baraza/types";
 import { downloadKey } from "#layers/ui/app/composables/useDownload";
 import { mediaBaseKey } from "#layers/ui/app/composables/useMediaBase";
 import { mediaFetchKey } from "#layers/ui/app/composables/useMediaFetch";
+import { mediaAddressKey } from "#layers/ui/app/composables/useMediaUrl";
 import { saveFileKey } from "#layers/ui/app/composables/useSaveFile";
 import { uploadTransferKey } from "#layers/ui/app/composables/useUploadTransfer";
 import * as Api from "#bindings/api";
@@ -10,8 +11,8 @@ import * as Api from "#bindings/api";
 import { createWailsTransport } from "~/lib/transport";
 
 /**
- * Installs the desktop client's media base, byte fetcher, upload transfer, and
- * download.
+ * Installs the desktop client's media base, media address, byte fetcher, upload
+ * transfer, and download.
  *
  * The session is in the Go client's cookie jar, not the webview, so the webview
  * cannot fetch, upload or save authenticated files on its own — the seams the
@@ -44,6 +45,20 @@ export default defineNuxtPlugin({
       refreshBase();
       return base.value;
     });
+
+    /*
+     * An attachment is loaded from the application's own address, where Go
+     * answers for the chosen server with the session. Who it is loaded for is
+     * part of the address, so that what the webview keeps for one person is not
+     * found for the next, on this server or another. It is for the webview
+     * alone: Go leaves it out of these requests, and the server takes no notice
+     * of it in the address of a text file, which is read through FetchMedia.
+     */
+    const { user } = useAuth();
+    nuxtApp.vueApp.provide(
+      mediaAddressKey,
+      (path) => `${path}?for=${encodeURIComponent(user.value?.id ?? "")}`,
+    );
 
     nuxtApp.vueApp.provide(mediaFetchKey, async (path: string) => {
       // An absolute URL is a public one — a GIF a provider returned, say — that

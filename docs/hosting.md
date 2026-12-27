@@ -271,7 +271,9 @@ discovering it cannot when somebody tries to sign in.
 Two exist without you doing anything. `Administrator` carries
 `server.administer`, which implies every other permission, and goes to the
 account created during first-run setup. `Member` goes to every account as it
-registers, and grants creating a channel and inviting somebody to one.
+registers. It lets people read and post in the channels they belong to, create
+channels, invite others to a channel, start projects, schedule events, and call
+where calls are switched on.
 
 `Member` is an ordinary role. A server where only administrators make channels
 is one withdrawal away:
@@ -340,7 +342,7 @@ other roles decide. `PATCH /api/admin/roles/{id}` renames or describes a role.
 /api/admin/users/{id}/permissions` (optionally `?channel=`) answers what
 somebody may do, with the role entries behind each answer.
 
-All forty-one catalogued permissions are enforced. Calls take `call.start` and
+Every permission in the list is enforced. Calls take `call.start` and
 `call.join`, which Member holds, and `call.link` and `call.record`, which nobody
 holds until you grant them. `channel.read` and
 `channel.post` are checked per channel, on top of membership, bans and posting
@@ -574,7 +576,7 @@ The settings that have no section of their own below:
 | `brand.initials`                                  | —         | At most three letters, shown where the name does not fit. Empty derives them        |
 | `brand.logo_url`                                  | —         | An `http` or `https` link to a logo shown in place of the initials                  |
 | `brand.accent`                                    | —         | The colour used for emphasis, as a CSS colour                                       |
-| `brand.palette`                                   | `default` | `default` or `congrator`, for anybody who has not chosen                            |
+| `brand.palette`                                   | `default` | `default`, `congrator`, or a material such as `folio`, until a person chooses       |
 | `integrations.presses_per_user_per_minute`        | `30`      | Message controls one person may activate a minute; `0` is no limit                  |
 | `integrations.presses_per_integration_per_minute` | `600`     | Activations of one integration's controls accepted a minute; `0` is no limit        |
 | `integrations.webhook_max_attempts`               | `12`      | Tries at one webhook delivery before it is abandoned                                |
@@ -623,7 +625,7 @@ A given-up name keeps resolving to its last owner — old profile links, saved
 filters naming an assignee, signing in — until somebody else takes it. A change
 asks for the person's password (or, for an account without one, a sign-in in
 the last 15 minutes), is refused to API tokens, is rate limited, and is refused
-while the person is in any room shared with another server, because peers know
+while the person is in any channel shared with another server, because peers know
 people by address and the protocol cannot carry a rename. Each change is in the
 audit log as `user.username.changed` with both names; display names as
 `user.display_name.changed`.
@@ -719,9 +721,51 @@ server's on the settings page.
 
 **Cleanup.** Every ten minutes each node removes uploads nobody has added to for
 `files.abandoned_after_hours`, with their pieces, and files that were uploaded
-but never sent in a message for as long. Deleting a message deletes its files;
-a stored file is removed once no message refers to it. Nothing needs running by
-hand.
+but never sent in a message for as long. Deleting a message deletes its files,
+and one file can be deleted without its message; stored bytes are removed once
+no file refers to them. Nothing needs running by hand.
+
+#### What is filling the disk, and removing files
+
+**Settings → More → Storage** shows what the files take up, against
+`limits.max_storage_bytes` where you set one, and then what each conversation
+and each person takes, largest first. Choose one to list its files, largest or
+newest first, or one type at a time. The page needs `server.configure`.
+
+![The Storage page: how much space all files use, then each conversation with its number of files and their size, the largest first](images/hosting/storage.webp)
+
+The rows can add up to more than the total: a file sent twice is stored once,
+and counted in each conversation it is in and for each person who sent it. Previews,
+profile pictures and backups are not counted, nor is a file from another server
+that nobody here has opened. Backups have a page of their own; see
+[Backup](#backup).
+
+**You see what a file is called only where you could open it.** Everybody's
+files are listed with their size, type, date, uploader and conversation. The
+name reads _Name hidden_ for a file
+
+- in a conversation you are not in, whatever permissions you hold — a direct
+  conversation is shown by the names of the people in it;
+- that somebody else has uploaded and not sent yet;
+- on a message that disappears once it is read.
+
+The server leaves the name, caption and preview out of its answer, so they are
+not in the page to be found.
+
+**Removing files** also needs `message.delete.any` for the whole server. Tick
+the files, press **Delete**, and give a reason. The messages stay, and say that a
+file was removed. Each removal is in the audit log with who did it, whose file it
+was, its size, its conversation and your reason, and never the file's name.
+
+Some files cannot be removed there: one on a message that is waiting to be sent,
+one that is the cover of an event, one on a disappearing message in a
+conversation you are in, until you have seen that message, and any file in a
+channel where your permission to delete other people's messages has been taken
+away. The page says _Cannot be removed here_ beside those. Removing a file frees no space while the same file
+is still kept somewhere else, and other servers may keep their copies.
+
+People can free space themselves under **Settings → Files**, which lists what
+each of them has shared and the space it takes.
 
 #### What files cost: a guide with numbers
 
@@ -750,15 +794,17 @@ through this server, which moves the outbound cost to the bucket.
 Ways to keep the numbers down: lower `files.max_file_bytes` (most of the disk
 is in the few largest files), set `files.quota_per_person_bytes` (5 GB a person
 caps 500 members at 2.5 TB in the worst case), set message retention
-(`moderation.retention_seconds`, whose expiry takes the files too), and point
-people at direct transfers for the very large ones.
+(`moderation.retention_seconds`, whose expiry takes the files too), point people
+at direct transfers for the very large ones, and look at
+[what is filling the disk](#what-is-filling-the-disk-and-removing-files) now and
+then.
 
 #### Files across servers
 
-In a room shared with another server, a message describes its files — name,
+In a channel shared with another server, a message describes its files — name,
 type, size and SHA-256 — in what its author's server signs, and every server
 records them. The bytes are copied the first time one of that server's members
-opens a file: a server holding a copy of somebody else's room asks the room's
+opens a file: a server holding a copy of somebody else's channel asks the channel's
 home server, and the home server asks the server whose member sent it. Each copy
 is checked against the signed digest, typed again, held to this server's own
 limits and scanner, and made **once per server** however many members open it.
@@ -766,8 +812,8 @@ See [the protocol](federation-protocol.md#files).
 
 **Who pays.** The sender's server stores the original. Your server stores a copy
 of each file from elsewhere that one of your members opened, and when you host
-a room, a copy of every file a member elsewhere sent that anybody anywhere
-opened — hosting a room is hosting its files. Copies count against
+a channel, a copy of every file a member elsewhere sent that anybody anywhere
+opened — hosting a channel is hosting its files. Copies count against
 `limits.max_storage_bytes`. Each copy costs its size once in, and serving it to
 other servers costs its size once out per server. A file larger than
 `files.federation_copy_max_bytes` is not copied, and your members see its name
@@ -839,7 +885,7 @@ curl -X POST https://your.server/api/admin/federation/ping \
 
 It answers `{"reached":true}` or reports why not — an unreachable address, an
 unpublished key, an expired signature from a bad clock. One request, before
-rooms and messages depend on it.
+channels and messages depend on it.
 
 ### Choosing who to federate with
 
@@ -881,10 +927,10 @@ project by address, refused if their server is one you do not federate with. See
 [People on other servers](projects.md#people-on-other-servers).
 
 A server hosting a member gets a copy of the project, kept up to date
-automatically, as are federated rooms: events are sent within seconds, retried
+automatically, as are federated channels: events are sent within seconds, retried
 with backoff while a server is away, and abandoned past the retry ceiling until
-you resume it. This server reaches another at the address its rooms' peers
-record for it, or at an entry in `federation.allowed_servers` written as a full
+you resume it. This server reaches another at the address recorded for it in
+the channels they share, or at an entry in `federation.allowed_servers` written as a full
 address — `https://their.server:8443` — or else at `https://` and its name.
 
 A **public** project opened to other servers can also be added to any server
@@ -1445,10 +1491,10 @@ configuring.
 
 **Clients.** Current Chrome, Edge, Firefox and Safari all place calls, on
 desktops and phones. The desktop application uses its platform's web view:
-Windows and macOS support calls; on Linux they depend on WebKitGTK being built
-with WebRTC and GStreamer's WebRTC plugins being installed — which the Linux
-packages depend on, and which the application names when they are missing,
-rather than offering calls that cannot connect. Picture-in-picture of the whole
+Windows and macOS support calls. On Linux they do not work in it yet: most
+distributions build WebKitGTK without WebRTC, and the application says so instead
+of offering a call; where it is built with it, a call connects but the person on
+Linux is neither seen nor heard. They should use a browser. Picture-in-picture of the whole
 call needs a Chromium-based browser; others put the main video there instead.
 
 #### The forwarding unit
@@ -1864,7 +1910,7 @@ another machine.
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
 | Server settings and branding            | Runtime policy, feature switches, statuses, the legal documents, the server's signing key                                                                                                    | —                            |
 | Accounts and roles                      | Accounts, password hashes and second factors, roles and grants, privacy settings, locations, automatic replies, calendar addresses, blocks                                                   | —                            |
-| Channels and messages                   | Every room (or chosen channels) and everything in it: members, messages, reactions, pins, calls held, events and who is going, followed calendars, attachment records                        | Accounts                     |
+| Channels and messages                   | Every conversation (or chosen channels) and everything in it: members, messages, reactions, pins, calls held, events and who is going, followed calendars, attachment records                | Accounts                     |
 | Attached files                          | The bytes of files uploaded here and their previews, and the pictures people chose (in a whole-server backup) — not copies of other servers' files, which are fetched again when next opened | Channels                     |
 | Projects and issues                     | Projects, issues, states, cycles, milestones, views                                                                                                                                          | Accounts, every channel      |
 | Directory                               | Profiles, companies, skills, enquiries, engagements and agreements                                                                                                                           | Accounts, channels, projects |
@@ -2017,7 +2063,8 @@ with the ones in the archive.
 
 **Add what is missing** puts back settings, or channels (all in the archive, or
 chosen ones) with their files, beside what is there. Nothing existing is
-overwritten: a deleted message comes back, an edited one keeps its edit. A row
+overwritten: a message or a file deleted since stays deleted, and an edited
+message keeps its edit. A row
 that needs something no longer there — a message whose sender's account was
 deleted — is skipped, and the preview counts it. A channel whose name another
 has taken since is skipped with everything in it. Settings are the exception:
@@ -2028,9 +2075,9 @@ a running server keeps.
 
 - **Accounts** are tied to every grant, membership, session and message; putting
   some back beside the ones there would mix two servers' idea of who somebody is.
-- **Projects and issues** are rooms that refer to each other; part of them would
+- **Projects and issues** are records that refer to each other; part of them would
   point at states, cycles and projects that are not there.
-- **The directory** refers to projects, rooms and itself, and agreements cannot
+- **The directory** refers to projects, channels and itself, and agreements cannot
   change once made.
 - **Integrations** carry tokens and webhooks belonging to accounts and channels as
   they were; alone they could grant access to whatever now has the same
@@ -2171,6 +2218,9 @@ Migrations run at startup, before the server answers anything, so there is no
 separate step. A skipped release is fine — every pending migration is applied in
 order.
 
+Take a backup before, and **a new one from the application afterwards**: an
+archive made before the upgrade cannot be restored into the upgraded server.
+
 [The upgrade guide](upgrading.md) covers what happens when that is not the whole
 story: rolling back, skipped releases, a migration that fails partway, and the
 one thing about the web assets that looks like a networking fault and is not.
@@ -2193,13 +2243,17 @@ because a server enforcing a number nobody chose stops working for reasons its
 operator cannot see. If you do set them, watch this, so that a limit is visible
 before it starts refusing.
 
+Which conversations and which people the storage is used by is under **Settings →
+More → Storage**; see
+[What is filling the disk](#what-is-filling-the-disk-and-removing-files).
+
 The audit log records authentication, authorisation changes, moderation and
 every change to runtime policy. Reading it takes its own permission, separate
 from the ones that let somebody change things, so that being able to act is not
 the same as being able to read who acted. `/api/admin/audit/export` takes the
 whole thing as newline-delimited JSON.
 
-![The audit log: when, who, what action and on what, most recent first, with an Export button](images/hosting/audit.webp)
+![The audit log: when, who, what action, on what, and the reason if there was one, most recent first, with an Export button](images/hosting/audit.webp)
 
 ### What it can carry
 
@@ -2247,9 +2301,9 @@ and keep being sent in the clear.
 `127.0.0.1`, and only for local development and tests, but remove it from a
 production file anyway.
 
-**Federation is off until you turn it on, room by room.** A server exchanges
+**Federation is off until you turn it on, channel by channel.** A server exchanges
 nothing with any other until federation is enabled, a peer is trusted, and a
-room is federated — see [Choosing who to federate with](#choosing-who-to-federate-with). A room that is not federated
+channel is federated — see [Choosing who to federate with](#choosing-who-to-federate-with). A channel that is not federated
 never leaves the server, whatever else is configured.
 
 **More than one node is optional, and one is enough.** One server process

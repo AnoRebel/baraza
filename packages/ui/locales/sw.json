@@ -33,7 +33,8 @@
     "leave": "Ondoka",
     "continue": "Endelea",
     "copied": "Imenakiliwa",
-    "create": "Fungua"
+    "create": "Fungua",
+    "moreDetails": "Maelezo zaidi"
   },
   "auth": {
     "signIn": "Ingia",
@@ -238,6 +239,10 @@
     "showingAsItWas": "Mazungumzo haya kama yalivyokuwa saa {when}",
     "offlineWillLoad": "Hauko mtandaoni. Mazungumzo haya yatapakia mtandao utakaporudi.",
     "couldNotOpen": "Imeshindwa kufungua mazungumzo haya.",
+    "messageGone": "Ujumbe huo haupo tena hapa",
+    "backToLatest": "Rudi kwenye ujumbe wa karibuni",
+    "newWaiting": "{count} mpya",
+    "beginning": "Huu ndio mwanzo wa mazungumzo",
     "couldNotSend": "Imeshindwa kutuma ujumbe huo.",
     "messageRemoved": "Ujumbe huu uliondolewa",
     "edited": "umehaririwa",
@@ -273,12 +278,14 @@
     "expireThisMessage": "Weka ujumbe huu uishe",
     "unmarkAsSensitive": "Ondoa alama ya unyeti",
     "markAsSensitive": "Weka alama ya unyeti",
+    "couldNotMark": "Sio vyote vilivyoweza kuwekewa alama ya unyeti, kwa hiyo huenda bado vinaonekana. Jaribu tena.",
+    "couldNotUnmark": "Imeshindwa kuondoa alama ya unyeti kwenye vyote. Jaribu tena.",
     "report": "Ripoti",
     "blockPerson": "Mzuie {who}",
     "banPersonFromChannel": "Mpige marufuku {who} kwenye kijiwe hiki",
     "noRepliesYet": "Hakuna majibu bado. Anzisha majadiliano.",
     "oneMessageSelected": "Ujumbe 1 umechaguliwa",
-    "messagesSelected": "Jumbe {count} zimechaguliwa",
+    "messagesSelected": "Ujumbe {count} umechaguliwa",
     "blockedNotTold": "Amezuiwa. Haambiwi.",
     "scheduledForLater": "Imepangwa. Itatumwa kwa wakati uliouchagua.",
     "reportedToModerator": "Imeripotiwa. Msimamizi ataiangalia.",
@@ -311,7 +318,7 @@
     "offline": "Nje ya mtandao",
     "onlineCount": "{count} wako mtandaoni",
     "onePinned": "Ujumbe 1 uliobandikwa",
-    "manyPinned": "Jumbe {count} zilizobandikwa",
+    "manyPinned": "Ujumbe {count} uliobandikwa",
     "hideBans": "Ficha marufuku",
     "showBans": "Onyesha waliopigwa marufuku",
     "channelRetention": "Kijiwe hiki huhifadhi ujumbe kwa muda maalum tu.",
@@ -335,17 +342,23 @@
     "sendingFullSize": "Picha zinatumwa kwa ukubwa kamili. Bofya ili zipunguzwe badala yake.",
     "reducingImages": "Picha hupunguzwa kabla ya kutumwa. Bofya ili uzitume kwa ukubwa kamili.",
     "archivedPlaceholder": "Mazungumzo haya yamehifadhiwa",
+    "deleteMessage": "Futa ujumbe",
     "deleteThisMessage": "Ufute ujumbe huu?",
+    "replyStays": "Jibu lake litabaki.",
+    "repliesStay": "Majibu yake {count} yatabaki.",
+    "deleteRepliesToo": "Futa na majibu yake pia",
     "blockThisPerson": "Umzuie mtu huyu?",
-    "blockDetail": "{name} hataweza kuanzisha mazungumzo nawe. Haambiwi.",
+    "blockDetail": "{name} hataweza kuanzisha mazungumzo nawe, na hutaona tena ujumbe wake kwenye vijiwe. Haambiwi.",
     "block": "Zuia",
     "goesWhenRead": "Huisha ukisomwa",
+    "goesWhenReadLeft": "Huisha ukisomwa, {left}",
     "goesAfterReading": "Huisha baada ya kusomwa",
     "going": "Inaisha",
     "minutesLeft": "dakika {count} zimebaki",
     "hoursLeft": "saa {count} zimebaki",
     "daysLeft": "siku {count} zimebaki",
     "goesOnceRead": "Ujumbe huu utaisha kila mtu akishausoma.",
+    "goesOnceReadOrBy": "Ujumbe huu utaisha kila mtu akishausoma, au muda wake ukiisha, lolote litakalotangulia.",
     "goesAfterEachRead": "Ujumbe huu utaisha muda maalum baada ya kila mtu kuusoma kwa mara ya kwanza.",
     "goesAfterSent": "Ujumbe huu utaisha muda maalum baada ya kutumwa.",
     "couldNotFindToBlock": "Imeshindwa kumpata mtu huyo ili kumzuia.",
@@ -366,7 +379,7 @@
     "couldNotPostReply": "Imeshindwa kutuma jibu hilo.",
     "closeThread": "Funga mjadala",
     "forwardOne": "Sambaza ujumbe huu",
-    "forwardMany": "Sambaza jumbe {count}",
+    "forwardMany": "Sambaza ujumbe {count}",
     "searchConversations": "Tafuta mazungumzo",
     "nowhereToForward": "Hakuna mahali pengine pa kusambaza hili. Jiunge na mazungumzo mengine kwanza.",
     "addReaction": "Ongeza hisia",
@@ -421,11 +434,11 @@
   },
   "attachment": {
     "attachments": "Viambatisho",
-    "chooseFiles": "Chagua faili za kuambatisha",
-    "markedSensitive": "Imewekwa alama ya uangalifu",
+    "chooseFiles": "Chagua mafaili ya kuambatisha",
+    "markedSensitive": "Imewekwa alama ya unyeti",
     "clickToShow": "Bofya ili kuona",
     "uploading": "Inapakia",
-    "failed": "Faili hiyo imeshindwa kutumwa.",
+    "failed": "Faili hilo limeshindwa kutumwa.",
     "emoji": "Emoji",
     "gifs": "GIF",
     "searchGifs": "Tafuta GIF",
@@ -466,7 +479,126 @@
       "work": "Kazi",
       "things": "Vitu"
     },
-    "quotaUsed": "Faili zako zinatumia {used} kati ya {quota}"
+    "quotaUsed": "Mafaili yako yanatumia {used} kati ya {quota}"
+  },
+  "files": {
+    "title": "Picha, video na mafaili",
+    "close": "Funga picha, video na mafaili",
+    "about": "Kuhusu orodha hii",
+    "notListed": "Mafaili ya ujumbe unaotoweka baada ya kusomwa hayaonyeshwi hapa.",
+    "typeLabel": "Aina ya faili",
+    "type": {
+      "all": "Yote",
+      "photos": "Picha",
+      "videos": "Video",
+      "audio": "Sauti",
+      "documents": "Nyaraka",
+      "other": "Mengine"
+    },
+    "empty": {
+      "all": "Bado hakuna kilichotumwa hapa",
+      "photos": "Bado hakuna picha hapa",
+      "videos": "Bado hakuna video hapa",
+      "audio": "Bado hakuna sauti hapa",
+      "documents": "Bado hakuna nyaraka hapa",
+      "other": "Bado hakuna mafaili mengine hapa"
+    },
+    "shown": "{type}: {count}",
+    "optionsForSensitive": "Chaguo za faili lenye alama ya unyeti",
+    "goToMessage": "Nenda kwenye ujumbe",
+    "notMember": "Haupo tena kwenye mazungumzo haya",
+    "couldNotLoad": "Tumeshindwa kupakia mafaili haya. Angalia muunganisho wako kisha ujaribu tena.",
+    "couldNotCheck": "Tumeshindwa kuangalia faili hili. Jaribu tena baadaye kidogo.",
+    "deleteTitle": {
+      "photos": "Ufute picha hii?",
+      "videos": "Ufute video hii?",
+      "audio": "Ufute sauti hii?",
+      "documents": "Ufute hati hii?",
+      "other": "Ufute faili hili?"
+    },
+    "delete": {
+      "photos": "Futa picha",
+      "videos": "Futa video",
+      "audio": "Futa sauti",
+      "documents": "Futa hati",
+      "other": "Futa faili"
+    },
+    "deleteNamed": "Futa {name}",
+    "deleteNumbered": "Futa faili la {index} kati ya {total}",
+    "frees": "Utapata nafasi ya {size}. Ujumbe utabaki.",
+    "sentMoreThanOnce": "Umetuma faili hili zaidi ya mara moja, kwa hiyo hutapata nafasi mpaka nakala nyingine zifutwe.",
+    "messageStays": "Ujumbe utabaki.",
+    "othersMayKeep": "Mabaraza mengine yanaweza kubaki na nakala zao.",
+    "removed": {
+      "photos": "Picha imeondolewa",
+      "videos": "Video imeondolewa",
+      "audio": "Sauti imeondolewa",
+      "documents": "Hati imeondolewa",
+      "other": "Faili limeondolewa"
+    },
+    "alreadyGone": "Faili hili lilikuwa limeshaondolewa.",
+    "deleteScheduled": "Faili hili lipo kwenye ujumbe unaosubiri kutumwa. Badilisha ujumbe huo ili kuliondoa.",
+    "deleteCover": "Picha hii ni jalada la tukio. Badilisha kwanza jalada hilo kwenye tukio.",
+    "deleteRefused": "Huruhusiwi kufuta faili hili.",
+    "deleteFailed": "Tumeshindwa kufuta faili hili. Angalia muunganisho wako kisha ujaribu tena.",
+    "mine": {
+      "title": "Mafaili yako",
+      "hint": "Kila ulichotuma kinachochukua nafasi yako. Ukifuta faili, ujumbe wake unabaki.",
+      "used": "Mafaili yako yanatumia {used}",
+      "uploadingOne": "Faili 1 bado linapakiwa, {size}",
+      "uploadingMany": "Mafaili {count} bado yanapakiwa, {size}",
+      "empty": "Bado hujatuma faili lolote",
+      "unsent": "Bado halijatumwa",
+      "scheduled": "Lipo kwenye ujumbe uliopangwa",
+      "disappearing": "Lipo kwenye ujumbe unaotoweka baada ya kusomwa",
+      "cover": "Jalada la tukio",
+      "left": "Lipo kwenye mazungumzo uliyoondoka",
+      "openEvent": "Fungua tukio",
+      "select": "Chagua {name}",
+      "selectedOne": "Faili 1 limechaguliwa",
+      "selectedMany": "Mafaili {count} yamechaguliwa",
+      "sort": "Mpangilio",
+      "largest": "Makubwa kwanza",
+      "newest": "Mapya kwanza",
+      "photos": "Picha",
+      "videos": "Video",
+      "audio": "Sauti",
+      "documents": "Hati",
+      "other": "Faili",
+      "deleteTitle": "Ufute mafaili {count}?",
+      "frees": "Utapata nafasi ya {size}.",
+      "someCopiesStay": "Baadhi ya mafaili haya umeyatuma zaidi ya mara moja. Utapata nafasi yake nakala ya mwisho ikifutwa.",
+      "messagesStay": "Ujumbe wote utabaki.",
+      "deleting": "Inafuta {done} kati ya {count}",
+      "removed": "Mafaili {count} yameondolewa",
+      "failedOne": "Faili 1 halikufutwa. Bado limechaguliwa, kwa hiyo unaweza kujaribu tena.",
+      "failedMany": "Mafaili {count} hayakufutwa. Bado yamechaguliwa, kwa hiyo unaweza kujaribu tena."
+    }
+  },
+  "storage": {
+    "title": "Nafasi ya mafaili",
+    "used": "{used} imetumika",
+    "usedOf": "{used} kati ya {limit} imetumika",
+    "addUp": "Faili lililotumwa mara mbili linahifadhiwa mara moja, kwa hiyo ukijumlisha hizi unaweza kupata zaidi ya jumla.",
+    "notCounted": "Picha ndogo za kuonyesha, picha za wasifu na nakala rudufu hazihesabiwi.",
+    "conversations": "Mazungumzo",
+    "allConversations": "Mazungumzo yote",
+    "allPeople": "Watu wote",
+    "filesOne": "Faili 1",
+    "filesMany": "Mafaili {count}",
+    "empty": "Bado hakuna mafaili yaliyohifadhiwa hapa",
+    "nameHidden": "Jina limefichwa",
+    "whyHidden": "Kwa nini jina limefichwa",
+    "notMember": "Haupo kwenye mazungumzo haya, kwa hiyo huonyeshwi mafaili yake.",
+    "disappearing": "Faili hili lipo kwenye ujumbe unaotoweka baada ya kusomwa, kwa hiyo huonyeshwi.",
+    "unsent": "Faili hili bado halijatumwa, kwa hiyo huonyeshwi.",
+    "cannotRemove": "Haliwezi kuondolewa hapa",
+    "mayNotRemove": "Unaweza kuona kilichohifadhiwa, lakini si kukiondoa. Unahitaji ruhusa ya kufuta ujumbe wa mtu yeyote.",
+    "frees": "Utapata nafasi ya hadi {size}.",
+    "reasonHint": "Itabaki kwenye kumbukumbu za matukio pamoja na jina lako.",
+    "reasonNeeded": "Andika sababu kwanza.",
+    "freed": "Umepata nafasi ya {size}.",
+    "nothingFreed": "Hujapata nafasi, kwa sababu faili hilohilo bado limehifadhiwa kwingine."
   },
   "notification": {
     "title": "Arifa",
@@ -541,6 +673,19 @@
       "saturday": "Jumamosi"
     }
   },
+  "linkPreview": {
+    "show": "Onyesha muhtasari",
+    "couldNotGet": "Hatukuweza kupata muhtasari huu."
+  },
+  "mediaLoading": {
+    "title": "Pakua picha, video na sauti kiotomatiki",
+    "hint": "Hii ni ya kifaa hiki tu. Unaweza kuchagua tofauti kwa mazungumzo moja, kwenye menyu yake.",
+    "always": "Kila wakati",
+    "not-mobile": "Si kwa data ya simu",
+    "never": "Kamwe",
+    "useMySetting": "Tumia mpangilio wangu",
+    "cannotTell": "Kifaa hiki hakiwezi kujua kinapotumia data ya simu."
+  },
   "settings": {
     "title": "Mipangilio",
     "status": "Hali",
@@ -557,7 +702,7 @@
     "language": "Lugha",
     "languageHint": "Lugha ambayo programu hii inakuzungumzia.",
     "gettingAround": "Kujua mahali",
-    "gettingAroundHint": "Utangulizi mfupi wa programu, ikiwa ungependa tena.",
+    "gettingAroundHint": "Utangulizi mfupi wa mazungumzo yako na wa mafaili, ikiwa ungependa kuuona tena. Ule wa mafaili utauona ukifungua mazungumzo.",
     "showMeAround": "Nionyeshe",
     "privacy": "Faragha",
     "privacyHint": "Nani anaweza kuanzisha mazungumzo nawe. Mazungumzo yaliyopo hayaathiriwi na kubana huku.",
@@ -592,7 +737,7 @@
     "showsStatus": "Hali yangu",
     "showsStatusHint": "Hali uliyochagua na maelezo yanayoambatana nayo.",
     "unblock": "Fungua",
-    "unblockDetail": "Ataweza kuanzisha mazungumzo nawe tena. Hawaambiwi kuwa walizuiwa, au kuwa hawazuiliwi tena.",
+    "unblockDetail": "Ataweza kuanzisha mazungumzo nawe tena, na utaona tena ujumbe wake kwenye vijiwe. Haambiwi kuwa alizuiwa, au kuwa hazuiliwi tena.",
     "unblockTitle": "Mfungulie {name}?",
     "unknownDevice": "Kifaa kisichojulikana",
     "viewAuditLog": "Angalia kumbukumbu za matukio",
@@ -624,6 +769,7 @@
       "profile": "Wasifu",
       "security": "Akaunti na usalama",
       "notifications": "Arifa",
+      "files": "Mafaili",
       "more": "Zaidi"
     }
   },
@@ -636,7 +782,7 @@
   "tour": {
     "conversations": {
       "title": "Mazungumzo yako",
-      "body": "Vijiwe ulivyojiunga navyo, na watu unaozungumza nao. Mahali ulipoishia kusoma ndipo unaporudi."
+      "body": "Vijiwe ulivyojiunga navyo, na watu unaozungumza nao. Chagua jina ili kufungua mazungumzo."
     },
     "finding": {
       "title": "Kutafuta kitu",
@@ -644,11 +790,21 @@
     },
     "starting": {
       "title": "Kuanzisha kijiwe",
-      "body": "Kijiwe ni mahali mada moja inapojadiliwa. Mtu yeyote kwenye baraza hili anaweza kuwemo, isipokuwa ukikifanya cha binafsi."
+      "body": "Kijiwe ni mahali mada moja inapojadiliwa. Mtu yeyote kwenye baraza hili anaweza kuwemo, isipokuwa ukikifanya cha faragha."
     },
     "missed": {
       "title": "Uliyoyakosa",
-      "body": "Ujumbe ambao haujasomwa hukusanyika hapa. Wewe huamua kwa kila kijiwe ni kiasi gani unataka kusikia, katika mipangilio yake."
+      "body": "Ujumbe uliotumiwa wewe, unapotajwa na majibu kwako hukusanyika hapa. Unachagua ni arifa zipi upate kutoka kila kijiwe, kwenye menyu yake."
+    },
+    "files": {
+      "body": "Fungua hapa kupata picha, video na mafaili yaliyotumwa kwenye mazungumzo haya."
+    },
+    "downloads": {
+      "title": "Kupakua picha, video na sauti",
+      "body": "Fungua menyu hii kuchagua kama picha, video na sauti za mazungumzo haya zipakuliwe kiotomatiki."
+    },
+    "yours": {
+      "body": "Mafaili, kwenye Mipangilio, inaonyesha ulichotuma na nafasi kinayochukua."
     }
   },
   "error": {
@@ -714,6 +870,21 @@
       "illegal": "Kitu kilicho kinyume cha sheria",
       "other": "Kitu kingine"
     }
+  },
+  "email": {
+    "title": "Anwani ya barua pepe",
+    "why": "Ukisahau nenosiri lako, kiungo cha kuchagua jipya hutumwa kwa anwani yako ya barua pepe. Hilo hufanya kazi tu baada ya kuithibitisha.",
+    "reading": "Inapakia anwani yako ya barua pepe…",
+    "confirmed": "Imethibitishwa",
+    "notConfirmed": "Bado haijathibitishwa",
+    "none": "Hujaongeza anwani ya barua pepe.",
+    "pendingBefore": "Fungua kiungo tulichotuma kwa",
+    "pendingAfter": " ili kuthibitisha anwani hiyo.",
+    "sent": "Tumekutumia kiungo. Kifungue ili kuthibitisha anwani hiyo.",
+    "changeTo": "Ibadilishe iwe",
+    "addAddress": "Ongeza anwani ya barua pepe",
+    "sendConfirmationLink": "Tuma kiungo cha kuthibitisha anwani hii",
+    "sendLink": "Tuma kiungo"
   },
   "admin": {
     "action": "Kitendo",
@@ -1081,14 +1252,14 @@
       "save": "Hifadhi wasifu",
       "created": "Wasifu wako umeundwa.",
       "saved": "Wasifu wako umehifadhiwa.",
-      "deleted": "Wasifu wako umefutwa. Akaunti na jumbe zako ziko kama zilivyokuwa.",
+      "deleted": "Wasifu wako umefutwa. Akaunti na ujumbe wako viko kama vilivyokuwa.",
       "noneYet": "Huna wasifu wa saraka",
       "noneYetHint": "Wasifu unawawezesha wateja na wasanidi wengine kukupata. Ni hiari kabisa: bila huo, kila kitu kingine kinafanya kazi kama sasa, na hakuna anayeweza kukupata hapa.",
       "seeAsOthers": "Uone kama mwanachama",
       "export": "Hamisha",
       "delete": "Futa wasifu",
       "deleteTitle": "Ufute wasifu wako wa saraka?",
-      "deleteDetail": "Unaondoka kwenye saraka mara moja. Akaunti, jumbe na vipindi vyako haviathiriki.",
+      "deleteDetail": "Unaondoka kwenye saraka mara moja. Akaunti, ujumbe na vipindi vyako haviathiriki.",
       "notFound": "Hakuna wasifu wa kuonyesha",
       "notFoundHint": "Ama hakuna mtu huyo, hana wasifu, au hauonekani kwako.",
       "thisIsYou": "Huu ni wasifu wako, kama mwanachama anavyouona.",
@@ -1220,7 +1391,7 @@
     "enquiry": {
       "title": "Maulizo",
       "takeThem": "Pokea maulizo kupitia wasifu wangu",
-      "takeThemHint": "Ni tofauti na nani anaweza kukutumia jumbe za moja kwa moja. Hadi uchague, wasifu wa umma unapokea maulizo na mwingine haupokei.",
+      "takeThemHint": "Ni tofauti na nani anaweza kukutumia ujumbe wa moja kwa moja. Hadi uchague, wasifu wa umma unapokea maulizo na mwingine haupokei.",
       "sendTo": "Mtumie {name} ulizo",
       "oneMessage": "Ujumbe mmoja kuhusu kazi. {name} ataamua kama aendelee; huwezi kuongeza kitu hadi afanye hivyo.",
       "subject": "Mada",
@@ -1262,7 +1433,7 @@
       "moved": "{who} aliyahamishia kwenye {to}",
       "withdraw": "Jiondoe",
       "withdrawTitle": "Ujiondoe kwenye makubaliano haya?",
-      "withdrawDetail": "Yanafungwa kwa nyote wawili na hayawezi kufunguliwa tena. Mazungumzo yanahifadhiwa, na hayapokei jumbe mpya.",
+      "withdrawDetail": "Yanafungwa kwa nyote wawili na hayawezi kufunguliwa tena. Mazungumzo yanahifadhiwa, na hayapokei ujumbe mpya.",
       "withdrawWhy": "Kwa nini, ukipenda kusema (mwenzako ataona)",
       "withdrawnHint": "Yameondolewa kabla ya makubaliano yoyote. Hakuna kilichokubaliwa, na mazungumzo yamefungwa.",
       "states": {
@@ -1859,7 +2030,7 @@
       "notificationsOff": "Zimezimwa. Ziwashe ili upate habari za ujumbe mpya Baraza likiwa kwenye trei.",
       "turnOnNotifications": "Washa",
       "notificationsRefused": "Mfumo wako haukuziruhusu. Unaweza kubadilisha hilo kwenye mipangilio yake ya arifa.",
-      "windowAndStartup": "Dirisha na kuanza",
+      "windowAndStartup": "Kufungua na kufunga",
       "updates": "Masasisho"
     },
     "checking": "Inaangalia…",
@@ -1873,18 +2044,18 @@
       "removeTitle": "Uondoe baraza hili?",
       "removeDetail": "{url} itasahauliwa, pamoja na kipindi kilichohifadhiwa kwa ajili yake. Utahitaji kuingia tena ili kuirudisha. Hakuna kinachobadilishwa kwenye baraza lenyewe."
     },
-    "quitTitle": "Ufunge Baraza?",
+    "quitTitle": "Uzime Baraza?",
     "quitDetail": "Chochote ulichoandika na hujakituma kitapotea.",
-    "quit": "Funga",
+    "quit": "Zima",
     "about": {
       "version": "Toleo",
       "platform": "Jukwaa",
       "licence": "Leseni"
     },
     "keepRunningTitle": "Baraza liendelee kufanya kazi ukilifunga?",
-    "keepRunningDetail": "Itabaki kwenye trei ili ujumbe mpya uendelee kukufikia. Unaweza kubadilisha hili baadaye kwenye menyu ya trei, na kufunga kutoka hapo hufunga kabisa siku zote.",
-    "keepRunning": "Iache iendelee",
-    "quitOnClose": "Funga kabisa ukiifunga",
+    "keepRunningDetail": "Litabaki kwenye trei ili ujumbe mpya uendelee kukufikia. Unaweza kubadilisha hili kwenye Mipangilio, chini ya Kufungua na kufunga.",
+    "keepRunning": "Liache liendelee",
+    "quitOnClose": "Lizime nikilifunga",
     "updates": {
       "everyDay": "Kila siku",
       "everyWeek": "Kila wiki",
@@ -1912,19 +2083,34 @@
       "autoDownloadHint": "Bado husakinishwa tu unaposema."
     },
     "appearance": {
-      "window": "Dirisha",
+      "window": "Mwonekano wa Baraza",
       "windowHint": "Kiasi cha kilicho nyuma ya Baraza kinachoonekana. Nafasi tupu pekee ndiyo huonyesha kupitia — ujumbe na menyu hubaki juu ya kitu kisichopenyeza.",
-      "opacity": "Ukolezi wa dirisha",
+      "opacity": "Ukolezi wa skrini ya Baraza",
       "perCentSolid": "asilimia {value} isiyopenyeza",
-      "ignoredOnLinux": "Kompyuta yako hupuuza hili kwa sasa. Zana ambazo Baraza limejengwa juu yake bado hazijaweka uangavu wa dirisha kwenye Linux, kwa hiyo dirisha hubaki bila kupenyeza bila kujali hili linasema nini. Mpangilio unahifadhiwa kwa sababu utafanya kazi mara tu hilo litakapowezekana.",
-      "reopenToSee": "Fungua Baraza upya ili uone hili. Uangavu wa dirisha huwekwa linapofunguliwa, kwa hiyo hili litabaki {percent}% hadi wakati huo.",
-      "sliderStops": "Kitelezi kinaishia nusu, kwa sababu chini ya hapo maandishi juu ya mandharinyuma yoyote huwa magumu kusoma.",
+      "reopenToSee": "Funga Baraza kisha ulifungue tena ili uone hili. Hadi wakati huo litabaki lilivyo sasa.",
+      "sliderStops": "Kitelezi kinaishia asilimia 65, kwa sababu chini ya hapo maandishi huwa magumu kusoma.",
+      "blur": "Tia ukungu kwenye kinachoonekana nyuma",
+      "blurHint": "Hurahisisha kusoma maandishi. Kiasi cha ukungu hutegemea kompyuta yako.",
+      "blurNeedsSeeThrough": "Kwanza fanya skrini ya Baraza ipenyeze.",
+      "blurUnavailable": "Kompyuta yako hairuhusu Baraza kufanya hivi. Huenda ina mpangilio wake wa ukungu.",
+      "blurStyle": "Aina ya ukungu",
+      "style": {
+        "window": "Kawaida",
+        "sidebar": "Upau wa pembeni",
+        "acrylic": "Kioo chenye ukungu",
+        "mica": "Rangi ya mandhari",
+        "tabbed": "Rangi ya mandhari iliyokolea"
+      },
       "starting": "Kuanza",
       "startingHint": "Hakuna kati ya haya kilichowashwa usipokiwasha.",
       "openAtLogin": "Fungua Baraza ninapoingia kwenye kompyuta",
       "openAtLoginHint": "Itaanza kufanya kazi utakapoingia tena.",
-      "startInTray": "Anza kwenye trei, bila dirisha",
-      "startInTrayHint": "Baraza lipo na linapokea ujumbe, bila dirisha kutokea juu ya chochote ulichokaa kufanya."
+      "startInTray": "Anza kwenye trei, bila kufunguka",
+      "startInTrayHint": "Baraza lipo na linapokea ujumbe, bila kufunguka juu ya chochote ulichokaa kufanya. Pasipo na trei, Baraza hufunguka kama kawaida.",
+      "closing": "Ukifunga Baraza",
+      "stayInTray": "Baki kwenye trei ninapofunga Baraza",
+      "stayInTrayHint": "Ujumbe mpya utaendelea kukufikia. Pasipo na trei, ukifunga Baraza linazimika kabisa.",
+      "stayInTrayUnanswered": "Bado hujachagua, kwa hiyo Baraza litakuuliza utakapolifunga tena. Pasipo na trei, ukilifunga linazimika kabisa."
     },
     "signin": {
       "couldNotOpenBrowser": "Imeshindwa kufungua kivinjari kwa ajili ya kuingia huko.",
@@ -2133,15 +2319,15 @@
       "call": "Kwenye simu"
     },
     "shortcuts": {
-      "search": "Tafuta jumbe, vijiwe na watu",
+      "search": "Tafuta ujumbe, vijiwe na watu",
       "reference": "Onyesha orodha hii",
       "escape": "Funga kilichofunguliwa, au toka kwenye kisanduku cha maandishi",
       "sidebar": "Onyesha au ficha upau wa pembeni",
       "switchConversation": "Badilisha mazungumzo",
       "previousConversation": "Kijiwe kilichotangulia",
       "nextConversation": "Kijiwe kinachofuata",
-      "previousUnread": "Mazungumzo yaliyotangulia yenye jumbe ambazo hazijasomwa",
-      "nextUnread": "Mazungumzo yanayofuata yenye jumbe ambazo hazijasomwa",
+      "previousUnread": "Mazungumzo yaliyotangulia yenye ujumbe ambao haujasomwa",
+      "nextUnread": "Mazungumzo yanayofuata yenye ujumbe ambao haujasomwa",
       "goConversations": "Nenda kwenye mazungumzo",
       "goProjects": "Nenda kwenye miradi",
       "goIssues": "Nenda kwenye masuala yangu",
@@ -2167,11 +2353,11 @@
       "callCamera": "Washa au zima kamera yako",
       "callHand": "Inua au shusha mkono wako",
       "callShare": "Wasilisha skrini yako, au acha kuwasilisha",
-      "callExpand": "Panua dirisha la simu, au lirudishe dogo"
+      "callExpand": "Panua sehemu ya simu, au irudishe ndogo"
     },
     "formatting": {
       "title": "Mpangilio wa maandishi",
-      "label": "Onyesha mpangilio wa maandishi kwenye jumbe",
+      "label": "Onyesha mpangilio wa maandishi kwenye ujumbe",
       "hint": "Herufi nzito, vizuizi vya msimbo, orodha na vinginevyo, vikichorwa kama mwandishi alivyokusudia. Ukizima, kila ujumbe unaonyeshwa kama ulivyoandikwa."
     },
     "parts": {
@@ -2180,7 +2366,7 @@
       "directory": "Kiungo cha Saraka kwenye utepe wa pembeni",
       "events": "Kiungo cha Matukio kwenye utepe wa pembeni",
       "projects": "Viungo vya miradi na masuala kwenye utepe wa pembeni",
-      "previews": "Muhtasari wa viungo chini ya jumbe",
+      "previews": "Muhtasari wa viungo chini ya ujumbe",
       "typing": "Nani anaandika",
       "presence": "Vitone vya walio mtandaoni kwenye watu"
     }
@@ -2416,7 +2602,7 @@
       "noticeOnScreen": "{name} anadhibiti skrini yako. Bonyeza {key} kuchukua udhibiti tena.",
       "refused": {
         "browser": "{name} anawasilisha kutoka kivinjari, ambacho hakiwezi kumruhusu mtu mwingine kusogeza kiashiria. Udhibiti wa mbali unahitaji programu ya Baraza ya kompyuta.",
-        "not-screen": "{name} anashiriki dirisha au kichupo. Udhibiti wa mbali unahitaji skrini nzima ikishirikiwa kutoka programu ya kompyuta.",
+        "not-screen": "{name} anashiriki programu moja au kichupo. Udhibiti wa mbali unahitaji skrini nzima ikishirikiwa kutoka programu ya kompyuta.",
         "wayland": "Kompyuta ya {name} inatumia eneo-kazi la Wayland, ambalo halimruhusu programu moja kusogeza kiashiria au kuandika kwenye nyingine. Udhibiti wa mbali hufanya kazi huko kwenye kipindi cha X11 tu.",
         "no-display": "Kompyuta ya {name} haina skrini ambayo Baraza linaweza kuifikia.",
         "no-xtest": "Seva ya X ya {name} haitoi XTEST, ambayo udhibiti wa mbali unahitaji.",
@@ -2445,7 +2631,7 @@
       "title": "Kwa nini huwezi kupiga simu kutoka hapa",
       "insecure": "Simu zinahitaji muunganisho salama (https), na ukurasa huu hauko kwenye muunganisho huo.",
       "no-webrtc": "Huwezi kupiga simu kutoka kivinjari hiki: hakina WebRTC. Chrome, Edge, Firefox na Safari za sasa zote zinayo.",
-      "no-webrtc-desktop": "Huwezi kupiga simu kutoka dirisha hili: WebKitGTK inayoliendesha ilijengwa bila WebRTC. Sakinisha WebKitGTK ya usambazaji wako yenye WebRTC, au tumia Baraza kwenye kivinjari.",
+      "no-webrtc-desktop": "Huwezi kupiga simu hapa: WebKitGTK inayoendesha Baraza ilijengwa bila WebRTC. Sakinisha WebKitGTK ya usambazaji wako yenye WebRTC, au tumia Baraza kwenye kivinjari.",
       "no-media": "Huwezi kupiga simu kutoka hapa: kivinjari hiki hakiwezi kufikia maikrofoni.",
       "gstreamer-webrtc": "Bado huwezi kupiga simu kutoka kompyuta hii: programu-jalizi za WebRTC za GStreamer hazijasakinishwa. Sakinisha gst-plugins-bad na libnice (gstreamer1.0-plugins-bad na gstreamer1.0-nice kwenye Debian na Ubuntu, gstreamer1-plugins-bad-free na libnice-gstreamer1 kwenye Fedora)."
     }
@@ -2836,7 +3022,7 @@
     "cannotSee": "Nakala rudufu zinahitaji ruhusa ya server.backup au server.restore, ambazo wasimamizi pekee wanazo.",
     "cancel": "Ghairi",
     "progress": "Maendeleo",
-    "progressDetail": "Majedwali {tables} kati ya {total}, faili {files}, MB {size} zimeandikwa",
+    "progressDetail": "Majedwali {tables} kati ya {total}, mafaili {files}, MB {size} zimeandikwa",
     "passphrase": "Kauli siri",
     "passphraseShort": "Kauli siri inahitaji angalau herufi {length}.",
     "history": "Shughuli za hivi karibuni",
@@ -2864,7 +3050,7 @@
       "settings": "Mipangilio na utambulisho wa seva",
       "accounts": "Akaunti na majukumu",
       "channels": "Vijiwe na ujumbe",
-      "files": "Faili zilizoambatishwa",
+      "files": "Mafaili yaliyoambatishwa",
       "projects": "Miradi na masuala",
       "directory": "Saraka",
       "integrations": "Miunganisho, webhooks na programu",
@@ -2920,7 +3106,7 @@
       "deleteTitle": "Ufute nakala rudufu hii?",
       "deleteDetail": "Kumbukumbu inaondolewa kwenye hifadhi ya seva. Nakala uliyopakua haiathiriwi.",
       "deleteFailed": "Nakala rudufu haikuweza kufutwa.",
-      "uploadFailed": "Upakiaji ulisimama. Kupakia faili hiyo hiyo tena kunaanza upakiaji mpya."
+      "uploadFailed": "Upakiaji ulisimama. Kupakia faili hilohilo tena kunaanza upakiaji mpya."
     },
     "maintenance": {
       "on": "Baraza hili liko katika matengenezo: wanachama hawawezi kulitumia hadi matengenezo yaishe.",
@@ -2948,7 +3134,7 @@
       "now": "Kilichopo sasa",
       "added": "Kingeongezwa",
       "skipped": "Kilirukwa",
-      "files": "Faili: {written} za kuandika, {present} zipo tayari.",
+      "files": "Mafaili: {written} ya kuandika, {present} yapo tayari.",
       "preview": "Hakiki",
       "apply": "Rejesha",
       "confirmTitle": "Urejeshe kutoka nakala rudufu hii?",
@@ -3004,7 +3190,7 @@
     "automatic": "Kiotomatiki",
     "automaticIs": "Kiotomatiki ({provider})",
     "autoServer": "Tafsiri kila kitu kwenye baraza hili kiotomatiki",
-    "autoServerHint": "Ujumbe wako mwenyewe hautafsiriwi kamwe. Kichwa cha kila mazungumzo kinaweza kuwasha au kuzima hili kwa mazungumzo hayo.",
+    "autoServerHint": "Ujumbe wako mwenyewe hautafsiriwi kamwe. Unaweza kuwasha au kuzima hili kwa mazungumzo moja, ndani ya mazungumzo hayo.",
     "nothingUsable": "Hakuna mtoa huduma aliye tayari bado. Unganisha mmoja hapa chini ili uanze kutafsiri.",
     "providers": "Watoa huduma",
     "inUse": "Kinatumika",
@@ -3272,7 +3458,7 @@
       "join": "Jiunge",
       "withVideo": "Na video",
       "youreIn": "Uko kwenye simu",
-      "guestsHint": "Kuwaleta watu wasio na akaunti hapa, tengeneza kiungo kutoka dirisha la simu ikishaanza."
+      "guestsHint": "Kuwaleta watu wasio na akaunti hapa, tengeneza kiungo kwenye simu yenyewe ikishaanza."
     },
     "invite": {
       "title": "Alika",
@@ -3367,7 +3553,7 @@
     "expired": "Hakuna aliyejibu kwa wakati",
     "cancelled": "Imesimamishwa",
     "couldNotConnect": "Vifaa vyenu havikuweza kufikiana",
-    "couldNotOffer": "Faili hii haikuweza kutolewa",
+    "couldNotOffer": "Faili hili halikuweza kutolewa",
     "incomplete": "Sehemu ya faili haikufika",
     "sendThroughServer": "Tuma kupitia seva badala yake",
     "uploading": "Inapakia {sent} kati ya {size}",
@@ -3419,7 +3605,7 @@
     },
     "glass": {
       "label": "Kioo chenye ukungu",
-      "hint": "Utepe wa pembeni, menyu na vidirisha huonyesha ukungu wa kilicho nyuma yake. Ukizima, huchorwa imara."
+      "hint": "Utepe wa pembeni, menyu na visanduku huonyesha ukungu wa kilicho nyuma yake. Ukizima, huchorwa imara."
     },
     "material": {
       "refraction": {

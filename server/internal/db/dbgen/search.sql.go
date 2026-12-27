@@ -13,28 +13,32 @@ import (
 
 const indexMessage = `-- name: IndexMessage :exec
 INSERT INTO message_search (event_id, room_id, sender_id, sender_address, body, sent_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+SELECT id, $1, $2, $3, $4, $5
+FROM events WHERE id = $6 AND redacted_at IS NULL
+FOR SHARE
 ON CONFLICT (event_id) DO UPDATE
 SET body = EXCLUDED.body
 `
 
 type IndexMessageParams struct {
-	EventID       string
 	RoomID        uuid.UUID
 	SenderID      *uuid.UUID
 	SenderAddress string
 	Body          string
 	SentAt        int64
+	EventID       string
 }
 
+// Never one deleted in the meantime: a message is indexed after it is shown,
+// and waits here for a deletion of it that is under way.
 func (q *Queries) IndexMessage(ctx context.Context, arg IndexMessageParams) error {
 	_, err := q.db.Exec(ctx, indexMessage,
-		arg.EventID,
 		arg.RoomID,
 		arg.SenderID,
 		arg.SenderAddress,
 		arg.Body,
 		arg.SentAt,
+		arg.EventID,
 	)
 	return err
 }
@@ -48,16 +52,24 @@ FROM message_search s
 JOIN room_members m ON m.room_id = s.room_id AND m.user_id = $2
 WHERE s.search_vector @@ websearch_to_tsquery('english', $1::text)
   AND ($3::boolean OR s.room_id = $4::uuid)
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks b JOIN rooms r ON r.id = s.room_id
+      WHERE b.blocker_id = $2 AND b.blocked_id = s.sender_id
+        AND r.kind <> 'direct'
+        AND COALESCE(r.id = ANY($5::uuid[]), false) = $6::boolean
+  )
 ORDER BY s.sent_at DESC
-LIMIT $5
+LIMIT $7
 `
 
 type SearchMessagesParams struct {
-	Query       string
-	UserID      uuid.UUID
-	AllRooms    bool
-	RoomID      uuid.UUID
-	ResultLimit int32
+	Query           string
+	UserID          uuid.UUID
+	AllRooms        bool
+	RoomID          uuid.UUID
+	ModeratesExcept []uuid.UUID
+	Moderates       bool
+	ResultLimit     int32
 }
 
 type SearchMessagesRow struct {
@@ -77,12 +89,19 @@ type SearchMessagesRow struct {
 //
 // websearch_to_tsquery never raises a syntax error, whatever is typed at it,
 // which is why hostile input needs no sanitising here.
+//
+// Messages of people the searcher has blocked are left out here for the same
+// reason, and so that they do not use up the limit: everywhere but in direct
+// conversations and where the searcher moderates. moderates is the answer for
+// most channels, and moderates_except the channels it is the other way round in.
 func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) ([]SearchMessagesRow, error) {
 	rows, err := q.db.Query(ctx, searchMessages,
 		arg.Query,
 		arg.UserID,
 		arg.AllRooms,
 		arg.RoomID,
+		arg.ModeratesExcept,
+		arg.Moderates,
 		arg.ResultLimit,
 	)
 	if err != nil {
@@ -120,16 +139,24 @@ WHERE (
         OR similarity(s.body, $1::text) > 0.2
       )
   AND ($3::boolean OR s.room_id = $4::uuid)
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks b JOIN rooms r ON r.id = s.room_id
+      WHERE b.blocker_id = $2 AND b.blocked_id = s.sender_id
+        AND r.kind <> 'direct'
+        AND COALESCE(r.id = ANY($5::uuid[]), false) = $6::boolean
+  )
 ORDER BY s.sent_at DESC
-LIMIT $5
+LIMIT $7
 `
 
 type SearchMessagesFuzzyParams struct {
-	Query       string
-	UserID      uuid.UUID
-	AllRooms    bool
-	RoomID      uuid.UUID
-	ResultLimit int32
+	Query           string
+	UserID          uuid.UUID
+	AllRooms        bool
+	RoomID          uuid.UUID
+	ModeratesExcept []uuid.UUID
+	Moderates       bool
+	ResultLimit     int32
 }
 
 type SearchMessagesFuzzyRow struct {
@@ -151,6 +178,8 @@ func (q *Queries) SearchMessagesFuzzy(ctx context.Context, arg SearchMessagesFuz
 		arg.UserID,
 		arg.AllRooms,
 		arg.RoomID,
+		arg.ModeratesExcept,
+		arg.Moderates,
 		arg.ResultLimit,
 	)
 	if err != nil {

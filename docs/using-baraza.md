@@ -271,6 +271,13 @@ not under the channel.
 A search result, a pinned reply or a notification about a reply opens its
 thread, with the reply brought into view.
 
+**When the first message is deleted, its replies stay.** You can still open the
+thread and add to it. Baraza says so before you delete: _Its 3 replies will
+stay._ Somebody who may delete other people's messages in the channel also sees
+**Delete the replies too**. It is off until they tick it, and then the message
+and every reply go together. A reply that was deleted leaves its placeholder in
+the thread, and is no longer counted.
+
 ![A thread open in a panel beside the golang channel, showing the original question and four replies](images/using-baraza/thread.webp)
 
 ### Disposable chats
@@ -278,7 +285,8 @@ thread, with the reply brought into view.
 A conversation that deletes its own contents after a period the creator sets.
 The expiry is enforced by the server, so a client that was offline through the
 whole lifetime of a message never receives it — the content is gone, not merely
-hidden by whatever happened to be displaying it.
+hidden by whatever happened to be displaying it. If the chat is shared with
+another baraza, the copies there may stay.
 
 ## Messages
 
@@ -291,7 +299,21 @@ the message is not what was originally sent.
 **A deleted message leaves a placeholder.** The content goes; evidence that
 something was there and was removed stays. A conversation where messages can
 silently cease to have existed is one nobody can trust, and quoting somebody who
-can then make the original disappear is the specific problem this avoids.
+can then make the original disappear is the specific problem this avoids. If the
+message was edited, its earlier and later wording goes too. If it has replies,
+[they stay](#threads). To remove only a photo or a document, see
+[Deleting one file](#deleting-one-file).
+
+### Reading older messages
+
+Scroll up and older messages load by themselves, back to the first one, where
+you see _This is the beginning of the conversation_. What you are reading stays
+where it is while they load.
+
+Opening an old message from search, a pin or the list of files takes you to the
+place it was said. **Back to latest** brings you back to the newest message. If
+somebody writes while you are reading, that button says how many new messages
+there are, such as _1 new_, and your place does not move.
 
 ### What you can do to a message
 
@@ -347,21 +369,36 @@ channel, and everybody in it sees it.
 
 ### Messages that expire
 
-You can put a lifetime on a single message, in a conversation that otherwise
-keeps everything. Three ways to reckon it:
+You can make a single message go by itself, in a conversation that otherwise
+keeps everything. Open the message's menu, choose **Expire this message**, and
+pick when:
 
-- **A fixed time from sending** — it goes after that period whether or not
+- **A set time after sending.** It goes when the time is up, whether or not
   anybody read it.
-- **Once everybody has seen it** — it goes as soon as every other participant
-  has read it.
-- **A period after each person first sees it** — everybody gets the same window
-  from their own first reading, and it goes when the last of those runs out.
+- **Once everyone has read it.** It goes as soon as everybody else has read the
+  conversation as far as that message. Opening the conversation counts as
+  reading all of it, so the message can go before somebody with many new
+  messages has scrolled up to it. If everybody has to see it first, choose the
+  next one.
+- **A set time after each person reads it.** Everybody gets the same time from
+  when they first see it. The message goes when the last person's time is up.
 
-Only the person who sent a message may set this, or a moderator. And a lifetime
-can be **shortened but never extended**. Somebody who sent something meaning it
-to disappear in an hour should not find that it now lasts a week.
+With the last choice, the message waits until it has been on the screen of
+everybody who can see it, and only then does the time run out. Scrolling quickly
+past it does not count, and neither does opening the conversation or the thread
+it is in: somebody who comes back to many new messages has not seen the ones
+further up until they scroll to them. If everybody had already seen the message
+when you chose this, the time starts when you choose.
 
-When an expiring message goes, its attachments go with it.
+Only the person who sent a message may set this, or a moderator. Everybody in
+the conversation can see that the message will go. You can make the time
+**shorter afterwards, but never longer**. Once Baraza knows when a message will
+go, no change makes it stay past that. Somebody who sent something meaning it to
+disappear in an hour should not find that it now lasts a week.
+
+When the message goes, its photos and other files go with it. **That is on your
+own baraza.** In a channel shared with another baraza, the copy there is not told
+to go, so people there may still have the message and its files.
 
 ### Messages that ask you something
 
@@ -574,7 +611,7 @@ conversation stays usable throughout.
 
 **A message can be just its files.** Pick a photo and press send without
 writing anything; it goes as a message on its own, in a channel, a thread, a
-direct conversation, a message scheduled for later, or a room on another baraza.
+direct conversation, a message scheduled for later, or a channel on another baraza.
 Notifications for it name the files.
 
 **Large files survive a bad connection.** Every file is sent in pieces (4 MB
@@ -588,13 +625,27 @@ removed by the server after a day.
 **How large?** The server's limits — by default 100 MB a file and 250 MB a
 message, at most ten files — apply however you send. Your operator may also set
 a **quota** on what your files take up altogether; where there is one, the
-attach menu shows how much you have used, and a file that would go over it is
-refused before any of it is sent. Sending the same file twice costs your quota
+attach menu shows how much you have used, and pressing that line opens
+[your files](#your-files-and-the-space-they-take). A file that would go over it
+is refused before any of it is sent. Sending the same file twice costs your quota
 once.
 
 On the desktop application, saving a file asks where to put it and writes it
 straight there, so a file of any size saves without filling the computer's
-memory.
+memory. A slow download takes as long as it needs. If nothing at all arrives for
+three minutes, Baraza gives it up. A download that is given up, or cut short
+because you quit, leaves no half-finished file behind, and you can start it
+again.
+
+**Saving mobile data.** Settings → Appearance → **Download photos and media
+automatically** has three choices: **Always**, **Not on mobile data** (the
+default) and **Never**. What has not been downloaded shows its name, its size
+and a **Download** button, or **Show preview** for a link, and nothing of it is
+fetched until you press that: no small preview, no summary of a link. A device
+set to save data counts as being on mobile data. Some browsers, and the desktop
+application, cannot tell when they are on mobile data; there the default
+downloads everything, and the setting says so. The choice is kept on each
+device, and one conversation can have its own, from the menu at the top of it.
 
 The server enforces its own size and type limits regardless of what the client
 checked, and a refusal names the limit you exceeded rather than failing vaguely.
@@ -614,9 +665,85 @@ conversation, with the keyboard to dismiss it and to move between the files on
 one message. A type that cannot be displayed still shows its name, size and type
 with a download.
 
+A file you have picked and not sent yet is yours alone. Nobody else can open it,
+not even an administrator, and the same goes for a file in a message you have
+scheduled for later.
+
+### Finding a file again
+
+Every conversation you are in keeps a list of what was shared in it. Open the
+list with the folder button at the top of the conversation, called **Media and
+files**. On a phone it is in the **⋯** menu.
+
+![The organisers' channel with Media and files open beside it: buttons for All, Photos, Videos, Audio, Documents and Other, then this month's files, newest first, with pictures as small squares and documents as rows with their names](images/using-baraza/files-panel.webp)
+
+The newest files come first, under the month they were shared in. To see only
+some of them, choose **Photos**, **Videos**, **Audio**, **Documents** or
+**Other**. Scroll down for older ones.
+
+Press a file to open it. The **⋮** button on it has more:
+
+- **Go to message** shows the message the file was sent with, however old it is.
+- **Reply** opens the thread of that message, ready to write in.
+- **Download** saves the file.
+- **Delete photo**, or whatever the file is, if you may delete it.
+
+Two kinds of file are not in the list. One is files on
+[messages that go once they are read](#messages-that-expire). The other is, in a
+channel, files from people you have [blocked](#blocking), unless you moderate that
+channel. In a direct conversation their files stay in the list.
+
+### Deleting one file
+
+You can remove a file and keep the message it came with. Open the file, or the
+message's menu, and choose **Delete photo**, **Delete video**, **Delete audio**,
+**Delete document** or **Delete file**. When a message has several files, its
+menu lists each of them by name.
+
+Baraza asks first, and says how much space it frees where it can tell. The words
+and the other files of the message stay. Where the file was, the message says
+_Photo removed_, or whatever it was. A deleted file cannot be brought back.
+
+The file itself is gone, but the message still carries its name, type, size,
+caption and a fingerprint of its contents. They are not shown, though somebody
+who can read the conversation could still find them. To remove those as well,
+delete the whole message.
+
+You may delete your own files. Whoever may delete anybody's messages in a
+channel may delete anybody's files there too. In a channel shared with other
+barazas the file goes from yours only: _Other barazas may keep their copy._
+
+### Your files and the space they take
+
+**Settings → Files** lists everything you have shared, in every conversation,
+and how much space it takes. If you are running out of space, start here: the
+largest files come first. You can also choose **Newest first**, or only one type
+of file.
+
+![The Files tab in Settings: how much space your files use, then each file with a box to tick, its name, size, date and conversation, the largest first](images/using-baraza/your-files.webp)
+
+To free space, tick the files you no longer need and press **Delete**. Baraza
+says how much space comes back before anything goes. The messages stay.
+
+Some files in the list need a word:
+
+- **Not sent yet** is a file you picked and did not send. You can delete it.
+- **In a scheduled message** is a file waiting to be sent. Press **View** to
+  change or cancel that message.
+- **Event cover** is the picture of an event. Press **Open event** to change it
+  there.
+- **On a message that disappears once read** does not show its name or a
+  picture of it, only what type of file it is, its size, its date and the
+  conversation. You can delete it, but not open it from here.
+- **In a conversation you have left** is a file in a private conversation you
+  are no longer in. It is still yours to delete.
+
+If you sent the same file twice, it takes space once. That space comes back when
+you have deleted every copy.
+
 ### Files from other barazas
 
-In a room shared with another baraza, files work as they do anywhere else: what
+In a channel shared with another baraza, files work as they do anywhere else: what
 you send reaches the people there, and what they send reaches you. A file from
 elsewhere is copied to your server the first time anybody here opens it, so the
 **first view may take a moment** — as long as copying it takes — and every view
@@ -661,10 +788,20 @@ you sent something, say so in a message.
 
 ### Sensitive media
 
-Anybody can mark their own upload as sensitive, and a moderator can mark
-anybody's. Marked media is covered until the viewer chooses to see it. Whether
-covering happens at all is the operator's policy rather than each client's, so
-that the same server behaves the same way in every client.
+Some photos and videos are not for everybody to see without a warning. Open the
+message's menu and choose **Mark as sensitive**. This marks every file on the
+message. You can mark your own messages, and a moderator can mark anybody's.
+
+A marked file is covered, for people who have the conversation open too. It
+says _Marked sensitive_, and pressing it shows the picture, to you alone. It is
+covered again the next time you open the conversation. The list of files covers
+it as well.
+
+**Unmark as sensitive**, in the same menu, takes the mark away. If a moderator
+put it there, only a moderator can remove it.
+
+Your operator can turn the covering off for the whole server. Marked files are
+then shown like any other.
 
 ## Knowing what happened
 
@@ -1100,9 +1237,21 @@ between the two of you.
 ### Blocking
 
 Blocking somebody is a personal boundary rather than an exercise of authority,
-so it needs no permission and **the person blocked is never told**. Moderators
-keep their full view, because a moderation problem that can be hidden from
-moderators is not one anybody can deal with.
+so it needs no permission and **the person blocked is never told**. Open the menu
+of any message of theirs and choose **Block**, with their name beside it.
+
+They cannot start a conversation with you, and in channels you no longer see
+their messages, their files or the threads they started. They go from the
+conversation you have open as soon as you block. Search and the pinned messages
+leave them out too. What you already said to each other in a direct conversation
+stays there, and so do the files.
+
+**Settings → Privacy → Blocked** lists the people you have blocked, and only you
+see it. **Unblock** there lets them write to you again, and shows you their
+messages in channels again. They are not told of that either.
+
+Moderators keep their full view, because a moderation problem that can be hidden
+from moderators is not one anybody can deal with.
 
 ### Reporting
 
@@ -1170,14 +1319,14 @@ would leave the server with nobody to administer it is refused.
 
 ### Messages from other barazas
 
-If your baraza federates, some messages in a room come from people on other
-servers. Your moderators can act on them exactly as on local ones: remove them,
+If your baraza federates, some messages in a channel come from people on other
+barazas. Your moderators can act on them exactly as on local ones: remove them,
 filter them, and take reports about them. Nothing about a message being foreign
 puts it out of reach.
 
 **What your moderators cannot do is make it go away everywhere.** Removing a
 message here removes it here. The server it came from keeps its own copy, and
-so does every other server in the room, because no server can compel another to
+so does every other server that shares the channel, because no server can compel another to
 forget something. A protocol that claimed otherwise would be telling your
 moderators their decision travelled when it had not.
 
@@ -1609,8 +1758,8 @@ Adding it:
 - **Outlook** — **Calendar → Add calendar → Subscribe from web**, paste the
   address, **Import**.
 - **Apple Calendar** — **File → New Calendar Subscription**, paste the address.
-  On an iPhone: **Settings → More → Calendar → Accounts → Add Account → Other → Add
-  Subscribed Calendar**.
+  On an iPhone, in the phone's own settings: **Calendar → Accounts → Add
+  Account → Other → Add Subscribed Calendar**.
 - Anything else that subscribes to a calendar by address (Thunderbird, GNOME
   Calendar…) works the same way. **Open in your calendar application** offers it
   as a `webcal://` link, which most open directly.
@@ -1664,9 +1813,10 @@ may do what.
 
 **Settings** is in tabs, one subject each: **Profile** (your picture, names,
 location, status and automatic replies), **Account and security** (email, two-step
-sign-in, passkeys, API tokens and signed-in devices), **Appearance**,
-**Notifications**, **Privacy** (who may reach you and who you have blocked) and
-**More** (translation, your calendar, the tour, integrations and
+sign-in, passkeys, API tokens and signed-in devices), **Appearance** (also when
+photos download), **Notifications**, **Privacy** (who may reach you and who you
+have blocked), **Files** (what you have shared and the space it takes) and
+**More** (translation, your calendar, the tours, integrations and
 administration). The tab you are on is in the address, so a link can open one.
 
 ### Your picture
@@ -1852,12 +2002,21 @@ cannot drift from the real behaviour.
 
 ### Getting started
 
-A short guided tour introduces the conversation view. It is skippable, and
-resumable if you leave it half-way — somebody interrupted at step four has
-already read the first three. A tour you have finished or deliberately skipped
-is not offered again, and that is remembered on your account, so the
-introduction you saw on the web client is not shown to you again on the desktop
-one. One tour exists today.
+Two short tours show you around. The first is about your conversations: where
+they are, how to search, how to start a channel and where notifications gather.
+The second is about files, and comes when you open a conversation after you have
+finished or skipped the first, even if that was long ago. It shows where the
+photos and files shared there are, where to choose whether they download by
+themselves, and where your own files are.
+
+You can leave either at any time with `Esc`, or by pressing anywhere outside it.
+One you finished or left does not come back. If you close the page half-way, it
+carries on from the same step next time. Your account remembers this, so what
+you saw in the browser is not shown again in the desktop application. Neither
+starts while you are writing, in a call, or have something else open.
+
+To see them again, press **Settings → More → Show me around**. The first starts
+at once, and the one about files when you open a conversation.
 
 ## On a phone
 
@@ -1871,11 +2030,18 @@ and sent when one returns — or reported as failed, rather than silently
 vanishing — and the queue survives the tab being closed, because a message
 written on a train is still a message somebody wrote.
 
-Be clear about what "offline" covers, though. A conversation already open stays
-readable when the connection drops, and attachments you have seen are cached.
-Reloading while offline does not bring the history back: messages are fetched
-from the server rather than kept in the browser, so a cold start with no
-connection gets you the application and no conversations.
+You can also read without a connection. Baraza keeps the last 100 messages of the
+20 conversations you opened most recently, and up to 200 of the pictures and
+files you have looked at. Open one of those conversations offline and it says
+that this is how it looked when it was last loaded. Anything older, or a
+conversation you have not opened on this device, needs a connection.
+
+What is kept belongs to you alone. When you sign out, or your session ends, or
+somebody else signs in on the same browser, the kept messages and files go, and
+so does anything you had started writing. Messages still waiting to be sent stay,
+and go only when you sign in again. A message that is deleted or runs out of
+time loses its words here too. A picture from it can stay in the browser's own
+storage a while longer, for a month at most.
 
 Swiping does the obvious things: swipe a message to reply, swipe between
 channels, pull to refresh. Every one of those is reachable another way, because
@@ -1884,6 +2050,10 @@ a gesture nobody discovers is not a feature.
 Nothing is pointer-only. Every action that appears on hover is reachable by
 touch, and the whole application works at phone width without sideways
 scrolling.
+
+The top of a conversation keeps its name, the call buttons and **⋯**. What a
+wider screen has buttons for beside them — media and files, translation, the
+channel's settings, who is banned — is in that menu.
 
 ## On the desktop
 
@@ -1917,17 +2087,17 @@ What the desktop client adds:
   system wants permission first, **Settings → Notifications → This computer** is where to give
   it: Baraza asks only when you press the button there, because some systems ask
   only once.
-- **Window and update settings** alongside the rest, under the same heading:
-  how see-through the window is, starting at login, and when to look for a new
-  version.
+- **Window and update settings** under the same heading. **Window and
+  startup** has [how see-through the window is](#the-window), starting at login
+  and what closing does; **Updates** has when to look for a new version.
 - **Your session in the OS keychain**, so you are not asked for a password every
   launch. Where there is no keychain it says so and asks each time. It never
   falls back to storing anything in plain text.
 - **A tray icon** carrying the unread count, with the few things you want
   without opening the window: show or hide it, mute for fifteen minutes, an
   hour, or until tomorrow, jump to a recent conversation, add a server or a
-  channel, or quit. Whether closing the window quits or hides it is yours to
-  set.
+  channel, or quit. [Closing the window](#the-window) can leave Baraza running
+  there.
 - **Launching at login**, off unless you turn it on, and your window's position
   restored — adjusted if the display it was on has gone.
 - **Updates that verify what they downloaded**, refusing anything not signed
@@ -1947,9 +2117,9 @@ What works differently, because the window is not a browser:
   out. Signing in through another service happens there too, where the address
   bar shows whose page is asking for your password.
 - **Files are fetched and saved by the application**, which holds your session:
-  attachments, an event's `.ics` file, backup archives and exports. A file you
-  attach is sent the same way, so the tray shows it when it is done rather than
-  a progress bar.
+  attachments, an event's `.ics` file, backup archives and exports. Photos,
+  videos and sounds show in the conversation as they do in a browser. On Windows
+  a video or a sound may start only once all of it has arrived.
 - **A recording too large for the server** is saved through the system's own
   save dialog rather than as a browser download.
 - **Notifications come from the operating system, not from push.** The web
@@ -1959,6 +2129,30 @@ What works differently, because the window is not a browser:
 - **Translating on this device** depends on the browser engine, and the one the
   desktop window uses usually does not have it. **Settings → More → Translation** says
   so where it is missing; choose another provider there.
+
+### The window
+
+These are in **Settings → Notifications → This computer → Window and startup**.
+
+**See-through.** Move the slider under **Window** to let some of what is behind
+Baraza show through. Only the empty space becomes see-through; messages and
+menus stay on something solid. The slider stops at 65%, because below that text
+gets hard to read. **Blur what shows through** makes text easier to read. How
+strong the blur is depends on your computer: macOS and Windows offer a choice of
+styles, and on Linux it works only where your desktop allows it. Where it does
+not, the box is greyed out and says so. To see a change, close Baraza and open it
+again.
+
+**Closing.** The first time you close the window, Baraza asks whether to keep
+running. **Keep it running** leaves it in the tray, so new messages still reach
+you. **Quit on close** ends it. If you put the question away without choosing, the
+window stays open and Baraza asks again next time. To change your answer later, use
+**Stay in the tray when I close the window**. On a desktop that shows no tray
+icons, closing the window always quits, so that it is never out of reach.
+
+**Starting.** **Open Baraza when I log in** starts it with your computer. With
+**Start in the tray, without a window**, it starts without opening anything. Where
+there is no tray, the window opens anyway after a few seconds.
 
 ### Which Linux download to take
 
@@ -1987,12 +2181,12 @@ would only need to do after upgrading the operating system.
 
 macOS and Windows have one build each; there is nothing to choose.
 
-**Calls on Linux** are not possible from the desktop application yet. WebKitGTK,
-which draws its window, can place calls only when it is built with WebRTC, and
-no common distribution builds it that way: Arch, Fedora and Debian's packages
-and the GNOME runtime all leave it out, and no plugin adds it. The conversation
-header shows a crossed-out phone instead of the call buttons, and pressing it
-says why; calls work in Baraza in a browser on the same machine. On macOS the
+**Calls on Linux** do not work in the desktop application yet. Use Baraza in a
+browser on the same machine for them. What you see depends on WebKitGTK, which
+draws the window. On most distributions it comes without what calls need, and
+the conversation header shows a crossed-out phone that says why when you press
+it. Newer versions, such as the one in Arch, do show the call buttons, but the
+others in the call neither see nor hear you, and their picture may freeze. On macOS the
 first call asks for the camera and microphone in the system's own dialog; on
 Windows, calls need nothing extra.
 
@@ -2000,8 +2194,8 @@ Windows, calls need nothing extra.
 
 Anything irreversible asks first, in both clients, and the question says what
 will be lost rather than only whether to continue. Deleting a message, banning
-or blocking somebody, removing a server, signing out, ending a session, quitting
-with unsent messages.
+or blocking somebody, deleting a file, removing a server, signing out, ending a
+session, quitting the desktop application.
 
 The confirming button is never the one focus lands on, so a reflexive press of
 the space bar cannot destroy anything. Reversible actions do not interrupt you —

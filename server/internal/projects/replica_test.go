@@ -1,14 +1,19 @@
 package projects_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"log/slog"
 	"strings"
 	"testing"
 	"uuid"
 
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/dbtest"
 	"github.com/AnoRebel/baraza/server/internal/projects"
+	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
 
 const replicaServerName = "replica.test"
@@ -309,5 +314,115 @@ func TestAReplicaStopsAtWhatItCannotApplyAndIsDiscardedByItsHome(t *testing.T) {
 	}
 	if left != 0 {
 		t.Errorf("%d rooms remain after the replica was discarded", left)
+	}
+}
+
+/*
+A stream naming something of another project — an issue, a state, a
+conversation held here — is not followed: the replica stops and says why, and
+what it named is as it was, reached by nobody new.
+*/
+func TestAReplicaTakesNothingOfAnotherProjects(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	amina := f.person(t, "amina")
+	access := f.project(t, amina, "TAK")
+	issue := f.issue(t, amina, access, "Named by its own stream")
+	stream, err := f.projects.Stream(ctx, access.Project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := newReplicaOn(t, "projectsreplica", replicaServerName)
+	here := fixture{projects: r.projects, queries: r.queries, pool: r.pool}
+	dalila := here.person(t, "dalila")
+	own := here.project(t, dalila, "OWN")
+	theirs := here.issue(t, dalila, own, "Not for elsewhere")
+	before, err := r.projects.CurrentRows(ctx, own.Project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	room := copyStream(t, r, access.Project, stream)
+	if err := r.queries.AddRoomPeer(ctx, dbgen.AddRoomPeerParams{
+		RoomID: room.ID, Peer: testServerName, Address: "https://" + testServerName,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.projects.Replicate(ctx, room); err != nil {
+		t.Fatal(err)
+	}
+
+	last := stream[len(stream)-1]
+	state := here.states(t, own)[0].ID.String()
+	var log bytes.Buffer
+	r.projects = projects.NewService(r.pool, rooms.NewService(r.pool, nil, replicaServerName, dbtest.Logger()),
+		slog.New(slog.NewTextHandler(&log, nil)))
+	for name, named := range map[string]struct {
+		kind    string
+		content map[string]any
+	}{
+		"an issue": {"issue.created", map[string]any{
+			"issue": theirs.ID.String(), "key": "TAK-9", "title": "Taken", "state": f.states(t, access)[0].ID.String()}},
+		"a state":                      {"project.state_added", map[string]any{"state": state, "name": "Taken", "position": 1}},
+		"a state an issue is moved to": {"issue.state_changed", map[string]any{"issue": issue.ID.String(), "new": state}},
+		"an issue it is related to": {"issue.related", map[string]any{
+			"issue": issue.ID.String(), "kind": "blocks", "other": theirs.ID.String()}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			foreign := last
+			foreign.ID, foreign.Sequence, foreign.Type = "$names-another-project", last.Sequence+1, named.kind
+			foreign.Content, _ = json.Marshal(named.content)
+			copyStream(t, r, access.Project, []dbgen.Event{foreign})
+			if err := r.projects.Replicate(ctx, room); err == nil {
+				t.Error("the replica followed it")
+			}
+			// Its people are told that it stopped and why, and the operator what
+			// was named and whose it is.
+			held := theirs.ID.String()
+			if strings.Contains(name, "state") {
+				held = state
+			}
+			project, err := r.queries.GetProjectByID(ctx, room.ID)
+			if err != nil || project.ReplicaError != projects.ErrNamesAnothersOwn.Error() {
+				t.Errorf("the project says %q (%v)", project.ReplicaError, err)
+			}
+			if said := log.String(); !strings.Contains(said, "id="+held) || !strings.Contains(said, "heldBy="+own.Project.ID.String()) {
+				t.Errorf("the log says %s", said)
+			}
+			log.Reset()
+			after, err := r.projects.CurrentRows(ctx, own.Project.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sameRows(t, "the project here", after, "it before", before)
+			if peers, err := r.queries.RoomPeers(ctx, theirs.ID); err != nil || len(peers) != 0 {
+				t.Errorf("its conversation now goes to %v (%v)", peers, err)
+			}
+			if _, err := r.pool.Exec(ctx, "DELETE FROM events WHERE id = $1", foreign.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.projects.Replicate(ctx, room); err != nil {
+				t.Errorf("without it, the replica does not resume: %v", err)
+			}
+		})
+	}
+
+	/*
+		A stream that is not followed is still held, so what lists the issues
+		made from a conversation here takes no issue on its word: not one of
+		another project's, and not something that is no identifier at all.
+	*/
+	for i, named := range []string{theirs.ID.String(), "no identifier"} {
+		claimed := last
+		claimed.ID, claimed.Sequence, claimed.Type = "$claims-"+named, last.Sequence+int64(i)+1, "issue.created"
+		claimed.Content, _ = json.Marshal(map[string]any{
+			"issue": named, "originChannel": theirs.ID.String(), "originEvent": "$any"})
+		copyStream(t, r, access.Project, []dbgen.Event{claimed})
+		if made, err := r.queries.ListIssuesFromRoom(ctx, dbgen.ListIssuesFromRoomParams{
+			UserID: dalila.ID, RoomID: theirs.ID.String(),
+		}); err != nil || len(made) != 0 {
+			t.Errorf("naming %q, the conversation lists %v (%v)", named, made, err)
+		}
 	}
 }

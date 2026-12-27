@@ -53,12 +53,7 @@ Anything unrecognised leaves the application asking again rather than picking
 one — a value nothing here knows is not a choice somebody made.
 */
 func BehaviourFrom(data any) CloseBehaviour {
-	values, ok := data.([]any)
-	if !ok || len(values) == 0 {
-		return CloseAsks
-	}
-
-	payload, ok := values[0].(map[string]any)
+	payload, ok := data.(map[string]any)
 	if !ok {
 		return CloseAsks
 	}
@@ -99,14 +94,14 @@ type Closing struct {
 
 	mu        sync.RWMutex
 	behaviour CloseBehaviour
-	// Whether a tray exists at all. Without one, hiding the window would leave
-	// the application running with no way back to it.
-	hasTray bool
+	// Whether there is a tray at this moment. Without one, hiding the window
+	// would leave the application running with no way back to it.
+	hasTray func() bool
 	onHide  func()
 }
 
 // NewClosing takes over the window's close button.
-func NewClosing(app *application.App, window application.Window, hasTray bool) *Closing {
+func NewClosing(app *application.App, window application.Window, hasTray func() bool) *Closing {
 	closing := &Closing{app: app, window: window, hasTray: hasTray}
 
 	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
@@ -200,7 +195,7 @@ func (c *Closing) handle(event *application.WindowEvent) {
 	behaviour, hasTray, onHide := c.behaviour, c.hasTray, c.onHide
 	c.mu.RUnlock()
 
-	switch decide(behaviour, hasTray) {
+	switch decide(behaviour, hasTray()) {
 	case HideIt:
 		event.Cancel()
 		c.window.Hide()

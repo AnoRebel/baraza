@@ -57,7 +57,7 @@ func (s *Service) Forward(
 	var content struct {
 		Body string `json:"body"`
 	}
-	if err := json.Unmarshal(original.Content, &content); err != nil {
+	if err := events.ReadContent(original.Content, &content); err != nil {
 		return dbgen.Event{}, fmt.Errorf("read the message being forwarded: %w", err)
 	}
 

@@ -87,6 +87,33 @@ An edited message MUST be identifiable as edited, and a deleted message MUST lea
 - **WHEN** a user posts to a channel they are not a member of
 - **THEN** the request is denied
 
+### Requirement: Reading a conversation back
+
+Whoever may read a conversation SHALL be able to read it a page at a time to its beginning: the latest messages, those before or after a point, or those around one message. Every page MUST say whether there is more in each direction, and MUST be filled with messages, never with the edits, updates and deletions made to them. Those made to the messages on the page MUST come with it, however much later they were made.
+
+A request for the page around a message that does not exist, is in another conversation, is a reply, or is hidden from the reader MUST be answered as not found.
+
+#### Scenario: Reading back reaches the beginning
+
+- **WHEN** a member asks for the page before the oldest message they have, again and again
+- **THEN** they receive every message once, in order, and the last page says there is nothing older
+
+#### Scenario: The latest page is full
+
+- **WHEN** a channel's latest events are mostly edits of one message
+- **THEN** the latest page still holds as many messages as a page may
+
+#### Scenario: An old message edited later
+
+- **WHEN** a message is edited after more than a page of others was sent, and a member reads the page it is on
+- **THEN** the edit comes with that page
+
+#### Scenario: Going to an old message
+
+- **WHEN** a member asks for the page around a message far back
+- **THEN** the page holds that message and those on both sides of it
+- **AND** it says that there are both older and newer ones
+
 ### Requirement: Message formatting
 
 A message body SHALL be stored as the Markdown source its author wrote, and clients SHALL render a safe subset of it: bold, italic, strikethrough, inline code, fenced code blocks with an optional language, block quotes, ordered and unordered lists, and links. Headings MUST render no larger than body text. Raw HTML in a body MUST be shown as text and never interpreted; Markdown images MUST NOT be fetched; a link MUST point only to `http`, `https` or `mailto` addresses and MUST open with `rel="noopener noreferrer nofollow"`. Rendered output MUST pass through a sanitiser that admits only the elements the subset produces.
@@ -130,6 +157,10 @@ A thread MUST inherit the permissions and visibility of the channel containing i
 
 A reply SHALL be a message in every respect. Posting one MUST accept the same inputs as posting to the channel — text, uploaded attachments, an idempotency token, and a program's buttons — and MUST pass the same checks: the posting permission, channel bans and posting restrictions, the content filter, attachment validation, and any rate limit. Everything that can be done to a message SHALL be possible on a reply: formatting, mentions, reactions, editing and deleting, reporting, pinning, forwarding, filing an issue from it, giving it a lifetime, marking its files sensitive, and pressing its buttons. A reply SHALL be indexed for search, and a reply can be scheduled to send later. An edit, deletion or update of a reply SHALL belong to the thread, not the channel timeline.
 
+Deleting a message that has replies SHALL leave the replies, and its thread MUST stay open to new ones. Whoever may delete anybody's messages in the channel SHALL also be able to delete the replies together with the message, as a separate choice that is never the default; anybody else MUST be refused it, the message's author included, with nothing deleted. Deleting the replies too MUST delete each as if by itself, with its files, and the message last, so that a deletion that failed part way can be asked for again. The audit log SHALL record it as one entry with the number of replies, and none of their text.
+
+A reply that was deleted or has expired MUST keep its place in the thread, and MUST NOT count towards the number of replies, the unread replies or the time of the last one. When a message or a reply is deleted or expires, the text of every edit made to it MUST be emptied with it.
+
 A person SHALL follow a thread automatically when they start it or reply in it, and MAY follow or stop following any thread explicitly; an explicit choice is not overridden by later participation. Each person's read position in a thread SHALL be recorded separately from the channel's, and replies SHALL NOT count towards the channel's unread count.
 
 #### Scenario: A reply carries what a message carries
@@ -148,6 +179,33 @@ A person SHALL follow a thread automatically when they start it or reply in it, 
 - **WHEN** somebody edits or deletes their reply
 - **THEN** the thread shows the change
 - **AND** the channel timeline shows nothing of it
+
+#### Scenario: Deleting a message leaves its replies
+
+- **WHEN** a message with replies is deleted
+- **THEN** its replies can still be read in its thread, and another can be added
+
+#### Scenario: Deleting the whole thread
+
+- **WHEN** somebody who may delete anybody's messages in the channel deletes a message and chooses to delete its replies too
+- **THEN** the message, every reply and the files on them are removed
+- **AND** the audit log holds one entry, with the number of replies
+
+#### Scenario: The author may not delete other people's replies
+
+- **WHEN** a message's author, who may not delete anybody's messages there, asks for its replies to be deleted too
+- **THEN** the request is refused and neither the message nor any reply is deleted
+
+#### Scenario: A deleted reply is not counted
+
+- **WHEN** one of three unread replies is deleted
+- **THEN** the thread is shown as having two replies, two of them unread
+- **AND** the deleted one leaves its placeholder in the thread
+
+#### Scenario: Edits go with their message
+
+- **WHEN** a message that was edited is deleted
+- **THEN** none of its wordings can be read any longer, by any request or search
 
 #### Scenario: Unread replies in a followed thread
 
@@ -222,11 +280,20 @@ Expiry MUST be enforced by the server rather than relying on clients to hide exp
 - **WHEN** a client with cached content reconnects after expiry
 - **THEN** the expired content is no longer served and the client discards it
 
+#### Scenario: What was kept to read offline
+
+- **WHEN** a client with no connection shows a conversation it kept, and a message in it has been deleted while it was watching or has since run out of time
+- **THEN** the message's place is shown without what it said
+
 ### Requirement: Disappearing messages
 
 A participant SHALL be able to give an individual message a lifetime, independently of whether the conversation itself is disposable, and the server MUST remove the message when that lifetime elapses.
 
 A lifetime SHALL be expressible either as a duration from sending, or as expiry once every other participant has seen it, or as expiry a chosen duration after each recipient first sees it.
+
+For expiry a duration after each recipient first sees it, a message SHALL count as seen by a member once it has been on their screen: at least half of it, or enough of it to fill half of the list when it is taller than that, for about half a second, with the page visible and nothing covering the conversation. The same SHALL hold in a channel and in a thread, anywhere in the list, and for messages loaded and messages arriving live. The client SHALL report which messages have been on the screen, SHALL report none for the member's own messages, for the places of deleted ones, or for somebody only looking in, and a report MUST NOT change what counts as read. Loading a page of messages or a thread, and a read mark moving past a message, MUST NOT count as having seen it, and nothing SHALL change the time of a first view. The duration MUST start no earlier than the moment the message was first given a lifetime, and replacing the lifetime MUST NOT start it again. A member from whom the message is hidden, because they blocked its sender, MUST NOT be waited for. Expiry once every other participant has seen it goes by each participant's read mark.
+
+Once it is known when a message will be removed, that time SHALL be the latest it can be: a later change to its lifetime, or somebody joining, MUST NOT move it later.
 
 Expiry MUST be enforced by the server: an expired message MUST NOT be served to any client, including one that was offline throughout its lifetime and one requesting a range that would have contained it.
 
@@ -244,6 +311,42 @@ An expired message SHALL leave the same placeholder a deleted message leaves, so
 
 - **WHEN** a message is sent to expire on viewing and every other participant has seen it
 - **THEN** the server removes its content within a bounded time
+
+#### Scenario: An unread message further back is not seen
+
+- **WHEN** a member opens a conversation with many unread messages, and one that expires after being seen is above what fits on the screen, loaded or not
+- **THEN** it does not count as seen by them, although their read mark has moved past it, and it is not removed
+- **AND** it counts as seen once they have scrolled up to it
+
+#### Scenario: A message scrolled past
+
+- **WHEN** a member scrolls quickly past a message on the way somewhere else
+- **THEN** it does not count as seen by them
+
+#### Scenario: Going to a reply
+
+- **WHEN** a member follows a search result, a pin or a notification to one reply in a long thread
+- **THEN** the replies that have not been on their screen do not count as seen by them
+
+#### Scenario: A message read as it arrives
+
+- **WHEN** a message that expires after being seen arrives while every other member has the conversation in view and reaches it
+- **THEN** its time starts when the last of them has seen it, without anybody loading the conversation again
+
+#### Scenario: A message arriving out of view
+
+- **WHEN** a message arrives below what a member is looking at, or behind something that covers the conversation
+- **THEN** it does not count as seen by them until they reach it or uncover the conversation
+
+#### Scenario: A lifetime set long after everybody has read the message
+
+- **WHEN** a message everybody saw a day ago is set to go an hour after each person sees it
+- **THEN** it is removed an hour after the lifetime was set, and not at once
+
+#### Scenario: A known removal time does not move later
+
+- **WHEN** a message set to go ten minutes after sending is changed to go once everybody has read it
+- **THEN** it goes when everybody has read it, and at the latest when the ten minutes are over
 
 #### Scenario: Expiry survives a client being offline
 

@@ -36,6 +36,10 @@ A filter MUST be able to act by blocking the message, flagging it for moderator 
 
 The server SHALL support marking media as sensitive, and MUST allow operators to require that such media is obscured until a viewer chooses to reveal it.
 
+Marking a file, and taking the mark off, SHALL reach every open conversation at once, except those of people from whom its message is hidden. Clients MUST then cover it, or show it again, everywhere it is on screen and in what they keep to read offline, without loading the conversation again or moving the reader. Whoever marks a file MUST be told if that failed.
+
+Unless the viewer has asked for it uncovered, a preview MUST be served so that nothing keeps it.
+
 Automated classification, where configured, MUST be optional and MUST NOT be required for the feature to function.
 
 #### Scenario: Sensitive media is obscured
@@ -47,6 +51,11 @@ Automated classification, where configured, MUST be optional and MUST NOT be req
 
 - **WHEN** a user marks their upload as sensitive
 - **THEN** it is treated as sensitive for all viewers
+
+#### Scenario: A photo on screen is marked
+
+- **WHEN** a photo is marked as sensitive while others have it open in the conversation, a thread, the list of files or the viewer
+- **THEN** it is covered for them at once
 
 #### Scenario: Automated classification is optional
 
@@ -207,6 +216,8 @@ Retention policy MUST be visible to the members of an affected conversation, and
 ### Requirement: User-level controls
 
 Users SHALL be able to block another user, after which they do not receive that user's direct messages or see their messages in shared channels.
+
+Blocking and unblocking SHALL show at once in the conversation, the thread and the files the user has open. Before somebody is blocked, the user MUST be told that their messages in channels will be hidden.
 
 Blocking MUST NOT be disclosed to the blocked user, and MUST NOT prevent moderators from seeing the full conversation.
 

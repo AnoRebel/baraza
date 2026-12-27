@@ -4,10 +4,10 @@ import { useForm } from "@tanstack/vue-form";
 import { useIntervalFn, useLocalStorage, useMediaQuery, useWindowFocus } from "@vueuse/core";
 import type { AnyFieldApi } from "@tanstack/vue-form";
 import * as v from "valibot";
+import type { ComponentPublicInstance } from "vue";
 
 import { isApiError } from "@baraza/types";
 
-import { chatTour } from "#layers/ui/app/lib/chattour";
 import { readFailure } from "#layers/ui/app/lib/reachability";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Select } from "#layers/ui/app/components/ui/select";
@@ -76,9 +76,14 @@ provide("navigationOpen", navigationOpen);
 // Closed on every navigation: a drawer still covering the conversation
 // somebody just chose is a drawer they have to dismiss twice.
 const route = useRoute();
+/** Whether this screen was chosen in the drawer, which has just been closed. */
+let chosenInDrawer = false;
 watch(
   () => route.fullPath,
-  () => (navigationOpen.value = false),
+  () => {
+    chosenInDrawer = navigationOpen.value;
+    navigationOpen.value = false;
+  },
 );
 
 /*
@@ -105,7 +110,7 @@ const lifetimeChoices = computed(() => [
   { seconds: 604800, label: $ts("channel.lifetime.week") },
   { seconds: 2592000, label: $ts("channel.lifetime.month") },
 ]);
-const slugInput = ref<HTMLInputElement | null>(null);
+const slugInput = ref<ComponentPublicInstance | null>(null);
 const createError = ref<string | null>(null);
 
 /*
@@ -427,103 +432,44 @@ const createForm = useForm({
 await refresh();
 
 /**
- * Offers the introduction to somebody who has not had it.
+ * Offers an introduction to somebody who has not had it.
  *
- * Watched rather than checked on mount, because settings shares this layout:
- * asking to be shown around from there navigates here without mounting
- * anything, so a check that ran once would never see the record change and
- * the button would appear to do nothing.
- *
- * Awaited, because what has been seen is now on the account and the first call
- * fetches it. A Promise is always truthy, so forgetting to await would show
- * the introduction to everybody on every visit.
+ * On arriving at each screen rather than on mount, because settings shares
+ * this layout: asking to be shown around from there navigates here without
+ * mounting anything. When somebody is in the middle of something it is left
+ * for the next screen, not sprung on them the moment they finish.
  */
-/**
- * Whether a selector turns up shortly, rather than whether it is there now.
- *
- * The sidebar mounts after this layout, so asking once finds nothing even on
- * the screen the tour is about. A short wait distinguishes "not yet" from "not
- * here", which is the whole question — and answering it wrongly either loses
- * the introduction or shows it somewhere it cannot point at anything.
- */
-async function appears(selector: string, within = 2000): Promise<boolean> {
-  const deadline = Date.now() + within;
+async function introduce(path: string) {
+  // Down with the screen it describes. Withdrawn rather than dismissed:
+  // somebody who navigated away has not said they have read it.
+  tour.withdraw();
 
-  while (Date.now() < deadline) {
-    if (document.querySelector(selector)) return true;
-    await new Promise((resume) => requestAnimationFrame(() => resume(undefined)));
+  const name = await tour.next(path);
+  if (!name) return;
+  const { appears, busy, chatTour, filesTour } = await import("#layers/ui/app/lib/introductions");
+
+  // The first is all in the sidebar, which on a phone is a drawer.
+  const first = name === "chat";
+  const wanted = () =>
+    route.path === path && !busy() && (wide.value || navigationOpen.value === first);
+  if (busy() || route.path !== path) return;
+  if (first && !wide.value) {
+    // Not over the conversation somebody has just chosen in it.
+    if (chosenInDrawer) return;
+    navigationOpen.value = true;
   }
-  return Boolean(document.querySelector(selector));
+
+  const steps = first ? chatTour($ts) : filesTour($ts);
+  if (await appears(first ? "[data-tour='channels']" : "[data-tour~='options']", wanted))
+    await tour.give(name, steps, wanted);
 }
+watch(() => route.path, introduce, { immediate: true });
 
-/**
- * Whether this is a screen the chat introduction is about.
- *
- * The conversation list and a conversation. Not settings, administration,
- * reports or the audit log, which share this layout and its sidebar.
- *
- * Gating on the route rather than on whether the tour's targets are present,
- * which was the first attempt and was wrong: all four live in AppSidebar,
- * which this layout renders on every one of those pages. The elements are
- * always there; it is the screen beside them that differs.
- */
-function describesThisScreen(path: string): boolean {
-  return path === "/" || path.startsWith("/rooms/");
-}
-
-/*
- * And taken down when the screen it describes goes away.
- *
- * Navigation here is client-side, so a tour begun on the conversation screen
- * survives a move to settings — where it then explains a sidebar beside a
- * page it knows nothing about.
- *
- * Withdrawn rather than dismissed: somebody who navigated away has not said
- * they have read it, and should be offered it again.
- */
-watch(
-  () => route.path,
-  (path) => {
-    if (!describesThisScreen(path)) tour.withdraw();
-  },
-);
-
-watch(
-  () => tour.changed.value,
-  async () => {
-    if (!(await tour.offered("chat"))) return;
-
-    await nextTick();
-
-    /*
-     * Only where the tour has something to point at.
-     *
-     * This layout is shared by settings, administration, reports and the
-     * audit log, and the chat tour's four steps all name controls that live
-     * on the conversation screen. On any other page every selector misses,
-     * and driver.js falls back to an empty div at the centre of the screen —
-     * which it then marks aria-haspopup on a plain div (a critical axe
-     * violation) and traps Tab inside, so a keyboard user on their first
-     * visit can reach Next and Close and nothing else.
-     *
-     * Checking the first step is enough: they are all on the same screen, and
-     * a partial match would be a change to the tour rather than a page it was
-     * never meant for.
-     */
-    if (!describesThisScreen(route.path)) return;
-
-    const steps = chatTour($ts);
-    // The sidebar mounts after this layout, so the tour's targets are not
-    // there the instant this runs even on the screen it is about.
-    const anchor = steps[0]?.element;
-    if (typeof anchor === "string" && !(await appears(anchor))) return;
-
-    // Still worth giving by the time we get here: somebody who saw it in
-    // another tab meanwhile should not be interrupted by a second copy.
-    if (await tour.offered("chat")) void tour.give("chat", steps);
-  },
-  { immediate: true },
-);
+// The first has nothing to point at while the sidebar is put away, so it
+// waits for somebody to bring it back.
+watch(sidebarHidden, async (hidden) => {
+  if (!hidden && (await tour.offered("chat"))) await introduce(route.path);
+});
 
 /**
  * Loads the servers this one is connected to.
@@ -549,7 +495,8 @@ watch(() => router.currentRoute.value.fullPath, refresh);
 watch(creating, async (open) => {
   if (!open) return;
   await nextTick();
-  slugInput.value?.focus();
+  // The field is a component, whose element is what takes the keyboard.
+  (slugInput.value?.$el as HTMLElement | undefined)?.focus();
 });
 
 /*
@@ -722,6 +669,7 @@ provide("openSearch", () => {
     <Transition name="motion-sheet">
       <aside
         v-if="creating"
+        data-panel
         class="fixed inset-y-0 right-0 z-20 w-80 border-l bg-surface p-4 shadow-lg"
       >
         <createForm.Field name="disposable">

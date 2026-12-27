@@ -191,6 +191,23 @@ func (p Permissions) AllowsChannel(permission Permission, channelID uuid.UUID) D
 	return p.AllowsServer(permission)
 }
 
+/*
+Channels answers AllowsChannel for every channel at once: what holds in most of
+them, and the channels where it is the other way round.
+
+For a query across channels, which can compare against a short list of
+exceptions and could not ask about each channel in turn.
+*/
+func (p Permissions) Channels(permission Permission) (mostly bool, except []uuid.UUID) {
+	mostly = p.AllowsServer(permission).Allowed
+	for channelID := range p.channelScope {
+		if p.AllowsChannel(permission, channelID).Allowed != mostly {
+			except = append(except, channelID)
+		}
+	}
+	return mostly, except
+}
+
 // IsExplicitlyDenied reports whether a permission carries an explicit denial
 // at the given scope, which even administration cannot override.
 func IsExplicitlyDenied(p Permissions, permission Permission, channelID *uuid.UUID) bool {

@@ -137,6 +137,8 @@ Where an application can read a conversation, that MUST be discoverable by the c
 
 Removing an application SHALL immediately end its access and MUST offer to remove or retain the content it created, at the operator's choice.
 
+Removing the content SHALL remove the files on its messages and what search holds of them, in every conversation it posted in, including those another server owns. It MUST be carried through even if whoever asked for it disconnects.
+
 #### Scenario: Removal ends access
 
 - **WHEN** an application is removed
@@ -146,6 +148,11 @@ Removing an application SHALL immediately end its access and MUST offer to remov
 
 - **WHEN** an application that posted messages is removed
 - **THEN** the operator is asked whether to retain or remove that content, and the choice is applied
+
+#### Scenario: Files go with the messages
+
+- **WHEN** an application is removed with its messages
+- **THEN** the files on them can no longer be opened, and their space is given back
 
 ### Requirement: External services require disclosure
 

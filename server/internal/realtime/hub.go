@@ -33,6 +33,12 @@ type Frame struct {
 const (
 	// FrameEvent carries a room event.
 	FrameEvent = "event"
+	// FrameFileRemoved tells whoever has a conversation open that one file is
+	// gone from a message that stays.
+	FrameFileRemoved = "file.removed"
+	// FrameFileMarked tells them that a file was marked sensitive, or is no
+	// longer, so that it is covered or uncovered at once.
+	FrameFileMarked = "file.marked"
 	// FrameReady is sent once a connection is established, so a client knows
 	// it may begin.
 	FrameReady = "ready"
@@ -324,7 +330,11 @@ func (h *Hub) Count() int {
 // subscribed to. That is what makes a removal take effect at once: a
 // connection whose user is no longer in the room stops receiving its events
 // without having to reconnect.
-func (h *Hub) Publish(ctx context.Context, roomID uuid.UUID, frame Frame) {
+//
+// Nobody in except receives it, whatever they subscribed to. Who they are is
+// the caller's to say: the hub knows who is in a room, not what they have
+// asked not to see.
+func (h *Hub) Publish(ctx context.Context, roomID uuid.UUID, frame Frame, except ...uuid.UUID) {
 	members, err := h.membership.MemberIDs(ctx, roomID)
 	if err != nil {
 		h.log.Error("cannot determine room members for delivery",
@@ -337,6 +347,9 @@ func (h *Hub) Publish(ctx context.Context, roomID uuid.UUID, frame Frame) {
 	entitled := make(map[uuid.UUID]bool, len(members))
 	for _, id := range members {
 		entitled[id] = true
+	}
+	for _, id := range except {
+		delete(entitled, id)
 	}
 
 	h.mu.RLock()

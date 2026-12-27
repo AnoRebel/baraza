@@ -151,7 +151,7 @@ reason: a code is short enough to type, and therefore short enough to guess at.
 
 ### Optional external services
 
-None of these are needed, and all but link previews are off by default. Each
+None of these are needed, and all are off until you switch them on. Each
 says what it costs and what is lost.
 
 **Malware scanning** — `attachments.scanner_address`
@@ -179,15 +179,15 @@ Without it, previews are generated in-process. This is the ordinary case.
 
 **Link previews** — `attachments.link_previews`
 
-On by default, and the one optional feature that is. A link posted in a
-conversation is fetched by the server and shown with its title and description.
+Off by default. This setting allows them, and `link-previews` in the server's
+settings switches them on. A link posted in a conversation is then fetched by the
+server and shown with its title and description.
 
-It needs no third party — the server fetches the page itself — which is why it
-is on. It does mean the server makes a request to a URL somebody else chose,
+It needs no third party, because the server fetches the page itself. It does mean the server makes a request to a URL somebody else chose,
 so the address is checked at connect time rather than when it is resolved: a
 name that resolves to a private address is refused even if it resolved
-differently a moment earlier. An operator who would rather the server made no
-such request sets this to `false`.
+differently a moment earlier. An operator who wants to be sure the server
+never makes such a request sets this to `false`.
 
 **GIF search** — `gifs.provider` and `gifs.api_key`
 

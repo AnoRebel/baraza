@@ -1,4 +1,7 @@
-import { expect, request as playwrightRequest, test } from "@playwright/test";
+import { expect, type Page, request as playwrightRequest, test } from "@playwright/test";
+
+import { becomes, sessionOf } from "./people";
+import { asFounder } from "./stored-session";
 
 /*
  * What somebody cannot reach, reached from a browser.
@@ -14,45 +17,14 @@ import { expect, request as playwrightRequest, test } from "@playwright/test";
  * ordinary, in a real browser, against a channel they are not in.
  */
 
-const password = "correct horse battery staple";
-
-/*
- * One unprivileged account for the whole file, registered once.
- *
- * Registering per test trips the server's rate limiter — correctly, since an
- * endpoint that accepts unlimited registrations is a spam account factory —
- * and the suite then reports the application as broken when what broke was the
- * suite. The same lesson is written into session.setup.ts.
- *
- * Fresh per run rather than fixed, because the account outlives the test and a
- * second run must not collide with the first.
- */
-const outsider = `outsider${Date.now().toString(36)}`;
-let registered = false;
-
-async function anOrdinaryPerson(page: import("@playwright/test").Page) {
-  if (!registered) {
-    await page.goto("/register");
-    await page.getByRole("button", { name: /create account/i }).waitFor();
-    await page.getByLabel(/^username/i).fill(outsider);
-    await page.getByLabel(/^password/i).fill(password);
-    await page.getByRole("button", { name: /create account/i }).click();
-    await page.waitForURL((url) => !url.pathname.startsWith("/register"));
-    registered = true;
-  } else {
-    await page.goto("/signin");
-    await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
-    await page.getByLabel(/username or email/i).fill(outsider);
-    await page.getByLabel(/^password/i).fill(password);
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page.waitForURL((url) => !url.pathname.startsWith("/signin"));
-  }
-
-  // The introduction, if this is the first arrival for this account.
-  const tour = page.locator(".driver-popover");
-  if (await tour.isVisible().catch(() => false)) await page.keyboard.press("Escape");
-
-  return outsider;
+/** Makes this browser that of somebody ordinary, who is not in the channel. */
+async function anOrdinaryPerson(page: Page, baseURL: string) {
+  await becomes(page.context(), baseURL, await sessionOf(baseURL, "outsider"));
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: /search/i })
+    .first()
+    .waitFor();
 }
 
 /*
@@ -72,35 +44,24 @@ let channel: { id: string; slug: string } | undefined;
  * The private channel these test against, created once over the API.
  *
  * Created with the session the setup project stored rather than a fresh
- * sign-in: the server limits sign-ins to eight per account per quarter hour,
- * and spending them on fixtures is how a suite starts failing for reasons that
- * have nothing to do with the code.
+ * sign-in: the server limits how often an address may sign in, and spending
+ * that on fixtures is how a suite starts failing for reasons that have nothing
+ * to do with the code.
  */
 async function aPrivateChannel(baseURL: string) {
   if (channel) return channel;
 
   /*
-   * Created with a bearer token rather than the stored browser session.
-   *
-   * baraza_session is a Secure cookie, so it is never sent over the plain HTTP
-   * this suite runs against and an API request context built from the stored
-   * state authenticates with nothing. A token is what a program outside the
-   * browser would use anyway.
-   *
-   * One sign-in for the whole file — the server allows eight per account per
-   * quarter hour, and the tests below deliberately hold no session of their
-   * own, which is the point of them.
+   * With the stored session as a bearer token, which is what a program outside
+   * the browser would use: the tests below deliberately hold no session of
+   * their own, which is the point of them.
    */
-  const asFounder = await playwrightRequest.newContext({ baseURL });
+  const outside = await playwrightRequest.newContext({ baseURL });
   try {
-    const signedIn = await asFounder.post("/api/auth/signin", {
-      data: { username: "founder", password },
-    });
-    expect(signedIn.ok(), "the founder could not sign in to set the fixture up").toBeTruthy();
-    const authorised = { Authorization: `Bearer ${(await signedIn.json()).token}` };
+    const authorised = asFounder();
 
     const slug = `secret-${Date.now().toString(36)}`;
-    const created = await asFounder.post("/api/rooms", {
+    const created = await outside.post("/api/rooms", {
       headers: authorised,
       data: { slug, name: "Private plans", topic: "Not for everybody", visibility: "private" },
     });
@@ -109,12 +70,12 @@ async function aPrivateChannel(baseURL: string) {
     channel = { id: (await created.json()).id as string, slug };
     return channel;
   } finally {
-    await asFounder.dispose();
+    await outside.dispose();
   }
 }
 
 test.describe("what an outsider cannot reach", () => {
-  // Each of these signs in as its own fresh account rather than the shared one.
+  // Nobody's to begin with: each of these is somebody ordinary, and not the founder.
   test.use({ storageState: { cookies: [], origins: [] } });
 
   test("a private channel is not in the sidebar, and its address does not open it", async ({
@@ -122,13 +83,7 @@ test.describe("what an outsider cannot reach", () => {
     baseURL,
   }) => {
     const target = await aPrivateChannel(baseURL!);
-    await anOrdinaryPerson(page);
-
-    await page.goto("/");
-    await page
-      .getByRole("button", { name: /search/i })
-      .first()
-      .waitFor();
+    await anOrdinaryPerson(page, baseURL!);
 
     // Not listed. A sidebar that named it would disclose that it exists.
     await expect(page.getByRole("link", { name: /private plans/i })).toHaveCount(0);
@@ -145,7 +100,7 @@ test.describe("what an outsider cannot reach", () => {
 
   test("the server refuses, whatever the client believes", async ({ page, baseURL }) => {
     const target = await aPrivateChannel(baseURL!);
-    await anOrdinaryPerson(page);
+    await anOrdinaryPerson(page, baseURL!);
 
     /*
      * Asked from inside the page, carrying the session the browser holds, so
@@ -165,7 +120,7 @@ test.describe("what an outsider cannot reach", () => {
 
   test("posting into a channel somebody is not in is refused", async ({ page, baseURL }) => {
     const target = await aPrivateChannel(baseURL!);
-    await anOrdinaryPerson(page);
+    await anOrdinaryPerson(page, baseURL!);
 
     const status = await page.evaluate(async (id) => {
       const response = await fetch(`/api/rooms/${id}/messages`, {
@@ -180,8 +135,8 @@ test.describe("what an outsider cannot reach", () => {
     expect([403, 404], `posting was answered with ${status}`).toContain(status);
   });
 
-  test("an ordinary account cannot reach the administration screens", async ({ page }) => {
-    await anOrdinaryPerson(page);
+  test("an ordinary account cannot reach the administration screens", async ({ page, baseURL }) => {
+    await anOrdinaryPerson(page, baseURL!);
 
     /*
      * The route may render — it is a client-side application and the shell is

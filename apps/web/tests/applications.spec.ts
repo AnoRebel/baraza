@@ -1,5 +1,7 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+
+import { violations } from "./axe.helpers";
+import { asFounder } from "./stored-session";
 
 /*
  * Applications, administered through the interface alone: registered, approved
@@ -14,17 +16,12 @@ import { expect, test } from "@playwright/test";
  * the engine.
  */
 
-const password = "correct horse battery staple";
-
 test.beforeEach(({ browserName }) => {
   test.skip(browserName !== "chromium", "the wiring, not the engine, is under test");
 });
 
 test("an administrator manages an application from start to finish", async ({ page, request }) => {
-  const signedIn = await request.post("/api/auth/signin", {
-    data: { username: "founder", password },
-  });
-  const auth = { Authorization: `Bearer ${(await signedIn.json()).token}` };
+  const auth = asFounder();
   const suffix = Date.now().toString(36);
   const allowed = await (
     await request.post("/api/rooms", {
@@ -63,11 +60,7 @@ test("an administrator manages an application from start to finish", async ({ pa
   await expect(dialog.locator("[data-approval-disclosure]")).toContainText(
     "Build numbers, to ci.example.org",
   );
-  const audit = await new AxeBuilder({ page })
-    .include('[role="dialog"]')
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-    .analyze();
-  expect(audit.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+  expect(await violations(page, '[role="dialog"]')).toEqual([]);
 
   await dialog.getByText(`#${allowed.name}`, { exact: true }).click();
   await dialog.getByRole("button", { name: "Approve with these 1 permissions" }).click();

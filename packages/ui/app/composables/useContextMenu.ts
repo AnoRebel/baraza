@@ -33,6 +33,8 @@ export function useContextMenu() {
   let suppressNextClick = false;
 
   function show(x: number, y: number, menu: MenuItem[]) {
+    // As over a message that was deleted, where there may be nothing to do.
+    if (!menu.length) return;
     position.value = { x, y };
     items.value = menu;
     open.value = true;

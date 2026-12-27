@@ -22,17 +22,21 @@ export const SESSION = "test-results/.session.json";
 /*
  * A note on sign-ins, which is the thing that breaks this suite.
  *
- * The server allows eight sign-in attempts per account per quarter hour, and
- * five registrations per address per hour. Both limits are right — an endpoint
- * that accepts unlimited attempts is a password guesser's front door, and one
- * that accepts unlimited registrations is a spam account factory — so the
- * suite is what has to fit inside them.
+ * The server allows thirty sign-ins per address per quarter hour, eight wrong
+ * ones per account, and five registrations per address per hour. These limits
+ * are right — an endpoint that accepts unlimited attempts is a password
+ * guesser's front door, and one that accepts unlimited registrations is a spam
+ * account factory — so the suite is what has to fit inside them.
  *
- * That is why the session is established once and everything else reads it
- * from SESSION, including the fixtures that need to act as somebody
- * privileged. A check that signs in for itself spends one of eight, and a
- * suite that does it per test reports the application as broken when what
- * broke was the suite.
+ * That is why the founder's session is established once and everything else
+ * reads it from SESSION, and why the few other people there are sign in once
+ * each, in tests/people.ts. A check signs in for itself only where that is what
+ * it checks, or where it ends the session: ending the shared one takes every
+ * check after it down as well.
+ *
+ * Three engines still spend more in a quarter hour than is comfortable, and
+ * what has been spent is held in the server's memory, so continuous
+ * integration starts the server afresh for each.
  */
 
 /*
@@ -55,7 +59,8 @@ export default defineConfig({
    * dismissed as noise.
    */
   retries: 0,
-  reporter: process.env.CI ? "github" : "list",
+  // And what failed in a few lines at the end, since a run is long.
+  reporter: [[process.env.CI ? "github" : "list"], ["./tests/failures.reporter.ts"]],
 
   use: {
     baseURL: process.env.BARAZA_TEST_URL ?? "http://127.0.0.1:8099",
@@ -128,8 +133,7 @@ export default defineConfig({
      * flags and Firefox's preferences answer every permission prompt, which
      * no other check should have done for it. WebKit has no such switch and
      * takes granted permissions on the context instead (the spec does that).
-     * The spec builds its own channel and second person, so it signs the
-     * founder in once over the API, beside the stored session.
+     * The spec builds its own channel.
      */
     {
       name: "calls-chromium",

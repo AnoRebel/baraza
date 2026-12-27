@@ -66,7 +66,7 @@ func newFixture(t *testing.T) fixture {
 		t.Fatalf("NewKeyPair: %v", err)
 	}
 	queries := dbgen.New(pool)
-	roomsService := rooms.NewService(queries, events.NewKeyring(key), testServerName, logger)
+	roomsService := rooms.NewService(pool, events.NewKeyring(key), testServerName, logger)
 	return fixture{
 		projects: projects.NewService(pool, roomsService, logger),
 		rooms:    roomsService,

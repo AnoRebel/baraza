@@ -81,11 +81,12 @@ watch(
         // Starts empty instead; the people can be chosen by hand.
       }
     }
-    await nextTick();
-    field.value?.focus();
   },
   { immediate: true },
 );
+
+// As the field appears, which the first time is later than the next tick.
+watch(field, (appeared) => appeared?.focus());
 
 function close() {
   state.value = { open: false };
@@ -188,7 +189,7 @@ const listId = "new-message-people";
               <!-- The people chosen, then the box for the next one, on one
                    line that wraps — the shape of an address line. -->
               <div
-                class="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-background px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring/40"
+                class="flex flex-wrap items-center gap-1.5 rounded-lg border border-border bg-background px-2 py-1.5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/40"
               >
                 <TransitionGroup name="motion-list">
                   <span

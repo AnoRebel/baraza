@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/AnoRebel/baraza/server/internal/db"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/events"
 	"github.com/AnoRebel/baraza/server/internal/identity"
@@ -51,6 +52,7 @@ type Store interface {
 
 // Service manages rooms and their events.
 type Service struct {
+	pool    *db.Pool
 	store   Store
 	keyring *events.Keyring
 	// serverName is this server's own name, used to build addresses and to
@@ -94,8 +96,8 @@ func (s *Service) told(ctx context.Context, event dbgen.Event) {
 }
 
 // NewService builds a rooms service.
-func NewService(store Store, keyring *events.Keyring, serverName string, log *slog.Logger) *Service {
-	return &Service{store: store, keyring: keyring, serverName: serverName, log: log}
+func NewService(pool *db.Pool, keyring *events.Keyring, serverName string, log *slog.Logger) *Service {
+	return &Service{pool: pool, store: dbgen.New(pool), keyring: keyring, serverName: serverName, log: log}
 }
 
 /*

@@ -5,15 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 	"uuid"
 
 	"github.com/labstack/echo/v5"
 
 	"github.com/AnoRebel/baraza/server/internal/actions"
+	"github.com/AnoRebel/baraza/server/internal/attachments"
 	"github.com/AnoRebel/baraza/server/internal/audit"
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/events"
 	"github.com/AnoRebel/baraza/server/internal/identity"
 	"github.com/AnoRebel/baraza/server/internal/moderation"
 	"github.com/AnoRebel/baraza/server/internal/notify"
@@ -35,6 +38,11 @@ type roomResponse struct {
 	// Member says whether the requester is in this room, so a client can
 	// distinguish a room it can read from one it must join first.
 	Member bool `json:"member"`
+	// MayDeleteAny says whether the requester may delete anybody's message
+	// here: a member who holds the permission for it, since holding it is not
+	// enough in a room not joined. Only where one room is asked for, joined or
+	// changed.
+	MayDeleteAny *bool `json:"mayDeleteAny,omitempty"`
 	// Counterpart is the other person's address, in a direct conversation
 	// between two people, so a client can show their picture beside it.
 	Counterpart string `json:"counterpart,omitempty"`
@@ -50,6 +58,9 @@ type roomResponse struct {
 		elsewhere behaves differently when that server is down.
 	*/
 	HomeServer string `json:"homeServer,omitempty"`
+	// Federated says other servers take part in this channel and keep their
+	// own copies of what is shared in it. Absent where none may.
+	Federated bool `json:"federated,omitempty"`
 
 	/*
 		RetentionSeconds is how long messages here are kept, or absent when
@@ -99,6 +110,7 @@ func (s *Server) roomResponse(room dbgen.Room, member bool) roomResponse {
 	return roomResponse{
 		ID:                   room.ID.String(),
 		HomeServer:           homeServer,
+		Federated:            room.Federated || homeServer != "",
 		RetentionSeconds:     policy.Seconds,
 		RetentionFromChannel: policy.FromChannel,
 		Slug:                 slug,
@@ -126,8 +138,11 @@ type messageResponse struct {
 	// Attachments is absent when a message carries no files, which is most of
 	// them.
 	Attachments []attachmentResponse `json:"attachments,omitempty"`
-	SentAt      time.Time            `json:"sentAt"`
-	Redacted    bool                 `json:"redacted"`
+	// RemovedFiles is the type of each file that was deleted from this
+	// message: photos, videos, audio, documents or other.
+	RemovedFiles []string  `json:"removedFiles,omitempty"`
+	SentAt       time.Time `json:"sentAt"`
+	Redacted     bool      `json:"redacted"`
 
 	/*
 		Lifetime describes when this message will be removed, when its sender
@@ -156,6 +171,7 @@ type lifetimeResponse struct {
 		A seen-based lifetime has no expiry until people have read the message,
 		and a client showing a countdown from nothing would be inventing one.
 		Absent means "when everybody has read it", which the kind already says.
+		For "once_seen" it is the latest: it goes sooner if everybody has read it.
 	*/
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 }
@@ -176,23 +192,46 @@ func messageResponseOf(event dbgen.Event) messageResponse {
 	return response
 }
 
-// withAttachments fills in a message's attachments.
-//
-// Looked up per message rather than joined into the timeline query: most
-// messages carry none, and the common case should not pay for the rare one.
-func (s *Server) withAttachments(ctx context.Context, message messageResponse) messageResponse {
-	files, err := s.attachments.ForEvent(ctx, message.ID)
-	if err != nil || len(files) == 0 {
-		// A message whose attachments cannot be read is still a message. The
-		// text is what matters most, and hiding it because a file is missing
-		// would be the worse failure.
-		return message
-	}
+// messageFiles is what a message shows of the files sent on it.
+type messageFiles struct {
+	held []attachmentResponse
+	// removed is the type of each file deleted from it since.
+	removed []string
+}
 
-	message.Attachments = make([]attachmentResponse, 0, len(files))
-	for _, file := range files {
-		message.Attachments = append(message.Attachments, attachmentResponseOf(file))
+/*
+filesOn reads a message's files.
+
+Looked up per message rather than joined into the timeline query: most messages
+carry none, and the common case should not pay for the rare one.
+
+A message whose files cannot be read is still a message. The text is what
+matters most, and hiding it because a file is missing would be the worse
+failure.
+
+Only a message somebody sent carries files, so nothing else is asked about, and
+one that was deleted says nothing about those it had.
+*/
+func filesOn(ctx context.Context, service *attachments.Service, event dbgen.Event) messageFiles {
+	if event.Type != string(events.TypeMessageSent) || event.RedactedAt != nil {
+		return messageFiles{}
 	}
+	files, err := service.ForEvent(ctx, event.ID)
+	if err != nil {
+		return messageFiles{}
+	}
+	var shown messageFiles
+	shown.removed, _ = service.RemovedFrom(ctx, event.ID)
+	for _, file := range files {
+		shown.held = append(shown.held, attachmentResponseOf(file))
+	}
+	return shown
+}
+
+// withAttachments fills in a message's files.
+func (s *Server) withAttachments(ctx context.Context, message messageResponse, event dbgen.Event) messageResponse {
+	files := filesOn(ctx, s.attachments, event)
+	message.Attachments, message.RemovedFiles = files.held, files.removed
 	return message
 }
 
@@ -332,7 +371,15 @@ func (s *Server) handleGetRoom(c *echo.Context) error {
 	}
 
 	_, membershipErr := s.rooms.RequireMembership(ctx, roomID, user.ID)
-	return c.JSON(http.StatusOK, s.roomResponse(room, membershipErr == nil))
+	return c.JSON(http.StatusOK, s.openedRoomResponse(c, room, membershipErr == nil))
+}
+
+// openedRoomResponse is roomResponse with what the requester may do there.
+func (s *Server) openedRoomResponse(c *echo.Context, room dbgen.Room, member bool) roomResponse {
+	response := s.roomResponse(room, member)
+	may := member && currentPermissions(c).AllowsChannel(authz.PermMessageDeleteAny, room.ID).Allowed
+	response.MayDeleteAny = &may
+	return response
 }
 
 func (s *Server) handleJoinRoom(c *echo.Context) error {
@@ -362,7 +409,7 @@ func (s *Server) handleJoinRoom(c *echo.Context) error {
 
 	s.notifyOfJoin(ctx, roomID, user)
 
-	return c.JSON(http.StatusOK, s.roomResponse(room, true))
+	return c.JSON(http.StatusOK, s.openedRoomResponse(c, room, true))
 }
 
 func (s *Server) handleLeaveRoom(c *echo.Context) error {
@@ -388,12 +435,16 @@ func (s *Server) handleRoomTimeline(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "no such room")
 	}
 
-	timeline, err := s.rooms.Timeline(ctx, roomID, user.ID, 100)
+	room, err := s.rooms.Visible(ctx, roomID, user.ID)
+	if err != nil {
+		return roomError(err)
+	}
+	timeline, err := s.rooms.Timeline(ctx, roomID, user.ID, 100, s.hideFrom(c, room))
 	if err != nil {
 		return roomError(err)
 	}
 
-	response, err := s.messagesFor(ctx, user.ID, timeline)
+	response, err := s.messagesFor(ctx, timeline)
 	if err != nil {
 		return err
 	}
@@ -406,15 +457,18 @@ messagesFor renders events as a reader sees them: with their files, and with
 their lifetimes, so a reader can see what is on a timer before they answer it.
 The channel's timeline and a thread are drawn by this one function, so a reply
 can never come to show less than a message does.
+
+Being given a message is not having seen it: that is for the application to say,
+once it has been on the reader's screen. See markReadRequest.
 */
-func (s *Server) messagesFor(ctx context.Context, readerID uuid.UUID, page []dbgen.Event) ([]messageResponse, error) {
+func (s *Server) messagesFor(ctx context.Context, page []dbgen.Event) ([]messageResponse, error) {
 	response := make([]messageResponse, 0, len(page))
 	eventIDs := make([]string, 0, len(page))
 	names := newNameBook(s.rooms)
 	for _, event := range page {
 		message := messageResponseOf(event)
 		message.SenderName = names.sender(ctx, event)
-		response = append(response, s.withAttachments(ctx, message))
+		response = append(response, s.withAttachments(ctx, message, event))
 		if event.RedactedAt == nil {
 			eventIDs = append(eventIDs, event.ID)
 		}
@@ -432,20 +486,6 @@ func (s *Server) messagesFor(ctx context.Context, readerID uuid.UUID, page []dbg
 				response[i].Lifetime = &resolved
 			}
 		}
-
-		/*
-			Reading a message starts the clock on anything that expires after
-			seeing.
-
-			Detached from the request: recording that somebody looked must not
-			be able to fail their reading of the conversation, and the sweep
-			that acts on it runs minutes later regardless.
-		*/
-		s.inBackground(ctx, "record message views", func(ctx context.Context) {
-			if err := s.moderation.RecordViews(ctx, readerID, eventIDs); err != nil {
-				s.log.Error("cannot record message views", "error", err)
-			}
-		})
 	}
 
 	return response, nil
@@ -572,7 +612,7 @@ func (s *Server) postMessage(
 
 	s.afterMessage(ctx, event, request.Body)
 
-	return c.JSON(http.StatusCreated, s.withAttachments(ctx, messageResponseOf(event)))
+	return c.JSON(http.StatusCreated, s.withAttachments(ctx, messageResponseOf(event), event))
 }
 
 /*
@@ -675,20 +715,37 @@ func (s *Server) handleEditMessage(c *echo.Context) error {
 	return c.JSON(http.StatusCreated, messageResponseOf(event))
 }
 
+/*
+handleDeleteMessage deletes a message, and with replies=true its replies too.
+
+Without it the replies stay, and the thread stays open to more.
+*/
 func (s *Server) handleDeleteMessage(c *echo.Context) error {
 	user, _ := currentUser(c)
-	ctx := c.Request().Context()
 
 	roomID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "no such room")
 	}
+	eventID := c.Param("eventId")
+
+	// Finished even if whoever asked has gone.
+	ctx := context.WithoutCancel(c.Request().Context())
+	c.SetRequest(c.Request().WithContext(ctx))
 
 	// Deleting someone else's message needs the moderation permission; the
 	// service enforces authorship when it is absent.
-	moderator := currentPermissions(c).AllowsChannel(authz.PermMessageDeleteAny, roomID).Allowed
+	decision := currentPermissions(c).AllowsChannel(authz.PermMessageDeleteAny, roomID)
 
-	event, err := s.rooms.DeleteMessage(ctx, roomID, user.ID, c.Param("eventId"), moderator)
+	if c.QueryParam("replies") == "true" {
+		// Even for whoever started the thread: the replies are other people's.
+		if !decision.Allowed {
+			return echo.NewHTTPError(http.StatusForbidden, decision.Error())
+		}
+		return s.deleteThread(c, user, roomID, eventID)
+	}
+
+	event, err := s.deleteMessage(ctx, roomID, user.ID, eventID, decision.Allowed)
 
 	/*
 		A redaction on a replica removes the content and writes no event,
@@ -700,39 +757,14 @@ func (s *Server) handleDeleteMessage(c *echo.Context) error {
 		the only account of what happened is the one kept here.
 	*/
 	if errors.Is(err, rooms.ErrRedactedLocally) {
-		if moderator {
-			s.recordModeration(c, user, audit.ActionMessageRemoved, "event", c.Param("eventId"), nil)
-		}
-		if err := s.attachments.DeleteForEvent(ctx, c.Param("eventId")); err != nil {
-			s.log.Error("cannot remove a locally redacted message's attachments",
-				"event", c.Param("eventId"), "error", err)
+		if decision.Allowed {
+			s.recordModeration(c, user, audit.ActionMessageRemoved, "event", eventID, nil)
 		}
 		return c.NoContent(http.StatusNoContent)
 	}
 
 	if err != nil {
 		return roomError(err)
-	}
-
-	// The files go with the message. Leaving them reachable would mean a
-	// deletion removed the words and kept the photograph, which is not what
-	// anyone deleting a message expects.
-	//
-	// Logged rather than returned: the message is already deleted, and failing
-	// the request now would suggest to the caller that it was not.
-	if err := s.attachments.DeleteForEvent(ctx, c.Param("eventId")); err != nil {
-		s.log.Error("cannot remove a deleted message's attachments",
-			"eventId", c.Param("eventId"), "error", err)
-	}
-
-	// A deleted message that stayed searchable would be a deletion that did
-	// not delete: the placeholder says the content is gone, and search has to
-	// agree.
-	if s.search != nil {
-		if err := s.search.Unindex(ctx, c.Param("eventId")); err != nil {
-			s.log.Error("cannot remove a deleted message from the search index",
-				"eventId", c.Param("eventId"), "error", err)
-		}
 	}
 
 	/*
@@ -764,8 +796,120 @@ func (s *Server) handleDeleteMessage(c *echo.Context) error {
 		s.recordModeration(c, user, audit.ActionMessageRemoved, "event", deletion.Redacts, nil)
 	}
 
-	s.publishEvent(ctx, event)
 	return c.JSON(http.StatusCreated, messageResponseOf(event))
+}
+
+/*
+deletionLimit bounds the deletion of one message, which nobody leaving ends.
+
+Generous, for a handful of writes: one that waits for longer is waiting for
+something stuck, and holds the room's place in the order while it does.
+*/
+var deletionLimit = 30 * time.Second
+
+/*
+deleteMessage deletes one message with everything kept of it, and tells whoever
+is there. It returns the deletion, or rooms.ErrRedactedLocally where the room is
+another server's and there is none.
+*/
+func (s *Server) deleteMessage(
+	ctx context.Context,
+	roomID, actorID uuid.UUID,
+	eventID string,
+	moderator bool,
+) (dbgen.Event, error) {
+	limited, cancel := detached(ctx, deletionLimit)
+	defer cancel()
+	event, err := s.rooms.DeleteMessage(limited, roomID, actorID, eventID, moderator)
+	if err != nil && !errors.Is(err, rooms.ErrRedactedLocally) {
+		return dbgen.Event{}, err
+	}
+
+	// What follows has as long again: it cannot be asked for a second time.
+	ctx, cancel = detached(ctx, deletionLimit)
+	defer cancel()
+	s.forgetMessage(ctx, eventID)
+	if err == nil {
+		s.publishEvent(ctx, event)
+	}
+	return event, err
+}
+
+/*
+deleteThread deletes a message's replies and then the message, for somebody who
+moderates the room.
+
+The message goes last, so one that failed half way is still there to ask about
+again; what has already gone is passed over. One entry in the audit log says how
+many replies went, and says so when it stopped half way.
+*/
+func (s *Server) deleteThread(c *echo.Context, moderator dbgen.User, roomID uuid.UUID, rootID string) error {
+	ctx := c.Request().Context()
+
+	root, replies, err := s.rooms.RepliesToDelete(ctx, roomID, moderator.ID, rootID)
+	if err != nil {
+		return roomError(err)
+	}
+
+	record := func(removed int, complete bool) {
+		detail := map[string]any{"replies": removed}
+		if !complete {
+			detail["complete"] = false
+		}
+		s.recordModeration(c, moderator, audit.ActionMessageRemoved, "event", rootID, detail)
+	}
+	for removed, id := range replies {
+		if _, err := s.deleteMessage(ctx, roomID, moderator.ID, id, true); err != nil && !errors.Is(err, rooms.ErrRedactedLocally) {
+			if removed > 0 {
+				record(removed, false)
+			}
+			return roomError(err)
+		}
+	}
+
+	if root.RedactedAt != nil {
+		if len(replies) > 0 {
+			record(len(replies), true)
+		}
+		return c.NoContent(http.StatusNoContent)
+	}
+	deletion, err := s.deleteMessage(ctx, roomID, moderator.ID, rootID, true)
+	complete := err == nil || errors.Is(err, rooms.ErrRedactedLocally)
+	if complete || len(replies) > 0 {
+		record(len(replies), complete)
+	}
+	if errors.Is(err, rooms.ErrRedactedLocally) {
+		return c.NoContent(http.StatusNoContent)
+	}
+	if err != nil {
+		return roomError(err)
+	}
+	return c.JSON(http.StatusCreated, messageResponseOf(deletion))
+}
+
+/*
+forgetMessage removes what is kept of a deleted message outside the log, whether
+it was deleted here or by the home of its room.
+
+The files go with it. Leaving them reachable would mean a deletion removed the
+words and kept the photograph, which is not what anyone deleting a message
+expects. And one that stayed searchable would be a deletion that did not
+delete: the placeholder says the content is gone, and search has to agree.
+
+Logged rather than returned: the message is already deleted, and failing now
+would suggest to the caller that it was not.
+*/
+func (s *Server) forgetMessage(ctx context.Context, eventID string) {
+	if s.attachments != nil {
+		if err := s.attachments.DeleteForEvent(ctx, eventID); err != nil {
+			s.log.Error("cannot remove a deleted message's attachments", "eventId", eventID, "error", err)
+		}
+	}
+	if s.search != nil {
+		if err := s.search.Unindex(ctx, eventID); err != nil {
+			s.log.Error("cannot remove a deleted message from the search index", "eventId", eventID, "error", err)
+		}
+	}
 }
 
 /*
@@ -964,6 +1108,7 @@ func roomError(err error) error {
 		errors.Is(err, actions.ErrUnknownCapability),
 		errors.Is(err, actions.ErrURLRequired),
 		errors.Is(err, actions.ErrURLNotAllowed),
+		errors.Is(err, rooms.ErrIsAReply),
 		// Menus and fields, whose refusals all wrap this one.
 		errors.Is(err, actions.ErrInvalidElement):
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
@@ -1015,6 +1160,12 @@ func (s *Server) notifyRecipients(
 			"roomId", roomID, "error", err)
 		return
 	}
+
+	// Nobody hears about a message that is hidden from them.
+	hidden := s.hiddenFrom(ctx, event)
+	members = slices.DeleteFunc(members, func(member dbgen.ListRoomMembersRow) bool {
+		return slices.Contains(hidden, member.ID)
+	})
 
 	room, err := s.queries.GetRoomByID(ctx, roomID)
 	if err != nil {
@@ -1079,7 +1230,7 @@ func (s *Server) notifyOfJoin(ctx context.Context, roomID uuid.UUID, user dbgen.
 	// message arriving in the same instant would make this point at the wrong
 	// event, which costs a notification that names the right person and links
 	// to a neighbouring message — not worth a transaction to prevent.
-	timeline, err := s.rooms.Timeline(ctx, roomID, user.ID, 1)
+	timeline, err := s.rooms.Timeline(ctx, roomID, user.ID, 1, false)
 	if err != nil || len(timeline) == 0 {
 		return
 	}

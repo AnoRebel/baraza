@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+
+	"github.com/AnoRebel/baraza/server/internal/events"
 )
 
 /*
@@ -60,7 +62,7 @@ func FilesIn(content json.RawMessage) []FileRef {
 	var message struct {
 		Attachments []FileRef `json:"attachments"`
 	}
-	if json.Unmarshal(content, &message) != nil {
+	if events.ReadContent(content, &message) != nil {
 		return nil
 	}
 	return message.Attachments

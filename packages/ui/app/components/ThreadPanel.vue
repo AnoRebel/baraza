@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useDropZone, useIntervalFn } from "@vueuse/core";
+import { useDropZone, useIntervalFn, useNow, useScroll } from "@vueuse/core";
 import type { Message, Room, TypingPerson } from "@baraza/types";
 import { isApiError } from "@baraza/types";
 import { Bell, BellOff, Paperclip, X } from "lucide-vue-next";
@@ -51,6 +51,11 @@ const typingNow = ref<TypingPerson[]>([]);
 
 const panel = ref<HTMLElement | null>(null);
 const scroller = ref<HTMLElement | null>(null);
+/*
+ * Whether the reader is at the end is as of their last scroll, as in the
+ * channel: a reply or a picture that makes the thread longer has not moved them.
+ */
+const { arrivedState, measure } = useScroll(scroller, { offset: { bottom: 80 } });
 const composer = ref<{
   focus: () => void;
   addFiles: (files: File[]) => void;
@@ -59,7 +64,8 @@ const composer = ref<{
 const member = computed(() => context.member.value);
 const mine = (sender: string) => isOwnAddress(user.value, sender);
 
-const shown = computed(() => foldMessages(events.value));
+const { groups: removedFiles } = useRemovedFiles();
+const shown = computed(() => foldMessages(events.value, removedFiles));
 const root = computed(() => shown.value.find((message) => message.id === props.rootId));
 const replies = computed(() => shown.value.filter((message) => message.id !== props.rootId));
 
@@ -79,7 +85,18 @@ const newerRuns = computed(() =>
 );
 const rootRun = computed(() => (root.value ? groupMessages([root.value], mine)[0] : undefined));
 
-const replyCount = computed(() => replies.value.length);
+/*
+ * Counted as the button under the message counts them: not the deleted ones,
+ * nor those whose time has come and which nothing has removed yet.
+ */
+const now = useNow({ scheduler: (tick) => useIntervalFn(tick, 30_000) });
+const replyCount = computed(
+  () =>
+    replies.value.filter(({ removed, lifetime }) => {
+      const until = lifetime?.expiresAt;
+      return !removed && !(until && new Date(until) <= now.value);
+    }).length,
+);
 
 const typingLabel = computed(() => {
   const names = typingNow.value.map((person) => person.displayName);
@@ -89,10 +106,15 @@ const typingLabel = computed(() => {
   return $ts("room.typingCount", { count: names.length });
 });
 
+/** Goes to the end, where everything shown is read. */
 function scrollToEnd() {
   void nextTick(() => {
     const element = scroller.value;
-    if (element) element.scrollTop = element.scrollHeight;
+    if (!element) return;
+    element.scrollTop = element.scrollHeight;
+    measure();
+    markRead();
+    noteArrival();
   });
 }
 
@@ -104,6 +126,8 @@ function bringIntoView(messageId: string) {
     );
     if (!element) return scrollToEnd();
     element.scrollIntoView({ block: "center" });
+    measure();
+    markRead();
     element.classList.add("just-found");
     setTimeout(() => element.classList.remove("just-found"), 2000);
   });
@@ -118,14 +142,33 @@ async function loadTyping() {
   }
 }
 
+// Its messages count as seen, and it is scrolled to the end again, as in the
+// channel.
+const noteArrival = useInSight(
+  scroller,
+  roomIdRef,
+  () => (member.value && !loading.value ? shown.value : []),
+  () => {
+    if (arrivedState.bottom && !loading.value) scrollToEnd();
+  },
+);
+/** The last position read to since the thread was opened. */
+let readTo = 0;
+
 /**
  * Records that everything shown has been read, so the count beside the
  * message in the channel stops saying there is something new.
+ *
+ * Only at the end of the thread: from further up, there are replies below that
+ * the reader has not got to.
  */
 function markRead() {
-  if (!member.value || document.hidden) return;
+  if (!member.value || loading.value || document.hidden || !arrivedState.bottom) return;
+  // Not this thread's, when it could not be opened.
+  if (!root.value) return;
   const latest = Math.max(0, ...events.value.map((event) => event.sequence));
-  if (!latest) return;
+  if (latest <= readTo) return;
+  readTo = latest;
   void roomsApi
     .markThreadRead(props.roomId, props.rootId, latest)
     .then(() => emit("read"))
@@ -133,28 +176,55 @@ function markRead() {
       // Unread state is a convenience, not worth interrupting anybody over.
     });
 }
+watch(
+  () => arrivedState.bottom,
+  () => markRead(),
+);
 
+// Counts requests, so that an answer overtaken by another is dropped: it is
+// for a thread that is no longer the one shown, or older than what is.
+let asked = 0;
+
+/** Reads the thread again. What is shown stays until the answer, and so does the reader. */
 async function load() {
-  loading.value = true;
+  const current = ++asked;
+  const opening = loading.value;
+  const known = new Set(events.value.map(({ id }) => id));
   error.value = null;
   try {
     const thread = await roomsApi.thread(props.roomId, props.rootId);
-    events.value = [thread.root, ...thread.replies];
+    if (current !== asked) return;
+    const read = [thread.root, ...thread.replies];
+    const ids = new Set(read.map(({ id }) => id));
+    // With what came while it was on its way, which is not in it.
+    events.value = [...read, ...events.value.filter(({ id }) => !known.has(id) && !ids.has(id))];
     following.value = thread.following;
-    readAtOpen.value = thread.readSequence;
+    if (opening) readAtOpen.value = thread.readSequence;
     void reactions.refresh();
     void loadTyping();
-    markRead();
   } catch (cause) {
+    if (current !== asked) return;
+    // Not the reader's to see any longer, as when they block whoever began it.
+    if (isApiError(cause) && ["not-found", "forbidden"].includes(cause.code)) events.value = [];
     error.value = isApiError(cause) ? cause.message : $ts("room.couldNotOpenThread");
-  } finally {
-    loading.value = false;
-    if (props.highlight) bringIntoView(props.highlight);
-    else scrollToEnd();
   }
+  loading.value = false;
+  if (opening && props.highlight) bringIntoView(props.highlight);
+  else if (opening || arrivedState.bottom) scrollToEnd();
 }
 
-watch(() => props.rootId, load, { immediate: true });
+watch(
+  () => props.rootId,
+  () => {
+    // Nothing of the last thread under the name of this one.
+    events.value = [];
+    typingNow.value = [];
+    readTo = 0;
+    loading.value = true;
+    void load();
+  },
+  { immediate: true },
+);
 watch(
   () => props.highlight,
   (id) => id && !loading.value && bringIntoView(id),
@@ -175,13 +245,9 @@ function receive(event: Message) {
   if (!concernsThisThread(event)) return;
   if (events.value.some((existing) => existing.id === event.id)) return;
 
-  const element = scroller.value;
-  const atEnd = !element || element.scrollHeight - element.scrollTop - element.clientHeight < 80;
-
   events.value = [...events.value, event];
   if (event.type === "message.sent") {
-    if (atEnd || mine(event.sender)) scrollToEnd();
-    markRead();
+    if (arrivedState.bottom || mine(event.sender)) scrollToEnd();
     void loadTyping();
   }
 }
@@ -254,6 +320,7 @@ useIntervalFn(() => {
 <template>
   <aside
     ref="panel"
+    data-panel
     class="relative flex w-full shrink-0 flex-col border-l bg-surface-sunken max-md:fixed max-md:inset-0 max-md:z-30 md:w-96"
     :aria-label="$ts('room.thread')"
   >
@@ -307,10 +374,15 @@ useIntervalFn(() => {
           <TimelineGroup :run="rootRun" in-thread :reactions="reactions" id-prefix="thread-" />
         </div>
 
+        <!-- With no number where only the places of deleted replies are left. -->
         <Separator
-          v-if="replyCount"
+          v-if="replies.length"
           :label="
-            replyCount === 1 ? $ts('room.oneReply') : $ts('room.manyReplies', { count: replyCount })
+            replyCount === 0
+              ? undefined
+              : replyCount === 1
+                ? $ts('room.oneReply')
+                : $ts('room.manyReplies', { count: replyCount })
           "
         />
         <p v-else class="py-6 text-center text-xs text-muted-foreground">

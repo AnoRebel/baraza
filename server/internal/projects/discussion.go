@@ -2,7 +2,6 @@ package projects
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"uuid"
@@ -10,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/events"
 	"github.com/AnoRebel/baraza/server/internal/identity"
 )
 
@@ -136,7 +136,7 @@ func (s *Service) OriginOf(ctx context.Context, access Access, issue dbgen.Issue
 		Channel string `json:"originChannel"`
 		Event   string `json:"originEvent"`
 	}
-	if err := json.Unmarshal(created.Content, &content); err != nil {
+	if err := events.ReadContent(created.Content, &content); err != nil {
 		return nil, fmt.Errorf("decode creation: %w", err)
 	}
 	if content.Channel == "" || content.Event == "" {

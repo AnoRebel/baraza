@@ -1,6 +1,7 @@
 package attachments
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/gabriel-vasile/mimetype"
@@ -38,7 +39,41 @@ func DetectType(head []byte) string {
 		return "application/octet-stream"
 	}
 
+	if mediaType == "video/webm" && isSoundOnly(head) {
+		// A voice recording made in a browser is a WebM with no picture, and
+		// would otherwise be listed and shown as a video.
+		return "audio/webm"
+	}
+
 	return mediaType
+}
+
+// isSoundOnly reports whether a WebM's track list names an audio codec and no
+// video one.
+//
+// A codec is an element of its own (id 0x86, then a one-byte length, then text
+// such as A_OPUS), so a name only counts where that framing wraps it; a title
+// or filename that merely contains "V_VP8" is not a track. Tracks come before
+// the media, so they are normally inside the window; when they are not, nothing
+// is found and the file stays a video.
+func isSoundOnly(head []byte) bool {
+	audio, video := false, false
+	for i := 0; i+4 < len(head); i++ {
+		if head[i] != 0x86 || head[i+1] < 0x82 {
+			continue
+		}
+		size := int(head[i+1] & 0x7f)
+		if i+2+size > len(head) || head[i+3] != '_' {
+			continue
+		}
+		switch head[i+2] {
+		case 'A':
+			audio = true
+		case 'V':
+			video = true
+		}
+	}
+	return audio && !video
 }
 
 // ServingType is the type an attachment is served as.
@@ -101,24 +136,24 @@ func IsRenderable(detected string) bool {
 //
 // Detection reports most source files as text/plain, so the specific types here
 // are the ones that carry their own identity.
+//
+// Anything else claiming to be text is still text, but listing them keeps types
+// like text/html — which must never be rendered — out.
 func IsTextual(detected string) bool {
-	switch detected {
-	case "text/plain",
-		"text/markdown",
-		"text/csv",
-		"text/tab-separated-values",
-		"application/json",
-		"application/x-ndjson",
-		"application/toml",
-		"application/yaml",
-		"text/x-yaml",
-		"text/x-log":
-		return true
-	}
+	return slices.Contains(textualTypes, detected)
+}
 
-	// Anything else claiming to be text is still text, but the guard above
-	// keeps types like text/html — which must never be rendered — out.
-	return false
+var textualTypes = []string{
+	"text/plain",
+	"text/markdown",
+	"text/csv",
+	"text/tab-separated-values",
+	"application/json",
+	"application/x-ndjson",
+	"application/toml",
+	"application/yaml",
+	"text/x-yaml",
+	"text/x-log",
 }
 
 // IsMarkdown reports whether an attachment should be rendered as markdown

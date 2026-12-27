@@ -365,6 +365,58 @@ func (q *Queries) FederatedRoomByID(ctx context.Context, id uuid.UUID) (Room, er
 	return i, err
 }
 
+const followForeignDeletions = `-- name: FollowForeignDeletions :many
+/*
+Empties the messages a room's deletions name, as RedactEvent does for one made
+here, where the deletion or the message has just arrived.
+
+Only messages of that room, and only for a deletion its home signed or the
+message's own sender did. Migration 000456 applied the same rule to what had
+arrived before this was done.
+*/
+UPDATE events AS message
+SET content = '{}'::jsonb, redacted_at = COALESCE(message.redacted_at, NOW())
+FROM events AS deletion
+JOIN rooms ON rooms.id = deletion.room_id
+WHERE deletion.room_id = $1
+  AND deletion.type = 'message.deleted'
+  AND (deletion.id = ANY($2::text[])
+       -- The expression of events_refers_to_idx.
+       OR COALESCE(deletion.content->>'replaces', deletion.content->>'updates', deletion.content->>'redacts')
+          = ANY($2::text[]))
+  AND message.id = deletion.content->>'redacts'
+  AND message.room_id = deletion.room_id
+  AND message.type IN ('message.sent', 'message.edited')
+  AND (lower(deletion.origin_server) = lower(rooms.home_server)
+       OR lower(deletion.sender_address) = lower(message.sender_address))
+RETURNING message.id
+`
+
+type FollowForeignDeletionsParams struct {
+	RoomID  uuid.UUID
+	Arrived []string
+}
+
+func (q *Queries) FollowForeignDeletions(ctx context.Context, arg FollowForeignDeletionsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, followForeignDeletions, arg.RoomID, arg.Arrived)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const highestSequenceInRoom = `-- name: HighestSequenceInRoom :one
 SELECT COALESCE(MAX(sequence), 0)::bigint FROM events WHERE room_id = $1
 `
@@ -439,6 +491,79 @@ func (q *Queries) KnownPeers(ctx context.Context) ([]KnownPeersRow, error) {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listChangesArrived = `-- name: ListChangesArrived :many
+SELECT id, room_id, sequence, sender_id, sender_address, room_address, origin_server, type, content, created_at, signature, key_id, redacted_at, redacted_by, nonce, thread_root_id, content_hash FROM events
+WHERE type IN ('message.edited', 'message.updated', 'message.deleted')
+  AND redacted_at IS NULL
+  AND (id = ANY($1::text[])
+       OR COALESCE(content->>'replaces', content->>'updates', content->>'redacts') = ANY($1::text[]))
+ORDER BY sequence
+`
+
+// The edits, updates and deletions still in effect that have just arrived, or
+// name a message that has, in whatever room. Uses events_refers_to_idx.
+func (q *Queries) ListChangesArrived(ctx context.Context, arrived []string) ([]Event, error) {
+	rows, err := q.db.Query(ctx, listChangesArrived, arrived)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Event{}
+	for rows.Next() {
+		var i Event
+		if err := rows.Scan(
+			&i.ID,
+			&i.RoomID,
+			&i.Sequence,
+			&i.SenderID,
+			&i.SenderAddress,
+			&i.RoomAddress,
+			&i.OriginServer,
+			&i.Type,
+			&i.Content,
+			&i.CreatedAt,
+			&i.Signature,
+			&i.KeyID,
+			&i.RedactedAt,
+			&i.RedactedBy,
+			&i.Nonce,
+			&i.ThreadRootID,
+			&i.ContentHash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listEmptiedAmong = `-- name: ListEmptiedAmong :many
+SELECT id FROM events WHERE id = ANY($1::text[]) AND redacted_at IS NOT NULL
+`
+
+func (q *Queries) ListEmptiedAmong(ctx context.Context, ids []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listEmptiedAmong, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -749,12 +874,16 @@ retry, an overlapping catch-up, a peer sending a batch twice — writes nothing
 and returns no row, so "do not produce duplicates" is a database rule rather
 than a check the caller has to remember. The row returned is what is new, for
 showing to the people here who are watching.
+
+An event stored without its content is marked as emptied, as a deleted message
+is: the digest still says what was signed.
 */
 INSERT INTO events (
     id, room_id, sequence, sender_id, sender_address, room_address,
-    origin_server, type, content, content_hash, created_at, nonce, signature, key_id
+    origin_server, type, content, content_hash, created_at, nonce, signature, key_id, redacted_at
 )
-VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+        CASE WHEN $14::boolean THEN NOW() END)
 ON CONFLICT (id) DO NOTHING
 RETURNING id, room_id, sequence, sender_id, sender_address, room_address, origin_server, type, content, created_at, signature, key_id, redacted_at, redacted_by, nonce, thread_root_id, content_hash
 `
@@ -773,6 +902,7 @@ type StoreForeignEventParams struct {
 	Nonce         string
 	Signature     string
 	KeyID         string
+	Emptied       bool
 }
 
 func (q *Queries) StoreForeignEvent(ctx context.Context, arg StoreForeignEventParams) ([]Event, error) {
@@ -790,6 +920,7 @@ func (q *Queries) StoreForeignEvent(ctx context.Context, arg StoreForeignEventPa
 		arg.Nonce,
 		arg.Signature,
 		arg.KeyID,
+		arg.Emptied,
 	)
 	if err != nil {
 		return nil, err

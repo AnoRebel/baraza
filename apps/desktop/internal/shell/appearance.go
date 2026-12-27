@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 /*
@@ -17,29 +20,13 @@ some find that unreadable. Neither is wrong, so it is a setting — off by
 default, because a chat window somebody cannot read is worse than a plain one
 they can.
 
-# It does nothing on Linux today
+# On Linux
 
-Wails' setTransparent() is an empty function on its GTK4 path
-(pkg/application/linux_cgo.go, "GTK4: Transparency via CSS - different from
-GTK3"), so the window is never given a transparent background to composite
-against. A minimal Wails application asking for alpha 128 is solid too, which
-is how this was told apart from a fault here.
-
-What is missing upstream is two things that have to happen together: a GTK4
-style provider setting the window's own background to rgba(0,0,0,0), and
-WebKitGTK's background set transparent on a window that actually has an alpha
-channel — the WebKitGTK documentation is explicit that its background colour
-is ignored unless the parent window is set up for it, and that a page
-specifying its own background wins regardless.
-
-The setting is kept rather than removed: it is correct, it works wherever the
-platform honours it, and the alternative is deleting code that will be right
-again the moment Wails fills that function in. What the interface must not do
-is pretend — it says the platform ignores this.
+A window on Linux is either able to be translucent or it is not, decided when it
+is created, and one that is able loses the background GTK paints behind its menu
+bar. So a solid window is created solid — see Look.Apply — and the menu bar is
+given the theme's own colours either way.
 */
-
-// EventSetTranslucency is the interface asking for a different opacity.
-const EventSetTranslucency = "window:translucency"
 
 /*
 Opacity is how solid the window should be, from 0 to 100.
@@ -52,9 +39,9 @@ type Opacity int
 const (
 	// Solid is the default: no translucency at all.
 	Solid Opacity = 100
-	// leastReadable is as transparent as this will go. Below roughly half,
-	// text on any background becomes a struggle whatever the theme.
-	leastReadable Opacity = 50
+	// leastReadable is as transparent as this will go: below it the main text
+	// falls under 4.5:1 against a black or a white desktop in some theme.
+	leastReadable Opacity = 65
 )
 
 // Clamp brings an opacity into the range this will actually apply.
@@ -70,125 +57,162 @@ func (o Opacity) Clamp() Opacity {
 }
 
 /*
-SavedOpacity reads what was chosen, for use before the window exists.
+Look is how the window lets through what is behind it.
 
-WebKitGTK latches its clear colour at the first composite and does not refresh
-it from a later call, so the alpha a window is created with is the alpha it
-keeps. That makes this a launch-time value rather than a live one — and the
-reason the setting appeared to do nothing when it was applied afterwards.
+There is no strength of blur to choose: every desktop decides that itself, and
+tells an application at most which of its own styles it may ask for.
 */
-func SavedOpacity(path string) Opacity {
-	opacity, _ := readOpacity(path)
-	return opacity
+type Look struct {
+	// Opacity is how solid the window is, as a percentage.
+	Opacity Opacity `json:"opacity"`
+	// Blur softens what shows through.
+	Blur bool `json:"blur"`
+	// Style is one of BlurStyles, or empty where there is nothing to choose.
+	Style string `json:"style"`
+}
+
+// The kinds of blur macOS and Windows offer. The first of each is the default.
+var (
+	macStyles = []string{"window", "sidebar"}
+	winStyles = []string{"acrylic", "mica", "tabbed"}
+
+	macMaterials = map[string]application.NSVisualEffectMaterial{
+		"window":  application.NSVisualEffectMaterialUnderWindowBackground,
+		"sidebar": application.NSVisualEffectMaterialSidebar,
+	}
+	winBackdrops = map[string]application.BackdropType{
+		"acrylic": application.Acrylic,
+		"mica":    application.Mica,
+		"tabbed":  application.Tabbed,
+	}
+)
+
+// stylesFor lists the blur styles a platform has, default first. Linux has
+// none: a desktop there blurs in its own way or not at all.
+func stylesFor(goos string) []string {
+	switch goos {
+	case "darwin":
+		return macStyles
+	case "windows":
+		return winStyles
+	default:
+		return []string{}
+	}
+}
+
+// normal brings a look within what this platform will apply.
+func (l Look) normal(goos string) Look {
+	l.Opacity = l.Opacity.Clamp()
+	if styles := stylesFor(goos); !slices.Contains(styles, l.Style) {
+		l.Style = ""
+		if len(styles) > 0 {
+			l.Style = styles[0]
+		}
+	}
+	return l
 }
 
 /*
-Translucency applies and remembers how solid the window is.
+Apply sets the window options this look needs.
+
+All of it is settled when the window is created. A solid window is created
+solid, or on Linux its menu bar would show the desktop through it. Any other is
+left entirely clear, and the page tints it: tinting both would make the window
+more solid than the number somebody chose.
+*/
+func (l Look) Apply(options *application.WebviewWindowOptions) {
+	options.BackgroundColour.Alpha = 255
+	if l.Opacity < Solid {
+		options.BackgroundColour.Alpha = 0
+	}
+
+	switch {
+	case l.Opacity == Solid:
+		options.BackgroundType = application.BackgroundTypeSolid
+	case l.Blur:
+		options.BackgroundType = application.BackgroundTypeTranslucent
+		options.Windows.BackdropType = winBackdrops[l.Style]
+		options.Mac.Backdrop = application.MacBackdropTranslucent
+		options.Mac.TranslucentMaterial = macMaterials[l.Style]
+	default:
+		options.BackgroundType = application.BackgroundTypeTransparent
+		options.Mac.Backdrop = application.MacBackdropTransparent
+	}
+}
+
+/*
+SavedLook reads what was chosen, for use before the window exists. Nothing
+saved, or nothing readable, is a solid window.
+*/
+func SavedLook(path string) Look {
+	look := Look{Opacity: Solid}
+	if contents, err := os.ReadFile(path); err == nil {
+		if err := json.Unmarshal(contents, &look); err != nil {
+			look = Look{Opacity: Solid}
+		}
+	}
+	return look.normal(runtime.GOOS)
+}
+
+/*
+Translucency remembers how the window should look.
 
 The value is kept in a file rather than asked of the interface at startup: the
 window is drawn before any JavaScript runs, and a window that flashed solid
 before turning translucent would be worse than one that never moved.
 */
 type Translucency struct {
-	window application.Window
 	path   string
+	opened Look
 
-	mu      sync.RWMutex
-	opacity Opacity
-	// The theme's own dark ground, which the alpha is applied to.
-	red, green, blue uint8
+	mu     sync.RWMutex
+	chosen Look
+	// Whether this desktop can blur, known once the application has started.
+	canBlur bool
 }
 
 /*
-NewTranslucency tracks the choice for a window already created with it.
+NewTranslucency tracks the choice for a window opened with a look.
 
-The window is built with the saved alpha by whoever calls this — see
-SavedOpacity — because the alpha cannot be changed afterwards. What this adds
-is remembering a new choice for next time, and applying what can be applied
-now.
+On Linux the window's colour is applied again once the page has loaded, because
+WebKitGTK replaces it with its own opaque one while loading: without this a dark
+page is tinted over grey rather than over the desktop. Solid first, because it
+ignores being given the colour it was last given, replaced or not.
 */
-func NewTranslucency(window application.Window, path string, red, green, blue uint8) *Translucency {
-	return &Translucency{
-		window: window, path: path, opacity: SavedOpacity(path),
-		red: red, green: green, blue: blue,
+func NewTranslucency(app *application.App, window application.Window, path string, opened Look, ground application.RGBA) *Translucency {
+	t := &Translucency{path: path, opened: opened, chosen: opened, canBlur: runtime.GOOS != "linux"}
+	if runtime.GOOS != "linux" {
+		return t
 	}
-}
 
-// Opacity reports how solid the window currently is.
-func (t *Translucency) Opacity() int {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	return int(t.opacity)
-}
-
-/*
-SetOpacity records a new choice.
-
-Applied to the window too, which helps on platforms that honour it — but the
-value that matters is the one saved, because WebKitGTK on Linux keeps whatever
-alpha the window was created with. So the interface says this takes effect when
-Baraza is reopened rather than pretending otherwise.
-*/
-func (t *Translucency) SetOpacity(percent int) {
-	t.mu.Lock()
-	t.opacity = Opacity(percent).Clamp()
-	path, opacity := t.path, t.opacity
-	t.mu.Unlock()
-
-	t.apply()
-	writeOpacity(path, opacity)
-}
-
-/*
-Alpha is the opacity as a colour channel, for building the window.
-
-255 is fully opaque, so a percentage maps onto it directly.
-*/
-func (o Opacity) Alpha() uint8 {
-	return uint8(int(o.Clamp()) * 255 / 100)
-}
-
-// apply paints the window at the current opacity.
-func (t *Translucency) apply() {
-	t.mu.RLock()
-	opacity, red, green, blue := t.opacity, t.red, t.green, t.blue
-	t.mu.RUnlock()
-
-	t.window.SetBackgroundColour(application.RGBA{
-		Red: red, Green: green, Blue: blue,
-		Alpha: opacity.Alpha(),
+	// Before the first frame: a window a themed desktop has painted solid once
+	// tells the compositor so, and one on a hidden workspace never corrects it.
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		canBlur := application.InvokeSyncWithResult(func() bool { return styleWindow(opened.Blur) })
+		t.mu.Lock()
+		t.canBlur = canBlur
+		t.mu.Unlock()
 	})
-}
 
-// readOpacity returns what was saved, and whether anything was.
-func readOpacity(path string) (Opacity, bool) {
-	if path == "" {
-		return Solid, false
+	if opened.Opacity < Solid {
+		window.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
+			for _, alpha := range []uint8{255, 0} {
+				ground.Alpha = alpha
+				window.SetBackgroundColour(ground)
+			}
+		})
 	}
-
-	contents, err := os.ReadFile(path)
-	if err != nil {
-		return Solid, false
-	}
-
-	var saved struct {
-		Opacity int `json:"opacity"`
-	}
-	if err := json.Unmarshal(contents, &saved); err != nil {
-		return Solid, false
-	}
-
-	return Opacity(saved.Opacity).Clamp(), true
+	return t
 }
 
 /*
-writeOpacity saves the choice.
+writeLook saves the choice.
 
 Failures are ignored: a preference that could not be written is a preference
 somebody sets again, where an error about it interrupts what they were doing to
 report something they cannot act on.
 */
-func writeOpacity(path string, opacity Opacity) {
+func writeLook(path string, look Look) {
 	if path == "" {
 		return
 	}
@@ -197,9 +221,7 @@ func writeOpacity(path string, opacity Opacity) {
 		return
 	}
 
-	encoded, err := json.Marshal(struct {
-		Opacity int `json:"opacity"`
-	}{Opacity: int(opacity)})
+	encoded, err := json.Marshal(look)
 	if err != nil {
 		return
 	}
@@ -215,8 +237,34 @@ func NewTranslucencyService(t *Translucency) *TranslucencyService {
 	return &TranslucencyService{translucency: t}
 }
 
-// WindowOpacity reports how solid the window is, as a percentage.
-func (s *TranslucencyService) WindowOpacity() int { return s.translucency.Opacity() }
+// Opened is the look this window was created with, which it keeps.
+func (s *TranslucencyService) Opened() Look { return s.translucency.opened }
 
-// SetWindowOpacity changes it.
-func (s *TranslucencyService) SetWindowOpacity(percent int) { s.translucency.SetOpacity(percent) }
+// Chosen is the look the next window will have.
+func (s *TranslucencyService) Chosen() Look {
+	s.translucency.mu.RLock()
+	defer s.translucency.mu.RUnlock()
+	return s.translucency.chosen
+}
+
+// Choose records the look for the next time Baraza opens, and reports what was
+// recorded.
+func (s *TranslucencyService) Choose(look Look) Look {
+	look = look.normal(runtime.GOOS)
+
+	s.translucency.mu.Lock()
+	defer s.translucency.mu.Unlock()
+	s.translucency.chosen = look
+	writeLook(s.translucency.path, look)
+	return look
+}
+
+// CanBlur reports whether this desktop blurs behind a window that asks.
+func (s *TranslucencyService) CanBlur() bool {
+	s.translucency.mu.RLock()
+	defer s.translucency.mu.RUnlock()
+	return s.translucency.canBlur
+}
+
+// BlurStyles lists the kinds of blur there are to choose from here.
+func (s *TranslucencyService) BlurStyles() []string { return stylesFor(runtime.GOOS) }

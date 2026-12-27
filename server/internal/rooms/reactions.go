@@ -143,9 +143,13 @@ ReactionsFor collects the reactions on a set of messages.
 Grouped by emoji rather than returned as rows, because that is how they are
 shown: one button per emoji with a count, not one per person. The reader's own
 reactions are marked so a button can show that it is already pressed.
+
+Only those in the room asked about: an identifier taken from a client may name a
+message anywhere.
 */
 func (s *Service) ReactionsFor(
 	ctx context.Context,
+	roomID uuid.UUID,
 	eventIDs []string,
 	readerID uuid.UUID,
 ) (map[string][]Reaction, error) {
@@ -153,7 +157,10 @@ func (s *Service) ReactionsFor(
 		return map[string][]Reaction{}, nil
 	}
 
-	rows, err := s.store.ListReactionsForEvents(ctx, eventIDs)
+	rows, err := s.store.ListRoomReactionsForEvents(ctx, dbgen.ListRoomReactionsForEventsParams{
+		RoomID:   roomID,
+		EventIds: eventIDs,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("read reactions: %w", err)
 	}

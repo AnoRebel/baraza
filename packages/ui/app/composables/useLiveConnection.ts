@@ -8,6 +8,8 @@ import type {
   CallSignal,
   DirectTransfer,
   DirectTransferSignal,
+  FileMarked,
+  FileRemoved,
   LiveEventPayload,
   LiveFrame,
   PrivateReply,
@@ -74,6 +76,8 @@ export function useLiveConnection(handlers: LiveHandlers) {
   // How the connection is actually opened — a WebSocket on the web, a Go bridge
   // on the desktop. Everything below this is the same for both.
   const openSocket = useLiveSocket();
+  const removedFiles = useRemovedFiles();
+  const sensitiveMarks = useSensitiveMarks();
 
   let socket: LiveSocket | null = null;
   let open = false;
@@ -162,6 +166,7 @@ export function useLiveConnection(handlers: LiveHandlers) {
         socket?.close();
         socket = null;
         open = false;
+        sensitiveMarks.doubt();
         if (closedDeliberately) {
           state.value = "offline";
           return;
@@ -271,6 +276,16 @@ export function useLiveConnection(handlers: LiveHandlers) {
         if (frame.payload && import.meta.client) {
           window.dispatchEvent(new CustomEvent("baraza:event-reminder", { detail: frame.payload }));
         }
+        break;
+      }
+
+      case "file.removed": {
+        if (frame.payload) removedFiles.note(frame.payload as unknown as FileRemoved);
+        break;
+      }
+
+      case "file.marked": {
+        if (frame.payload) sensitiveMarks.note(frame.payload as unknown as FileMarked);
         break;
       }
 

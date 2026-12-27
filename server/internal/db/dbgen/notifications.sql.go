@@ -517,3 +517,23 @@ func (q *Queries) SetRoomNotificationPreference(ctx context.Context, arg SetRoom
 	)
 	return err
 }
+
+const withdrawNotificationsFrom = `-- name: WithdrawNotificationsFrom :exec
+UPDATE notifications n SET read_at = now()
+FROM events e, rooms r
+WHERE e.id = n.event_id AND r.id = n.room_id
+  AND n.user_id = $1 AND n.read_at IS NULL
+  AND e.sender_id = $2 AND e.type = 'message.sent' AND r.kind <> 'direct'
+`
+
+type WithdrawNotificationsFromParams struct {
+	UserID   uuid.UUID
+	SenderID *uuid.UUID
+}
+
+// Dismisses what somebody has not read yet about one person's messages in
+// channels, which they have just blocked: each one quotes the message.
+func (q *Queries) WithdrawNotificationsFrom(ctx context.Context, arg WithdrawNotificationsFromParams) error {
+	_, err := q.db.Exec(ctx, withdrawNotificationsFrom, arg.UserID, arg.SenderID)
+	return err
+}

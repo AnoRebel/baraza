@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 /*
@@ -27,6 +28,25 @@ type SaveChooser func(suggested string) (string, error)
 // ErrNoChooser reports that nothing was wired to ask where to save.
 var ErrNoChooser = errors.New("this client cannot ask where to save a file")
 
+// stallAfter is how long a server may send nothing in the middle of a download
+// before it is given up. A slow one that keeps sending is never cut off.
+var stallAfter = 3 * time.Minute
+
+// errStalled reports that a server stopped sending before the file was whole.
+var errStalled = errors.New("the server stopped sending the file")
+
+// attentive reads a download, stopping it once a read has waited too long.
+type attentive struct {
+	io.Reader
+	giveUp *time.Timer
+}
+
+func (a attentive) Read(p []byte) (int, error) {
+	a.giveUp.Reset(stallAfter)
+	defer a.giveUp.Stop()
+	return a.Reader.Read(p)
+}
+
 /*
 UseSaveChooser wires how this client asks where to save. A function rather
 than a method for the reason UseOpener is: it must not be offered to the
@@ -44,6 +64,9 @@ SaveMedia asks where to save a server file and streams it there.
 Returns where it was saved, or "" when somebody cancelled. Written to a
 temporary file beside the destination and renamed into place at the end, so a
 download that fails part way leaves nothing that looks like the finished file.
+
+It takes as long as it needs, and ends when whoever asked for it stops it, the
+application closes, or the server has sent nothing for stallAfter.
 */
 func (s *Service) SaveMedia(ctx context.Context, path, filename string) (string, error) {
 	s.mu.RLock()
@@ -63,12 +86,25 @@ func (s *Service) SaveMedia(ctx context.Context, path, filename string) (string,
 		return "", nil
 	}
 
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	s.mu.Lock()
+	if s.closing.Err() != nil {
+		s.mu.Unlock()
+		return "", s.closing.Err()
+	}
+	s.downloads.Add(1)
+	s.mu.Unlock()
+	defer s.downloads.Done()
+	defer context.AfterFunc(s.closing, func() { stop(nil) })()
+
 	url := base + "/" + strings.TrimPrefix(path, "/")
 	outgoing, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return "", fmt.Errorf("building the request: %w", err)
 	}
-	incoming, err := client.Do(outgoing)
+	media := &http.Client{Transport: mediaTransport, Jar: fileJar{client.Jar, outgoing.URL}}
+	incoming, err := media.Do(outgoing)
 	if err != nil {
 		return "", fmt.Errorf("reaching %s: %w", base, err)
 	}
@@ -81,7 +117,12 @@ func (s *Service) SaveMedia(ctx context.Context, path, filename string) (string,
 	if err != nil {
 		return "", fmt.Errorf("creating the file: %w", err)
 	}
-	_, copyErr := io.Copy(partial, incoming.Body)
+	giveUp := time.AfterFunc(stallAfter, func() { stop(errStalled) })
+	defer giveUp.Stop()
+	_, copyErr := io.Copy(partial, attentive{incoming.Body, giveUp})
+	if copyErr != nil && ctx.Err() != nil {
+		copyErr = context.Cause(ctx)
+	}
 	closeErr := partial.Close()
 	if copyErr != nil || closeErr != nil {
 		_ = os.Remove(partial.Name())
@@ -92,4 +133,26 @@ func (s *Service) SaveMedia(ctx context.Context, path, filename string) (string,
 		return "", fmt.Errorf("saving the file: %w", err)
 	}
 	return destination, nil
+}
+
+/*
+ServiceShutdown ends the downloads still going as the application closes, and
+gives them a moment to remove what they had so far. Called by Wails, which
+does not offer it to the webview.
+*/
+func (s *Service) ServiceShutdown() error {
+	s.mu.Lock()
+	s.endDownloads()
+	s.mu.Unlock()
+
+	ended := make(chan struct{})
+	go func() {
+		s.downloads.Wait()
+		close(ended)
+	}()
+	select {
+	case <-ended:
+	case <-time.After(2 * time.Second):
+	}
+	return nil
 }

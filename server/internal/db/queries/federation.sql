@@ -70,14 +70,57 @@ retry, an overlapping catch-up, a peer sending a batch twice — writes nothing
 and returns no row, so "do not produce duplicates" is a database rule rather
 than a check the caller has to remember. The row returned is what is new, for
 showing to the people here who are watching.
+
+An event stored without its content is marked as emptied, as a deleted message
+is: the digest still says what was signed.
 */
 INSERT INTO events (
     id, room_id, sequence, sender_id, sender_address, room_address,
-    origin_server, type, content, content_hash, created_at, nonce, signature, key_id
+    origin_server, type, content, content_hash, created_at, nonce, signature, key_id, redacted_at
 )
-VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+        CASE WHEN sqlc.arg(emptied)::boolean THEN NOW() END)
 ON CONFLICT (id) DO NOTHING
 RETURNING *;
+
+-- name: ListChangesArrived :many
+-- The edits, updates and deletions still in effect that have just arrived, or
+-- name a message that has, in whatever room. Uses events_refers_to_idx.
+SELECT * FROM events
+WHERE type IN ('message.edited', 'message.updated', 'message.deleted')
+  AND redacted_at IS NULL
+  AND (id = ANY(@arrived::text[])
+       OR COALESCE(content->>'replaces', content->>'updates', content->>'redacts') = ANY(@arrived::text[]))
+ORDER BY sequence;
+
+-- name: ListEmptiedAmong :many
+SELECT id FROM events WHERE id = ANY(@ids::text[]) AND redacted_at IS NOT NULL;
+
+-- name: FollowForeignDeletions :many
+/*
+Empties the messages a room's deletions name, as RedactEvent does for one made
+here, where the deletion or the message has just arrived.
+
+Only messages of that room, and only for a deletion its home signed or the
+message's own sender did. Migration 000456 applied the same rule to what had
+arrived before this was done.
+*/
+UPDATE events AS message
+SET content = '{}'::jsonb, redacted_at = COALESCE(message.redacted_at, NOW())
+FROM events AS deletion
+JOIN rooms ON rooms.id = deletion.room_id
+WHERE deletion.room_id = @room_id
+  AND deletion.type = 'message.deleted'
+  AND (deletion.id = ANY(@arrived::text[])
+       -- The expression of events_refers_to_idx.
+       OR COALESCE(deletion.content->>'replaces', deletion.content->>'updates', deletion.content->>'redacts')
+          = ANY(@arrived::text[]))
+  AND message.id = deletion.content->>'redacts'
+  AND message.room_id = deletion.room_id
+  AND message.type IN ('message.sent', 'message.edited')
+  AND (lower(deletion.origin_server) = lower(rooms.home_server)
+       OR lower(deletion.sender_address) = lower(message.sender_address))
+RETURNING message.id;
 
 -- name: FederatedRoomByAddress :one
 -- Finds a federated room by the address an event names, which is how an

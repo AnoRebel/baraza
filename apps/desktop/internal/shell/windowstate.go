@@ -285,8 +285,9 @@ func (s *StartupService) StartupSettings() StartupChoice {
 /*
 SetStartsHidden records whether to open to the tray.
 
-Refused where there is no tray to open to: hiding a window with no icon to
-bring it back leaves an application somebody can neither see nor stop.
+Kept even where there is no tray to open to, which may be only for now. The
+window is shown at start wherever no tray appears: hidden with no icon to bring
+it back, it would leave an application somebody can neither see nor stop.
 */
 func (s *StartupService) SetStartsHidden(hidden bool) error {
 	choice, _ := readStartup(s.path)
@@ -331,6 +332,10 @@ func writeStartup(path string, choice StartupChoice) error {
 	return os.WriteFile(path, encoded, 0o644)
 }
 
+// loginEntryName is the application id, so the registration is recognisably
+// this application in somebody's login settings rather than a slug.
+const loginEntryName = "net.anorebel.baraza"
+
 /*
 OpensAtLogin reports whether it currently does.
 
@@ -340,6 +345,9 @@ by deleting the file — and an application insisting otherwise would be wrong
 about their machine.
 */
 func (s *StartupService) OpensAtLogin() bool {
+	if image := runningAppImage(); image != "" {
+		return appImageRegistered(image)
+	}
 	enabled, err := s.app.Autostart.IsEnabled()
 	if err != nil {
 		return false
@@ -355,15 +363,18 @@ autostart directory, say — so the interface can say that rather than showing a
 switch that silently does nothing.
 */
 func (s *StartupService) SetOpensAtLogin(wanted bool) error {
-	if wanted {
-		if err := s.app.Autostart.EnableWithOptions(application.AutostartOptions{
-			// The application id, so the registration is recognisably this
-			// application in somebody's login settings rather than a slug.
-			Identifier: "net.anorebel.baraza",
-		}); err != nil {
-			return err
-		}
-	} else if err := s.app.Autostart.Disable(); err != nil {
+	var err error
+	switch image := runningAppImage(); {
+	case image != "" && wanted:
+		err = registerAppImage(image)
+	case image != "":
+		err = unregisterAppImage()
+	case wanted:
+		err = s.app.Autostart.EnableWithOptions(application.AutostartOptions{Identifier: loginEntryName})
+	default:
+		err = s.app.Autostart.Disable()
+	}
+	if err != nil {
 		return err
 	}
 

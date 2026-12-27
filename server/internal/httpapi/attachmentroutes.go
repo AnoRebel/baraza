@@ -16,6 +16,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/attachments"
 	"github.com/AnoRebel/baraza/server/internal/audit"
 	"github.com/AnoRebel/baraza/server/internal/authz"
+	"github.com/AnoRebel/baraza/server/internal/realtime"
 	"github.com/AnoRebel/baraza/server/internal/rooms"
 	"github.com/AnoRebel/baraza/server/internal/settings"
 )
@@ -99,7 +100,7 @@ func attachmentResponseOf(attachment *attachments.Attachment) attachmentResponse
 
 	return attachmentResponse{
 		ID:          attachment.ID.String(),
-		Kind:        attachmentKind(attachment),
+		Kind:        attachments.Kind(attachment.ContentType, attachment.Filename),
 		Filename:    attachment.Filename,
 		ContentType: attachment.ContentType,
 		Size:        attachment.Size,
@@ -211,28 +212,55 @@ func (s *Server) handleUploadAttachment(c *echo.Context) error {
 	return c.JSON(http.StatusCreated, attachmentResponseOf(attachment))
 }
 
-// handleDownloadAttachment serves an attachment to someone allowed to read it.
-func (s *Server) handleDownloadAttachment(c *echo.Context) error {
+/*
+fileToServe is the file a request names, once whoever asks is known to be
+allowed its bytes. Every way of fetching a file by its id goes through here, on
+every request: knowing an id is not authorisation, and a preview is a smaller
+copy of the same content.
+
+A file on a message is governed by its conversation. One on no message, not sent
+yet or waiting for its time, is its uploader's alone, and to anybody else is
+answered as an id that names nothing. An event's cover is on no message either,
+and is seen by whoever sees the event.
+
+One on a message that was deleted or has expired is nobody's from that moment,
+though its removal may still be to come.
+*/
+func (s *Server) fileToServe(c *echo.Context) (*attachments.Attachment, error) {
 	user, _ := currentUser(c)
 	ctx := c.Request().Context()
 
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
-		return echo.NewHTTPError(http.StatusNotFound, "no such attachment")
+		return nil, attachmentError(attachments.ErrNotFound)
 	}
-
 	attachment, err := s.attachments.Get(ctx, id)
 	if err != nil {
-		return attachmentError(err)
+		return nil, attachmentError(err)
 	}
 
-	// The room's permissions govern the file. Knowing an identifier is not
-	// authorisation, so this is checked on every request rather than trusted
-	// from whoever handed the link on.
-	if _, err := s.rooms.RequireMembership(ctx, attachment.RoomID, user.ID); err != nil && !s.coverVisible(c, attachment.ID) {
-		return roomError(err)
+	if attachment.EventID == "" && attachment.UploaderID != user.ID && !s.coverVisible(c, id) {
+		return nil, attachmentError(attachments.ErrNotFound)
 	}
-	if attachment, err = s.copiedHere(ctx, attachment); err != nil {
+	if _, err := s.rooms.RequireMembership(ctx, attachment.RoomID, user.ID); err != nil && !s.coverVisible(c, id) {
+		return nil, roomError(err)
+	}
+	if attachment.EventID != "" {
+		if gone, err := s.messageGone(ctx, attachment.EventID); err != nil {
+			return nil, err
+		} else if gone {
+			return nil, attachmentError(attachments.ErrNotFound)
+		}
+	}
+	return s.copiedHere(ctx, attachment)
+}
+
+// handleDownloadAttachment serves an attachment to someone allowed to read it.
+func (s *Server) handleDownloadAttachment(c *echo.Context) error {
+	ctx := c.Request().Context()
+
+	attachment, err := s.fileToServe(c)
+	if err != nil {
 		return err
 	}
 
@@ -436,25 +464,10 @@ func attachmentError(err error) error {
 // costs a few kilobytes each rather than the originals, which is the difference
 // between usable and unusable on metered mobile data.
 func (s *Server) handleAttachmentPreview(c *echo.Context) error {
-	user, _ := currentUser(c)
 	ctx := c.Request().Context()
 
-	id, err := uuid.Parse(c.Param("id"))
+	attachment, err := s.fileToServe(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusNotFound, "no such attachment")
-	}
-
-	attachment, err := s.attachments.Get(ctx, id)
-	if err != nil {
-		return attachmentError(err)
-	}
-
-	// The same authorisation as the original: a preview is a smaller copy of
-	// the same private content.
-	if _, err := s.rooms.RequireMembership(ctx, attachment.RoomID, user.ID); err != nil && !s.coverVisible(c, attachment.ID) {
-		return roomError(err)
-	}
-	if attachment, err = s.copiedHere(ctx, attachment); err != nil {
 		return err
 	}
 
@@ -493,7 +506,13 @@ func (s *Server) handleAttachmentPreview(c *echo.Context) error {
 	// A preview is displayed inline — that is its purpose — so it carries no
 	// attachment disposition. That is safe because a preview is always an image
 	// this server encoded itself, never the bytes somebody uploaded.
-	header.Set("Cache-Control", "private, max-age=300")
+	//
+	// Kept only by somebody who asked for it uncovered. Whoever did not would
+	// find it again, uncovered, at the address its cover has once it is marked.
+	header.Set("Cache-Control", "private, no-store")
+	if c.QueryParam("reveal") != "" {
+		header.Set("Cache-Control", "private, max-age=300")
+	}
 
 	return c.Stream(http.StatusOK, attachment.PreviewType, reader)
 }
@@ -582,120 +601,6 @@ func parseAttachmentIDs(raw []string) ([]uuid.UUID, error) {
 	return ids, nil
 }
 
-// attachmentKind says how a client should display an attachment.
-//
-// Decided on the server so every client — web, desktop, and anything a third
-// party writes — makes the same choice, and so a change of policy does not need
-// each of them updated.
-/*
-attachmentKind says how to present a file.
-
-Every attachment gets a kind, including ones that can only be downloaded.
-Returning "" for everything unrecognised meant a client could not tell a
-spreadsheet from an unknown blob, so an archive, a document and a stray binary
-all drew the same generic box with the same generic icon.
-
-Decided here rather than in each client, so every client makes the same choice
-— and so markdown, which has no magic bytes and is detected as plain text, is
-recognised once rather than guessed from a filename in three places.
-*/
-func attachmentKind(attachment *attachments.Attachment) string {
-	contentType := strings.ToLower(attachment.ContentType)
-
-	switch {
-	case contentType == "image/svg+xml":
-		// Served as an opaque download, so it is a file rather than an image.
-		return "file"
-	case strings.HasPrefix(contentType, "image/"):
-		return "image"
-	case strings.HasPrefix(contentType, "video/"):
-		return "video"
-	case strings.HasPrefix(contentType, "audio/"):
-		return "audio"
-	case contentType == "application/pdf":
-		return "pdf"
-	case attachments.IsTextual(contentType):
-		if attachments.IsMarkdown(contentType, attachment.Filename) {
-			return "markdown"
-		}
-		if isCode(attachment.Filename) {
-			return "code"
-		}
-		return "text"
-	case isArchive(contentType, attachment.Filename):
-		return "archive"
-	case isDocument(contentType, attachment.Filename):
-		return "document"
-	default:
-		// Never empty: a client showing a download needs to know it is showing
-		// one, and "file" is a truthful answer where the others are guesses.
-		return "file"
-	}
-}
-
-// isArchive recognises the container formats people actually send.
-//
-// By extension as well as by type, because a zip and every format built on one
-// share a signature: an office document, a jar and an epub are all zip files,
-// and the type alone cannot separate them.
-func isArchive(contentType, filename string) bool {
-	switch contentType {
-	case "application/zip", "application/x-zip-compressed",
-		"application/x-tar", "application/gzip", "application/x-gzip",
-		"application/x-bzip2", "application/x-7z-compressed",
-		"application/vnd.rar", "application/x-rar-compressed",
-		"application/x-xz", "application/zstd":
-		return true
-	}
-
-	return hasSuffix(filename,
-		".zip", ".tar", ".gz", ".tgz", ".bz2", ".7z", ".rar", ".xz", ".zst")
-}
-
-// isDocument recognises the formats an office suite produces.
-func isDocument(contentType, filename string) bool {
-	switch contentType {
-	case "application/msword",
-		"application/vnd.ms-excel",
-		"application/vnd.ms-powerpoint",
-		"application/vnd.oasis.opendocument.text",
-		"application/vnd.oasis.opendocument.spreadsheet",
-		"application/vnd.oasis.opendocument.presentation",
-		"application/rtf", "application/epub+zip":
-		return true
-	}
-
-	if strings.HasPrefix(contentType, "application/vnd.openxmlformats-officedocument.") {
-		return true
-	}
-
-	return hasSuffix(filename,
-		".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
-		".odt", ".ods", ".odp", ".rtf", ".epub")
-}
-
-// isCode marks a text file a client should show with a monospaced face.
-//
-// By extension only: source code is plain text to any content sniffer, and the
-// name is the only thing that says which language it is.
-func isCode(filename string) bool {
-	return hasSuffix(filename,
-		".go", ".ts", ".tsx", ".js", ".jsx", ".vue", ".py", ".rb", ".rs",
-		".java", ".kt", ".swift", ".c", ".h", ".cpp", ".hpp", ".cs", ".php",
-		".sh", ".bash", ".zsh", ".sql", ".yaml", ".yml", ".toml", ".json",
-		".xml", ".html", ".css", ".scss", ".ini", ".conf", ".dockerfile")
-}
-
-func hasSuffix(filename string, suffixes ...string) bool {
-	lowered := strings.ToLower(filename)
-	for _, suffix := range suffixes {
-		if strings.HasSuffix(lowered, suffix) {
-			return true
-		}
-	}
-	return false
-}
-
 type captionRequest struct {
 	Caption string `json:"caption"`
 }
@@ -770,6 +675,10 @@ func (s *Server) handleMarkSensitive(c *echo.Context) error {
 	if err != nil {
 		return attachmentError(err)
 	}
+	// Not sent yet, so its uploader's alone, as in fileToServe.
+	if attachment.EventID == "" && attachment.UploaderID != user.ID && !s.coverVisible(c, id) {
+		return attachmentError(attachments.ErrNotFound)
+	}
 
 	// Readable by this person, or somebody could mark files in rooms they
 	// cannot see — and learn which identifiers exist by which ones succeed.
@@ -815,8 +724,14 @@ func (s *Server) handleMarkSensitive(c *echo.Context) error {
 	if err != nil {
 		return attachmentError(err)
 	}
+	s.tellOfFile(ctx, updated, realtime.FrameFileMarked, map[string]any{
+		"sensitive": updated.Sensitive(), "sensitiveSource": string(updated.SensitiveSource),
+	})
 	return c.JSON(http.StatusOK, attachmentResponseOf(updated))
 }
+
+// coverHeader says that a preview is a cover and not the picture itself.
+const coverHeader = "X-Baraza-Cover"
 
 /*
 streamObscured serves the placeholder shown in place of sensitive media.
@@ -862,6 +777,9 @@ func (s *Server) streamObscured(
 		the case where a stale answer is the expensive one.
 	*/
 	header.Set("Cache-Control", "no-store")
+	// So that a client keeping previews can tell this from the picture, which is
+	// answered at the same address once the mark is lifted.
+	header.Set(coverHeader, "1")
 
 	return c.Blob(http.StatusOK, "image/png", obscured)
 }

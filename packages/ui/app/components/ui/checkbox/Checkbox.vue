@@ -7,7 +7,8 @@ import { cn } from "#layers/ui/app/lib/utils";
  *
  * A real checkbox underneath, for the reasons the switch gives: focus, space,
  * screen readers and label association all come free, and a styled div has to
- * reimplement every one of them.
+ * reimplement every one of them. The keyboard's ring is the page's own outline:
+ * WebKit draws no shadow on a native tick box, and a ring is a shadow.
  */
 
 const props = defineProps<{
@@ -30,7 +31,6 @@ const model = defineModel<boolean>({ default: false });
     :class="
       cn(
         'size-4 shrink-0 cursor-pointer rounded-sm border border-border accent-primary',
-        'focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
         'disabled:cursor-not-allowed disabled:opacity-50',
         props.class,
       )

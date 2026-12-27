@@ -19,6 +19,12 @@ export interface Room {
    */
   member: boolean;
   /**
+   * Whether the requester may delete anybody's message here: a member who holds
+   * the permission for it. Absent from a list of rooms: only the answer about
+   * one room says.
+   */
+  mayDeleteAny?: boolean;
+  /**
    * The other person's address, in a direct conversation between two, so
    * their picture can be shown beside it. Absent for anything else.
    */
@@ -32,6 +38,11 @@ export interface Room {
    * unreachable the room is unavailable here even though this server is fine.
    */
   homeServer?: string;
+  /**
+   * Whether other servers take part in this channel, and so keep copies of
+   * their own of what is shared in it. Absent where none do.
+   */
+  federated?: boolean;
   /**
    * How long messages here are kept, in seconds. Absent when they are kept
    * indefinitely.
@@ -94,6 +105,8 @@ export interface Message {
   content: MessageContent;
   /** Files carried by this message. Absent when it carries none, which is most. */
   attachments?: Attachment[];
+  /** What each file deleted from this message was. Absent when none has been. */
+  removedFiles?: FileGroup[];
   sentAt: string;
   /**
    * True when the content has been removed. The event stays in the timeline
@@ -107,6 +120,21 @@ export interface Message {
    * Absent for a message in the channel itself.
    */
   threadRoot?: string;
+}
+
+/** Some of a channel's messages, oldest first, and whether there are more. */
+export interface MessagePage {
+  messages: Message[];
+  /**
+   * The edits, updates and deletions that apply to these messages, however
+   * much later they came.
+   */
+  changes: Message[];
+  /** Always true of a page asked for after a position, so no proof there. */
+  hasOlder: boolean;
+  hasNewer: boolean;
+  /** The channel's last position, which is where live delivery resumes. */
+  latest: number;
 }
 
 /** The payload of an event, by type. */
@@ -164,6 +192,10 @@ export interface MessageContent {
 /** Frame types the server sends over the live connection. */
 export type LiveFrameType =
   | "event"
+  // One file is gone from a message that stays.
+  | "file.removed"
+  // One was marked sensitive, or is no longer.
+  | "file.marked"
   | "ready"
   | "subscribed"
   | "resync"
@@ -225,6 +257,23 @@ export interface LiveEventPayload {
    * the next reload.
    */
   attachments?: Attachment[];
+  removedFiles?: FileGroup[];
+}
+
+/** One file deleted from a message that stays. */
+export interface FileRemoved {
+  eventId: string;
+  attachmentId: string;
+  group: FileGroup;
+}
+
+/** A file marked sensitive, or no longer so. */
+export interface FileMarked {
+  eventId: string;
+  attachmentId: string;
+  sensitive: boolean;
+  /** Who marked it, empty when it is not marked. */
+  sensitiveSource?: Attachment["sensitiveSource"] | "";
 }
 
 /**
@@ -308,6 +357,71 @@ export interface Attachment {
   uploadedAt: string;
 }
 
+/** The types a list of files can be narrowed to. */
+export type FileGroup = "photos" | "videos" | "audio" | "documents" | "other";
+
+/** A file in a list of files, with the message it was shared on. */
+export interface SharedFile extends Attachment {
+  eventId: string;
+  /** The message whose thread that is in, absent in the channel itself. */
+  threadRoot?: string;
+  /** The federated address of whoever sent it. */
+  sender: string;
+  /** Absent for somebody on another server, as on a message. */
+  senderName?: string;
+  /** What the list is ordered by. */
+  createdAt: string;
+  /** Whether this reader may delete it. */
+  mayDelete: boolean;
+  /**
+   * How many times its sender has sent this same file, whose space is only
+   * freed with the last. Said only to somebody who may delete it.
+   */
+  copies?: number;
+}
+
+/** Some of a list of files, newest first. */
+export interface FilePage {
+  files: SharedFile[];
+  /** Asks for the page after this one, and is empty on the last. */
+  next: string;
+}
+
+/** One of somebody's own files, wherever they shared it. */
+export interface MyFile extends SharedFile {
+  /**
+   * Where it stands: on a message, not sent yet, waiting on a scheduled one,
+   * on one that disappears once read, or an event's cover.
+   *
+   * A disappearing file says its size and type and nothing else of itself: its
+   * name, its address and its message are empty.
+   */
+  state: "sent" | "unsent" | "scheduled" | "disappearing" | "cover";
+  copies: number;
+  /**
+   * The conversation it is in, or null once that cannot be seen. For a cover,
+   * the event. Only a member can open the file or go to its message.
+   */
+  room: { id: string; name: string; kind: string; member: boolean } | null;
+  /**
+   * Alike for files with the same content. Absent where there is one copy, and
+   * from a disappearing file.
+   */
+  sameFile?: string;
+  /** Whether other servers may have a copy. */
+  shared?: boolean;
+}
+
+/** Some of somebody's own files, with what all of them take. */
+export interface MyFilePage extends FilePage {
+  files: MyFile[];
+  /** Uploads in progress included. */
+  used: number;
+  /** Zero for no limit. */
+  limit: number;
+  uploading: { count: number; bytes: number };
+}
+
 /** What an operator permits to be uploaded. */
 /** A reaction, grouped by emoji rather than listed per person. */
 export interface Reaction {
@@ -359,7 +473,8 @@ export interface MessageLifetime {
   /**
    * When it goes, absent while that is not yet known — a seen-based lifetime
    * has no expiry until people have read the message, and a countdown from
-   * nothing would be invented.
+   * nothing would be invented. For "once_seen" it is the latest: the message
+   * goes sooner if everybody has read it.
    */
   expiresAt?: string;
 }

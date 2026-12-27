@@ -79,8 +79,9 @@ func (s *Service) ExpireDue(
 		Done after the redaction rather than before: a message whose text
 		survived while its photographs went would be worse than the reverse,
 		since the reader would see a message that appears intact and is not. If
-		this fails the text is already gone and the files are reclaimed by the
-		orphan sweep, which is the acceptable direction to fail in.
+		this fails the text is already gone, the files are refused to everybody
+		(httpapi's fileToServe), and the sweep that removes the files of deleted
+		messages takes them, which is the acceptable direction to fail in.
 	*/
 	if removeAttachments != nil {
 		files, err := s.queries.ListAttachmentsForEvents(ctx, eventIDs)

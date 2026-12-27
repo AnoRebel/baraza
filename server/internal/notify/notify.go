@@ -7,7 +7,6 @@ package notify
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/AnoRebel/baraza/server/internal/db"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/events"
 	"github.com/AnoRebel/baraza/server/internal/markup"
 )
 
@@ -775,7 +775,7 @@ func previewOf(content []byte) string {
 			Filename string `json:"filename"`
 		} `json:"attachments"`
 	}
-	if json.Unmarshal(content, &parsed) != nil {
+	if events.ReadContent(content, &parsed) != nil {
 		return ""
 	}
 

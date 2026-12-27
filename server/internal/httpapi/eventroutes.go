@@ -10,6 +10,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/AnoRebel/baraza/server/internal/attachments"
 	"github.com/AnoRebel/baraza/server/internal/audit"
 	"github.com/AnoRebel/baraza/server/internal/calendar"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
@@ -639,6 +640,9 @@ handleSetEventCover makes an image already uploaded to the event's own
 conversation its cover, or clears it with a null. Uploading is the ordinary
 attachment route, so the limits, scanning and storage of every other file
 apply.
+
+An image somebody else uploaded is one already sent there, or the cover there
+is. Any other is answered as an id that names nothing.
 */
 func (s *Server) handleSetEventCover(c *echo.Context) error {
 	ctx := c.Request().Context()
@@ -664,10 +668,10 @@ func (s *Server) handleSetEventCover(c *echo.Context) error {
 			return echo.NewHTTPError(http.StatusBadRequest, "attachmentId is an attachment's id")
 		}
 		stored, err := s.attachments.Get(ctx, parsed)
-		if err != nil {
+		if err != nil || !s.mayBeCover(ctx, viewer, id, stored) {
 			return echo.NewHTTPError(http.StatusBadRequest, "attachmentId is an attachment's id")
 		}
-		if attachmentKind(stored) != "image" {
+		if attachments.Kind(stored.ContentType, stored.Filename) != "image" {
 			return echo.NewHTTPError(http.StatusBadRequest, "a cover is an image")
 		}
 		attachment, room = &parsed, stored.RoomID
@@ -684,6 +688,16 @@ func (s *Server) handleSetEventCover(c *echo.Context) error {
 		return err
 	}
 	return c.JSON(http.StatusOK, detail)
+}
+
+// mayBeCover reports whether somebody may be told of a file when they name it
+// as an event's cover.
+func (s *Server) mayBeCover(ctx context.Context, viewer calendar.Viewer, eventID uuid.UUID, file *attachments.Attachment) bool {
+	if file.UploaderID == viewer.UserID || (file.EventID != "" && file.RoomID == eventID) {
+		return true
+	}
+	event, err := s.calendar.Get(ctx, viewer, eventID)
+	return err == nil && event.CoverAttachmentID != nil && *event.CoverAttachmentID == file.ID
 }
 
 /*

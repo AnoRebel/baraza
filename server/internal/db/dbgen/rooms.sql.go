@@ -235,6 +235,41 @@ func (q *Queries) IsRoomMember(ctx context.Context, arg IsRoomMemberParams) (boo
 	return exists, err
 }
 
+const listPeopleIn = `-- name: ListPeopleIn :many
+SELECT room_members.room_id, users.username, users.display_name
+FROM room_members
+JOIN users ON users.id = room_members.user_id
+WHERE room_members.room_id = ANY($1::uuid[])
+ORDER BY users.username
+`
+
+type ListPeopleInRow struct {
+	RoomID      uuid.UUID
+	Username    string
+	DisplayName string
+}
+
+// What to call everybody in some conversations.
+func (q *Queries) ListPeopleIn(ctx context.Context, roomIds []uuid.UUID) ([]ListPeopleInRow, error) {
+	rows, err := q.db.Query(ctx, listPeopleIn, roomIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPeopleInRow{}
+	for rows.Next() {
+		var i ListPeopleInRow
+		if err := rows.Scan(&i.RoomID, &i.Username, &i.DisplayName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRoomMemberIDs = `-- name: ListRoomMemberIDs :many
 SELECT user_id FROM room_members WHERE room_id = $1
 `
@@ -588,18 +623,20 @@ func (q *Queries) RestoreRoom(ctx context.Context, id uuid.UUID) error {
 }
 
 const setReadPosition = `-- name: SetReadPosition :exec
-UPDATE room_members SET read_sequence = GREATEST(COALESCE(read_sequence, 0), $3)
-WHERE room_id = $1 AND user_id = $2
+UPDATE room_members SET read_sequence = $1::bigint
+WHERE room_id = $2 AND user_id = $3
+  AND COALESCE(read_sequence, 0) < $1::bigint
 `
 
 type SetReadPositionParams struct {
-	RoomID       uuid.UUID
-	UserID       uuid.UUID
-	ReadSequence *int64
+	Sequence int64
+	RoomID   uuid.UUID
+	UserID   uuid.UUID
 }
 
+// Never backwards, and a mark that stays where it is writes nothing.
 func (q *Queries) SetReadPosition(ctx context.Context, arg SetReadPositionParams) error {
-	_, err := q.db.Exec(ctx, setReadPosition, arg.RoomID, arg.UserID, arg.ReadSequence)
+	_, err := q.db.Exec(ctx, setReadPosition, arg.Sequence, arg.RoomID, arg.UserID)
 	return err
 }
 

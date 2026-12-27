@@ -1,12 +1,15 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
+	"strconv"
 	"time"
 	"uuid"
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/identity"
 )
@@ -34,13 +37,17 @@ func (s *Server) handleThread(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "no such room")
 	}
 
-	root, replies, err := s.rooms.Thread(ctx, roomID, user.ID, c.Param("eventId"))
+	room, err := s.rooms.Visible(ctx, roomID, user.ID)
+	if err != nil {
+		return roomError(err)
+	}
+	root, replies, err := s.rooms.Thread(ctx, roomID, user.ID, c.Param("eventId"), s.hideFrom(c, room))
 	if err != nil {
 		return roomError(err)
 	}
 
 	// The root and its replies, drawn as the timeline draws messages.
-	rendered, err := s.messagesFor(ctx, user.ID, append([]dbgen.Event{root}, replies...))
+	rendered, err := s.messagesFor(ctx, append([]dbgen.Event{root}, replies...))
 	if err != nil {
 		return err
 	}
@@ -95,9 +102,17 @@ func (s *Server) handleMarkThreadRead(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
 
-	if err := s.rooms.MarkThreadRead(c.Request().Context(), roomID, user.ID,
-		c.Param("eventId"), request.Sequence); err != nil {
+	if err := request.check(); err != nil {
+		return err
+	}
+
+	ctx := c.Request().Context()
+	rootID, err := s.rooms.MarkThreadRead(ctx, roomID, user.ID, c.Param("eventId"), request.Sequence)
+	if err != nil {
 		return roomError(err)
+	}
+	if err := s.recordViews(ctx, user.ID, roomID, &rootID, request.Shown); err != nil {
+		return err
 	}
 	return c.NoContent(http.StatusNoContent)
 }
@@ -213,7 +228,38 @@ func (s *Server) handleListDirect(c *echo.Context) error {
 }
 
 type markReadRequest struct {
-	Sequence int64 `json:"sequence"`
+	// Sequence is how far the reader has read. A mark never moves back, so
+	// leaving it out reports what was shown and nothing else.
+	Sequence int64 `json:"sequence,omitempty"`
+	// Shown is which messages have been on the reader's screen, which nothing
+	// else tells: a page holds more than fits on it, and opening a conversation
+	// moves the mark past messages nobody has scrolled up to.
+	Shown []string `json:"shown,omitempty"`
+}
+
+// maxShown is how many messages one request may say were shown.
+const maxShown = 500
+
+func (r markReadRequest) check() error {
+	if len(r.Shown) > maxShown {
+		return echo.NewHTTPError(http.StatusBadRequest,
+			"at most "+strconv.Itoa(maxShown)+" messages can be reported at once")
+	}
+	return nil
+}
+
+/*
+recordViews stores that messages of a conversation, or of one thread in it, were
+on somebody's screen. Given little time of its own, so that a table that cannot
+be written to holds nothing else up.
+*/
+func (s *Server) recordViews(ctx context.Context, viewer, roomID uuid.UUID, threadRoot *string, eventIDs []string) error {
+	if s.moderation == nil || len(eventIDs) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	return s.moderation.RecordViews(ctx, viewer, roomID, threadRoot, eventIDs)
 }
 
 func (s *Server) handleMarkRead(c *echo.Context) error {
@@ -230,10 +276,18 @@ func (s *Server) handleMarkRead(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
 
+	if err := request.check(); err != nil {
+		return err
+	}
+
 	if _, err := s.rooms.RequireMembership(ctx, roomID, user.ID); err != nil {
 		return roomError(err)
 	}
 	if err := s.rooms.MarkRead(ctx, roomID, user.ID, request.Sequence); err != nil {
+		return err
+	}
+	// Refused when it fails, so that they are reported again.
+	if err := s.recordViews(ctx, user.ID, roomID, nil, request.Shown); err != nil {
 		return err
 	}
 
@@ -243,7 +297,8 @@ func (s *Server) handleMarkRead(c *echo.Context) error {
 func (s *Server) handleUnreadCounts(c *echo.Context) error {
 	user, _ := currentUser(c)
 
-	counts, err := s.rooms.UnreadCounts(c.Request().Context(), user.ID)
+	moderates, except := currentPermissions(c).Channels(authz.PermMessageDeleteAny)
+	counts, err := s.rooms.UnreadCounts(c.Request().Context(), user.ID, moderates, except)
 	if err != nil {
 		return err
 	}
@@ -540,11 +595,12 @@ func (s *Server) handleThreadSummaries(c *echo.Context) error {
 
 	// The same check the single-thread endpoint makes. Counts disclose that a
 	// conversation is active, so they are not more public than its messages.
-	if _, err := s.rooms.Visible(ctx, roomID, user.ID); err != nil {
+	room, err := s.rooms.Visible(ctx, roomID, user.ID)
+	if err != nil {
 		return roomError(err)
 	}
 
-	summaries, err := s.rooms.RoomThreadSummaries(ctx, roomID, user.ID)
+	summaries, err := s.rooms.RoomThreadSummaries(ctx, roomID, user.ID, s.hideFrom(c, room))
 	if err != nil {
 		return err
 	}

@@ -95,6 +95,23 @@ SELECT EXISTS (
     SELECT 1 FROM user_blocks WHERE blocker_id = $1 AND blocked_id = $2
 );
 
+-- name: ListBlockersOf :many
+-- The members of a channel an event is to be kept from as it arrives: those who
+-- have blocked whoever sent the message it is, or the message it edits or
+-- updates. The same rule as ListRoomEvents. Nobody in a direct conversation,
+-- which keeps what is said in it.
+SELECT b.blocker_id
+FROM events e
+JOIN events said ON said.id = CASE e.type
+    WHEN 'message.sent' THEN e.id
+    WHEN 'message.edited' THEN e.content->>'replaces'
+    WHEN 'message.updated' THEN e.content->>'updates'
+END
+JOIN user_blocks b ON b.blocked_id = said.sender_id
+JOIN room_members m ON m.user_id = b.blocker_id AND m.room_id = e.room_id
+JOIN rooms r ON r.id = e.room_id
+WHERE e.id = @event_id AND r.kind <> 'direct';
+
 -- name: ListBlocked :many
 -- Who somebody has blocked, which only they can see.
 SELECT u.id, u.username, u.display_name, b.created_at

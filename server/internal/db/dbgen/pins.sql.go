@@ -43,8 +43,18 @@ SELECT e.id, e.room_id, e.sequence, e.sender_id, e.sender_address, e.room_addres
 FROM pinned_messages p
 JOIN events e ON e.id = p.event_id
 WHERE p.room_id = $1
+  AND (e.type <> 'message.sent' OR NOT EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE $2::boolean AND b.blocker_id = $3 AND b.blocked_id = e.sender_id
+  ))
 ORDER BY p.pinned_at DESC
 `
+
+type ListPinnedMessagesParams struct {
+	RoomID      uuid.UUID
+	HideBlocked bool
+	ReaderID    uuid.UUID
+}
 
 type ListPinnedMessagesRow struct {
 	Event           Event
@@ -58,8 +68,11 @@ type ListPinnedMessagesRow struct {
 // sqlc.embed keeps the event as a whole struct rather than flattening its
 // columns alongside the pin's. Flattened, adding a column to events would
 // silently stop it reaching this query's callers.
-func (q *Queries) ListPinnedMessages(ctx context.Context, roomID uuid.UUID) ([]ListPinnedMessagesRow, error) {
-	rows, err := q.db.Query(ctx, listPinnedMessages, roomID)
+//
+// Messages of people the reader has blocked are left out when asked, whoever
+// pinned them.
+func (q *Queries) ListPinnedMessages(ctx context.Context, arg ListPinnedMessagesParams) ([]ListPinnedMessagesRow, error) {
+	rows, err := q.db.Query(ctx, listPinnedMessages, arg.RoomID, arg.HideBlocked, arg.ReaderID)
 	if err != nil {
 		return nil, err
 	}

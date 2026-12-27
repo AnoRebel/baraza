@@ -17,6 +17,37 @@ VALUES ($1, $2, $3, $4, $5, TRUE)
 ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, federated = TRUE
 WHERE rooms.home_server = EXCLUDED.home_server AND rooms.kind = EXCLUDED.kind;
 
+-- name: FindAnothersOwn :one
+-- The first thing a replica's stream names that is already held here as
+-- something else: another project's, or a room that is not a discussion of its
+-- home's. No row where there is none. Identifiers are the home's to choose, so
+-- what each one names is asked before anything is written by it.
+SELECT held.kind::text AS kind, held.id::uuid AS id, held.project::text AS project
+FROM (
+    SELECT 'issue', issues.id, issues.project_id::text FROM issues
+    WHERE issues.id = ANY(@issues::uuid[]) AND issues.project_id <> @project_id
+    UNION ALL
+    SELECT 'state', issue_states.id, issue_states.project_id::text FROM issue_states
+    WHERE issue_states.id = ANY(@states::uuid[]) AND issue_states.project_id <> @project_id
+    UNION ALL
+    SELECT 'label', project_labels.id, project_labels.project_id::text FROM project_labels
+    WHERE project_labels.id = ANY(@labels::uuid[]) AND project_labels.project_id <> @project_id
+    UNION ALL
+    SELECT 'priority', project_priorities.id, project_priorities.project_id::text FROM project_priorities
+    WHERE project_priorities.id = ANY(@priorities::uuid[]) AND project_priorities.project_id <> @project_id
+    UNION ALL
+    SELECT 'cycle', cycles.id, cycles.project_id::text FROM cycles
+    WHERE cycles.id = ANY(@cycles::uuid[]) AND cycles.project_id <> @project_id
+    UNION ALL
+    SELECT 'milestone', milestones.id, milestones.project_id::text FROM milestones
+    WHERE milestones.id = ANY(@milestones::uuid[]) AND milestones.project_id <> @project_id
+    UNION ALL
+    SELECT 'room', rooms.id, '' FROM rooms
+    WHERE rooms.id = ANY(@issues::uuid[])
+      AND NOT (rooms.kind = 'issue-discussion' AND rooms.home_server = @home)
+) AS held (kind, id, project)
+LIMIT 1;
+
 -- name: UpsertReplicaProject :exec
 INSERT INTO projects (id, key, key_folded, name, description, visibility, time_zone,
                       cycle_policy, next_issue_number, federated)

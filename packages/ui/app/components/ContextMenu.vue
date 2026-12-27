@@ -14,6 +14,8 @@ import type { Component } from "vue";
 
 export interface MenuItem {
   label: string;
+  /** What a screen reader says, where the label leans on the title above it. */
+  spoken?: string;
   icon?: Component;
   /** Marks an action that destroys something, so it is styled as a warning. */
   destructive?: boolean;
@@ -100,6 +102,14 @@ onMounted(async () => {
 
 const enabled = computed(() => props.items.filter((item) => !item.disabled));
 
+// A menu taller than the window scrolls, and the keyboard goes through all of it.
+watch(
+  focused,
+  () =>
+    menu.value?.querySelector(`#menu-item-${focused.value}`)?.scrollIntoView({ block: "nearest" }),
+  { flush: "post" },
+);
+
 function choose(item: MenuItem) {
   emit("close");
   item.action();
@@ -175,9 +185,10 @@ onBeforeUnmount(() => {
                   ? 'menuitemcheckbox'
                   : 'menuitem'
             "
+            :aria-label="item.spoken"
             :aria-checked="item.choice ? Boolean(item.checked) : undefined"
             tabindex="-1"
-            class="flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm transition-colors"
+            class="flex w-full items-center gap-2.5 px-3 py-2 pointer-coarse:min-h-11 text-left text-sm transition-colors"
             :class="[
               item.destructive ? 'text-destructive' : 'text-foreground',
               index === focused

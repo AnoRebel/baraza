@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"uuid"
 
 	"github.com/labstack/echo/v5"
@@ -12,6 +13,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/attachments"
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/events"
 	"github.com/AnoRebel/baraza/server/internal/realtime"
 	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
@@ -72,7 +74,18 @@ func (r roomReplayer) EventsSince(
 	roomID, userID uuid.UUID,
 	afterSequence int64,
 ) ([]realtime.Frame, bool, error) {
-	missed, err := r.rooms.EventsSince(ctx, roomID, userID, afterSequence)
+	room, err := r.rooms.Visible(ctx, roomID, userID)
+	if err != nil {
+		return nil, false, err
+	}
+	var permissions authz.Permissions
+	if r.authz != nil {
+		if permissions, err = r.authz.PermissionsFor(ctx, userID); err != nil {
+			return nil, false, err
+		}
+	}
+
+	missed, err := r.rooms.EventsSince(ctx, roomID, userID, afterSequence, blocksApply(room, permissions))
 	if err != nil {
 		return nil, false, err
 	}
@@ -86,7 +99,7 @@ func (r roomReplayer) EventsSince(
 	frames := make([]realtime.Frame, 0, len(missed))
 	names := newNameBook(r.rooms)
 	for _, event := range missed {
-		frame, err := eventFrame(event, r.attachmentsFor(ctx, event.ID), names.sender(ctx, event))
+		frame, err := eventFrame(event, filesOn(ctx, r.attachments, event), names.sender(ctx, event))
 		if err != nil {
 			return nil, false, err
 		}
@@ -98,12 +111,12 @@ func (r roomReplayer) EventsSince(
 
 // eventFrame renders a stored event as a frame for the wire.
 //
-// Attachments are passed in rather than looked up here, so that the two callers
+// Its files are passed in rather than looked up here, so that the two callers
 // — live delivery and replay after a reconnection — decide for themselves how
 // to fetch them. A frame without them would show a message arriving with its
 // files missing until the page was reloaded. The sender's name is passed in for
 // the same reason, and is empty for a sender on another server.
-func eventFrame(event dbgen.Event, files []attachmentResponse, senderName string) (realtime.Frame, error) {
+func eventFrame(event dbgen.Event, files messageFiles, senderName string) (realtime.Frame, error) {
 	body := map[string]any{
 		"id":        event.ID,
 		"type":      event.Type,
@@ -115,8 +128,11 @@ func eventFrame(event dbgen.Event, files []attachmentResponse, senderName string
 	if senderName != "" {
 		body["senderName"] = senderName
 	}
-	if len(files) > 0 {
-		body["attachments"] = files
+	if len(files.held) > 0 {
+		body["attachments"] = files.held
+	}
+	if len(files.removed) > 0 {
+		body["removedFiles"] = files.removed
 	}
 	// A reply names the thread it belongs to, so a client can keep it out of
 	// the channel timeline rather than showing it in both places.
@@ -156,19 +172,95 @@ func (s *Server) handleWebSocket(c *echo.Context) error {
 	return s.realtime.Handle(c.Response(), c.Request(), user.ID, origins)
 }
 
+/*
+blocksApply is whether somebody with these permissions is kept from seeing, in
+a room, the messages of people they have blocked.
+
+Not where they moderate: a moderator who could not see part of a conversation
+could not moderate it. And not in a direct conversation, which keeps its
+history; a block already stops new messages there.
+*/
+func blocksApply(room dbgen.Room, permissions authz.Permissions) bool {
+	return room.Kind != "direct" &&
+		!permissions.AllowsChannel(authz.PermMessageDeleteAny, room.ID).Allowed
+}
+
+// hideFrom reports whether the caller's blocks apply in a room; see blocksApply.
+func (s *Server) hideFrom(c *echo.Context, room dbgen.Room) bool {
+	return blocksApply(room, currentPermissions(c))
+}
+
+/*
+hiddenFrom is who a new event is kept from: the room's members who have blocked
+whoever sent the message, less those who moderate there.
+
+An edit or an update is hidden with the message it changes, since it carries the
+new text, and whose message that is decides: a blocked moderator's edit of
+somebody else's still arrives. A deletion goes to everybody, or blocking a
+moderator would keep what they removed on screen.
+
+A failure hides nothing and is logged. Not being able to read who has blocked
+whom must not stop a conversation for everybody in it.
+*/
+func (s *Server) hiddenFrom(ctx context.Context, event dbgen.Event) []uuid.UUID {
+	switch events.Type(event.Type) {
+	case events.TypeMessageSent, events.TypeMessageEdited, events.TypeMessageUpdated:
+	default:
+		return nil
+	}
+
+	blockers, err := s.queries.ListBlockersOf(ctx, event.ID)
+	if err != nil {
+		s.log.Error("cannot read who has blocked a message's sender",
+			"eventId", event.ID, "error", err)
+		return nil
+	}
+
+	// Usually nobody, so permissions are resolved for few people if any.
+	return slices.DeleteFunc(blockers, func(blocker uuid.UUID) bool {
+		if s.authz == nil {
+			return false
+		}
+		permissions, err := s.authz.PermissionsFor(ctx, blocker)
+		if err != nil {
+			s.log.Error("cannot tell whether somebody moderates a channel",
+				"userId", blocker, "roomId", event.RoomID, "error", err)
+			return true
+		}
+		return permissions.AllowsChannel(authz.PermMessageDeleteAny, event.RoomID).Allowed
+	})
+}
+
+/*
+emptiedChange is whether an event is an edit or an update whose content is gone.
+
+It is shown to nobody live. There is nothing in it to show, and it no longer says
+whose message it changed, so whom to keep it from cannot be told.
+*/
+func emptiedChange(event dbgen.Event) bool {
+	switch events.Type(event.Type) {
+	case events.TypeMessageEdited, events.TypeMessageUpdated:
+		return event.RedactedAt != nil
+	}
+	return false
+}
+
 // publishEvent delivers a stored event to everyone entitled to see it.
 //
 // Failure to deliver live is logged rather than returned: the event is already
 // in the log, so a client that misses it will receive it on reconnection. The
 // send must not fail because a fanout did.
 func (s *Server) publishEvent(ctx context.Context, event dbgen.Event) {
-	frame, err := eventFrame(event, roomReplayer{attachments: s.attachments}.attachmentsFor(ctx, event.ID), s.rooms.SenderName(ctx, event))
+	if emptiedChange(event) {
+		return
+	}
+	frame, err := eventFrame(event, filesOn(ctx, s.attachments, event), s.rooms.SenderName(ctx, event))
 	if err != nil {
 		s.log.Error("cannot render event for delivery",
 			"eventId", event.ID, "error", err)
 		return
 	}
-	s.hub.Publish(ctx, event.RoomID, frame)
+	s.hub.Publish(ctx, event.RoomID, frame, s.hiddenFrom(ctx, event)...)
 
 	// Webhooks are not queued here but where the event was stored, which
 	// every event passes and not every event is published from: see
@@ -228,31 +320,16 @@ func (s *Server) deliverAnnounced(ctx context.Context, announcement realtime.Ann
 			"eventId", announcement.EventID, "error", err)
 		return
 	}
+	if emptiedChange(event) {
+		return
+	}
 
-	frame, err := eventFrame(event, roomReplayer{attachments: s.attachments}.attachmentsFor(ctx, event.ID), s.rooms.SenderName(ctx, event))
+	frame, err := eventFrame(event, filesOn(ctx, s.attachments, event), s.rooms.SenderName(ctx, event))
 	if err != nil {
 		s.log.Error("cannot render an announced event for delivery",
 			"eventId", event.ID, "error", err)
 		return
 	}
 
-	s.hub.Publish(ctx, event.RoomID, frame)
-}
-
-// attachmentsFor collects a message's attachments for a live frame.
-//
-// A failure returns nothing rather than propagating: the message itself is what
-// matters most, and withholding it because a file could not be listed would be
-// the worse outcome. The attachments appear on the next timeline fetch.
-func (r roomReplayer) attachmentsFor(ctx context.Context, eventID string) []attachmentResponse {
-	files, err := r.attachments.ForEvent(ctx, eventID)
-	if err != nil || len(files) == 0 {
-		return nil
-	}
-
-	response := make([]attachmentResponse, 0, len(files))
-	for _, file := range files {
-		response = append(response, attachmentResponseOf(file))
-	}
-	return response
+	s.hub.Publish(ctx, event.RoomID, frame, s.hiddenFrom(ctx, event)...)
 }

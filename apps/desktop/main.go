@@ -14,12 +14,14 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/AnoRebel/baraza/apps/desktop/internal/api"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/notify"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/shell"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/updater"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
 
@@ -170,7 +172,9 @@ func main() {
 		Name:        "Baraza",
 		Description: "Chat, projects, a directory and calls for any community, on a server it runs itself. Each server is a baraza, and barazas connect.",
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
+			// The application's own files, and the pictures, videos and sounds
+			// of the chosen server, which the webview cannot sign in to fetch.
+			Handler: api.MediaHandler(apiService, application.AssetFileServerFS(assets)),
 		},
 		/*
 			What the window can call into.
@@ -263,15 +267,10 @@ func main() {
 	*/
 	app.Menu.SetApplicationMenu(shell.NewMenu(app))
 
-	/*
-		How solid the window should be, read before it is built.
-
-		WebKitGTK latches its clear colour at the first composite and does not
-		refresh it from a later call, so this cannot be changed once the window
-		exists — which is why the setting says it applies when Baraza is reopened.
-	*/
+	// How the window lets through what is behind it, read before it is built:
+	// all of it is settled when the window is created.
 	windowSettings := windowSettingsPath()
-	opacity := shell.SavedOpacity(windowSettings)
+	look := shell.SavedLook(windowSettings)
 
 	/*
 		Whether to open to the tray rather than to a window.
@@ -283,7 +282,7 @@ func main() {
 	startupSettings := startupSettingsPath()
 	openHidden := shell.StartsHidden(startupSettings)
 
-	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
+	windowOptions := application.WebviewWindowOptions{
 		Title: "Baraza",
 		/*
 			Large enough for a conversation beside a channel list, and small
@@ -304,24 +303,14 @@ func main() {
 		*/
 		BackgroundColour: application.RGBA{
 			Red: 20, Green: 22, Blue: 28,
-			// The alpha somebody chose, applied at creation because it cannot
-			// be applied afterwards.
-			Alpha: opacity.Alpha(),
 		},
-		/*
-			Able to be translucent, whether or not it currently is.
-
-			The type is fixed when the window is created, so a window made
-			solid could only become translucent after a restart — and a
-			preference that needs a restart is one people set once and never
-			revisit. What the setting changes is the alpha of the colour above.
-		*/
-		BackgroundType: application.BackgroundTypeTranslucent,
 		// Created hidden where that was chosen, rather than shown and then
 		// hidden, which flashes.
 		Hidden: openHidden,
 		URL:    "/",
-	})
+	}
+	look.Apply(&windowOptions)
+	window = app.Window.NewWithOptions(windowOptions)
 
 	/*
 		The tray, which is what makes closing the window different from
@@ -340,6 +329,26 @@ func main() {
 	tray := shell.NewTray(app, trayIcon)
 	tray.AttachWindow(window)
 	tray.WindowShown(!openHidden)
+
+	/*
+		Opened to a tray that never appears, the window is shown after all.
+
+		Waited for, because at login a panel often starts after this does.
+	*/
+	if openHidden {
+		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+			go func() {
+				for range 10 {
+					if shell.TrayShown() {
+						return
+					}
+					time.Sleep(time.Second)
+				}
+				window.Show()
+				tray.WindowShown(true)
+			}()
+		})
+	}
 
 	/*
 		Where the window was last time, if that is still somewhere it can be
@@ -405,14 +414,14 @@ func main() {
 		before any JavaScript runs, and one that flashed solid before turning
 		translucent would be worse than one that never moved.
 	*/
-	translucency := shell.NewTranslucency(window, windowSettings, 20, 22, 28)
+	translucency := shell.NewTranslucency(app, window, windowSettings, look, windowOptions.BackgroundColour)
 	/*
 		Registered after the window exists, because it acts on one. The
 		services above are declared with the application; this one cannot be.
 	*/
 	app.RegisterService(application.NewService(shell.NewTranslucencyService(translucency)))
 
-	closing := shell.NewClosing(app, window, true)
+	closing := shell.NewClosing(app, window, shell.TrayShown)
 	closing.OnHide(func() { tray.WindowShown(false) })
 	app.Event.On(shell.EventSetCloseBehaviour, func(event *application.CustomEvent) {
 		closing.SetBehaviour(shell.BehaviourFrom(event.Data))
@@ -436,8 +445,14 @@ func main() {
 		"Show Baraza" afterwards — a tray offering to hide a window that is
 		already hidden is the kind of small wrongness that makes an
 		application feel unmaintained.
+
+		With no tray to bring it back from, it goes to the taskbar instead.
 	*/
 	app.Event.On(shell.EventHideWindow, func(*application.CustomEvent) {
+		if !shell.TrayShown() {
+			window.Minimise()
+			return
+		}
 		window.Hide()
 		tray.WindowShown(false)
 	})

@@ -80,7 +80,8 @@ function react(emoji: string) {
  * How long a message has left, in words.
  *
  * A seen-based lifetime has no expiry until people have read it, so it says
- * what it is waiting for rather than counting down from nothing.
+ * what it is waiting for rather than counting down from nothing. One that goes
+ * when read may still have a time from before, which is then the latest.
  */
 function lifetimeLabel(lifetime: MessageLifetime): string {
   if (!lifetime.expiresAt) {
@@ -89,7 +90,11 @@ function lifetimeLabel(lifetime: MessageLifetime): string {
 
   const remaining = new Date(lifetime.expiresAt).getTime() - Date.now();
   if (remaining <= 0) return $ts("room.going");
+  const left = timeLeft(remaining);
+  return lifetime.kind === "once_seen" ? $ts("room.goesWhenReadLeft", { left }) : left;
+}
 
+function timeLeft(remaining: number): string {
   const minutes = Math.round(remaining / 60000);
   if (minutes < 60) return $ts("room.minutesLeft", { count: minutes });
 
@@ -103,7 +108,7 @@ function lifetimeLabel(lifetime: MessageLifetime): string {
 function lifetimeExplanation(lifetime: MessageLifetime): string {
   switch (lifetime.kind) {
     case "once_seen":
-      return $ts("room.goesOnceRead");
+      return lifetime.expiresAt ? $ts("room.goesOnceReadOrBy") : $ts("room.goesOnceRead");
     case "after_seeing":
       return $ts("room.goesAfterEachRead");
     default:
@@ -159,7 +164,7 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
         <Languages class="size-3.5" />
       </Button>
       <Button
-        v-if="mine"
+        v-if="mine && context.member.value"
         variant="ghost"
         size="icon"
         :label="$ts('action.edit')"
@@ -168,10 +173,10 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
         <Pencil class="size-3.5" />
       </Button>
       <Button
-        v-if="mine"
+        v-if="mine && context.member.value"
         variant="danger"
         size="icon"
-        :label="$ts('action.delete')"
+        :label="$ts('room.deleteMessage')"
         @click="context.confirmDelete(message)"
       >
         <Trash2 class="size-3.5" />
@@ -223,7 +228,7 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
           <textarea
             ref="editField"
             v-model="context.editDraft.value"
-            class="block w-full min-w-56 resize-y rounded-md border border-current/30 bg-transparent px-2 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-current/40"
+            class="block w-full min-w-56 resize-y rounded-md border border-current/30 bg-transparent px-2 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-current"
             :rows="Math.min(10, context.editDraft.value.split('\n').length)"
             :aria-label="$ts('room.editThisMessage')"
             autofocus
@@ -309,8 +314,12 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
       </Bubble>
 
       <AttachmentList
-        v-if="!message.removed && message.attachments.length"
+        v-if="!message.removed && (message.attachments.length || message.removedFiles.length)"
         :attachments="message.attachments"
+        :removed="message.removedFiles"
+        :room-id="context.roomId.value"
+        :may-delete="context.mayDeleteFiles(mine)"
+        @remove="context.askToDeleteFile(message.id, $event)"
       />
 
       <ReactionBar
@@ -326,6 +335,7 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
         v-if="!message.removed && shows('previews') && firstLinkIn(message.body)"
         :key="firstLinkIn(message.body) ?? ''"
         :url="firstLinkIn(message.body)!"
+        :room-id="context.roomId.value"
       />
 
       <!-- The thread under this message, right beneath it, with what is new

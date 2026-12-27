@@ -57,8 +57,15 @@ const BUDGETS = {
    * interface somebody has put away, and fetching a Crystal Neuo material's
    * stylesheet when one is chosen. The materials themselves — six of them in
    * light and dark, and their faces — load only for somebody who chose one.
+   *
+   * And to 224 for media and files. Most of it is VueUse, which is one module
+   * and so arrives whole, with what only the conversation and the lists of
+   * files call: following the scroll, sizes, what is in sight. The rest is
+   * needed at once: clearing what was kept for reading offline before anybody
+   * else is shown a page, and hearing that a file was deleted. The lists of
+   * files and the viewer load with the pages that show them.
    */
-  blocking: 223,
+  blocking: 224,
   prefetched: 90,
 };
 

@@ -1,6 +1,6 @@
 ## Purpose
 
-Defines how an administrator keeps a Baraza server safe and running from the interface: taking and restoring backups of all or part of it, the maintenance mode a restore runs under, and reloading or restarting the server process — each permission-gated, audited, and safe on a server whose nodes share one database.
+Defines how an administrator keeps a Baraza server safe and running from the interface: taking and restoring backups of all or part of it, the maintenance mode a restore runs under, seeing what its storage is used for and removing files, and reloading or restarting the server process — each permission-gated, audited, and safe on a server whose nodes share one database.
 
 ## Requirements
 
@@ -97,10 +97,18 @@ An administrator holding `server.restore` SHALL be able to restore settings, or 
 
 A selective restore MUST only add what is missing and MUST NOT overwrite existing rows, except settings, where the archive's value replaces the current one and the server's signing key is never changed. Rows whose required references are missing MUST be skipped, and the number skipped reported. Accounts, projects, the directory, integrations and the audit log MUST NOT be restorable partially into a server that already holds any of that part, and the interface MUST say so and why.
 
-#### Scenario: A deleted message comes back
+What was deleted on the server MUST stay deleted. For a message that is deleted here, a restore MUST NOT bring back its words, its files or their bytes, its place in search, or the presses of its buttons, nor may it bring back a file that was deleted from a message that stays.
 
-- **WHEN** a channel's messages are restored from an archive taken before one was deleted
-- **THEN** the deleted message is present again and no existing message has changed
+#### Scenario: A message that is missing comes back
+
+- **WHEN** a channel's messages are restored from an archive that holds one the server no longer has any trace of
+- **THEN** that message is present again and no existing message has changed
+
+#### Scenario: A deleted message stays deleted
+
+- **WHEN** a channel's messages are restored from an archive taken before one was deleted, and before a file was deleted from another
+- **THEN** the deleted message still says nothing, has no files and is not found by searching
+- **AND** the other message is without that file, and neither file's bytes are written
 
 #### Scenario: Restoring accounts alone is refused
 
@@ -176,3 +184,66 @@ Backups need `server.backup`; restores and their previews need `server.restore`;
 
 - **WHEN** somebody without `server.backup` requests a backup
 - **THEN** it is refused naming the permission, and nothing is created
+
+### Requirement: What the storage is used for
+
+Whoever holds `server.configure` SHALL be able to see how much storage the server's files use, against the limit if there is one, and what each conversation and each person takes, largest first. A file sent more than once SHALL count once towards the total and once in each conversation it is in and for each person who sent it, and the interface MUST say that these can add up to more than the total, and that previews, profile pictures and backups are not counted.
+
+They SHALL be able to list one conversation's files or one person's, largest or newest first, with each file's size, type, date, uploader and conversation. The server MUST leave the name, caption, preview and link out of its answer, rather than sending them for a client to hide, for a file:
+
+- in a conversation the administrator is not a member of, whatever permissions they hold;
+- that somebody else has not sent yet;
+- on a message that disappears once read.
+
+A direct conversation SHALL be named by the people in it. Listing a file MUST NOT make it retrievable.
+
+#### Scenario: Files in a conversation the administrator is not in
+
+- **WHEN** an administrator lists the files of a private channel they are not a member of
+- **THEN** each file is given with its size, type, date and uploader, and the answer holds neither its name nor its caption
+- **AND** requesting the file itself is still refused
+
+#### Scenario: A file not sent yet
+
+- **WHEN** an administrator lists the files of a channel they are in, and a member has uploaded a file there without sending it
+- **THEN** the file is listed without its name or caption
+
+#### Scenario: Largest first, and stored once
+
+- **WHEN** the same file was sent twice in one conversation and once in another
+- **THEN** each conversation counts it once, the conversations are listed largest first, and the total counts it once
+
+### Requirement: Removing files from storage
+
+Removing files from the storage list SHALL need both `server.configure` and `message.delete.any` for the whole server, and MUST NOT remove a file from a channel where `message.delete.any` has been withdrawn from that person. It MUST need a reason. The messages the files were on SHALL stay, as when one file is deleted.
+
+Each file removed MUST be recorded in the audit log with who removed it, its uploader, its size, its conversation and the reason, and never its name. A file that cannot be removed MUST NOT keep the others, and the answer MUST say why for each: it is on a scheduled message, it is an event's cover, it has gone already, or the person may not remove it.
+
+In a conversation the administrator is a member of, a file on a message that disappears once read MUST NOT be removable from the list, nor identified in it, until that administrator has seen the message.
+
+#### Scenario: Removing without both permissions
+
+- **WHEN** somebody holding only one of the two permissions asks to remove a file
+- **THEN** they are refused and the file stays
+
+#### Scenario: Removing without a reason
+
+- **WHEN** a removal is requested with no reason, or one of spaces alone
+- **THEN** it is refused and nothing is removed
+
+#### Scenario: A removal is recorded
+
+- **WHEN** an administrator removes three files with a reason
+- **THEN** the audit log holds an entry for each, with its uploader, size, conversation and the reason
+- **AND** no entry holds a file's name
+
+#### Scenario: One of several cannot be removed
+
+- **WHEN** an administrator removes a photo together with a file on a scheduled message
+- **THEN** the photo is removed and the other is refused with its reason
+
+#### Scenario: A file on a disappearing message the administrator has not seen
+
+- **WHEN** an administrator lists the files of a conversation they are in, and one is on a message that disappears once read and that they have not seen
+- **THEN** the file cannot be chosen for removal
+- **AND** it can be once the message has been on their screen

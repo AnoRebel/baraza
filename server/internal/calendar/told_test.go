@@ -35,7 +35,7 @@ func TestAnEventIsToldOfOnlyOnceItIsCommitted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	roomsService := rooms.NewService(queries, events.NewKeyring(key), "told.test", dbtest.Logger())
+	roomsService := rooms.NewService(pool, events.NewKeyring(key), "told.test", dbtest.Logger())
 	var told, visible int
 	roomsService.OnAppended(func(ctx context.Context, entry dbgen.Event) {
 		told++

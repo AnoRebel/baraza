@@ -2,6 +2,8 @@ import { Events } from "@wailsio/runtime";
 
 import { menuEvents } from "~/lib/menu-events";
 
+const storageKey = "baraza-closing";
+
 /**
  * What closing the window does.
  *
@@ -16,6 +18,8 @@ import { menuEvents } from "~/lib/menu-events";
  */
 export function useCloseBehaviour() {
   const asking = useState("close-behaviour-asking", () => false);
+  // What was chosen, or null for somebody who has not been asked yet.
+  const chosen = useState<"tray" | "quit" | null>("close-behaviour", () => null);
 
   onMounted(() => {
     const stop = Events.On(menuEvents.askCloseBehaviour, () => {
@@ -28,11 +32,12 @@ export function useCloseBehaviour() {
   /** Answers, and remembers so it is not asked again. */
   function choose(behaviour: "tray" | "quit") {
     asking.value = false;
+    chosen.value = behaviour;
 
     Events.Emit(menuEvents.setCloseBehaviour, { behaviour });
 
     try {
-      localStorage.setItem("baraza-close-behaviour", behaviour);
+      localStorage.setItem(storageKey, behaviour);
     } catch {
       // Unreadable storage means being asked again next launch, which is a
       // small cost and better than not applying the choice at all.
@@ -45,8 +50,13 @@ export function useCloseBehaviour() {
    */
   onMounted(() => {
     try {
-      const stored = localStorage.getItem("baraza-close-behaviour");
+      // What 0.2.0 kept is not gone by: it applied no answer, and took Escape
+      // for one. The question is asked once more instead.
+      localStorage.removeItem("baraza-close-behaviour");
+
+      const stored = localStorage.getItem(storageKey);
       if (stored === "tray" || stored === "quit") {
+        chosen.value = stored;
         Events.Emit(menuEvents.setCloseBehaviour, { behaviour: stored });
       }
     } catch {
@@ -54,5 +64,5 @@ export function useCloseBehaviour() {
     }
   });
 
-  return { asking, choose };
+  return { asking, chosen, choose };
 }

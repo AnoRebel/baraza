@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -91,7 +93,8 @@ CurrentRows if large projects make that slow.
 
 A stream the projector cannot apply — an event it has no rule for, from a
 newer home server — stops the replica where it is, and says why on the
-project, rather than skipping and quietly disagreeing with its home.
+project, rather than skipping and quietly disagreeing with its home. So does
+one that names something of another project's.
 */
 func (s *Service) Replicate(ctx context.Context, room dbgen.Room) error {
 	if room.Kind != "project" || s.rooms.HostedHere(room) {
@@ -102,6 +105,15 @@ func (s *Service) Replicate(ctx context.Context, room dbgen.Room) error {
 		return err
 	}
 	rows, err := RowsFromStream(stream)
+	if err == nil {
+		elsewhere, checkErr := s.namesAnothersOwn(ctx, room, rows)
+		if checkErr != nil {
+			return checkErr
+		}
+		if elsewhere {
+			err = ErrNamesAnothersOwn
+		}
+	}
 	if err != nil {
 		if recordErr := s.queries.SetReplicaError(ctx, dbgen.SetReplicaErrorParams{
 			ID: room.ID, ReplicaError: err.Error(),
@@ -117,6 +129,56 @@ func (s *Service) Replicate(ctx context.Context, room dbgen.Room) error {
 	return s.inTransaction(ctx, func(q *dbgen.Queries) error {
 		return s.writeReplica(ctx, q, room, rows)
 	})
+}
+
+// ErrNamesAnothersOwn is a stream naming something held here that is not its
+// project's.
+var ErrNamesAnothersOwn = errors.New("names something of another project")
+
+/*
+namesAnothersOwn is whether rows name what belongs to another project here.
+
+A home chooses the identifiers in its project's stream, and a replica's rows
+are written by them. Without this, one that is already another project's — or
+a conversation's — would have that written over instead. What was named is for
+this server's log alone: the project's people are told only that something was.
+*/
+func (s *Service) namesAnothersOwn(ctx context.Context, room dbgen.Room, rows Rows) (bool, error) {
+	named := dbgen.FindAnothersOwnParams{
+		ProjectID: room.ID, Home: strings.ToLower(room.HomeServer),
+		Issues:     slices.Collect(maps.Keys(rows.Issues)),
+		States:     slices.Collect(maps.Keys(rows.States)),
+		Labels:     slices.Collect(maps.Keys(rows.Labels)),
+		Priorities: slices.Collect(maps.Keys(rows.Priorities)),
+		Cycles:     slices.Collect(maps.Keys(rows.Cycles)),
+		Milestones: slices.Collect(maps.Keys(rows.Milestones)),
+	}
+	for _, issue := range rows.Issues {
+		named.States = append(named.States, issue.State)
+		named.Labels = slices.AppendSeq(named.Labels, maps.Keys(issue.Labels))
+		if issue.Priority != nil {
+			named.Priorities = append(named.Priorities, *issue.Priority)
+		}
+		if issue.Cycle != nil {
+			named.Cycles = append(named.Cycles, *issue.Cycle)
+		}
+		if issue.Milestone != nil {
+			named.Milestones = append(named.Milestones, *issue.Milestone)
+		}
+	}
+	for _, relation := range rows.Relations {
+		named.Issues = append(named.Issues, relation.From, relation.To)
+	}
+	held, err := s.queries.FindAnothersOwn(ctx, named)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check what a stream names: %w", err)
+	}
+	s.log.Warn("a project from another server names something held here",
+		"project", room.ID, "home", room.HomeServer, "kind", held.Kind, "id", held.ID, "heldBy", held.Project)
+	return true, nil
 }
 
 // replicaPeople resolves the addresses a replica's stream names: somebody

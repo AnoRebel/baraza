@@ -11,16 +11,17 @@ ON CONFLICT (event_id, user_id, emoji) DO NOTHING;
 DELETE FROM reactions
 WHERE event_id = $1 AND user_id = $2 AND emoji = $3;
 
--- name: ListReactionsForEvents :many
--- Every reaction on a set of messages, for drawing a timeline.
+-- name: CountReactionsForEvent :one
+SELECT COUNT(*) FROM reactions WHERE event_id = $1;
+
+-- name: ListRoomReactionsForEvents :many
+-- Reactions on a set of messages, only those in the room asked about, so naming
+-- another room's message gets nothing back.
 --
 -- Returned as rows rather than counts so a client can show who reacted and
 -- whether the reader is among them, which is what makes a reaction button
 -- reflect its own state.
 SELECT event_id, emoji, user_id, user_address
 FROM reactions
-WHERE event_id = ANY(@event_ids::text[])
+WHERE room_id = @room_id AND event_id = ANY(@event_ids::text[])
 ORDER BY created_at;
-
--- name: CountReactionsForEvent :one
-SELECT COUNT(*) FROM reactions WHERE event_id = $1;

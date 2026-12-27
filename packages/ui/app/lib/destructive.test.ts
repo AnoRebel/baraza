@@ -97,7 +97,8 @@ describe("something irreversible", () => {
    *
    * "Are you sure?" is not a question anybody can answer — it asks somebody to
    * confirm a thing they have not been told. Every dialog carries a detail
-   * saying what happens, which is the standard the earlier ones set.
+   * saying what happens, or an outcome where that takes several lines, which is
+   * the standard the earlier ones set.
    */
   it("says what will happen, rather than only asking whether to continue", () => {
     const offenders: string[] = [];
@@ -106,7 +107,7 @@ describe("something irreversible", () => {
       const template = contents.match(/<template>([\s\S]*)<\/template>/)?.[1] ?? "";
       for (const dialog of template.matchAll(/<ConfirmDialog[\s\S]*?\/>/g)) {
         const markup = dialog[0];
-        if (!/(?::detail=|detail=)/.test(markup)) {
+        if (!/(?::detail=|detail=|:outcome=)/.test(markup)) {
           const title = markup.match(/title="([^"]*)"/)?.[1] ?? "a dialog";
           offenders.push(`${path}: "${title}" asks without saying what happens`);
         }

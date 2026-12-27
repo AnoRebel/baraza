@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   afterReaching,
   afterSeeing,
+  nextOffered,
   nothingSeen,
   readProgress,
   resumeAt,
@@ -48,6 +49,35 @@ describe("whether a tour is offered", () => {
     const started = afterReaching(nothingSeen(), "chat", 3);
 
     expect(shouldOffer(started, "chat")).toBe(true);
+  });
+});
+
+describe("which introduction is next", () => {
+  const seen = (...tours: ("chat" | "files")[]) => ({ seen: tours, reached: {} });
+
+  it("is the first, for a new account, wherever they are", () => {
+    expect(nextOffered(nothingSeen(), "/")).toBe("chat");
+    expect(nextOffered(nothingSeen(), "/rooms/1")).toBe("chat");
+  });
+
+  it("is the one to files once the first was finished or skipped, in a conversation only", () => {
+    expect(nextOffered(seen("chat"), "/rooms/1")).toBe("files");
+    expect(nextOffered(seen("chat"), "/")).toBeUndefined();
+  });
+
+  it("is still the first while that one is only partly read", () => {
+    expect(nextOffered(afterReaching(nothingSeen(), "chat", 2), "/rooms/1")).toBe("chat");
+  });
+
+  it("is neither once both were seen", () => {
+    expect(nextOffered(seen("chat", "files"), "/rooms/1")).toBeUndefined();
+  });
+
+  it("is neither on a screen they are not about", () => {
+    for (const path of ["/settings", "/admin", "/events", "/projects/WEB"]) {
+      expect(nextOffered(nothingSeen(), path)).toBeUndefined();
+      expect(nextOffered(seen("chat"), path)).toBeUndefined();
+    }
   });
 });
 
@@ -102,6 +132,14 @@ describe("reading what was stored", () => {
     const progress = afterReaching(afterSeeing(nothingSeen(), "chat"), "chat", 2);
 
     expect(readProgress(JSON.stringify(progress))).toEqual(progress);
+  });
+
+  it("reads what an older version wrote, which knew one introduction", () => {
+    const progress = readProgress('{"seen":["chat"],"reached":{"chat":3}}');
+
+    expect(shouldOffer(progress, "chat")).toBe(false);
+    expect(shouldOffer(progress, "files")).toBe(true);
+    expect(resumeAt(progress, "files")).toBe(0);
   });
 
   it("treats nothing stored as nothing seen", () => {

@@ -49,7 +49,11 @@ type RemoteFile struct {
 /*
 RecordRemote records the files a message from another server describes.
 
-Once per message: a delivery that arrives again finds the rows already there.
+Once per message: a delivery that arrives again finds the rows already there. A
+message that lost a file here gets none of them back, since whoever deleted it
+meant it, and one that was deleted has none. The files are recorded together or
+not at all, so a message with none of them is one a later delivery can repair.
+
 Each row gets an identifier of this server's own, never the one the far side
 used, so a peer cannot choose one that collides with a file uploaded here.
 */
@@ -59,36 +63,50 @@ func (s *Service) RecordRemote(
 	eventID, senderAddress, origin string,
 	files []RemoteFile,
 ) error {
-	existing, err := s.queries.ListAttachmentsForEvent(ctx, &eventID)
-	if err != nil {
-		return fmt.Errorf("attachments: checking a message's files: %w", err)
-	}
-	if len(existing) > 0 {
-		return nil
-	}
-
-	for _, file := range files {
-		_, err := s.queries.CreateRemoteAttachment(ctx, dbgen.CreateRemoteAttachmentParams{
-			ID:              uuid.New(),
-			StorageKey:      file.SHA256,
-			UploaderAddress: senderAddress,
-			RoomID:          roomID,
-			EventID:         &eventID,
-			Filename:        safeFilename(file.Filename),
-			// The sender's claim, shown until the bytes arrive and decided
-			// again from them when they do.
-			ContentType:  file.ContentType,
-			SizeBytes:    file.Size,
-			Width:        optionalDimension(file.Width),
-			Height:       optionalDimension(file.Height),
-			Caption:      truncateCaption(file.Caption),
-			OriginServer: &origin,
-		})
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		queries := s.queries.WithTx(tx)
+		deleted, err := queries.LockMessageForFiles(ctx, eventID)
 		if err != nil {
-			return fmt.Errorf("attachments: recording a file from %s: %w", origin, err)
+			return fmt.Errorf("attachments: finding the message of some files: %w", err)
 		}
-	}
-	return nil
+		if deleted {
+			return nil
+		}
+		existing, err := queries.ListAttachmentsForEvent(ctx, &eventID)
+		if err != nil {
+			return fmt.Errorf("attachments: checking a message's files: %w", err)
+		}
+		removed, err := queries.ListRemovedFiles(ctx, eventID)
+		if err != nil {
+			return fmt.Errorf("attachments: checking what a message lost: %w", err)
+		}
+		if len(existing) > 0 || len(removed) > 0 {
+			return nil
+		}
+
+		for _, file := range files {
+			_, err := queries.CreateRemoteAttachment(ctx, dbgen.CreateRemoteAttachmentParams{
+				ID:              uuid.New(),
+				StorageKey:      file.SHA256,
+				UploaderAddress: senderAddress,
+				RoomID:          roomID,
+				EventID:         &eventID,
+				Filename:        safeFilename(file.Filename),
+				// The sender's claim, shown until the bytes arrive and decided
+				// again from them when they do.
+				ContentType:  file.ContentType,
+				SizeBytes:    file.Size,
+				Width:        optionalDimension(file.Width),
+				Height:       optionalDimension(file.Height),
+				Caption:      truncateCaption(file.Caption),
+				OriginServer: &origin,
+			})
+			if err != nil {
+				return fmt.Errorf("attachments: recording a file from %s: %w", origin, err)
+			}
+		}
+		return nil
+	})
 }
 
 func optionalDimension(value int) *int32 {
@@ -229,7 +247,7 @@ func (s *Service) markCopied(ctx context.Context, attachment *Attachment) error 
 	}
 	defer reader.Close()
 
-	spooled, _, err := s.spool(reader)
+	spooled, size, err := s.spool(reader)
 	if err != nil {
 		return err
 	}
@@ -250,17 +268,30 @@ func (s *Service) markCopied(ctx context.Context, attachment *Attachment) error 
 	}
 	preview := s.makePreview(ctx, spooled, contentType, animated)
 
-	return s.queries.MarkRemoteAttachmentsFetched(ctx, dbgen.MarkRemoteAttachmentsFetchedParams{
-		ContentType:   contentType,
-		Animated:      animated,
-		Width:         preview.sourceWidth,
-		Height:        preview.sourceHeight,
-		PreviewKey:    preview.key,
-		PreviewType:   preview.contentType,
-		PreviewWidth:  preview.width,
-		PreviewHeight: preview.height,
-		StorageKey:    attachment.StorageKey,
+	var described int64
+	err = s.recordStored(ctx, spooled, attachment.StorageKey, size, contentType, preview, func(queries *dbgen.Queries) (err error) {
+		described, err = queries.MarkRemoteAttachmentsFetched(ctx, dbgen.MarkRemoteAttachmentsFetchedParams{
+			ContentType:   contentType,
+			Animated:      animated,
+			Width:         preview.sourceWidth,
+			Height:        preview.sourceHeight,
+			PreviewKey:    preview.key,
+			PreviewType:   preview.contentType,
+			PreviewWidth:  preview.width,
+			PreviewHeight: preview.height,
+			StorageKey:    attachment.StorageKey,
+		})
+		return err
 	})
+	if err != nil {
+		return err
+	}
+	// Deleted while it was being copied, by somebody who found no bytes to
+	// remove yet.
+	if described == 0 {
+		s.discardStored(ctx, attachment.StorageKey, keyOrNone(preview.key))
+	}
+	return nil
 }
 
 // detectSpooled types a spooled file from its opening bytes.

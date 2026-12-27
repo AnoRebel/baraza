@@ -702,7 +702,7 @@ func newReplicaOn(t *testing.T, suite, server string) replica {
 		t.Fatal(err)
 	}
 	queries := dbgen.New(pool)
-	roomsService := rooms.NewService(queries, events.NewKeyring(key), server, dbtest.Logger())
+	roomsService := rooms.NewService(pool, events.NewKeyring(key), server, dbtest.Logger())
 	return replica{pool: pool, queries: queries, projects: projects.NewService(pool, roomsService, dbtest.Logger())}
 }
 

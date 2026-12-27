@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useElementSize } from "@vueuse/core";
 import { nameOf } from "#layers/ui/app/lib/names";
 import type { RoomMember } from "@baraza/types";
 import { isApiError } from "@baraza/types";
@@ -56,7 +57,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ error: [message: string] }>();
 
-const { $t, $ts } = useI18n();
+const { $t, $ts, $localeRoute: localeRoute } = useI18n();
 const roomsApi = useRooms();
 const interfacePreferences = useInterfacePreferences();
 const typingPreference = useTypingPreference();
@@ -99,6 +100,9 @@ function fitComposer() {
   element.style.height = "auto";
   element.style.height = `${Math.min(element.scrollHeight, 160)}px`;
 }
+// Again once it has a width: it is made before the page it is on is laid out,
+// when text takes up no room. And whenever that changes, as the text wraps.
+watch(useElementSize(composer).width, fitComposer);
 
 // Photographs are reduced before they leave the device, unless the sender
 // asks for the original: on metered data the original costs them money for
@@ -568,14 +572,19 @@ defineExpose({
             <Radio class="size-4 shrink-0 text-muted-foreground" />
             {{ $t("transfer.sendDirectly") }}
           </button>
-          <p v-if="quota" class="border-t px-3 pt-1.5 pb-1 text-xs text-muted-foreground">
+          <!-- To the page where some of it can be given back. -->
+          <NuxtLink
+            v-if="quota"
+            :to="localeRoute({ name: 'settings', query: { tab: 'files' } })"
+            class="block border-t px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+          >
             {{
               $t("attachment.quotaUsed", {
                 used: readableSize(quota.used),
                 quota: readableSize(quota.quota),
               })
             }}
-          </p>
+          </NuxtLink>
         </div>
       </div>
 

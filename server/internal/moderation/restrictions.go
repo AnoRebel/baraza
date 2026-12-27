@@ -278,6 +278,10 @@ Never disclosed. The person blocked is not told, their messages are not refused
 in a way that reveals it, and nothing in the interface says so — somebody who
 learns they have been blocked frequently escalates, and the point is to end
 contact rather than to announce it.
+
+What the blocker has not read yet about that person's messages in channels is
+dismissed with it: those messages are no longer shown to them, and a waiting
+notification would go on quoting one.
 */
 func (s *Service) Block(ctx context.Context, blocker, blocked uuid.UUID) error {
 	if blocker == blocked {
@@ -291,6 +295,12 @@ func (s *Service) Block(ctx context.Context, blocker, blocked uuid.UUID) error {
 	})
 	if err != nil {
 		return fmt.Errorf("moderation: blocking: %w", err)
+	}
+	if err := s.queries.WithdrawNotificationsFrom(ctx, dbgen.WithdrawNotificationsFromParams{
+		UserID:   blocker,
+		SenderID: &blocked,
+	}); err != nil {
+		return fmt.Errorf("moderation: withdrawing notifications: %w", err)
 	}
 	return nil
 }

@@ -293,3 +293,17 @@ describe("a server that could not be reached", () => {
     expect(cause).toBeInstanceOf(Unreachable);
   });
 });
+
+describe("what is told as a page is left", () => {
+  it("outlives it, and nothing else asks to", async () => {
+    const kept: Record<string, boolean> = {};
+    const client = createApiClient(
+      createHttpTransport(async (path, { keepalive }) => {
+        kept[path] = keepalive;
+      }, "http://server.test"),
+    );
+    await client.post("/api/rooms/1/read", { shown: ["a"] });
+    await client.post("/api/rooms/1/messages", { body: "x" });
+    expect(kept).toEqual({ "/api/rooms/1/read": true, "/api/rooms/1/messages": false });
+  });
+});

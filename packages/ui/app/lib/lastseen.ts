@@ -1,3 +1,5 @@
+import type { Message, Room } from "@baraza/types";
+
 /**
  * The last state of a conversation this browser saw.
  *
@@ -36,6 +38,35 @@ export interface Remembered<T, R = unknown> {
   room?: R;
   /** When the server last confirmed this, so the interface can say. */
   at: number;
+}
+
+/**
+ * Messages without the words, files or buttons of those that have gone, whose
+ * place stays as the server leaves it. What an edit or an update said goes with
+ * the message it changed.
+ */
+export function withoutGone(messages: Message[], gone: (message: Message) => boolean): Message[] {
+  const ids = new Set(
+    messages.filter((message) => !message.redacted && gone(message)).map(({ id }) => id),
+  );
+  if (!ids.size) return messages;
+  return messages.map((message) => {
+    const { replaces, updates } = message.content as { replaces?: string; updates?: string };
+    if (!ids.has(message.id) && !ids.has(replaces ?? "") && !ids.has(updates ?? "")) return message;
+    const { attachments: _, removedFiles: __, ...rest } = message;
+    // Still naming what it changed, which is not itself anything that was said.
+    return { ...rest, content: replaces ? { replaces } : {}, redacted: true };
+  });
+}
+
+/** The same without those whose time has run out since the server was reached. */
+export function withoutExpired(messages: Message[], room: Room | undefined, now: number) {
+  const kept = (room?.retentionSeconds ?? 0) * 1000;
+  return withoutGone(messages, ({ type, lifetime, sentAt }) => {
+    if (type !== "message.sent") return false;
+    if (lifetime?.expiresAt && Date.parse(lifetime.expiresAt) <= now) return true;
+    return kept > 0 && Date.parse(sentAt) + kept <= now;
+  });
 }
 
 /**

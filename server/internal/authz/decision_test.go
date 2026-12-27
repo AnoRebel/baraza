@@ -1,6 +1,7 @@
 package authz_test
 
 import (
+	"slices"
 	"testing"
 	"uuid"
 
@@ -275,5 +276,30 @@ func TestTheBaselineDoesNotBindAnAdministrator(t *testing.T) {
 	}
 	if !permissions.AllowsServer(authz.PermChannelCreate).Allowed {
 		t.Error("withdrawing channel.create from Member took it from an administrator")
+	}
+}
+
+// One answer for every channel has to be the answer each channel gives.
+func TestChannelsAgreesWithAskingAboutEach(t *testing.T) {
+	granted, denied, silent := uuid.New(), uuid.New(), uuid.New()
+	channelGrants := []authz.Grant{
+		{Permission: authz.PermMessageDeleteAny, ChannelID: &granted, Granted: true},
+		{Permission: authz.PermMessageDeleteAny, ChannelID: &denied, Granted: false},
+		{Permission: authz.PermChannelPost, ChannelID: &silent, Granted: false},
+	}
+
+	for name, server := range map[string][]authz.Grant{
+		"nothing at server scope": nil,
+		"granted at server scope": {{Permission: authz.PermMessageDeleteAny, Granted: true}},
+		"administrator":           {{Permission: authz.PermServerAdminister, Granted: true}},
+	} {
+		permissions := authz.Resolve(append(server, channelGrants...))
+		mostly, except := permissions.Channels(authz.PermMessageDeleteAny)
+		for _, channel := range []uuid.UUID{granted, denied, silent, uuid.New()} {
+			want := permissions.AllowsChannel(authz.PermMessageDeleteAny, channel).Allowed
+			if got := mostly != slices.Contains(except, channel); got != want {
+				t.Errorf("%s: channel answers %v, want %v", name, got, want)
+			}
+		}
 	}
 }

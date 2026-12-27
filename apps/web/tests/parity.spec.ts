@@ -192,7 +192,7 @@ test.describe("a conversation in use", () => {
     await send(page, body);
 
     await page.getByText(body).hover();
-    await page.locator('button[title="Delete"]').last().click();
+    await page.locator('button[title="Delete message"]').last().click();
 
     // Deleting asks first, which is the point of the dialog.
     const dialog = page.getByRole("dialog");

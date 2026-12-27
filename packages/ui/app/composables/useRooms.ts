@@ -1,6 +1,7 @@
 import type {
   AttachmentLimits,
   Message,
+  MessagePage,
   PressRequest,
   Presence,
   Room,
@@ -77,8 +78,18 @@ export function useRooms() {
     return api.post(`/api/rooms/${roomId}/leave`);
   }
 
-  function timeline(roomId: string): Promise<Message[]> {
-    return api.get<Message[]>(`/api/rooms/${roomId}/timeline`);
+  /**
+   * A page of a channel's messages: the latest, or the one before or after a
+   * position, or the one around a message.
+   */
+  function messages(
+    roomId: string,
+    ask: { before?: number; after?: number; around?: string } = {},
+  ): Promise<MessagePage> {
+    const query = Object.entries(ask)
+      .map(([name, value]) => `${name}=${encodeURIComponent(value)}`)
+      .join("&");
+    return api.get<MessagePage>(`/api/rooms/${roomId}/messages${query && `?${query}`}`);
   }
 
   async function members(roomId: string): Promise<RoomMember[]> {
@@ -112,8 +123,18 @@ export function useRooms() {
     return api.patch<Message>(`/api/rooms/${roomId}/messages/${messageId}`, { body });
   }
 
-  function remove(roomId: string, messageId: string): Promise<Message> {
-    return api.delete<Message>(`/api/rooms/${roomId}/messages/${messageId}`);
+  /**
+   * Deletes a message, and its replies too when asked, which only somebody who
+   * may delete anybody's message there can. Answers with the deletion, or
+   * nothing where none was written.
+   */
+  function remove(
+    roomId: string,
+    messageId: string,
+    withReplies = false,
+  ): Promise<Message | undefined> {
+    const path = `/api/rooms/${roomId}/messages/${messageId}`;
+    return api.delete<Message | undefined>(withReplies ? `${path}?replies=true` : path);
   }
 
   /** A thread's root message and its replies. */
@@ -274,6 +295,14 @@ export function useRooms() {
     return api.post(`/api/rooms/${roomId}/read`, { sequence });
   }
 
+  /**
+   * Records which messages, replies among them, have been on the person's
+   * screen. With no position, so that nothing else counts as read by it.
+   */
+  function markSeen(roomId: string, shown: string[]): Promise<void> {
+    return api.post(`/api/rooms/${roomId}/read`, { shown });
+  }
+
   function unread(): Promise<UnreadCounts> {
     return api.get<UnreadCounts>("/api/me/unread");
   }
@@ -302,7 +331,7 @@ export function useRooms() {
     joinRemote,
     sendRemote,
     leave,
-    timeline,
+    messages,
     members,
     send,
     edit,
@@ -324,6 +353,7 @@ export function useRooms() {
     openDirect,
     listDirect,
     markRead,
+    markSeen,
     unread,
     presence,
     typing,

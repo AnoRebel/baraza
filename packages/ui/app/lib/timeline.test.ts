@@ -1,4 +1,4 @@
-import type { Message } from "@baraza/types";
+import type { Attachment, FileGroup, Message } from "@baraza/types";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -25,6 +25,26 @@ function event(type: string, content: Message["content"], extra: Partial<Message
 }
 
 describe("folding a conversation", () => {
+  it("draws no file that was deleted, and says what each was, once", () => {
+    const photo = { id: "photo", kind: "image" } as Attachment;
+    const song = { id: "song", kind: "audio" } as Attachment;
+    const removed = new Map<string, FileGroup>([["photo", "photos"]]);
+    const [stale, fresh, untouched] = foldMessages(
+      [
+        // Read before the photo went, after it did, and one that never had it.
+        event("message.sent", { body: "" }, { attachments: [photo, song] }),
+        event("message.sent", { body: "" }, { attachments: [song], removedFiles: ["photos"] }),
+        event("message.sent", { body: "" }, { attachments: [song] }),
+      ],
+      removed,
+    );
+    for (const message of [stale!, fresh!]) {
+      expect(message.attachments).toEqual([song]);
+      expect(message.removedFiles).toEqual(["photos"]);
+    }
+    expect(untouched!.removedFiles).toEqual([]);
+  });
+
   it("applies an edit, a deletion and a program's update to what they name", () => {
     const shown = foldMessages([
       event("message.sent", { body: "first" }, { id: "a" }),
@@ -44,6 +64,20 @@ describe("folding a conversation", () => {
     expect(shown[0]).toMatchObject({ body: "first, corrected", edited: true, removed: false });
     expect(shown[1]).toMatchObject({ removed: true, actions: [] });
     expect(shown[2]).toMatchObject({ body: "asked", actions: [], controlsVersion: 2 });
+  });
+
+  it("takes nothing from a change whose content is gone", () => {
+    const shown = foldMessages([
+      event("message.sent", { body: "kept" }, { id: "a" }),
+      event("message.sent", {}, { id: "b", redacted: true }),
+      ...["message.edited", "message.updated", "message.deleted"].map((type) =>
+        event(type, {}, { redacted: true }),
+      ),
+    ]);
+
+    expect(shown.map((message) => message.id)).toEqual(["a", "b"]);
+    expect(shown[0]).toMatchObject({ body: "kept", edited: false, removed: false });
+    expect(shown[1]).toMatchObject({ body: "", edited: false, removed: true });
   });
 
   it("keeps the highest version of a program's update, whatever order they arrive in", () => {

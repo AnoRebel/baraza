@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -182,5 +182,37 @@ describe("the translations", () => {
       .map(([key, text]) => `${key}: ${text}`);
 
     expect(wrong).toEqual([]);
+  });
+
+  /*
+   * Every key written in the code has words.
+   *
+   * One that has none is shown as itself, dots and all, in both languages.
+   * Keys put together as the page runs are not seen here.
+   */
+  it("has words for every key the code asks for", () => {
+    const root = join(LOCALES, "../../..");
+    const places = ["packages/ui", "apps/web", "apps/desktop/frontend"];
+    const unknown: string[] = [];
+
+    for (const place of places) {
+      const known = keysOf(english);
+      const own = join(root, place, "locales");
+      for (const file of readdirSync(own, { recursive: true, encoding: "utf8" })) {
+        if (!file.endsWith("en.json")) continue;
+        for (const key of keysOf(JSON.parse(readFileSync(join(own, file), "utf8")))) known.add(key);
+      }
+
+      const app = join(root, place, "app");
+      for (const file of readdirSync(app, { recursive: true, encoding: "utf8" })) {
+        if (!/\.(vue|ts)$/.test(file) || file.endsWith(".test.ts")) continue;
+        const source = readFileSync(join(app, file), "utf8");
+        for (const [, key] of source.matchAll(/\$ts?\(\s*["'`]([\w.-]+)["'`]/g)) {
+          if (!known.has(key!)) unknown.push(`${place}/app/${file}: ${key}`);
+        }
+      }
+    }
+
+    expect(unknown).toEqual([]);
   });
 });

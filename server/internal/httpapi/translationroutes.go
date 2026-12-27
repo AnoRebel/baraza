@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
@@ -547,7 +546,7 @@ func (s *Server) readableBody(ctx context.Context, roomID uuid.UUID, messageID s
 	var content struct {
 		Body string `json:"body"`
 	}
-	if json.Unmarshal(source.Content, &content) != nil || strings.TrimSpace(content.Body) == "" {
+	if events.ReadContent(source.Content, &content) != nil || strings.TrimSpace(content.Body) == "" {
 		return "", "", false
 	}
 	return content.Body, source.ID, true

@@ -33,7 +33,7 @@ func TestArchivePreservesHistoryAndRefusesPosts(t *testing.T) {
 	}
 
 	// History must survive.
-	timeline, err := service.Timeline(ctx, room.ID, owner.ID, 100)
+	timeline, err := service.Timeline(ctx, room.ID, owner.ID, 100, false)
 	if err != nil {
 		t.Fatalf("Timeline: %v", err)
 	}
@@ -196,7 +196,7 @@ func TestMembershipChangesAreRecorded(t *testing.T) {
 		t.Fatalf("Leave: %v", err)
 	}
 
-	timeline, err := service.Timeline(ctx, room.ID, owner.ID, 100)
+	timeline, err := service.Timeline(ctx, room.ID, owner.ID, 100, false)
 	if err != nil {
 		t.Fatalf("Timeline: %v", err)
 	}
@@ -314,7 +314,7 @@ func TestDeletionLeavesEvidence(t *testing.T) {
 	}
 
 	// The surrounding order is unaffected, so replay still works.
-	timeline, err := service.Timeline(ctx, room.ID, author.ID, 100)
+	timeline, err := service.Timeline(ctx, room.ID, author.ID, 100, false)
 	if err != nil {
 		t.Fatalf("Timeline: %v", err)
 	}
@@ -402,7 +402,7 @@ func TestEventsSinceReturnsExactlyTheGap(t *testing.T) {
 		}
 	}
 
-	missed, err := service.EventsSince(ctx, room.ID, author.ID, checkpoint)
+	missed, err := service.EventsSince(ctx, room.ID, author.ID, checkpoint, false)
 	if err != nil {
 		t.Fatalf("EventsSince: %v", err)
 	}

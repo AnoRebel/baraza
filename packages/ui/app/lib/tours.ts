@@ -8,7 +8,9 @@
  */
 
 /** A tour this application knows how to give. */
-export type TourName = "chat";
+export type TourName = "chat" | "files";
+
+const names: string[] = ["chat", "files"] satisfies TourName[];
 
 /** What somebody has been shown, and how far they reached. */
 export interface Progress {
@@ -38,6 +40,38 @@ export function nothingSeen(): Progress {
  */
 export function shouldOffer(progress: Progress, tour: TourName): boolean {
   return !progress.seen.includes(tour);
+}
+
+/**
+ * Which introduction to offer on arriving at a screen, if any.
+ *
+ * One at a time, and in order: the one to files waits for the first to be
+ * finished or skipped, and then for the next conversation opened, so the two
+ * never come one straight after the other.
+ *
+ * Decided by the screen rather than by whether the targets are there. The
+ * first one's are all in the sidebar, which settings and administration have
+ * beside them too.
+ */
+export function nextOffered(progress: Progress, path: string): TourName | undefined {
+  const inConversation = path.startsWith("/rooms/");
+  if (path !== "/" && !inConversation) return undefined;
+
+  if (shouldOffer(progress, "chat")) return "chat";
+  return inConversation && shouldOffer(progress, "files") ? "files" : undefined;
+}
+
+/** Whether all of what a step points at can be seen, and not only found. */
+export function onScreen(selector: string): boolean {
+  const box = document.querySelector(selector)?.getBoundingClientRect();
+
+  return Boolean(
+    box?.width &&
+    box.left > -1 &&
+    box.top > -1 &&
+    box.right < window.innerWidth + 1 &&
+    box.bottom < window.innerHeight + 1,
+  );
 }
 
 /**
@@ -93,7 +127,9 @@ export function readProgress(stored: string | null): Progress {
     const { seen, reached } = parsed as Partial<Progress>;
 
     return {
-      seen: Array.isArray(seen) ? seen.filter((name): name is TourName => name === "chat") : [],
+      seen: Array.isArray(seen)
+        ? seen.filter((name): name is TourName => names.includes(name))
+        : [],
       reached: typeof reached === "object" && reached !== null ? reached : {},
     };
   } catch {

@@ -9,7 +9,6 @@ package moderation
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/AnoRebel/baraza/server/internal/db"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/events"
 )
 
 var (
@@ -248,7 +248,7 @@ func BodyOf(content []byte) string {
 	var parsed struct {
 		Body string `json:"body"`
 	}
-	if json.Unmarshal(content, &parsed) != nil {
+	if events.ReadContent(content, &parsed) != nil {
 		return ""
 	}
 	return parsed.Body

@@ -490,13 +490,11 @@ curl "http://localhost:8080/api/rooms/$ROOM/timeline" \
 ]
 ```
 
-**The timeline takes no parameters and is not paginated.** It returns the 100
-most recent events in the room, oldest first, with thread replies excluded.
-There is no `limit`, `before`, `after` or cursor. An integration that needs more
-history than that has no endpoint for it today, and an integration that needs to
-keep up with a busy room should hold the live connection rather than poll — the
-live connection replays what was missed, which is the mechanism that exists for
-this.
+**The timeline takes no parameters.** It returns the 100 most recent events in
+the room, oldest first, with thread replies excluded. For anything older, read
+[the messages a page at a time](#reading-older-messages). An integration that
+needs to keep up with a busy room should hold the live connection rather than
+poll: it replays what was missed.
 
 `content` is passed through as the raw event content, so its shape depends on
 the event type. `sequence` is per-room and monotonic, and is the number to
@@ -509,6 +507,70 @@ by reading it as text. An integration that shows messages somewhere that cannot
 render Markdown should strip the marks itself, as the server does for
 notifications, push and search: keep the words, the contents of code and the
 addresses of links, and drop the rest.
+
+### Reading older messages
+
+```sh
+# The latest page, then the one before it.
+curl "http://localhost:8080/api/rooms/$ROOM/messages?limit=50" \
+  -H "Authorization: Bearer $TOKEN"
+curl "http://localhost:8080/api/rooms/$ROOM/messages?limit=50&before=412" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+```json
+{
+  "messages": [],
+  "changes": [],
+  "hasOlder": true,
+  "hasNewer": false,
+  "latest": 873
+}
+```
+
+| Parameter | Asks for                                                                    |
+| --------- | --------------------------------------------------------------------------- |
+| `before`  | The page that ends just before this `sequence`                              |
+| `after`   | The page that starts just after this `sequence`                             |
+| `around`  | The page with this message, by its `id`, in the middle; 404 if it is absent |
+| `limit`   | How many messages, from 1 to 100; 100 without it                            |
+
+Give at most one of `before`, `after` and `around`. With none of them you get
+the latest page.
+
+`messages` holds what was said and the channel's other events, oldest first,
+without thread replies. An edit, an update and a deletion are never counted as
+messages: the ones that change something on this page are in `changes`, however
+much later they were made. Read on from the first or last of `messages`, never
+from one of the `changes`. `latest` is the channel's last position, which is
+what to give the live connection as `since`.
+
+Reading a page, or a thread, does not count as having seen the messages on it.
+Say which ones you have shown, as described next.
+
+### Saying what has been read
+
+```sh
+curl -X POST "http://localhost:8080/api/rooms/$ROOM/read" \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"sequence":873,"shown":["b14e…"]}'
+```
+
+`sequence` moves the read mark, which only ever goes forward. It clears the
+unread count, and a message set to go once everybody has read it goes by this
+mark.
+
+`shown` names the messages you have really put in front of the reader, whether
+they came on a page, in a thread or on the live connection, at most 500 at a
+time. **If you never send it, a message set to go a while after each person reads
+it waits for your reader, and does not go.** This is so for a program that reads
+for itself as well. The first time a message is named is the one that counts.
+
+The two are separate, and either may be left out. `shown` alone leaves the unread
+count as it is. Replies may be named here with everything else. For how far a
+thread has been read, send `sequence` to
+`POST /api/rooms/:id/threads/:eventId/read`, which takes `shown` for that
+thread's replies too.
 
 ### Sending a message
 
@@ -888,7 +950,32 @@ The declared content type is not believed: the type is detected from the file's
 own bytes, and that detected type is what governs.
 
 Downloading is `GET /api/attachments/:id`, authenticated and authorised —
-knowing where a file is stored grants nothing on its own.
+knowing where a file is stored grants nothing on its own. A file whose message
+was deleted or has expired answers 404 from that moment.
+
+#### Listing files, and deleting one
+
+| Request                            | Answers                                                            |
+| ---------------------------------- | ------------------------------------------------------------------ |
+| `GET /api/rooms/:id/files`         | The files shared in a conversation and its threads, newest first   |
+| `GET /api/rooms/:id/files/:fileId` | One of them, or 404 once it is no longer in the list               |
+| `GET /api/me/files`                | Everything of the caller's that takes space, in every conversation |
+| `DELETE /api/attachments/:id`      | Deletes one file and keeps its message: `{"freedBytes": 482113}`   |
+
+Both lists answer `{"files": […], "next": "…"}`. Give `next` back as `after` for
+the page that follows; it is empty on the last. `type` narrows a list to
+`photos`, `videos`, `audio`, `documents` or `other`, and `limit` is from 1 to
+100, 50 without it. `/api/me/files` also takes `sort`, `size` (the largest
+first, as it is without it) or `newest`, and adds the caller's `used` and
+`limit` in bytes. A conversation's files are for its members, and leave out those on
+messages that go once they are read.
+
+A file may be deleted by whoever uploaded it, and by somebody holding
+`message.delete.any` in the channel; `mayDelete` in a list says so.
+`freedBytes` is 0 while the same file is still kept somewhere else. The message
+then carries what each of its deleted files was in `removedFiles`. **409**
+means that the file is still needed, with a `code` of `file_scheduled` or
+`file_is_cover`.
 
 #### Large files: uploading in pieces
 
@@ -1097,10 +1184,21 @@ Frames from the server carry a `type`:
 - `subscribed` — with `roomId`.
 - `event` — with `room` (the `room@server` address), `roomId`, `sequence` and
   `payload`.
+- `file.removed` — one file was deleted and its message stays. With `room`,
+  `roomId` and `payload` `{"eventId","attachmentId","group"}`, where `group` is
+  `photos`, `videos`, `audio`, `documents` or `other`.
+- `file.marked` — a file was marked sensitive, or no longer is. With `room`,
+  `roomId` and `payload`
+  `{"eventId","attachmentId","sensitive","sensitiveSource"}`. Cover the picture,
+  or show it again. `sensitiveSource` is `uploader`, `moderator` or
+  `automatic`, and empty when `sensitive` is false.
 - `resync` — with `roomId`. The gap was too large to replay, so fetch the
   timeline afresh.
 - `pong` — the answer to `{"action":"ping"}`.
 - `error` — with `payload` `{"message":"…"}`.
+
+Neither of the two about files has a `sequence`, and neither is replayed: after
+a reconnection, what the messages say is what counts.
 
 An `event` payload looks like:
 
@@ -1922,6 +2020,9 @@ each is enforced on the server. Of most use to an integration:
 | `GET /api/admin/features`                             | `server.configure`                | Feature toggles                                                                                                                                                                           |
 | `PUT /api/admin/features/:feature`                    | `server.configure`                | Turn one on or off                                                                                                                                                                        |
 | `GET /api/admin/usage`                                | `server.configure`                | Usage against limits                                                                                                                                                                      |
+| `GET /api/admin/storage`                              | `server.configure`                | What each conversation or person takes, with `by`, `limit` and `offset`                                                                                                                   |
+| `GET /api/admin/storage/files`                        | `server.configure`                | One `conversation`'s or `person`'s files. A file you may not see has `hidden` and no name                                                                                                 |
+| `POST /api/admin/storage/remove`                      | `server.configure`                | Remove up to 100 files, with a `reason`. Also needs `message.delete.any`                                                                                                                  |
 | `GET /api/admin/configuration`                        | `server.configure`                | Startup configuration, secrets redacted                                                                                                                                                   |
 | `GET /api/admin/audit`                                | `server.audit.read`               | A page of the audit log                                                                                                                                                                   |
 | `GET /api/admin/audit/export`                         | `server.audit.read`               | The whole log, newline-delimited JSON                                                                                                                                                     |

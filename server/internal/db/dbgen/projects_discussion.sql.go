@@ -103,7 +103,7 @@ SELECT
     s.name AS state_name,
     s.is_completion
 FROM events e
-JOIN issues i ON i.id = (e.content->>'issue')::uuid
+JOIN issues i ON i.project_id = e.room_id AND i.id::text = e.content->>'issue'
 JOIN projects p ON p.id = i.project_id
 JOIN issue_states s ON s.id = i.state_id
 LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = $1
@@ -135,6 +135,8 @@ type ListIssuesFromRoomRow struct {
 // afterwards: an issue in a private project the reader is not in is never
 // fetched, so the room's members learn nothing about it — not its title, and
 // not that it exists.
+// As text, and of the project whose stream says so: a stream from elsewhere is
+// kept as it came, whatever it names.
 func (q *Queries) ListIssuesFromRoom(ctx context.Context, arg ListIssuesFromRoomParams) ([]ListIssuesFromRoomRow, error) {
 	rows, err := q.db.Query(ctx, listIssuesFromRoom, arg.UserID, arg.RoomID)
 	if err != nil {

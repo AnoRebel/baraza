@@ -37,6 +37,11 @@ export function isErrorCode(value: unknown): value is ErrorCode {
 
 export interface ApiErrorBody {
   code: ErrorCode;
+  /**
+   * The server's own word for why, where one code covers several reasons an
+   * application has to tell apart: "file_scheduled", for instance.
+   */
+  reason?: string;
   /** Human-readable message, safe to show to the user. */
   message: string;
   /**
@@ -59,6 +64,7 @@ export interface ApiErrorBody {
  */
 export class ApiError extends Error {
   readonly code: ErrorCode;
+  readonly reason?: string;
   readonly status: number;
   readonly requiredPermission?: string;
   readonly fields?: Record<string, string>;
@@ -68,6 +74,7 @@ export class ApiError extends Error {
     super(body.message);
     this.name = "ApiError";
     this.code = body.code;
+    this.reason = body.reason;
     this.status = status;
     this.requiredPermission = body.requiredPermission;
     this.fields = body.fields;

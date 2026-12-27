@@ -1,3 +1,5 @@
+import { keepOnlyFor } from "~/lib/keptAttachments";
+
 /**
  * Sends an unauthenticated visitor to sign in.
  *
@@ -6,7 +8,7 @@
  */
 export default defineNuxtRouteMiddleware(async (to) => {
   const { $localeRoute: localeRoute } = useI18n();
-  const { signedIn, ready, refresh, setupStatus } = useAuth();
+  const { user, ready, refresh, setupStatus } = useAuth();
 
   // On a full page load, route middleware runs before the application has
   // resolved the session. Without this, opening a protected page directly
@@ -15,7 +17,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
     await refresh();
   }
 
-  if (signedIn.value) {
+  if (user.value) {
+    // Waited for, so that no page is drawn from what was kept for another.
+    await keepOnlyFor(user.value.id);
     return;
   }
 

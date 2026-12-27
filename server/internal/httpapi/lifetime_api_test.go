@@ -347,7 +347,7 @@ func TestAttachmentsExpireWithTheirMessage(t *testing.T) {
 
 	removed := func(ctx context.Context, ids []uuid.UUID) error {
 		for _, id := range ids {
-			if err := services.Attachments.Delete(ctx, id); err != nil {
+			if _, err := services.Attachments.Delete(ctx, id); err != nil {
 				return err
 			}
 		}

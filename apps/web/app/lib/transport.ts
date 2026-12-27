@@ -45,6 +45,8 @@ export function createHttpTransport(fetcher: Fetcher, apiBase: string) {
         // Sends and accepts the session cookie. The browser holds it as
         // HttpOnly, so no script here ever sees the token.
         credentials: "include",
+        // What was read is told as the page is left, and must outlive it.
+        keepalive: request.path.endsWith("/read"),
       });
 
       return { ok: true, status: 200, body };

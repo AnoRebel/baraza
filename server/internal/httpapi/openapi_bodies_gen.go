@@ -56,6 +56,12 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 204, Type: nil},
 		},
 	},
+	"DELETE /api/attachments/:id": {
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[fileDeletedResponse]()},
+			{Status: 409, Type: reflect.TypeFor[fileHeldResponse]()},
+		},
+	},
 	"DELETE /api/calendar/subscriptions/:subscriptionId": {
 		Responses: []responseBody{
 			{Status: 204, Type: nil},
@@ -287,6 +293,7 @@ var routeBodies = map[string]routeBodySet{
 		},
 	},
 	"DELETE /api/rooms/:id/messages/:eventId": {
+		Query: []string{"replies"},
 		Responses: []responseBody{
 			{Status: 201, Type: reflect.TypeFor[messageResponse]()},
 			{Status: 204, Type: nil},
@@ -439,6 +446,18 @@ var routeBodies = map[string]routeBodySet{
 	"GET /api/admin/settings": {
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[[]settingResponse]()},
+		},
+	},
+	"GET /api/admin/storage": {
+		Query: []string{"by", "limit", "offset"},
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[storageResponse]()},
+		},
+	},
+	"GET /api/admin/storage/files": {
+		Query: []string{"after", "conversation", "limit", "person", "sort", "type"},
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[storedFilesResponse]()},
 		},
 	},
 	"GET /api/admin/usage": {
@@ -756,6 +775,12 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 200, Type: reflect.TypeFor[map[string]any]()},
 		},
 	},
+	"GET /api/me/files": {
+		Query: []string{"after", "limit", "sort", "type"},
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[myFilesResponse]()},
+		},
+	},
 	"GET /api/me/issues": {
 		Query: []string{"limit"},
 		Responses: []responseBody{
@@ -1061,6 +1086,17 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 200, Type: reflect.TypeFor[contextResponse]()},
 		},
 	},
+	"GET /api/rooms/:id/files": {
+		Query: []string{"after", "limit", "type"},
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[filePageResponse]()},
+		},
+	},
+	"GET /api/rooms/:id/files/:fileId": {
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[listedFileResponse]()},
+		},
+	},
 	"GET /api/rooms/:id/incoming-webhooks": {
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[[]incomingView]()},
@@ -1080,6 +1116,12 @@ var routeBodies = map[string]routeBodySet{
 		Query: []string{"moderating"},
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[[]memberResponse]()},
+		},
+	},
+	"GET /api/rooms/:id/messages": {
+		Query: []string{"after", "around", "before", "limit"},
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[messagePageResponse]()},
 		},
 	},
 	"GET /api/rooms/:id/pins": {
@@ -1402,6 +1444,12 @@ var routeBodies = map[string]routeBodySet{
 		}](),
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[map[string]any]()},
+		},
+	},
+	"POST /api/admin/storage/remove": {
+		Request: reflect.TypeFor[removeFilesRequest](),
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[removedFilesResponse]()},
 		},
 	},
 	"POST /api/admin/users/:id/suspend": {

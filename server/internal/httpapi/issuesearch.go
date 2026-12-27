@@ -7,6 +7,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/identity"
 	"github.com/AnoRebel/baraza/server/internal/search"
 )
@@ -128,8 +129,10 @@ func (s *Server) handleSearchIssues(c *echo.Context) error {
 	// the search was only filters, where there are no words to find.
 	discussions := []discussionSearchResult{}
 	if query.Text != "" && !query.Prefix && c.QueryParam("discussions") != "false" {
+		moderates, except := currentPermissions(c).Channels(authz.PermMessageDeleteAny)
 		found, err := s.search.SearchDiscussions(ctx, user.ID, search.DiscussionQuery{
 			Text: query.Text, Project: query.Project, Limit: query.Limit,
+			Moderates: moderates, ModeratesExcept: except,
 		})
 		if err != nil {
 			return err
@@ -149,8 +152,10 @@ func (s *Server) handleSearchDiscussion(c *echo.Context) error {
 		return err
 	}
 	user, _ := currentUser(c)
+	moderates, except := currentPermissions(c).Channels(authz.PermMessageDeleteAny)
 	found, err := s.search.SearchDiscussions(ctx, user.ID, search.DiscussionQuery{
 		Text: c.QueryParam("q"), Issue: &issue.ID,
+		Moderates: moderates, ModeratesExcept: except,
 	})
 	if err != nil {
 		return err

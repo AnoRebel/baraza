@@ -147,6 +147,22 @@ export default typescript.config(
       // without blocking the build; the only current use renders markdown that
       // has been through a parser with raw HTML disabled and then DOMPurify.
       "vue/no-v-html": "warn",
+      /*
+       * Attributes are set one at a time, in the order written, and WebKit
+       * begins downloading a picture the moment it has its address. What says
+       * how to download it has to be there by then: otherwise it is fetched
+       * wherever it is on the page, fetched again once it is in view, and
+       * the site it comes from is told where it was linked.
+       */
+      "vue/no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "VElement[name='img'] VAttribute:matches([key.name=/^src(set)?$/], [key.argument.name=/^src(set)?$/]) ~ VAttribute:matches([key.name=/^(loading|referrerpolicy)$/], [key.argument.name=/^(loading|referrerpolicy)$/])",
+          message:
+            "Write loading and referrerpolicy before src, or WebKit downloads it regardless.",
+        },
+      ],
     },
   },
 );

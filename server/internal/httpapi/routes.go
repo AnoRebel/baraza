@@ -271,6 +271,9 @@ func (s *Server) routes() {
 	rooms.POST("/:id/remote/messages", s.handleSendToRemoteRoom, s.requirePosting())
 	rooms.GET("/:id/members", s.handleRoomMembers, requireChannelPermission(authz.PermChannelRead))
 	rooms.GET("/:id/timeline", s.handleRoomTimeline, requireChannelPermission(authz.PermChannelRead))
+	rooms.GET("/:id/messages", s.handleRoomMessages, requireChannelPermission(authz.PermChannelRead))
+	rooms.GET("/:id/files", s.handleRoomFiles, requireChannelPermission(authz.PermChannelRead))
+	rooms.GET("/:id/files/:fileId", s.handleRoomFile, requireChannelPermission(authz.PermChannelRead))
 	rooms.POST("/:id/messages", s.handleSendMessage, s.requirePosting())
 	rooms.PATCH("/:id/messages/:eventId", s.handleEditMessage, s.requirePosting())
 	// When a message expires. Its sender's to set, or a moderator's, and only
@@ -357,6 +360,8 @@ func (s *Server) routes() {
 		s.requireFeature(settings.FeatureAttachments))
 	s.echo.GET("/api/attachments/limits", s.handleAttachmentLimits, requireAuthentication)
 	s.echo.GET("/api/attachments/:id", s.handleDownloadAttachment, requireAuthentication)
+	// No permission on the route: whose file it is decides whether one is needed.
+	s.echo.DELETE("/api/attachments/:id", s.handleDeleteAttachment, requireAuthentication)
 	s.echo.GET("/api/attachments/:id/preview", s.handleAttachmentPreview, requireAuthentication)
 	// A caption belongs to the file, so several sent together can each say
 	// something different.
@@ -408,6 +413,9 @@ func (s *Server) routes() {
 	s.echo.GET("/api/me/pins", s.handleListPinnedRooms, requireAuthentication)
 	s.echo.PUT("/api/me/pins/:id", s.handlePinRoom, requireAuthentication)
 	s.echo.DELETE("/api/me/pins/:id", s.handleUnpinRoom, requireAuthentication)
+
+	// Everything somebody has shared that takes space, wherever it is.
+	s.echo.GET("/api/me/files", s.handleMyFiles, requireAuthentication)
 
 	// Scheduled messages a person has outstanding: changing one, sending it
 	// now rather than later, and cancelling it.
@@ -654,6 +662,16 @@ func (s *Server) routes() {
 	// so an operator sees it coming rather than discovering it from a refusal.
 	admin.GET("/usage", s.handleUsage,
 		requirePermission(authz.PermServerConfigure))
+
+	// What fills that storage, by conversation and by person, and removing what
+	// should go. Deleting other people's files takes the permission to delete
+	// their messages as well.
+	admin.GET("/storage", s.handleStorage,
+		requirePermission(authz.PermServerConfigure))
+	admin.GET("/storage/files", s.handleStoredFiles,
+		requirePermission(authz.PermServerConfigure))
+	admin.POST("/storage/remove", s.handleRemoveStoredFiles,
+		requirePermission(authz.PermServerConfigure), requirePermission(authz.PermMessageDeleteAny))
 
 	// Features whose routes live in files of their own.
 	for _, register := range routeRegistrars {

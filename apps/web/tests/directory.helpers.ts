@@ -7,6 +7,8 @@ import {
   test,
 } from "@playwright/test";
 
+import { pastIntroductions } from "./introductions";
+
 /*
  * What the directory's browser checks share.
  *
@@ -192,8 +194,8 @@ Browser sessions already made in this run, by username.
 
 The same reason as the tokens above, for the form: each person signs in through
 it once per browser engine, and every later check carries the session over. A
-suite that typed the password into every check would spend an account's eight
-sign-ins a quarter hour before reaching the last of them.
+suite that typed the password into every check would spend the sign-ins an
+address is allowed in a quarter hour before reaching the last of them.
 */
 const sessions = new Map<string, Awaited<ReturnType<BrowserContext["cookies"]>>>();
 
@@ -216,7 +218,7 @@ export async function signInAs(page: Page, username: string) {
         .then(() => "signed out"),
     ]).catch(() => "signed out");
     if (outcome === "signed in") {
-      await dismissTour(page);
+      await pastIntroductions(page);
       return;
     }
   }
@@ -228,16 +230,7 @@ export async function signInAs(page: Page, username: string) {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL((url) => !url.pathname.startsWith("/signin"));
   sessions.set(username, await page.context().cookies());
-  await dismissTour(page);
-}
-
-async function dismissTour(page: Page) {
-  const tour = page.locator(".driver-popover");
-  await tour.waitFor({ state: "visible", timeout: 4000 }).catch(() => {});
-  if (await tour.count()) {
-    await page.keyboard.press("Escape");
-    await expect(tour).toHaveCount(0);
-  }
+  await pastIntroductions(page);
 }
 
 /**

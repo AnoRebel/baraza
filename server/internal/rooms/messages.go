@@ -80,10 +80,16 @@ func (s *Service) AppendIn(
 	eventType events.Type,
 	content json.RawMessage,
 ) (dbgen.Event, error) {
+	return s.within(q).appendAs(ctx, room, senderID, senderAddress, eventType, content, "", nil)
+}
+
+// within is the service working in a transaction, telling nobody of what it
+// appends.
+func (s *Service) within(q Store) *Service {
 	within := *s
 	within.store = q
 	within.appended = nil
-	return within.appendAs(ctx, room, senderID, senderAddress, eventType, content, "", nil)
+	return &within
 }
 
 /*
@@ -386,17 +392,27 @@ func (s *Service) DeleteMessage(
 		return dbgen.Event{}, ErrNotTheAuthor
 	}
 
-	if err := s.store.RedactEvent(ctx, dbgen.RedactEventParams{
-		ID:         targetEventID,
-		RedactedBy: &actorID,
-	}); err != nil {
-		return dbgen.Event{}, fmt.Errorf("redact message: %w", err)
-	}
-
 	actor, err := s.store.GetUserByID(ctx, actorID)
 	if err != nil {
 		return dbgen.Event{}, fmt.Errorf("read actor: %w", err)
 	}
+
+	return s.writeDeletion(ctx, room, actor, target, !authored)
+}
+
+/*
+writeDeletion empties a message and writes the event that says so, together or
+not at all: an event alone would tell everybody a message had gone that was
+still served, and an emptied message alone would have gone with nobody told.
+
+The event is written first, as an edit's is. Both then take the room's place in
+the order before the message, so one waits for the other and never each for
+the other.
+*/
+func (s *Service) writeDeletion(
+	ctx context.Context, room dbgen.Room, actor dbgen.User, target dbgen.Event, byModerator bool,
+) (dbgen.Event, error) {
+	redaction := dbgen.RedactEventParams{ID: target.ID, RedactedBy: &actor.ID}
 
 	/*
 		On a replica, the redaction is complete and stays here.
@@ -413,24 +429,51 @@ func (s *Service) DeleteMessage(
 		moderator their decision travelled when it did not.
 	*/
 	if room.HomeServer != "" && !strings.EqualFold(room.HomeServer, s.serverName) {
+		if err := s.store.RedactEvent(ctx, redaction); err != nil {
+			return dbgen.Event{}, fmt.Errorf("redact message: %w", err)
+		}
 		return target, ErrRedactedLocally
 	}
 
 	content, err := json.Marshal(map[string]any{
-		"redacts": targetEventID,
+		"redacts": target.ID,
 		// Recorded because a moderator removing someone else's message is a
 		// different act from an author removing their own.
-		"byModerator": !authored,
+		"byModerator": byModerator,
 	})
 	if err != nil {
 		return dbgen.Event{}, fmt.Errorf("encode deletion: %w", err)
 	}
 
-	return s.appendIn(ctx, room, actor, events.TypeMessageDeleted, content, "", target.ThreadRootID)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return dbgen.Event{}, fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	within := s.within(dbgen.New(tx))
+	deletion, err := within.appendIn(ctx, room, actor, events.TypeMessageDeleted, content, "", target.ThreadRootID)
+	if err != nil {
+		return dbgen.Event{}, err
+	}
+	if err := within.store.RedactEvent(ctx, redaction); err != nil {
+		return dbgen.Event{}, fmt.Errorf("redact message: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return dbgen.Event{}, fmt.Errorf("commit: %w", err)
+	}
+	s.told(ctx, deletion)
+	return deletion, nil
 }
 
-// Timeline returns a room's most recent events.
-func (s *Service) Timeline(ctx context.Context, roomID, userID uuid.UUID, limit int32) ([]dbgen.Event, error) {
+// Timeline returns a room's most recent events, without the messages of people
+// the reader has blocked when hideBlocked is set.
+func (s *Service) Timeline(
+	ctx context.Context,
+	roomID, userID uuid.UUID,
+	limit int32,
+	hideBlocked bool,
+) ([]dbgen.Event, error) {
 	if _, err := s.Visible(ctx, roomID, userID); err != nil {
 		return nil, err
 	}
@@ -442,8 +485,10 @@ func (s *Service) Timeline(ctx context.Context, roomID, userID uuid.UUID, limit 
 	// Replies are excluded: they live in their thread, not the channel, unless
 	// a client explicitly asks for the thread.
 	timeline, err := s.store.ListRoomTimelineExcludingReplies(ctx, dbgen.ListRoomTimelineExcludingRepliesParams{
-		RoomID: roomID,
-		Limit:  limit,
+		RoomID:      roomID,
+		HideBlocked: hideBlocked,
+		ReaderID:    userID,
+		MaxRows:     limit,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("read timeline: %w", err)
@@ -459,11 +504,13 @@ func (s *Service) Timeline(ctx context.Context, roomID, userID uuid.UUID, limit 
 }
 
 // EventsSince returns everything a client missed, for replay after a
-// reconnection.
+// reconnection. What live delivery would have kept from them stays out:
+// hideBlocked leaves out the messages of people they have blocked.
 func (s *Service) EventsSince(
 	ctx context.Context,
 	roomID, userID uuid.UUID,
 	afterSequence int64,
+	hideBlocked bool,
 ) ([]dbgen.Event, error) {
 	if _, err := s.Visible(ctx, roomID, userID); err != nil {
 		return nil, err
@@ -475,9 +522,11 @@ func (s *Service) EventsSince(
 	}
 
 	missed, err := s.store.ListRoomEvents(ctx, dbgen.ListRoomEventsParams{
-		RoomID:     roomID,
-		Sequence:   afterSequence,
-		Sequence_2: latest,
+		RoomID:      roomID,
+		After:       afterSequence,
+		UpTo:        latest,
+		HideBlocked: hideBlocked,
+		ReaderID:    userID,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("read missed events: %w", err)

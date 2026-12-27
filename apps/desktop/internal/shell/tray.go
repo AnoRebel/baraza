@@ -150,10 +150,10 @@ reason this is a function rather than two calls:
   - macOS draws the label beside the icon in the menu bar, so it carries the
     bare count and nothing when there is none — a menu bar reading "Baraza" next
     to the Baraza icon says the same thing twice.
-  - Linux has no separate tooltip: Wails leaves SetTooltip unimplemented there
-    and panels show the label on hover instead. So the label must always carry
-    the name, with the count beside it, and must never be emptied — an empty
-    label is a tray icon that hovers as nothing at all.
+  - Linux shows the label as the heading of the hover text and the tooltip as a
+    line beneath it. The label must always carry the name, because it is also
+    what panels call the icon, so it has the count beside it and the tooltip is
+    left empty rather than saying the same thing twice.
   - Windows has no label to draw and does have a tooltip, so the tooltip
     carries everything.
 */
@@ -170,7 +170,7 @@ func trayText(goos string, count int) (label, tooltip string) {
 		}
 		return "", tooltip
 	case "linux":
-		return tooltip, tooltip
+		return tooltip, ""
 	default:
 		return "", tooltip
 	}

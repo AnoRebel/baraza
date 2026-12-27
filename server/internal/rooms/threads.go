@@ -20,6 +20,10 @@ import (
 // ErrNotAThreadRoot reports a reply to something that cannot start a thread.
 var ErrNotAThreadRoot = errors.New("only a message can start a thread")
 
+// ErrIsAReply refuses for a reply what is asked of the message its thread
+// hangs from.
+var ErrIsAReply = errors.New("a reply has no replies of its own")
+
 // ReplyInThread posts a reply under a message.
 //
 // A thread inherits the permissions and visibility of the channel holding its
@@ -125,10 +129,15 @@ func (s *Service) ReplyInThreadWithFiles(
 }
 
 // Thread returns a thread's root and its replies.
+//
+// With hideBlocked, replies by people the reader has blocked are left out, and
+// a thread one of them started is reported as missing: there is no message for
+// it to hang from.
 func (s *Service) Thread(
 	ctx context.Context,
 	roomID, userID uuid.UUID,
 	rootEventID string,
+	hideBlocked bool,
 ) (dbgen.Event, []dbgen.Event, error) {
 	if _, err := s.Visible(ctx, roomID, userID); err != nil {
 		return dbgen.Event{}, nil, err
@@ -154,11 +163,47 @@ func (s *Service) Thread(
 		}
 	}
 
-	replies, err := s.store.ListThreadReplies(ctx, &root.ID)
+	if hideBlocked && root.SenderID != nil && root.Type == string(events.TypeMessageSent) {
+		blocked, err := s.store.HasBlocked(ctx, dbgen.HasBlockedParams{BlockerID: userID, BlockedID: *root.SenderID})
+		if err != nil {
+			return dbgen.Event{}, nil, fmt.Errorf("check block: %w", err)
+		}
+		if blocked {
+			return dbgen.Event{}, nil, ErrRoomNotFound
+		}
+	}
+
+	replies, err := s.store.ListThreadReplies(ctx, dbgen.ListThreadRepliesParams{
+		ThreadRootID: &root.ID, HideBlocked: hideBlocked, ReaderID: userID,
+	})
 	if err != nil {
 		return dbgen.Event{}, nil, fmt.Errorf("read thread replies: %w", err)
 	}
 
+	return root, replies, nil
+}
+
+// RepliesToDelete returns a message and the identifiers of its replies that
+// have not been deleted, oldest first, for a member about to delete them.
+func (s *Service) RepliesToDelete(
+	ctx context.Context,
+	roomID, userID uuid.UUID,
+	rootEventID string,
+) (dbgen.Event, []string, error) {
+	if _, err := s.RequireMembership(ctx, roomID, userID); err != nil {
+		return dbgen.Event{}, nil, err
+	}
+	root, err := s.EventInRoom(ctx, roomID, rootEventID)
+	if err != nil {
+		return dbgen.Event{}, nil, err
+	}
+	if root.ThreadRootID != nil {
+		return dbgen.Event{}, nil, ErrIsAReply
+	}
+	replies, err := s.store.ListRepliesToDelete(ctx, &root.ID)
+	if err != nil {
+		return dbgen.Event{}, nil, fmt.Errorf("read the replies of %s: %w", root.ID, err)
+	}
 	return root, replies, nil
 }
 
@@ -205,13 +250,17 @@ RoomThreadSummaries returns reply counts for every thread in a room.
 By room rather than by a list of identifiers, because that is what a timeline
 actually needs: one call to draw the whole view, instead of one per message.
 Authorisation is the caller's to make — it has the room and the person.
+
+With hideBlocked, replies by people the reader has blocked are not counted, as
+Thread does not return them.
 */
 func (s *Service) RoomThreadSummaries(
 	ctx context.Context,
 	roomID, readerID uuid.UUID,
+	hideBlocked bool,
 ) (map[string]ThreadSummary, error) {
 	rows, err := s.store.ListRoomThreadSummaries(ctx, dbgen.ListRoomThreadSummariesParams{
-		RoomID: roomID, UserID: readerID,
+		RoomID: roomID, UserID: readerID, HideBlocked: hideBlocked,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("read room thread summaries: %w", err)
@@ -267,18 +316,19 @@ func (s *Service) threadRootIn(ctx context.Context, roomID, userID uuid.UUID, ev
 	return event.ID, nil
 }
 
-// MarkThreadRead records how far a member has read a thread. Never backwards.
-func (s *Service) MarkThreadRead(ctx context.Context, roomID, userID uuid.UUID, eventID string, sequence int64) error {
+// MarkThreadRead records how far a member has read a thread, and answers with
+// the thread's root. Never backwards.
+func (s *Service) MarkThreadRead(ctx context.Context, roomID, userID uuid.UUID, eventID string, sequence int64) (string, error) {
 	rootID, err := s.threadRootIn(ctx, roomID, userID, eventID)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := s.store.MarkThreadRead(ctx, dbgen.MarkThreadReadParams{
 		UserID: userID, RootEventID: rootID, ReadSequence: sequence,
 	}); err != nil {
-		return fmt.Errorf("record thread position: %w", err)
+		return "", fmt.Errorf("record thread position: %w", err)
 	}
-	return nil
+	return rootID, nil
 }
 
 // SetThreadFollowing is a member's own decision to follow a thread or not,
@@ -419,21 +469,32 @@ func (s *Service) DirectRooms(ctx context.Context, userID uuid.UUID) ([]dbgen.Ro
 	return direct, nil
 }
 
-// MarkRead records how far a person has read.
+// MarkRead records how far a person has read. Never backwards.
 func (s *Service) MarkRead(ctx context.Context, roomID, userID uuid.UUID, sequence int64) error {
 	if err := s.store.SetReadPosition(ctx, dbgen.SetReadPositionParams{
-		RoomID:       roomID,
-		UserID:       userID,
-		ReadSequence: &sequence,
+		RoomID: roomID, UserID: userID, Sequence: sequence,
 	}); err != nil {
 		return fmt.Errorf("record read position: %w", err)
 	}
 	return nil
 }
 
-// UnreadCounts returns how many unread messages each of a person's rooms holds.
-func (s *Service) UnreadCounts(ctx context.Context, userID uuid.UUID) (map[uuid.UUID]int64, error) {
-	rows, err := s.store.ListUnreadCounts(ctx, userID)
+/*
+UnreadCounts returns how many unread messages each of a person's rooms holds.
+
+Messages of people they have blocked are not counted where they are hidden,
+which is not where the person moderates: moderates says whether that is most
+channels, and moderatesExcept names those where it is the other way round.
+*/
+func (s *Service) UnreadCounts(
+	ctx context.Context,
+	userID uuid.UUID,
+	moderates bool,
+	moderatesExcept []uuid.UUID,
+) (map[uuid.UUID]int64, error) {
+	rows, err := s.store.ListUnreadCounts(ctx, dbgen.ListUnreadCountsParams{
+		UserID: userID, Moderates: moderates, ModeratesExcept: moderatesExcept,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("read unread counts: %w", err)
 	}

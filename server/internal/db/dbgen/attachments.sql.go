@@ -46,32 +46,6 @@ func (q *Queries) AttachToEvent(ctx context.Context, arg AttachToEventParams) (i
 	return result.RowsAffected(), nil
 }
 
-const countAttachmentsWithPreviewKey = `-- name: CountAttachmentsWithPreviewKey :one
-SELECT count(*) FROM attachments WHERE preview_key = $1
-`
-
-// Counts what still points at a stored preview, so its bytes are only removed
-// once nothing references them.
-func (q *Queries) CountAttachmentsWithPreviewKey(ctx context.Context, previewKey *string) (int64, error) {
-	row := q.db.QueryRow(ctx, countAttachmentsWithPreviewKey, previewKey)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countAttachmentsWithStorageKey = `-- name: CountAttachmentsWithStorageKey :one
-SELECT count(*) FROM attachments WHERE storage_key = $1
-`
-
-// Counts what still points at a stored object, so the bytes are only removed
-// once nothing references them.
-func (q *Queries) CountAttachmentsWithStorageKey(ctx context.Context, storageKey string) (int64, error) {
-	row := q.db.QueryRow(ctx, countAttachmentsWithStorageKey, storageKey)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createAttachment = `-- name: CreateAttachment :one
 INSERT INTO attachments (
     id, storage_key, uploader_id, uploader_address, room_id,
@@ -217,13 +191,132 @@ func (q *Queries) CreateRemoteAttachment(ctx context.Context, arg CreateRemoteAt
 	return i, err
 }
 
-const deleteAttachment = `-- name: DeleteAttachment :exec
+const deleteAttachment = `-- name: DeleteAttachment :execrows
 DELETE FROM attachments WHERE id = $1
 `
 
-func (q *Queries) DeleteAttachment(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteAttachment, id)
-	return err
+func (q *Queries) DeleteAttachment(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteAttachment, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteAttachmentsOfDeletedMessages = `-- name: DeleteAttachmentsOfDeletedMessages :many
+WITH left_behind AS MATERIALIZED (
+SELECT attachments.id FROM attachments
+JOIN events ON events.id = attachments.event_id
+WHERE events.redacted_at IS NOT NULL
+LIMIT $1
+FOR UPDATE OF attachments SKIP LOCKED
+)
+DELETE FROM attachments USING left_behind WHERE attachments.id = left_behind.id
+RETURNING attachments.storage_key, attachments.preview_key
+`
+
+type DeleteAttachmentsOfDeletedMessagesRow struct {
+	StorageKey string
+	PreviewKey *string
+}
+
+// Deletes files left on messages that were deleted or have expired: whatever
+// removed the message removes its files next, and may be stopped before it has.
+func (q *Queries) DeleteAttachmentsOfDeletedMessages(ctx context.Context, limit int32) ([]DeleteAttachmentsOfDeletedMessagesRow, error) {
+	rows, err := q.db.Query(ctx, deleteAttachmentsOfDeletedMessages, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeleteAttachmentsOfDeletedMessagesRow{}
+	for rows.Next() {
+		var i DeleteAttachmentsOfDeletedMessagesRow
+		if err := rows.Scan(&i.StorageKey, &i.PreviewKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteOrphanedAttachments = `-- name: DeleteOrphanedAttachments :many
+WITH orphans AS MATERIALIZED (
+SELECT attachments.id FROM attachments
+WHERE attachments.event_id IS NULL AND attachments.created_at < $1
+  -- An event's cover is held by the event rather than by a message.
+  AND NOT EXISTS (SELECT 1 FROM calendar_events covers WHERE covers.cover_attachment_id = attachments.id)
+  -- And a file on its uploader's scheduled message is waiting to be sent,
+  -- however long that is. A message being sent has neither gone nor failed yet,
+  -- so it counts; one that failed cannot be sent again, so it does not.
+  AND NOT EXISTS (
+      SELECT 1 FROM scheduled_messages waiting
+      WHERE attachments.id = ANY(waiting.attachment_ids)
+        AND waiting.sender_id = attachments.uploader_id
+        AND waiting.sent_event_id IS NULL AND waiting.failed_reason = ''
+  )
+ORDER BY attachments.created_at
+LIMIT $2
+FOR UPDATE SKIP LOCKED
+)
+DELETE FROM attachments USING orphans WHERE attachments.id = orphans.id
+RETURNING attachments.storage_key, attachments.preview_key
+`
+
+type DeleteOrphanedAttachmentsParams struct {
+	CreatedAt time.Time
+	Limit     int32
+}
+
+type DeleteOrphanedAttachmentsRow struct {
+	StorageKey string
+	PreviewKey *string
+}
+
+// Deletes files that never became part of a message, oldest first. Decided and
+// deleted at once, and passing over one somebody else holds, so a file that is
+// being sent is not taken for one that was not.
+func (q *Queries) DeleteOrphanedAttachments(ctx context.Context, arg DeleteOrphanedAttachmentsParams) ([]DeleteOrphanedAttachmentsRow, error) {
+	rows, err := q.db.Query(ctx, deleteOrphanedAttachments, arg.CreatedAt, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DeleteOrphanedAttachmentsRow{}
+	for rows.Next() {
+		var i DeleteOrphanedAttachmentsRow
+		if err := rows.Scan(&i.StorageKey, &i.PreviewKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteUnheldAttachment = `-- name: DeleteUnheldAttachment :one
+DELETE FROM attachments WHERE attachments.id = $1
+  AND NOT EXISTS (SELECT 1 FROM calendar_events covers WHERE covers.cover_attachment_id = attachments.id)
+  AND NOT EXISTS (
+      SELECT 1 FROM scheduled_messages waiting
+      WHERE attachments.id = ANY(waiting.attachment_ids)
+        AND waiting.sender_id = attachments.uploader_id
+        AND waiting.sent_event_id IS NULL AND waiting.failed_reason = ''
+  )
+RETURNING event_id
+`
+
+// Deletes a file unless an event or a scheduled message needs it, asked again
+// here because either can have begun to since the caller looked.
+func (q *Queries) DeleteUnheldAttachment(ctx context.Context, id uuid.UUID) (*string, error) {
+	row := q.db.QueryRow(ctx, deleteUnheldAttachment, id)
+	var event_id *string
+	err := row.Scan(&event_id)
+	return event_id, err
 }
 
 const getAttachment = `-- name: GetAttachment :one
@@ -258,6 +351,28 @@ func (q *Queries) GetAttachment(ctx context.Context, id uuid.UUID) (Attachment, 
 		&i.FetchedAt,
 	)
 	return i, err
+}
+
+const isAttachmentScheduled = `-- name: IsAttachmentScheduled :one
+SELECT EXISTS (
+    SELECT 1 FROM scheduled_messages s
+    WHERE s.sender_id = $1::uuid AND $2::uuid = ANY(s.attachment_ids)
+      AND s.sent_event_id IS NULL AND s.failed_reason = ''
+)
+`
+
+type IsAttachmentScheduledParams struct {
+	UploaderID   uuid.UUID
+	AttachmentID uuid.UUID
+}
+
+// Whether a message its uploader has still to send holds a file, decided as
+// ListFiles decides it.
+func (q *Queries) IsAttachmentScheduled(ctx context.Context, arg IsAttachmentScheduledParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isAttachmentScheduled, arg.UploaderID, arg.AttachmentID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const listAttachmentsForEvent = `-- name: ListAttachmentsForEvent :many
@@ -358,53 +473,222 @@ func (q *Queries) ListAttachmentsForEvents(ctx context.Context, eventIds []strin
 	return items, nil
 }
 
-const listOrphanedAttachments = `-- name: ListOrphanedAttachments :many
-SELECT id, storage_key, uploader_id, uploader_address, room_id, event_id, filename, content_type, size_bytes, created_at, preview_key, preview_type, preview_width, preview_height, width, height, caption, animated, sensitive_by, sensitive_source, origin_server, fetched_at FROM attachments
-WHERE attachments.event_id IS NULL AND attachments.created_at < $1
-  -- An event's cover is held by the event rather than by a message.
-  AND NOT EXISTS (SELECT 1 FROM calendar_events covers WHERE covers.cover_attachment_id = attachments.id)
-ORDER BY attachments.created_at
-LIMIT $2
+const listFiles = `-- name: ListFiles :many
+/*
+The files in a conversation, of one uploader, or all of them, a page at a time.
+Given one file, that file alone, where the list would have it.
+
+One query for all three, so what may be shown is decided in one place. Its
+conditions on parameters alone are settled when it is planned, which leaves a
+plain walk along the index for the scope and order asked for; ORDER BY too,
+where the order not asked for becomes a constant. That needs it planned with
+its parameters each time, which attachments.List sees to.
+
+Stored leaves out files from other servers that have not been copied here, which
+take no space.
+
+state is the first of these that is true:
+  disappearing  on a message whose timer starts when it is read, before all
+                else, so nothing shows what the message keeps back
+  cover         an event's cover, whether or not it was also sent
+  sent          on any other message
+  scheduled     held by a message its uploader has still to send
+  unsent        none of these
+
+in_use is whether an event or a scheduled message needs the file, whatever its
+state says, so that it cannot be deleted.
+
+seen is whether the reader has seen the message the file is on, or sent it.
+
+For a panel, only files on a message the reader could open there: not deleted
+or expired, as ExpireMessagesByLifetime decides it but without waiting for the
+sweep, and not on a timer that starts when it is read, which listing the file
+would get round.
+
+Hiding blocked people hides the files in a thread one of them started too,
+whoever posted them: rooms.Thread does not open that thread for the reader.
+
+The type is decided in the order attachments.Kind decides it, from lists it
+supplies. Names and types are lowered as Go lowers them, whatever the
+database's own locale would do: ASCII, and the two other letters whose lower
+case is ASCII.
+*/
+SELECT a.id, a.storage_key, a.uploader_id, a.uploader_address, a.room_id, a.event_id, a.filename, a.content_type, a.size_bytes, a.created_at, a.preview_key, a.preview_type, a.preview_width, a.preview_height, a.width, a.height, a.caption, a.animated, a.sensitive_by, a.sensitive_source, a.origin_server, a.fetched_at,
+       e.thread_root_id,
+       (CASE
+           WHEN EXISTS (
+               SELECT 1 FROM message_lifetimes l
+               WHERE l.event_id = a.event_id AND l.kind IN ('once_seen', 'after_seeing')
+           ) THEN 'disappearing'
+           WHEN used.as_cover THEN 'cover'
+           WHEN a.event_id IS NOT NULL THEN 'sent'
+           WHEN used.in_scheduled THEN 'scheduled'
+           ELSE 'unsent'
+       END)::text AS state,
+       (used.as_cover OR used.in_scheduled)::boolean AS in_use,
+       (COALESCE(e.sender_id = $1::uuid, false) OR EXISTS (
+           SELECT 1 FROM message_views v WHERE v.event_id = a.event_id AND v.viewer_id = $1::uuid
+       ))::boolean AS seen,
+       -- Somebody without an account here is known by address alone.
+       (SELECT count(*) FROM attachments same
+        WHERE same.storage_key = a.storage_key
+          AND same.uploader_id IS NOT DISTINCT FROM a.uploader_id
+          AND (a.uploader_id IS NOT NULL OR same.uploader_address = a.uploader_address)
+       )::bigint AS copies
+FROM attachments a
+CROSS JOIN LATERAL (
+    SELECT lower(translate(a.content_type, 'İK', 'ik') COLLATE "C") AS content_type,
+           lower(translate(a.filename, 'İK', 'ik') COLLATE "C") AS filename
+) lowered
+CROSS JOIN LATERAL (
+    SELECT EXISTS (SELECT 1 FROM calendar_events c WHERE c.cover_attachment_id = a.id) AS as_cover,
+           EXISTS (
+               SELECT 1 FROM scheduled_messages s
+               WHERE s.sender_id = a.uploader_id AND a.id = ANY(s.attachment_ids)
+                 AND s.sent_event_id IS NULL AND s.failed_reason = ''
+           ) AS in_scheduled
+) used
+LEFT JOIN events e ON e.id = a.event_id
+WHERE ($2::uuid IS NULL OR a.room_id = $2::uuid)
+  AND ($3::uuid IS NULL OR a.uploader_id = $3::uuid)
+  AND ($4::text = '' OR (a.uploader_id IS NULL AND a.uploader_address = $4::text))
+  AND (NOT $5::boolean OR a.origin_server IS NULL OR a.fetched_at IS NOT NULL)
+  AND ($6::uuid IS NULL OR a.id = $6::uuid)
+  AND ($7::uuid IS NULL
+       OR ($8::boolean
+           AND (a.size_bytes, a.id) < ($9::bigint, $7::uuid))
+       OR (NOT $8::boolean
+           AND (a.created_at, a.id) < ($10::timestamptz, $7::uuid)))
+  AND (NOT $11::boolean OR (
+      e.id IS NOT NULL AND e.redacted_at IS NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM message_lifetimes l
+          WHERE l.event_id = a.event_id
+            AND (l.kind IN ('once_seen', 'after_seeing') OR l.expires_at <= now())
+      )
+  ))
+  AND NOT ($12::boolean AND EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE b.blocker_id = $1::uuid
+        AND b.blocked_id IN (e.sender_id, (
+            SELECT root.sender_id FROM events root
+            WHERE root.id = e.thread_root_id AND root.type = 'message.sent'
+        ))
+  ))
+  AND ($13::text = '' OR $13::text = CASE
+      WHEN lowered.content_type LIKE ANY($14::text[]) THEN 'other'
+      WHEN lowered.content_type LIKE ANY($15::text[]) THEN 'photos'
+      WHEN lowered.content_type LIKE ANY($16::text[]) THEN 'videos'
+      WHEN lowered.content_type LIKE ANY($17::text[]) THEN 'audio'
+      WHEN lowered.content_type LIKE ANY($18::text[]) THEN 'documents'
+      WHEN lowered.content_type LIKE ANY($19::text[])
+        OR lowered.filename LIKE ANY($20::text[]) THEN 'other'
+      WHEN lowered.content_type LIKE ANY($21::text[])
+        OR lowered.filename LIKE ANY($22::text[]) THEN 'documents'
+      ELSE 'other'
+  END)
+ORDER BY CASE WHEN $8::boolean THEN a.size_bytes END DESC,
+         CASE WHEN NOT $8::boolean THEN a.created_at END DESC,
+         a.id DESC
+LIMIT $23::integer
 `
 
-type ListOrphanedAttachmentsParams struct {
-	CreatedAt time.Time
-	Limit     int32
+type ListFilesParams struct {
+	ReaderID        uuid.UUID
+	RoomID          *uuid.UUID
+	UploaderID      *uuid.UUID
+	UploaderAddress string
+	Stored          bool
+	FileID          *uuid.UUID
+	AfterID         *uuid.UUID
+	BySize          bool
+	AfterSize       int64
+	AfterTime       time.Time
+	Panel           bool
+	HideBlocked     bool
+	FileGroup       string
+	InertImageTypes []string
+	PhotoTypes      []string
+	VideoTypes      []string
+	AudioTypes      []string
+	TextTypes       []string
+	ArchiveTypes    []string
+	ArchiveNames    []string
+	DocumentTypes   []string
+	DocumentNames   []string
+	MaxRows         int32
 }
 
-// Attachments that never became part of a message, oldest first.
-func (q *Queries) ListOrphanedAttachments(ctx context.Context, arg ListOrphanedAttachmentsParams) ([]Attachment, error) {
-	rows, err := q.db.Query(ctx, listOrphanedAttachments, arg.CreatedAt, arg.Limit)
+type ListFilesRow struct {
+	Attachment   Attachment
+	ThreadRootID *string
+	State        string
+	InUse        bool
+	Seen         bool
+	Copies       int64
+}
+
+func (q *Queries) ListFiles(ctx context.Context, arg ListFilesParams) ([]ListFilesRow, error) {
+	rows, err := q.db.Query(ctx, listFiles,
+		arg.ReaderID,
+		arg.RoomID,
+		arg.UploaderID,
+		arg.UploaderAddress,
+		arg.Stored,
+		arg.FileID,
+		arg.AfterID,
+		arg.BySize,
+		arg.AfterSize,
+		arg.AfterTime,
+		arg.Panel,
+		arg.HideBlocked,
+		arg.FileGroup,
+		arg.InertImageTypes,
+		arg.PhotoTypes,
+		arg.VideoTypes,
+		arg.AudioTypes,
+		arg.TextTypes,
+		arg.ArchiveTypes,
+		arg.ArchiveNames,
+		arg.DocumentTypes,
+		arg.DocumentNames,
+		arg.MaxRows,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Attachment{}
+	items := []ListFilesRow{}
 	for rows.Next() {
-		var i Attachment
+		var i ListFilesRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.StorageKey,
-			&i.UploaderID,
-			&i.UploaderAddress,
-			&i.RoomID,
-			&i.EventID,
-			&i.Filename,
-			&i.ContentType,
-			&i.SizeBytes,
-			&i.CreatedAt,
-			&i.PreviewKey,
-			&i.PreviewType,
-			&i.PreviewWidth,
-			&i.PreviewHeight,
-			&i.Width,
-			&i.Height,
-			&i.Caption,
-			&i.Animated,
-			&i.SensitiveBy,
-			&i.SensitiveSource,
-			&i.OriginServer,
-			&i.FetchedAt,
+			&i.Attachment.ID,
+			&i.Attachment.StorageKey,
+			&i.Attachment.UploaderID,
+			&i.Attachment.UploaderAddress,
+			&i.Attachment.RoomID,
+			&i.Attachment.EventID,
+			&i.Attachment.Filename,
+			&i.Attachment.ContentType,
+			&i.Attachment.SizeBytes,
+			&i.Attachment.CreatedAt,
+			&i.Attachment.PreviewKey,
+			&i.Attachment.PreviewType,
+			&i.Attachment.PreviewWidth,
+			&i.Attachment.PreviewHeight,
+			&i.Attachment.Width,
+			&i.Attachment.Height,
+			&i.Attachment.Caption,
+			&i.Attachment.Animated,
+			&i.Attachment.SensitiveBy,
+			&i.Attachment.SensitiveSource,
+			&i.Attachment.OriginServer,
+			&i.Attachment.FetchedAt,
+			&i.ThreadRootID,
+			&i.State,
+			&i.InUse,
+			&i.Seen,
+			&i.Copies,
 		); err != nil {
 			return nil, err
 		}
@@ -414,6 +698,72 @@ func (q *Queries) ListOrphanedAttachments(ctx context.Context, arg ListOrphanedA
 		return nil, err
 	}
 	return items, nil
+}
+
+const listRemovedFiles = `-- name: ListRemovedFiles :many
+SELECT file_group, files FROM removed_files WHERE event_id = $1 ORDER BY file_group
+`
+
+type ListRemovedFilesRow struct {
+	FileGroup string
+	Files     int32
+}
+
+func (q *Queries) ListRemovedFiles(ctx context.Context, eventID string) ([]ListRemovedFilesRow, error) {
+	rows, err := q.db.Query(ctx, listRemovedFiles, eventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRemovedFilesRow{}
+	for rows.Next() {
+		var i ListRemovedFilesRow
+		if err := rows.Scan(&i.FileGroup, &i.Files); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockAttachment = `-- name: LockAttachment :one
+SELECT id FROM attachments WHERE id = $1 FOR UPDATE
+`
+
+// Holds a file, so that nothing can start using it before it is deleted.
+func (q *Queries) LockAttachment(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockAttachment, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
+const lockMessageForFiles = `-- name: LockMessageForFiles :one
+SELECT (redacted_at IS NOT NULL)::boolean AS deleted FROM events WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// Holds a message while its files are recorded, saying whether it was deleted,
+// so that two deliveries of it at once do not both record them.
+func (q *Queries) LockMessageForFiles(ctx context.Context, id string) (bool, error) {
+	row := q.db.QueryRow(ctx, lockMessageForFiles, id)
+	var deleted bool
+	err := row.Scan(&deleted)
+	return deleted, err
+}
+
+const lockStoredObject = `-- name: LockStoredObject :exec
+SELECT pg_advisory_xact_lock(hashtextextended('attachment:' || $1::text, 0))
+`
+
+// Holds one stored object until this transaction ends, against being removed
+// while a record that points at it is made, and against such a record being
+// made while it is removed.
+func (q *Queries) LockStoredObject(ctx context.Context, key string) error {
+	_, err := q.db.Exec(ctx, lockStoredObject, key)
+	return err
 }
 
 const markAttachmentSensitive = `-- name: MarkAttachmentSensitive :execrows
@@ -443,7 +793,7 @@ func (q *Queries) MarkAttachmentSensitive(ctx context.Context, arg MarkAttachmen
 	return result.RowsAffected(), nil
 }
 
-const markRemoteAttachmentsFetched = `-- name: MarkRemoteAttachmentsFetched :exec
+const markRemoteAttachmentsFetched = `-- name: MarkRemoteAttachmentsFetched :execrows
 UPDATE attachments
 SET fetched_at = now(),
     content_type = $1,
@@ -471,8 +821,8 @@ type MarkRemoteAttachmentsFetchedParams struct {
 
 // Every description of a file from elsewhere becomes a copy once its bytes are
 // here, whichever room it was opened in: the bytes are the same bytes.
-func (q *Queries) MarkRemoteAttachmentsFetched(ctx context.Context, arg MarkRemoteAttachmentsFetchedParams) error {
-	_, err := q.db.Exec(ctx, markRemoteAttachmentsFetched,
+func (q *Queries) MarkRemoteAttachmentsFetched(ctx context.Context, arg MarkRemoteAttachmentsFetchedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markRemoteAttachmentsFetched,
 		arg.ContentType,
 		arg.Animated,
 		arg.Width,
@@ -483,12 +833,35 @@ func (q *Queries) MarkRemoteAttachmentsFetched(ctx context.Context, arg MarkRemo
 		arg.PreviewHeight,
 		arg.StorageKey,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const rememberRemovedFile = `-- name: RememberRemovedFile :exec
+INSERT INTO removed_files (event_id, file_group)
+SELECT id, $1::text FROM events WHERE id = $2 AND redacted_at IS NULL FOR SHARE
+ON CONFLICT (event_id, file_group) DO UPDATE SET files = removed_files.files + 1
+`
+
+type RememberRemovedFileParams struct {
+	FileGroup string
+	EventID   string
+}
+
+// Remembers that a file was deleted from a message that stays. Waits for a
+// deletion of the message itself, which leaves nothing to remember.
+func (q *Queries) RememberRemovedFile(ctx context.Context, arg RememberRemovedFileParams) error {
+	_, err := q.db.Exec(ctx, rememberRemovedFile, arg.FileGroup, arg.EventID)
 	return err
 }
 
 const roomFileByKey = `-- name: RoomFileByKey :one
 SELECT id, storage_key, uploader_id, uploader_address, room_id, event_id, filename, content_type, size_bytes, created_at, preview_key, preview_type, preview_width, preview_height, width, height, caption, animated, sensitive_by, sensitive_source, origin_server, fetched_at FROM attachments
-WHERE room_id = $1 AND storage_key = $2 AND event_id IS NOT NULL
+WHERE attachments.room_id = $1 AND attachments.storage_key = $2
+  AND EXISTS (SELECT 1 FROM events e WHERE e.id = attachments.event_id AND e.redacted_at IS NULL)
+  AND NOT EXISTS (SELECT 1 FROM message_lifetimes l WHERE l.event_id = attachments.event_id AND l.expires_at <= now())
 ORDER BY (origin_server IS NULL OR fetched_at IS NOT NULL) DESC, created_at
 LIMIT 1
 `
@@ -500,6 +873,7 @@ type RoomFileByKeyParams struct {
 
 // The file a sent message in a room carries, by its digest: what a peer asks
 // for. A copy held here is preferred over a description of one not yet copied.
+// Not one whose message was deleted or has expired, which waits to be removed.
 func (q *Queries) RoomFileByKey(ctx context.Context, arg RoomFileByKeyParams) (Attachment, error) {
 	row := q.db.QueryRow(ctx, roomFileByKey, arg.RoomID, arg.StorageKey)
 	var i Attachment
@@ -550,6 +924,143 @@ func (q *Queries) SetAttachmentCaption(ctx context.Context, arg SetAttachmentCap
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const storageByConversation = `-- name: StorageByConversation :many
+SELECT rooms.id, rooms.name, rooms.kind, held.bytes, held.files
+FROM (
+    SELECT room_id, SUM(size_bytes)::bigint AS bytes, count(*) AS files
+    FROM (
+        SELECT DISTINCT ON (room_id, storage_key) room_id, storage_key, size_bytes FROM attachments
+        WHERE origin_server IS NULL OR fetched_at IS NOT NULL
+    ) AS unique_objects
+    GROUP BY room_id
+) AS held
+JOIN rooms ON rooms.id = held.room_id
+ORDER BY held.bytes DESC, rooms.id
+LIMIT $2::integer OFFSET $1::integer
+`
+
+type StorageByConversationParams struct {
+	Skip    int32
+	MaxRows int32
+}
+
+type StorageByConversationRow struct {
+	ID    uuid.UUID
+	Name  string
+	Kind  string
+	Bytes int64
+	Files int64
+}
+
+// What the files in each conversation occupy, largest first. A file sent twice
+// in one is stored once, and so counted once; one from another server counts
+// as TotalAttachmentBytes decides it.
+func (q *Queries) StorageByConversation(ctx context.Context, arg StorageByConversationParams) ([]StorageByConversationRow, error) {
+	rows, err := q.db.Query(ctx, storageByConversation, arg.Skip, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StorageByConversationRow{}
+	for rows.Next() {
+		var i StorageByConversationRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Kind,
+			&i.Bytes,
+			&i.Files,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const storageByPerson = `-- name: StorageByPerson :many
+SELECT held.uploader_id, held.address::text AS address,
+       COALESCE(users.username, '')::text AS username,
+       COALESCE(users.display_name, '')::text AS display_name,
+       held.bytes, held.files
+FROM (
+    SELECT uploader_id, address, SUM(size_bytes)::bigint AS bytes, count(*) AS files
+    FROM (
+        SELECT DISTINCT ON (uploader_id, address, storage_key) uploader_id, address, storage_key, size_bytes
+        FROM (
+            SELECT uploader_id, storage_key, size_bytes,
+                   CASE WHEN uploader_id IS NULL THEN uploader_address ELSE '' END AS address
+            FROM attachments
+            WHERE origin_server IS NULL OR fetched_at IS NOT NULL
+        ) AS stored
+    ) AS unique_objects
+    GROUP BY uploader_id, address
+) AS held
+LEFT JOIN users ON users.id = held.uploader_id
+ORDER BY held.bytes DESC, held.uploader_id, held.address
+LIMIT $2::integer OFFSET $1::integer
+`
+
+type StorageByPersonParams struct {
+	Skip    int32
+	MaxRows int32
+}
+
+type StorageByPersonRow struct {
+	UploaderID  *uuid.UUID
+	Address     string
+	Username    string
+	DisplayName string
+	Bytes       int64
+	Files       int64
+}
+
+// The same for each person's files, wherever they sent them. Somebody without
+// an account here is known by address alone.
+func (q *Queries) StorageByPerson(ctx context.Context, arg StorageByPersonParams) ([]StorageByPersonRow, error) {
+	rows, err := q.db.Query(ctx, storageByPerson, arg.Skip, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StorageByPersonRow{}
+	for rows.Next() {
+		var i StorageByPersonRow
+		if err := rows.Scan(
+			&i.UploaderID,
+			&i.Address,
+			&i.Username,
+			&i.DisplayName,
+			&i.Bytes,
+			&i.Files,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const storedObjectInUse = `-- name: StoredObjectInUse :one
+SELECT (EXISTS (SELECT 1 FROM attachments WHERE storage_key = $1::text)
+     OR EXISTS (SELECT 1 FROM attachments WHERE preview_key = $1::text))::boolean AS in_use
+`
+
+// Whether any file still points at a stored object, as its bytes or as its
+// preview's, so the object is only removed once none does.
+func (q *Queries) StoredObjectInUse(ctx context.Context, key string) (bool, error) {
+	row := q.db.QueryRow(ctx, storedObjectInUse, key)
+	var in_use bool
+	err := row.Scan(&in_use)
+	return in_use, err
 }
 
 const totalAttachmentBytes = `-- name: TotalAttachmentBytes :one

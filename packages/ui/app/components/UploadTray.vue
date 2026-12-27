@@ -60,6 +60,7 @@ function readableSize(bytes: number): string {
 <template>
   <TransitionGroup
     v-if="shown.length"
+    data-uploads
     tag="div"
     class="relative mb-2 space-y-1.5"
     name="motion-list"
@@ -170,7 +171,7 @@ function readableSize(bytes: number): string {
         v-if="upload.status === 'done' && upload.attachment"
         :value="captions[upload.attachment.id] ?? upload.attachment.caption ?? ''"
         type="text"
-        class="mt-1.5 h-7 w-full rounded-md border border-border bg-transparent px-2 text-xs outline-none placeholder:text-muted-foreground focus:border-primary/50"
+        class="mt-1.5 h-7 w-full rounded-md border border-border bg-transparent px-2 text-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
         :placeholder="$ts('attachment.saySomethingAbout', { name: upload.filename })"
         :aria-label="$ts('attachment.captionFor', { name: upload.filename })"
         @input="onCaption(upload.attachment.id, ($event.target as HTMLInputElement).value)"

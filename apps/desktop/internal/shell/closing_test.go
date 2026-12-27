@@ -1,6 +1,9 @@
 package shell
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 /*
 What closing the window does, and when it asks.
@@ -17,7 +20,7 @@ Guessing loses one thing or the other, and both are somebody's. The interface
 asks; until it answers, nothing is destroyed.
 */
 func TestBeforeAnybodyChoosesTheWindowStays(t *testing.T) {
-	closing := &Closing{hasTray: true}
+	closing := &Closing{}
 
 	if closing.Behaviour() != CloseAsks {
 		t.Errorf("a fresh application starts at %q", closing.Behaviour())
@@ -25,7 +28,7 @@ func TestBeforeAnybodyChoosesTheWindowStays(t *testing.T) {
 }
 
 func TestAChoiceIsRemembered(t *testing.T) {
-	closing := &Closing{hasTray: true}
+	closing := &Closing{}
 
 	closing.SetBehaviour(CloseToTray)
 	if closing.Behaviour() != CloseToTray {
@@ -85,5 +88,25 @@ exist is worse than no dialog.
 func TestWithoutATrayNothingIsAsked(t *testing.T) {
 	if got := decide(CloseAsks, false); got == AskFirst {
 		t.Error("an application with no tray asked which of two things to do")
+	}
+}
+
+/*
+The interface's answer is understood as it arrives: what was sent, as JSON.
+*/
+func TestTheAnswerIsUnderstood(t *testing.T) {
+	for sent, want := range map[string]CloseBehaviour{
+		`{"behaviour":"tray"}`:    CloseToTray,
+		`{"behaviour":"quit"}`:    CloseQuits,
+		`{"behaviour":"explode"}`: CloseAsks,
+		`null`:                    CloseAsks,
+	} {
+		var data any
+		if err := json.Unmarshal([]byte(sent), &data); err != nil {
+			t.Fatal(err)
+		}
+		if got := BehaviourFrom(data); got != want {
+			t.Errorf("%s is taken as %q, want %q", sent, got, want)
+		}
 	}
 }

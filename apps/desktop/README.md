@@ -24,15 +24,18 @@ notifications, the window and updates.
 You need [Go](https://go.dev) 1.27, [Bun](https://bun.sh), and the Wails CLI:
 
 ```sh
-go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.2.0
 wails3 doctor    # names anything missing for your platform
 ```
 
-On Linux the webview is GTK and WebKitGTK. Debian and Ubuntu:
+On Linux the webview is GTK 4 and WebKitGTK 6.0. Debian and Ubuntu:
 
 ```sh
-sudo apt install libgtk-3-dev libwebkit2gtk-4.1-dev
+sudo apt install libgtk-4-dev libwebkitgtk-6.0-dev
 ```
+
+The build for older distributions uses GTK 3: install `libgtk-3-dev` and
+`libwebkit2gtk-4.1-dev`, and add `-tags gtk3` to the build.
 
 Then, from this directory:
 
@@ -160,9 +163,9 @@ becomes the StatusNotifierItem's `Id`, `Title` and `ToolTip` together, and
 Wails fills an empty one with the literal `Wails` — which is what panels showed
 on hover until it was set. The `Id` cannot change afterwards.
 
-On Linux the label is also the only hover text: Wails leaves `SetTooltip`
-unimplemented there. So it always carries the name, `Baraza`, with the unread count
-beside it, and is never emptied. macOS draws the label beside the icon, so it
+On Linux the label is also the heading of the hover text, with the tooltip as a
+line beneath it. So the label always carries the name, `Baraza`, with the unread
+count beside it, and the tooltip is left empty rather than repeating it. macOS draws the label beside the icon, so it
 gets the bare count; Windows has no label and uses the tooltip.
 `shell.trayText` holds the rule for all three.
 
@@ -190,6 +193,11 @@ the tray rather than to a window. An application that added itself to a login,
 or opened invisibly, without being asked has taken a decision about somebody's
 machine that is not its to take.
 
+An AppImage is registered to open at login under its own file name
+(`internal/shell/autostart.go`), because the program inside it is somewhere else
+at every start. Where no tray appears, the window is shown even when opening
+hidden was chosen.
+
 Opening hidden is read before the window is created, because a window created
 visible and then hidden flashes on screen — which is exactly what somebody
 choosing it asked not to happen.
@@ -214,16 +222,11 @@ Three separate steps, and deliberately so: checking says what exists,
 downloading prepares it, and installing replaces what somebody is running.
 Nothing moves to the next step on its own.
 
-An artifact is installed only when a sigstore bundle proves it was built by
-this project's release workflow. No trust root, no bundle, no matching
-identity — nothing installed, and somebody told why. An updater that installed
-what it could not verify would be a way to replace a running application with
-whatever answered the request, wearing the appearance of a security feature.
-
-**This build ships a placeholder trust root**, so updates are switched off: it
-says so, offers to check anyway, and links to the releases page. That is honest
-where silently doing nothing is not, and it changes when there is a release
-pipeline to verify against.
+An update is installed only when it was signed with the key whose public half is
+built into the application (`build/baraza.key.pub`). Anything else is refused,
+and somebody is told why. A build without that key says updates are switched off,
+offers to check anyway, and links to the releases page. [How the client
+updates](#how-the-client-updates) has the details.
 
 Checking works whether or not installing does. Knowing a newer version exists
 is the difference between updating by hand and not knowing there is anything to
@@ -236,25 +239,41 @@ so settings arriving from the webview cannot claim a check that never was.
 
 ## Translucency
 
-The window can show a little of what is behind it — where the platform allows
-it. **Linux does not, today**, and the setting says so rather than appearing
-broken.
+The window can show a little of what is behind it. The choice takes effect when
+Baraza is reopened, because whether a window can be translucent is settled when
+it is created. Linux needs four things for it, all in
+`internal/shell/appearance.go` and `windowstyle_linux.go`:
 
-Wails' `setTransparent()` is an empty function on its GTK4 path
-(`pkg/application/linux_cgo.go`, commented "GTK4: Transparency via CSS -
-different from GTK3"), so the window is never given a transparent background to
-composite against. A minimal Wails application asking for alpha 128 is solid
-too, which is how this was told apart from a fault here.
+- a solid window is created solid, since one able to be translucent loses the
+  background GTK paints behind its menu bar
+- the menu bar is given the theme's own colours, so a translucent window's is
+  still readable
+- the window is kept clear above a person's own `gtk.css`, which would
+  otherwise paint it solid
+- the alpha is applied again once the page has loaded, because WebKitGTK
+  replaces it with an opaque colour of its own while loading a dark page
 
-Everything on this side is in place for when that lands. The alpha is applied
-when the window is created rather than afterwards, because WebKitGTK latches
-its clear colour at the first composite and ignores later calls — which is why
-the setting says it takes effect on reopening. The page paints the theme colour
-_at_ that alpha rather than painting nothing: the shared stylesheet draws the
-body with `var(--app-ground, var(--background))` and this client sets
-`--app-ground` to a `color-mix` of the theme colour. Painting nothing was the
-first attempt and it broke light mode, showing dark text on whatever WebKitGTK
-clears to.
+What shows through can be blurred too. No desktop lets an application choose how
+strongly, so there is no slider for it:
+
+- **Linux** — GTK passes a `backdrop-filter` on the window to desktops that offer
+  `ext-background-effect-v1`, such as Hyprland and niri. Where the desktop or the
+  GTK version has neither, and in the GTK 3 build, the setting is greyed out and
+  says so. Hyprland blurs only when
+  asked, so there the setting decides both ways.
+- **macOS and Windows** — the system's own styles, offered as a choice:
+  `NSVisualEffectView` materials and the Windows 11 backdrops.
+
+The window itself is left clear and the page is the only tint, so the number
+somebody chose is the number they get. It stops at 65%: below that the main text
+falls under 4.5:1 over a black or white desktop in some theme. Faint text needs
+up to 94%, so under that it takes the full text colour.
+
+The page paints the theme colour _at_ that alpha rather than painting nothing:
+the shared stylesheet draws the body with `var(--app-ground, var(--background))`
+and this client sets `--app-ground` to a `color-mix` of the theme colour.
+Painting nothing was the first attempt and it broke light mode, showing dark
+text on whatever WebKitGTK clears to.
 
 Only the body is tinted. Cards, dialogs and the sidebar keep their own opaque
 surfaces, so text always sits on something solid.
@@ -280,7 +299,8 @@ because only one knows the state and only the other can act on it.
 Closing the window asks once, the first time. For a chat client left open all
 day, closing usually means "off my screen"; for somebody who opens it to read
 something, it means done. Neither is guessable, so it asks and then does what
-was chosen. Without a tray it always quits, whatever was chosen — hiding a
+was chosen. **Keep it running** has focus, and Escape is not an answer: the
+window stays open and the next close asks again. Without a tray it always quits, whatever was chosen — hiding a
 window with no icon to bring it back leaves an application somebody can neither
 see nor stop.
 
@@ -424,6 +444,12 @@ Not over HTTP from the webview. The interface is served out of the binary, so
 there is no origin to be same-origin with and no browser holding a cookie —
 requests go through the generated bindings to `internal/api`, which keeps the
 address and the session on the Go side.
+
+Pictures, videos and sounds are the exception, since a page can only show them
+from an address. Their address is the application's own, under
+`/api/attachments/`, and `internal/api/mediahandler.go` answers it: it only reads,
+and adds the session in Go. Downloads are written straight to disk by
+`internal/api/save.go`.
 
 Everything above that is shared. `app/lib/transport.ts` turns the binding into
 the transport the shared `ApiClient` is built on, so every composable in the

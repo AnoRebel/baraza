@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useResizeObserver } from "@vueuse/core";
 import { nameOf } from "#layers/ui/app/lib/names";
 import type { Session } from "@baraza/types";
 import { isApiError } from "@baraza/types";
@@ -10,6 +11,8 @@ import {
   Ellipsis,
   DatabaseBackup,
   Flag,
+  Folder,
+  HardDrive,
   KeyRound,
   LogOut,
   Monitor,
@@ -55,15 +58,15 @@ async function confirmUnblock() {
 }
 
 /*
- * Gives the introduction again, from the beginning.
+ * Gives the introductions again, from the beginning.
  *
- * Forgotten first, so it starts at step one rather than resuming wherever it
- * was last left — somebody asking to be shown around wants the whole thing,
- * not the tail of it. Leaving settings so the tour has something to point at:
- * every step is anchored to the sidebar and the main view.
+ * Forgotten first, so they start at step one rather than resuming wherever
+ * they were last left — somebody asking to be shown around wants the whole
+ * thing, not the tail of it. Leaving settings so the first has something to
+ * point at; the one to files follows in the next conversation opened.
  */
 async function showTourAgain() {
-  tour.forget("chat");
+  tour.forget("chat", "files");
   await navigateTo(localeRoute({ name: "index" }));
 }
 
@@ -166,12 +169,38 @@ const tabs = computed(() => [
   { name: "appearance", label: $ts("settings.appearance"), icon: Sun },
   { name: "notifications", label: $ts("settings.tabs.notifications"), icon: Bell },
   { name: "privacy", label: $ts("settings.privacy"), icon: ShieldCheck },
+  { name: "files", label: $ts("settings.tabs.files"), icon: Folder },
   { name: "more", label: $ts("settings.tabs.more"), icon: Ellipsis },
 ]);
 
 const tab = computed(() => {
   const asked = String(route.query.tab ?? "");
   return tabs.value.some((each) => each.name === asked) ? asked : "profile";
+});
+
+// Kept once opened, like the rest, and not asked for before that: it is a list
+// from the server with pictures in it.
+const filesOpened = ref(false);
+watch(tab, (now) => (filesOpened.value ||= now === "files"), { immediate: true });
+
+/*
+ * On a phone the tabs are wider than the screen, and a link may open the last.
+ * Kept in sight when another opens, by a link or the back button, and when the
+ * room for them or their own size changes: the phone is turned, what has loaded
+ * below them brings a scrollbar, or the font arrives. Only sideways, so that the
+ * page stays where the reader has it.
+ */
+const tabList = useTemplateRef<HTMLElement>("tabList");
+const openTab = computed(() =>
+  tabList.value?.querySelector<HTMLElement>(`#settings-tab-${tab.value}`),
+);
+useResizeObserver([tabList, openTab], () => {
+  const list = tabList.value;
+  const selected = openTab.value;
+  if (!list || !selected) return;
+  const { left, right } = selected.getBoundingClientRect();
+  const room = list.getBoundingClientRect();
+  list.scrollLeft += Math.max(0, right - room.right) + Math.min(0, left - room.left);
 });
 
 function open(name: string) {
@@ -363,9 +392,10 @@ function deviceName(userAgent: string): string {
            scrolling. Which tab is open is in the address, so a link can open
            one and the back button returns to the last. -->
       <div
+        ref="tabList"
         role="tablist"
         :aria-label="$ts('settings.title')"
-        class="-mx-1 flex gap-1 overflow-x-auto border-b px-1 pb-px"
+        class="-mx-1 flex gap-1 overflow-x-auto border-b px-1 pb-px lg:-mr-16"
       >
         <button
           v-for="each in tabs"
@@ -543,6 +573,8 @@ function deviceName(userAgent: string): string {
                desktop client's appearance window. -->
           <AppearanceChooser class="mt-3" />
         </section>
+
+        <MediaLoadingSettings />
 
         <section class="space-y-3">
           <InterfacePreferences heading />
@@ -753,6 +785,16 @@ function deviceName(userAgent: string): string {
       </div>
 
       <div
+        v-show="tab === 'files'"
+        id="settings-panel-files"
+        role="tabpanel"
+        aria-labelledby="settings-tab-files"
+        data-settings-panel="files"
+      >
+        <LazyMyFiles v-if="filesOpened" />
+      </div>
+
+      <div
         v-show="tab === 'more'"
         id="settings-panel-more"
         role="tabpanel"
@@ -820,7 +862,15 @@ function deviceName(userAgent: string): string {
               class="btn btn-outline"
             >
               <SlidersHorizontal class="size-3.5" />
-              {{ $t("settings.serverSettings") }}
+              {{ $t("admin.serverSettings") }}
+            </NuxtLink>
+            <NuxtLink
+              v-if="can('server.configure')"
+              :to="localeRoute({ name: 'storage' })"
+              class="btn btn-outline"
+            >
+              <HardDrive class="size-3.5" />
+              {{ $t("storage.title") }}
             </NuxtLink>
             <NuxtLink
               v-if="can('server.backup') || can('server.restore')"

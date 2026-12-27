@@ -76,15 +76,10 @@ func (s *Server) withinStorageLimit(ctx context.Context, adding int64) error {
 		return nil
 	}
 
-	used, err := s.queries.TotalAttachmentBytes(ctx)
+	used, err := s.storageUsed(ctx)
 	if err != nil {
 		s.log.Warn("cannot total attachment storage to enforce a limit", "error", err)
 		return nil
-	}
-	// Uploads in progress have reserved their declared size: counting them is
-	// what stops several at once together passing a limit each would pass.
-	if pending, err := s.queries.PendingUploadBytes(ctx); err == nil {
-		used += pending
 	}
 
 	if used+adding > limit {
@@ -93,6 +88,22 @@ func (s *Server) withinStorageLimit(ctx context.Context, adding int64) error {
 				limit, used))
 	}
 	return nil
+}
+
+// storageUsed is what every file here occupies, with the uploads in progress.
+// They have reserved their declared size: counting them is what stops several
+// at once together passing a limit each would pass. Where they cannot be read,
+// what is stored still counts.
+func (s *Server) storageUsed(ctx context.Context) (int64, error) {
+	stored, err := s.queries.TotalAttachmentBytes(ctx)
+	if err != nil {
+		return 0, err
+	}
+	pending, err := s.queries.PendingUploadBytes(ctx)
+	if err != nil {
+		s.log.Warn("cannot total the uploads in progress", "error", err)
+	}
+	return stored + pending, nil
 }
 
 // limitFor reads a limit, treating an unwired settings service as no limit.
@@ -135,7 +146,7 @@ func (s *Server) handleUsage(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
-	storage, err := s.queries.TotalAttachmentBytes(ctx)
+	storage, err := s.storageUsed(ctx)
 	if err != nil {
 		return err
 	}

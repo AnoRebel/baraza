@@ -58,6 +58,13 @@ reversible, and the dump is what makes going back possible at all. It takes
 seconds on a community-sized database, and the one time it is needed it is the
 only thing that helps.
 
+### And a new one afterwards
+
+An archive from the application can be restored only into a server at the schema
+version it was made at. Once an upgrade has changed that version, the ones you
+have are for going back and not for the server you now run. Take a new one from
+Settings → More → Administration → Backups as soon as the upgrade is done.
+
 ## Skipping releases
 
 **Upgrading across several releases at once is supported and needs nothing
@@ -209,6 +216,32 @@ For an upgrade you want to be able to walk away from:
 6. Check `/api/health` answers 200.
 7. Sign in and read a message. The health check knows the database answers; it
    does not know the application works.
+
+## After 0.2.0
+
+What to know about the release that follows 0.2.0:
+
+- **The first start may take longer.** The server goes through the stored messages
+  once.
+- **Deleted messages are emptied more thoroughly, and for good.** The old wordings
+  of messages that were edited and then deleted go, and so do the words of
+  messages that were deleted on another baraza. Only a backup made before the
+  upgrade still has them.
+- **Blocking hides more.** Messages in channels from people somebody has blocked
+  disappear for that person, including from blocks made before the upgrade.
+- **On mobile data, photos wait for a press.** Each person can change this under
+  **Settings → Appearance**.
+- **Ask people to update the desktop application.** A message set to go a while
+  after each person reads it stays longer than it should while somebody in the
+  conversation still uses an older one.
+- **A program that reads messages must now say which ones it showed.** If it is a
+  member of a conversation and does not, a message set to go a while after each
+  person reads it waits for it and does not go. How is under
+  [Saying what has been read](integrating.md#saying-what-has-been-read).
+- **The desktop application asks once what closing its window should do**, even if
+  this was chosen before.
+- **Take a new application backup afterwards**, as described
+  [above](#and-a-new-one-afterwards).
 
 ## Moving from TDC to Baraza (0.2.0)
 

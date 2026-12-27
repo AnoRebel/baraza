@@ -192,12 +192,6 @@ type Querier interface {
 	// How many times a button has been pressed by anybody, for a single-use
 	// action, on the version of the controls that offered it.
 	CountActionPresses(ctx context.Context, arg CountActionPressesParams) (int64, error)
-	// Counts what still points at a stored preview, so its bytes are only removed
-	// once nothing references them.
-	CountAttachmentsWithPreviewKey(ctx context.Context, previewKey *string) (int64, error)
-	// Counts what still points at a stored object, so the bytes are only removed
-	// once nothing references them.
-	CountAttachmentsWithStorageKey(ctx context.Context, storageKey string) (int64, error)
 	// How much a retention pass would remove, and the span it covers.
 	//
 	// Read before deleting so the entry recording the removal can say what went:
@@ -250,6 +244,8 @@ type Querier interface {
 	// Nor are a project's stream or an issue's discussion, which exist because
 	// somebody filed work rather than because anybody added a channel.
 	CountRooms(ctx context.Context) (int64, error)
+	// The replies there are to read: one deleted is not counted, nor one whose time
+	// has come, whether or not ExpireMessagesByLifetime has been round to it.
 	CountThreadReplies(ctx context.Context, threadRootID *string) (int64, error)
 	// Messages after the member's read position, excluding their own: a person's
 	// own messages are not unread to them.
@@ -336,7 +332,10 @@ type Querier interface {
 	CreateTOTPCredential(ctx context.Context, arg CreateTOTPCredentialParams) (Credential, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	CreateWebhookSubscription(ctx context.Context, arg CreateWebhookSubscriptionParams) (WebhookSubscription, error)
-	DeleteAttachment(ctx context.Context, id uuid.UUID) error
+	DeleteAttachment(ctx context.Context, id uuid.UUID) (int64, error)
+	// Deletes files left on messages that were deleted or have expired: whatever
+	// removed the message removes its files next, and may be stopped before it has.
+	DeleteAttachmentsOfDeletedMessages(ctx context.Context, limit int32) ([]DeleteAttachmentsOfDeletedMessagesRow, error)
 	DeleteAuditEntriesBefore(ctx context.Context, occurredAt time.Time) (int64, error)
 	DeleteAutomaticReply(ctx context.Context, arg DeleteAutomaticReplyParams) (int64, error)
 	DeleteBackup(ctx context.Context, id uuid.UUID) error
@@ -371,6 +370,10 @@ type Querier interface {
 	// rows rather than changing any answer.
 	DeleteLapsedBans(ctx context.Context) (int64, error)
 	DeleteMilestone(ctx context.Context, id uuid.UUID) error
+	// Deletes files that never became part of a message, oldest first. Decided and
+	// deleted at once, and passing over one somebody else holds, so a file that is
+	// being sent is not taken for one that was not.
+	DeleteOrphanedAttachments(ctx context.Context, arg DeleteOrphanedAttachmentsParams) ([]DeleteOrphanedAttachmentsRow, error)
 	// Everything the owner did not send back, which is how an item is removed.
 	DeletePortfolioItemsExcept(ctx context.Context, arg DeletePortfolioItemsExceptParams) error
 	DeleteProfileSkillsExcept(ctx context.Context, arg DeleteProfileSkillsExceptParams) error
@@ -397,15 +400,20 @@ type Querier interface {
 	// when it is about to arrive.
 	DeleteScheduledMessage(ctx context.Context, arg DeleteScheduledMessageParams) (int64, error)
 	DeleteServerConfigValue(ctx context.Context, key string) error
-	DeleteStorageDeletion(ctx context.Context, key string) error
 	DeleteTOTPCredential(ctx context.Context, userID uuid.UUID) error
 	DeleteTranslationConnection(ctx context.Context, arg DeleteTranslationConnectionParams) error
 	DeleteTranslationRoomRule(ctx context.Context, arg DeleteTranslationRoomRuleParams) error
+	// Deletes a file unless an event or a scheduled message needs it, asked again
+	// here because either can have begun to since the caller looked.
+	DeleteUnheldAttachment(ctx context.Context, id uuid.UUID) (*string, error)
 	// Scoped to its owner, so a subscription cannot be removed by guessing.
 	DeleteWebhookSubscription(ctx context.Context, arg DeleteWebhookSubscriptionParams) (WebhookSubscription, error)
 	// A server that accepted a project is a peer of its room and of every issue's
 	// discussion, the new ones included.
 	DeliverToOfferedReplicas(ctx context.Context) error
+	// Takes objects off the queue, leaving any that a file being deleted at this
+	// moment is adding: whoever is deleting it sees to its bytes afterwards.
+	DequeueStorageDeletions(ctx context.Context, keys []string) error
 	// For each direct conversation somebody is in, everybody else in it: a
 	// username here (address empty), or the address of somebody elsewhere.
 	DirectCounterparts(ctx context.Context, userID uuid.UUID) ([]DirectCounterpartsRow, error)
@@ -488,6 +496,11 @@ type Querier interface {
 	// A federated room with no slug — a project, an issue's discussion — whose
 	// address names its identifier instead.
 	FederatedRoomByID(ctx context.Context, id uuid.UUID) (Room, error)
+	// The first thing a replica's stream names that is already held here as
+	// something else: another project's, or a room that is not a discussion of its
+	// home's. No row where there is none. Identifiers are the home's to choose, so
+	// what each one names is asked before anything is written by it.
+	FindAnothersOwn(ctx context.Context, arg FindAnothersOwnParams) (FindAnothersOwnRow, error)
 	FindDirectRoom(ctx context.Context, participantKey *string) (Room, error)
 	FindIdempotentSubmission(ctx context.Context, arg FindIdempotentSubmissionParams) (string, error)
 	FindInvitationByCodeHash(ctx context.Context, codeHash []byte) (Invitation, error)
@@ -497,6 +510,7 @@ type Querier interface {
 	FinishPendingSignIn(ctx context.Context, ticketHash []byte) (PendingSignIn, error)
 	FinishWebhookAttempt(ctx context.Context, arg FinishWebhookAttemptParams) error
 	FirstWaitlisted(ctx context.Context, eventID uuid.UUID) (uuid.UUID, error)
+	FollowForeignDeletions(ctx context.Context, arg FollowForeignDeletionsParams) ([]string, error)
 	// A server following a project is to hold a replica of it, offered afresh if it
 	// was told to discard one. Nothing for a project that may not be followed.
 	FollowProject(ctx context.Context, arg FollowProjectParams) (int64, error)
@@ -665,6 +679,8 @@ type Querier interface {
 	// Writes an issue's searchable text. The issue's own row is read, never
 	// written: rebuilding the index is never a change to the record.
 	IndexIssue(ctx context.Context, arg IndexIssueParams) error
+	// Never one deleted in the meantime: a message is indexed after it is shown,
+	// and waits here for a deletion of it that is under way.
 	IndexMessage(ctx context.Context, arg IndexMessageParams) error
 	// An issue's discussion on a replica reaches its home where the project does.
 	InheritRoomPeers(ctx context.Context, arg InheritRoomPeersParams) error
@@ -692,6 +708,9 @@ type Querier interface {
 	InviteCompanyMember(ctx context.Context, arg InviteCompanyMemberParams) (int64, error)
 	InviteRemoteToCall(ctx context.Context, arg InviteRemoteToCallParams) error
 	InviteToCall(ctx context.Context, arg InviteToCallParams) error
+	// Whether a message its uploader has still to send holds a file, decided as
+	// ListFiles decides it.
+	IsAttachmentScheduled(ctx context.Context, arg IsAttachmentScheduledParams) (bool, error)
 	// Asked before joining and before posting.
 	//
 	// The expiry is evaluated here rather than by a sweep, so a temporary ban
@@ -781,6 +800,11 @@ type Querier interface {
 	ListBackups(ctx context.Context) ([]Backup, error)
 	// Who somebody has blocked, which only they can see.
 	ListBlocked(ctx context.Context, blockerID uuid.UUID) ([]ListBlockedRow, error)
+	// The members of a channel an event is to be kept from as it arrives: those who
+	// have blocked whoever sent the message it is, or the message it edits or
+	// updates. The same rule as ListRoomEvents. Nobody in a direct conversation,
+	// which keeps what is said in it.
+	ListBlockersOf(ctx context.Context, eventID string) ([]uuid.UUID, error)
 	// A project's board: its states as columns, each a page of small cards.
 	// One page of one column, most urgent first and newest first within a level.
 	//
@@ -814,6 +838,12 @@ type Querier interface {
 	ListCalendarSessions(ctx context.Context, eventID uuid.UUID) ([]CalendarSession, error)
 	ListCalendarSubscriptions(ctx context.Context) ([]CalendarSubscription, error)
 	ListCallParticipants(ctx context.Context, callID uuid.UUID) ([]ListCallParticipantsRow, error)
+	// The edits, updates and deletions still in effect that have just arrived, or
+	// name a message that has, in whatever room. Uses events_refers_to_idx.
+	ListChangesArrived(ctx context.Context, arrived []string) ([]Event, error)
+	// The edits, updates and deletions that apply to a set of messages, in the
+	// order they happened. Matches the expression of events_refers_to_idx.
+	ListChangesToMessages(ctx context.Context, arg ListChangesToMessagesParams) ([]Event, error)
 	ListChannelBans(ctx context.Context, roomID uuid.UUID) ([]ListChannelBansRow, error)
 	ListCredentialsForUser(ctx context.Context, userID uuid.UUID) ([]Credential, error)
 	ListCyclesForIssues(ctx context.Context, issueIds []uuid.UUID) ([]ListCyclesForIssuesRow, error)
@@ -823,9 +853,11 @@ type Querier interface {
 	ListCyclesToClose(ctx context.Context, arg ListCyclesToCloseParams) ([]Cycle, error)
 	ListDigestActivity(ctx context.Context, arg ListDigestActivityParams) ([]ListDigestActivityRow, error)
 	ListDirectRoomsForUser(ctx context.Context, userID uuid.UUID) ([]Room, error)
+	ListEmptiedAmong(ctx context.Context, ids []string) ([]string, error)
 	ListEngagementsFor(ctx context.Context, viewer uuid.UUID) ([]Engagement, error)
 	// What an account posted, for removing it with the application it acted for.
 	ListEventIDsBySender(ctx context.Context, senderID *uuid.UUID) ([]ListEventIDsBySenderRow, error)
+	ListFiles(ctx context.Context, arg ListFilesParams) ([]ListFilesRow, error)
 	ListFormerUsernames(ctx context.Context, userID uuid.UUID) ([]ListFormerUsernamesRow, error)
 	// Former names for a page of accounts at once, for the administrators' list.
 	ListFormerUsernamesFor(ctx context.Context, userIds []uuid.UUID) ([]ListFormerUsernamesForRow, error)
@@ -870,6 +902,8 @@ type Querier interface {
 	// afterwards: an issue in a private project the reader is not in is never
 	// fetched, so the room's members learn nothing about it — not its title, and
 	// not that it exists.
+	// As text, and of the project whose stream says so: a stream from elsewhere is
+	// kept as it came, whatever it names.
 	ListIssuesFromRoom(ctx context.Context, arg ListIssuesFromRoomParams) ([]ListIssuesFromRoomRow, error)
 	ListIssuesInCycle(ctx context.Context, cycleID uuid.UUID) ([]Issue, error)
 	ListIssuesInMilestone(ctx context.Context, milestoneID uuid.UUID) ([]Issue, error)
@@ -897,14 +931,14 @@ type Querier interface {
 	// newer arrivals.
 	ListOpenReports(ctx context.Context, limit int32) ([]Report, error)
 	ListOperations(ctx context.Context, limit int32) ([]Operation, error)
-	// Attachments that never became part of a message, oldest first.
-	ListOrphanedAttachments(ctx context.Context, arg ListOrphanedAttachmentsParams) ([]Attachment, error)
 	// Somebody's own skills, proposals included, so they can see what is waiting.
 	ListOwnProfileSkills(ctx context.Context, userID uuid.UUID) ([]ListOwnProfileSkillsRow, error)
 	ListPasskeysForUser(ctx context.Context, userID uuid.UUID) ([]Credential, error)
 	// Invitations still unanswered. Only a company's administrators see these,
 	// and they already know: they sent them.
 	ListPendingCompanyMembers(ctx context.Context, companyID uuid.UUID) ([]ListPendingCompanyMembersRow, error)
+	// What to call everybody in some conversations.
+	ListPeopleIn(ctx context.Context, roomIds []uuid.UUID) ([]ListPeopleInRow, error)
 	// Just the identifiers, so a timeline can mark which messages are pinned
 	// without fetching them a second time.
 	ListPinnedEventIDs(ctx context.Context, roomID uuid.UUID) ([]string, error)
@@ -914,7 +948,10 @@ type Querier interface {
 	// sqlc.embed keeps the event as a whole struct rather than flattening its
 	// columns alongside the pin's. Flattened, adding a column to events would
 	// silently stop it reaching this query's callers.
-	ListPinnedMessages(ctx context.Context, roomID uuid.UUID) ([]ListPinnedMessagesRow, error)
+	//
+	// Messages of people the reader has blocked are left out when asked, whoever
+	// pinned them.
+	ListPinnedMessages(ctx context.Context, arg ListPinnedMessagesParams) ([]ListPinnedMessagesRow, error)
 	ListPinnedRooms(ctx context.Context, userID uuid.UUID) ([]ListPinnedRoomsRow, error)
 	// The owner's own portfolio.
 	ListPortfolioItems(ctx context.Context, userID uuid.UUID) ([]PortfolioItem, error)
@@ -958,12 +995,6 @@ type Querier interface {
 	ListProposalVersions(ctx context.Context, engagementID uuid.UUID) ([]ProposalVersion, error)
 	ListPublicCalendarEvents(ctx context.Context, since time.Time) ([]ListPublicCalendarEventsRow, error)
 	ListPushSubscriptions(ctx context.Context, userID uuid.UUID) ([]PushSubscription, error)
-	// Every reaction on a set of messages, for drawing a timeline.
-	//
-	// Returned as rows rather than counts so a client can show who reacted and
-	// whether the reader is among them, which is what makes a reaction button
-	// reflect its own state.
-	ListReactionsForEvents(ctx context.Context, eventIds []string) ([]ListReactionsForEventsRow, error)
 	ListReceivedEnquiries(ctx context.Context, recipientID uuid.UUID) ([]ListReceivedEnquiriesRow, error)
 	// The most recent events, for opening a room.
 	ListRecentRoomEvents(ctx context.Context, arg ListRecentRoomEventsParams) ([]Event, error)
@@ -971,6 +1002,10 @@ type Querier interface {
 	// An issue's relationships in both directions, with the other issue and its
 	// state, for showing them.
 	ListRelationsOfIssue(ctx context.Context, issueID uuid.UUID) ([]ListRelationsOfIssueRow, error)
+	ListRemovedFiles(ctx context.Context, eventID string) ([]ListRemovedFilesRow, error)
+	// The replies that still hold something, oldest first. One whose time has come
+	// is among them until its content has gone.
+	ListRepliesToDelete(ctx context.Context, threadRootID *string) ([]string, error)
 	ListReportsForRoom(ctx context.Context, arg ListReportsForRoomParams) ([]Report, error)
 	// Every revision of an engagement's agreement with how it ended, if it has.
 	ListRevisions(ctx context.Context, engagementID uuid.UUID) ([]ListRevisionsRow, error)
@@ -984,6 +1019,12 @@ type Querier interface {
 	// chooses from.
 	ListRolesWithMemberCounts(ctx context.Context) ([]ListRolesWithMemberCountsRow, error)
 	// A page of a room's timeline, oldest first within the page.
+	//
+	// Messages of people the reader has blocked are left out when asked, and with
+	// them the edits and updates of those messages, which carry the new text.
+	// Whose message it is decides, not who changed it: a blocked moderator's edit
+	// of somebody else's message stays, and so does every deletion. The same rule
+	// as ListBlockersOf, which decides it for live delivery.
 	ListRoomEvents(ctx context.Context, arg ListRoomEventsParams) ([]Event, error)
 	// Just the identifiers, for deciding who a live event should reach.
 	ListRoomMemberIDs(ctx context.Context, roomID uuid.UUID) ([]uuid.UUID, error)
@@ -1011,6 +1052,24 @@ type Querier interface {
 	// never connected has no row, and an inner join would drop them from the
 	// member list entirely. The same is true of user_privacy.
 	ListRoomMembersWithDisclosure(ctx context.Context, arg ListRoomMembersWithDisclosureParams) ([]ListRoomMembersWithDisclosureRow, error)
+	// The channel's messages after a position, oldest first, for reading forward.
+	// Blocked people's messages are left out as in ListRoomMessagesUpTo.
+	ListRoomMessagesAfter(ctx context.Context, arg ListRoomMessagesAfterParams) ([]Event, error)
+	// The channel's messages at or before a position, newest first, for reading
+	// back from it. Edits, updates and deletions are not messages: they are
+	// fetched alongside, by what they refer to, so a page is not spent on them.
+	// Replies stay in their thread.
+	//
+	// Messages of people the reader has blocked are left out when asked, before
+	// the limit, so a page is as full as it would be without them.
+	ListRoomMessagesUpTo(ctx context.Context, arg ListRoomMessagesUpToParams) ([]Event, error)
+	// Reactions on a set of messages, only those in the room asked about, so naming
+	// another room's message gets nothing back.
+	//
+	// Returned as rows rather than counts so a client can show who reacted and
+	// whether the reader is among them, which is what makes a reaction button
+	// reflect its own state.
+	ListRoomReactionsForEvents(ctx context.Context, arg ListRoomReactionsForEventsParams) ([]ListRoomReactionsForEventsRow, error)
 	// Reply counts for every thread in a room, in one query.
 	//
 	// By room rather than by a list of message identifiers: a timeline wants the
@@ -1020,9 +1079,15 @@ type Querier interface {
 	//
 	// Unread is counted only in threads the reader follows: every thread in a busy
 	// channel showing a badge would be a badge nobody reads.
+	//
+	// Replies by people the reader has blocked are not counted when they are
+	// hidden, or the count would promise replies the thread does not show. Nor are
+	// deleted and expired ones, as in CountThreadReplies.
 	ListRoomThreadSummaries(ctx context.Context, arg ListRoomThreadSummariesParams) ([]ListRoomThreadSummariesRow, error)
 	// The main timeline: replies live in their thread, not in the channel, unless
-	// explicitly surfaced.
+	// explicitly surfaced. Messages of people the reader has blocked, and edits of
+	// them, are left out when asked, as in ListRoomEvents and before the limit, so
+	// they do not use it up.
 	ListRoomTimelineExcludingReplies(ctx context.Context, arg ListRoomTimelineExcludingRepliesParams) ([]Event, error)
 	// Rooms the user is a member of, plus public rooms they could join. A private
 	// room they are not in never appears, which is what keeps its existence
@@ -1049,9 +1114,12 @@ type Querier interface {
 	ListStorageDeletions(ctx context.Context, limit int32) ([]string, error)
 	ListSubscriptionEventUIDs(ctx context.Context, subscriptionID *uuid.UUID) ([]ListSubscriptionEventUIDsRow, error)
 	ListThreadFollowers(ctx context.Context, rootEventID string) ([]uuid.UUID, error)
-	ListThreadReplies(ctx context.Context, threadRootID *string) ([]Event, error)
-	// How many replies each of a set of messages has, and when the latest arrived,
-	// so a timeline can show "3 replies" without fetching them.
+	// Without the messages of people the reader has blocked, when asked to hide
+	// them, and without the edits of those messages, as in ListRoomEvents.
+	ListThreadReplies(ctx context.Context, arg ListThreadRepliesParams) ([]Event, error)
+	// How many replies each of a set of messages has, counted as in
+	// CountThreadReplies, and when the latest arrived, so a timeline can show
+	// "3 replies" without fetching them.
 	ListThreadSummaries(ctx context.Context, dollar_1 []string) ([]ListThreadSummariesRow, error)
 	ListTransitions(ctx context.Context, engagementID uuid.UUID) ([]EngagementTransition, error)
 	ListTranslationConnections(ctx context.Context, userID uuid.UUID) ([]TranslationConnection, error)
@@ -1061,7 +1129,12 @@ type Querier interface {
 	ListUnfinishedIssuesInCycle(ctx context.Context, cycleID uuid.UUID) ([]Issue, error)
 	// Unread counts for every room a person is in, in one query rather than one
 	// per room.
-	ListUnreadCounts(ctx context.Context, userID uuid.UUID) ([]ListUnreadCountsRow, error)
+	//
+	// Messages of people the reader has blocked are not counted, except in direct
+	// conversations and where the reader moderates. That differs by channel, so it
+	// arrives as one answer for most channels and the channels it is the other way
+	// round in.
+	ListUnreadCounts(ctx context.Context, arg ListUnreadCountsParams) ([]ListUnreadCountsRow, error)
 	// The actor comes from the notification rather than the event.
 	//
 	// For a message the two are the same, but for a reaction the event is the
@@ -1092,6 +1165,8 @@ type Querier interface {
 	// A subscription's recent attempts, newest first, with what each was for.
 	ListWebhookHistory(ctx context.Context, arg ListWebhookHistoryParams) ([]ListWebhookHistoryRow, error)
 	ListWebhookSubscriptionsForOwner(ctx context.Context, ownerID uuid.UUID) ([]WebhookSubscription, error)
+	// Holds a file, so that nothing can start using it before it is deleted.
+	LockAttachment(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	// Held for the length of an answer, so two people taking the last place
 	// serialise here and the second finds it gone.
 	LockCalendarEvent(ctx context.Context, id uuid.UUID) (CalendarEvent, error)
@@ -1105,11 +1180,18 @@ type Querier interface {
 	// Reads an issue and holds it until the transaction ends, so a change and the
 	// event recording it are decided against a value nobody else is changing.
 	LockIssue(ctx context.Context, id uuid.UUID) (Issue, error)
+	// Holds a message while its files are recorded, saying whether it was deleted,
+	// so that two deliveries of it at once do not both record them.
+	LockMessageForFiles(ctx context.Context, id string) (bool, error)
 	// Holds a project's stream until the transaction ends, without taking a
 	// position in it: the next write to the project waits here, which is what
 	// lets a check against the project's current state stay true until the change
 	// it justifies is written.
 	LockProjectStream(ctx context.Context, roomID uuid.UUID) error
+	// Holds one stored object until this transaction ends, against being removed
+	// while a record that points at it is made, and against such a record being
+	// made while it is removed.
+	LockStoredObject(ctx context.Context, key string) error
 	// Serialises everything that hands out or gives up one name, for the length
 	// of a transaction: a rename away from a name and somebody else claiming it
 	// would otherwise each see the other's state from before.
@@ -1128,7 +1210,7 @@ type Querier interface {
 	MarkProjectStreamComplete(ctx context.Context, id uuid.UUID) (int64, error)
 	// Every description of a file from elsewhere becomes a copy once its bytes are
 	// here, whichever room it was opened in: the bytes are the same bytes.
-	MarkRemoteAttachmentsFetched(ctx context.Context, arg MarkRemoteAttachmentsFetchedParams) error
+	MarkRemoteAttachmentsFetched(ctx context.Context, arg MarkRemoteAttachmentsFetchedParams) (int64, error)
 	// Withdraws notifications for messages read elsewhere.
 	//
 	// Reading a conversation on a phone must clear what a laptop is showing, which
@@ -1142,6 +1224,7 @@ type Querier interface {
 	MarkScheduledMessageFailed(ctx context.Context, arg MarkScheduledMessageFailedParams) error
 	MarkScheduledMessageSent(ctx context.Context, arg MarkScheduledMessageSentParams) error
 	// Never backwards: a view that is behind cannot resurface replies already read.
+	// A mark that stays where it is writes nothing.
 	MarkThreadRead(ctx context.Context, arg MarkThreadReadParams) error
 	// A moderator replacing what a profile says — in practice, clearing it. The
 	// visibility can be lowered in the same change, so abusive content can be
@@ -1181,13 +1264,15 @@ type Querier interface {
 	// What uploads in progress have reserved, server-wide.
 	PendingUploadBytes(ctx context.Context) (int64, error)
 	// What one person's uploads in progress have reserved.
-	PendingUploadBytesBy(ctx context.Context, uploaderID uuid.UUID) (int64, error)
+	PendingUploadsBy(ctx context.Context, uploaderID uuid.UUID) (PendingUploadsByRow, error)
 	// Pinning something already pinned updates who pinned it and when, rather than
 	// failing: the second person's intent is the current one.
 	PinMessage(ctx context.Context, arg PinMessageParams) error
 	// A person's own pinned conversation, which says nothing to anybody else.
 	PinRoom(ctx context.Context, arg PinRoomParams) error
 	PostponeNotificationDigest(ctx context.Context, arg PostponeNotificationDigestParams) error
+	// Puts an object that could not be removed behind the rest.
+	PostponeStorageDeletion(ctx context.Context, key string) error
 	// Held back by a rate limit: not an attempt, so the count is given back.
 	PostponeWebhookDelivery(ctx context.Context, arg PostponeWebhookDeliveryParams) error
 	// Everybody here in a call another server holds, for the sweep to vouch for or
@@ -1210,6 +1295,7 @@ type Querier interface {
 	PublishedProjects(ctx context.Context, max int32) ([]PublishedProjectsRow, error)
 	PublishedRooms(ctx context.Context, limit int32) ([]PublishedRoomsRow, error)
 	PutIntegrationContext(ctx context.Context, arg PutIntegrationContextParams) (IntegrationContext, error)
+	QueueStorageDeletions(ctx context.Context, keys []string) error
 	RecentlyNotifiedInRoom(ctx context.Context, arg RecentlyNotifiedInRoomParams) (bool, error)
 	// The press, recorded before it is announced.
 	//
@@ -1241,11 +1327,13 @@ type Querier interface {
 	// Who accepted, for the audit trail. ON CONFLICT DO NOTHING because somebody
 	// accepting twice is one person, not two.
 	RecordInvitationUser(ctx context.Context, arg RecordInvitationUserParams) error
-	// Notes that somebody has seen a message that expires after seeing.
+	// Notes that messages have been on somebody's screen, as their application says.
 	//
 	// First view only: the clock starts when they first read it, and a second
-	// look does not restart it.
-	RecordMessageView(ctx context.Context, arg RecordMessageViewParams) error
+	// look does not restart it. A message that is not in the conversation, or not a
+	// reply in the thread when one is given, is passed over, as is one deleted for
+	// good meanwhile, rather than costing the others their view.
+	RecordMessageViews(ctx context.Context, arg RecordMessageViewsParams) error
 	RecordPushFailure(ctx context.Context, endpoint string) error
 	RecordPushSuccess(ctx context.Context, endpoint string) error
 	RecordTransition(ctx context.Context, arg RecordTransitionParams) error
@@ -1262,6 +1350,9 @@ type Querier interface {
 	// mid-attempt. Put back rather than lost; the receiver may see one twice,
 	// which the delivery identifier lets it notice.
 	ReleaseStaleWebhookDeliveries(ctx context.Context, claimedAt *time.Time) (int64, error)
+	// Remembers that a file was deleted from a message that stays. Waits for a
+	// deletion of the message itself, which leaves nothing to remember.
+	RememberRemovedFile(ctx context.Context, arg RememberRemovedFileParams) error
 	RemoteCallOf(ctx context.Context, arg RemoteCallOfParams) (RemoteCall, error)
 	RemoteMember(ctx context.Context, arg RemoteMemberParams) (RemoteMember, error)
 	RemoteMembers(ctx context.Context, roomID uuid.UUID) ([]RemoteMember, error)
@@ -1347,6 +1438,7 @@ type Querier interface {
 	RingRemoteCall(ctx context.Context, arg RingRemoteCallParams) error
 	// The file a sent message in a room carries, by its digest: what a peer asks
 	// for. A copy held here is preferred over a description of one not yet copied.
+	// Not one whose message was deleted or has expired, which waits to be removed.
 	RoomFileByKey(ctx context.Context, arg RoomFileByKeyParams) (Attachment, error)
 	// One peer's participation, which is also the check for whether a peer may
 	// read a room at all.
@@ -1380,6 +1472,9 @@ type Querier interface {
 	// them, which for a discussion is whoever may see its issue — so that is what
 	// is joined, rather than the room's membership, which only records who has
 	// taken part.
+	//
+	// Messages of people the searcher has blocked are left out except where the
+	// searcher moderates, as in SearchMessages.
 	SearchIssueDiscussions(ctx context.Context, arg SearchIssueDiscussionsParams) ([]SearchIssueDiscussionsRow, error)
 	// Search-as-you-type over titles: a prefix or a near miss, which a tsquery
 	// cannot find. The same visibility join as above.
@@ -1403,6 +1498,11 @@ type Querier interface {
 	//
 	// websearch_to_tsquery never raises a syntax error, whatever is typed at it,
 	// which is why hostile input needs no sanitising here.
+	//
+	// Messages of people the searcher has blocked are left out here for the same
+	// reason, and so that they do not use up the limit: everywhere but in direct
+	// conversations and where the searcher moderates. moderates is the answer for
+	// most channels, and moderates_except the channels it is the other way round in.
 	SearchMessages(ctx context.Context, arg SearchMessagesParams) ([]SearchMessagesRow, error)
 	// Prefix and fuzzy matching, for search-as-you-type.
 	//
@@ -1479,6 +1579,14 @@ type Querier interface {
 	//
 	// expires_at is supplied by the caller for 'after_sending', which knows it at
 	// once, and left null for the seen-based kinds until reading decides it.
+	//
+	// created_at stays when one is replaced: ResolveAfterSeeingLifetimes counts from
+	// it, and a shorter time must not start again.
+	//
+	// Once it is known when the message goes, that is the latest it can: no
+	// replacement clears it or moves it later. A shorter time after seeing brings it
+	// forward by the difference. Taken from the row as it is when this writes, since
+	// the sweep may have decided it a moment ago.
 	SetMessageLifetime(ctx context.Context, arg SetMessageLifetimeParams) (MessageLifetime, error)
 	SetMilestoneDue(ctx context.Context, arg SetMilestoneDueParams) error
 	SetNotificationDigest(ctx context.Context, arg SetNotificationDigestParams) (NotificationDigest, error)
@@ -1493,6 +1601,7 @@ type Querier interface {
 	// Cycles and milestones.
 	SetProjectPlanning(ctx context.Context, arg SetProjectPlanningParams) (Project, error)
 	SetProjectPriorityRank(ctx context.Context, arg SetProjectPriorityRankParams) error
+	// Never backwards, and a mark that stays where it is writes nothing.
 	SetReadPosition(ctx context.Context, arg SetReadPositionParams) error
 	SetReplicaError(ctx context.Context, arg SetReplicaErrorParams) error
 	// The conflict target matches the unique index, which COALESCEs a NULL scope
@@ -1552,10 +1661,20 @@ type Querier interface {
 	// the project and on every issue's discussion go.
 	StopDeliveringToDiscarding(ctx context.Context) error
 	StopTyping(ctx context.Context, arg StopTypingParams) error
+	// What the files in each conversation occupy, largest first. A file sent twice
+	// in one is stored once, and so counted once; one from another server counts
+	// as TotalAttachmentBytes decides it.
+	StorageByConversation(ctx context.Context, arg StorageByConversationParams) ([]StorageByConversationRow, error)
+	// The same for each person's files, wherever they sent them. Somebody without
+	// an account here is known by address alone.
+	StorageByPerson(ctx context.Context, arg StorageByPersonParams) ([]StorageByPersonRow, error)
 	StoreForeignEvent(ctx context.Context, arg StoreForeignEventParams) ([]Event, error)
 	// Older translations of the same message, of a body it no longer has, go:
 	// an edited message's earlier words should not stay behind in the cache.
 	StoreMessageTranslation(ctx context.Context, arg StoreMessageTranslationParams) error
+	// Whether any file still points at a stored object, as its bytes or as its
+	// preview's, so the object is only removed once none does.
+	StoredObjectInUse(ctx context.Context, key string) (bool, error)
 	SuspendUser(ctx context.Context, arg SuspendUserParams) error
 	// Taking the authorization consumes it: the row is deleted as it is read, so a
 	// state value cannot be presented twice even if two callbacks arrive at once.
@@ -1671,6 +1790,9 @@ type Querier interface {
 	// otherwise: a setting of their own for this discussion is left alone, and so
 	// is somebody who has asked to hear nothing anywhere.
 	WatchDiscussion(ctx context.Context, arg WatchDiscussionParams) error
+	// Dismisses what somebody has not read yet about one person's messages in
+	// channels, which they have just blocked: each one quotes the message.
+	WithdrawNotificationsFrom(ctx context.Context, arg WithdrawNotificationsFromParams) error
 }
 
 var _ Querier = (*Queries)(nil)

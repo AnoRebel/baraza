@@ -291,19 +291,48 @@ func (q *Queries) ListRecentRoomEvents(ctx context.Context, arg ListRecentRoomEv
 
 const listRoomEvents = `-- name: ListRoomEvents :many
 SELECT id, room_id, sequence, sender_id, sender_address, room_address, origin_server, type, content, created_at, signature, key_id, redacted_at, redacted_by, nonce, thread_root_id, content_hash FROM events
-WHERE room_id = $1 AND sequence > $2 AND sequence <= $3
-ORDER BY sequence
+WHERE events.room_id = $1 AND events.sequence > $2 AND events.sequence <= $3
+  AND NOT EXISTS (
+      SELECT 1
+      FROM events said
+      JOIN user_blocks b ON b.blocked_id = said.sender_id
+      WHERE $4::boolean AND b.blocker_id = $5
+        AND said.id = CASE events.type
+            WHEN 'message.sent' THEN events.id
+            WHEN 'message.edited' THEN events.content->>'replaces'
+            WHEN 'message.updated' THEN events.content->>'updates'
+        END
+  )
+  -- One whose content is gone no longer says whose message it changed. It holds
+  -- nothing to read either, so it is left out with the rest.
+  AND NOT ($4::boolean AND events.redacted_at IS NOT NULL
+           AND events.type IN ('message.edited', 'message.updated'))
+ORDER BY events.sequence
 `
 
 type ListRoomEventsParams struct {
-	RoomID     uuid.UUID
-	Sequence   int64
-	Sequence_2 int64
+	RoomID      uuid.UUID
+	After       int64
+	UpTo        int64
+	HideBlocked bool
+	ReaderID    uuid.UUID
 }
 
 // A page of a room's timeline, oldest first within the page.
+//
+// Messages of people the reader has blocked are left out when asked, and with
+// them the edits and updates of those messages, which carry the new text.
+// Whose message it is decides, not who changed it: a blocked moderator's edit
+// of somebody else's message stays, and so does every deletion. The same rule
+// as ListBlockersOf, which decides it for live delivery.
 func (q *Queries) ListRoomEvents(ctx context.Context, arg ListRoomEventsParams) ([]Event, error) {
-	rows, err := q.db.Query(ctx, listRoomEvents, arg.RoomID, arg.Sequence, arg.Sequence_2)
+	rows, err := q.db.Query(ctx, listRoomEvents,
+		arg.RoomID,
+		arg.After,
+		arg.UpTo,
+		arg.HideBlocked,
+		arg.ReaderID,
+	)
 	if err != nil {
 		return nil, err
 	}

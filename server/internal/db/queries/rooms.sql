@@ -87,6 +87,14 @@ JOIN users ON users.id = room_members.user_id
 WHERE room_members.room_id = $1
 ORDER BY users.username;
 
+-- name: ListPeopleIn :many
+-- What to call everybody in some conversations.
+SELECT room_members.room_id, users.username, users.display_name
+FROM room_members
+JOIN users ON users.id = room_members.user_id
+WHERE room_members.room_id = ANY(@room_ids::uuid[])
+ORDER BY users.username;
+
 -- name: ListRoomMembersWithDisclosure :many
 -- Who is in a channel, with the details each person allows to be disclosed.
 --
@@ -162,8 +170,10 @@ ORDER BY users.username;
 SELECT user_id FROM room_members WHERE room_id = $1;
 
 -- name: SetReadPosition :exec
-UPDATE room_members SET read_sequence = GREATEST(COALESCE(read_sequence, 0), $3)
-WHERE room_id = $1 AND user_id = $2;
+-- Never backwards, and a mark that stays where it is writes nothing.
+UPDATE room_members SET read_sequence = @sequence::bigint
+WHERE room_id = @room_id AND user_id = @user_id
+  AND COALESCE(read_sequence, 0) < @sequence::bigint;
 
 -- name: CountRooms :one
 -- How many channels exist, for the operator's capacity limit.

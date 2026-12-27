@@ -132,7 +132,9 @@ something you would need to be able to unsay.
 
 **Content set to expire.** If you give a message a lifetime, or a channel has a
 retention period, the content is blanked when it expires. That is the same
-mechanism as a deletion, and the same limits apply.
+mechanism as a deletion, and the same limits apply. There is one more: another
+server that shares the channel is not told that the content expired, and may keep
+its copy.
 
 ## The operator's content
 

@@ -63,6 +63,8 @@ The desktop application SHALL provide a system tray presence showing whether the
 
 The user MUST be able to disable tray behaviour and closing-to-tray.
 
+The window MUST NOT be hidden where nothing shows a tray icon at that moment, since there would be no way back to it. Where there is no tray, closing the window exits the application, and an application set to open in the tray shows its window.
+
 #### Scenario: Unread activity is visible in the tray
 
 - **WHEN** unread activity exists while the window is closed
@@ -72,6 +74,21 @@ The user MUST be able to disable tray behaviour and closing-to-tray.
 
 - **WHEN** a user disables closing to the tray
 - **THEN** closing the window exits the application
+
+#### Scenario: Asked and not answered
+
+- **WHEN** a user who has not chosen closes the window, and puts the question away without pressing either answer
+- **THEN** the window stays open, nothing is remembered, and the next close asks again
+
+#### Scenario: A desktop with no tray
+
+- **WHEN** a user who chose closing to the tray closes the window on a desktop that shows no tray icons
+- **THEN** the application exits rather than staying out of reach
+
+#### Scenario: A tray that never appears
+
+- **WHEN** the application is set to open in the tray and none has appeared a few seconds after it started
+- **THEN** its window is shown
 
 ### Requirement: Secure credential storage
 
@@ -99,6 +116,11 @@ Starting at login MUST be disabled by default.
 
 - **WHEN** the application is installed
 - **THEN** it does not start at login until the user enables it
+
+#### Scenario: Opening an AppImage at login
+
+- **WHEN** a user running the application from an AppImage enables opening at login
+- **THEN** the AppImage itself is registered, the setting still reads as enabled after a restart, and disabling it removes the registration
 
 #### Scenario: Window state is restored
 

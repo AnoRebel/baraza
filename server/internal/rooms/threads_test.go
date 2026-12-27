@@ -35,7 +35,7 @@ func TestThreadInheritsChannelPermissions(t *testing.T) {
 
 	// Someone outside the channel cannot read the thread, and is told the room
 	// is missing rather than that they are forbidden.
-	if _, _, err := service.Thread(ctx, private.ID, outsider.ID, root.ID); !errors.Is(err, rooms.ErrRoomNotFound) {
+	if _, _, err := service.Thread(ctx, private.ID, outsider.ID, root.ID, false); !errors.Is(err, rooms.ErrRoomNotFound) {
 		t.Errorf("error = %v, want ErrRoomNotFound", err)
 	}
 	if _, err := service.ReplyInThread(ctx, private.ID, outsider.ID, root.ID, "let me in", ""); err == nil {
@@ -61,7 +61,7 @@ func TestRepliesStayOutOfTheMainTimeline(t *testing.T) {
 		}
 	}
 
-	timeline, err := service.Timeline(ctx, room.ID, author.ID, 100)
+	timeline, err := service.Timeline(ctx, room.ID, author.ID, 100, false)
 	if err != nil {
 		t.Fatalf("Timeline: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestRepliesStayOutOfTheMainTimeline(t *testing.T) {
 	}
 
 	// The replies are in the thread.
-	_, replies, err := service.Thread(ctx, room.ID, author.ID, root.ID)
+	_, replies, err := service.Thread(ctx, room.ID, author.ID, root.ID, false)
 	if err != nil {
 		t.Fatalf("Thread: %v", err)
 	}
@@ -129,6 +129,13 @@ func TestThreadSummariesCountReplies(t *testing.T) {
 			t.Fatalf("ReplyInThread: %v", err)
 		}
 	}
+	deleted, err := service.ReplyInThread(ctx, room.ID, author.ID, busy.ID, "taken back", "")
+	if err != nil {
+		t.Fatalf("ReplyInThread: %v", err)
+	}
+	if _, err := service.DeleteMessage(ctx, room.ID, author.ID, deleted.ID, false); err != nil {
+		t.Fatalf("DeleteMessage: %v", err)
+	}
 
 	summaries, err := service.ThreadSummaries(ctx, []string{busy.ID, quiet.ID})
 	if err != nil {
@@ -136,6 +143,9 @@ func TestThreadSummariesCountReplies(t *testing.T) {
 	}
 	if summaries[busy.ID].ReplyCount != 4 {
 		t.Errorf("reply count = %d, want 4", summaries[busy.ID].ReplyCount)
+	}
+	if count, err := queries.CountThreadReplies(ctx, &busy.ID); err != nil || count != 4 {
+		t.Errorf("the thread counts %d replies (%v), want 4", count, err)
 	}
 	// A message with no replies has no summary, rather than one saying zero.
 	if _, present := summaries[quiet.ID]; present {
@@ -195,13 +205,13 @@ func TestDirectConversationIsPrivate(t *testing.T) {
 
 	// Both participants can read it.
 	for _, participant := range []uuid.UUID{first.ID, second.ID} {
-		if _, err := service.Timeline(ctx, direct.ID, participant, 10); err != nil {
+		if _, err := service.Timeline(ctx, direct.ID, participant, 10, false); err != nil {
 			t.Errorf("a participant cannot read the conversation: %v", err)
 		}
 	}
 
 	// Nobody else can, and it reads as missing rather than forbidden.
-	if _, err := service.Timeline(ctx, direct.ID, outsider.ID, 10); !errors.Is(err, rooms.ErrRoomNotFound) {
+	if _, err := service.Timeline(ctx, direct.ID, outsider.ID, 10, false); !errors.Is(err, rooms.ErrRoomNotFound) {
 		t.Errorf("error = %v, want ErrRoomNotFound", err)
 	}
 
@@ -238,7 +248,7 @@ func TestUnreadCountsExcludeOwnMessages(t *testing.T) {
 		t.Fatalf("SendMessage: %v", err)
 	}
 
-	counts, err := service.UnreadCounts(ctx, reader.ID)
+	counts, err := service.UnreadCounts(ctx, reader.ID, false, nil)
 	if err != nil {
 		t.Fatalf("UnreadCounts: %v", err)
 	}
@@ -271,7 +281,7 @@ func TestReadPositionAdvancesAndDoesNotRegress(t *testing.T) {
 	if err := service.MarkRead(ctx, room.ID, reader.ID, latest); err != nil {
 		t.Fatalf("MarkRead: %v", err)
 	}
-	counts, err := service.UnreadCounts(ctx, reader.ID)
+	counts, err := service.UnreadCounts(ctx, reader.ID, false, nil)
 	if err != nil {
 		t.Fatalf("UnreadCounts: %v", err)
 	}
@@ -284,7 +294,7 @@ func TestReadPositionAdvancesAndDoesNotRegress(t *testing.T) {
 	if err := service.MarkRead(ctx, room.ID, reader.ID, 1); err != nil {
 		t.Fatalf("MarkRead with an older position: %v", err)
 	}
-	counts, err = service.UnreadCounts(ctx, reader.ID)
+	counts, err = service.UnreadCounts(ctx, reader.ID, false, nil)
 	if err != nil {
 		t.Fatalf("UnreadCounts: %v", err)
 	}

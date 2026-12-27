@@ -33,7 +33,8 @@
     "leave": "Leave",
     "continue": "Continue",
     "copied": "Copied",
-    "create": "Create"
+    "create": "Create",
+    "moreDetails": "More details"
   },
   "auth": {
     "signIn": "Sign in",
@@ -238,6 +239,10 @@
     "showingAsItWas": "Showing this conversation as it was {when}",
     "offlineWillLoad": "You are offline. This conversation will load when the connection comes back.",
     "couldNotOpen": "Could not open this conversation.",
+    "messageGone": "That message is no longer here",
+    "backToLatest": "Back to latest",
+    "newWaiting": "{count} new",
+    "beginning": "This is the beginning of the conversation",
     "couldNotSend": "Could not send that message.",
     "messageRemoved": "This message was removed",
     "edited": "edited",
@@ -273,6 +278,8 @@
     "expireThisMessage": "Expire this message",
     "unmarkAsSensitive": "Unmark as sensitive",
     "markAsSensitive": "Mark as sensitive",
+    "couldNotMark": "Not everything could be marked as sensitive, so it may still be showing. Try again.",
+    "couldNotUnmark": "Could not remove the sensitive mark from everything. Try again.",
     "report": "Report",
     "blockPerson": "Block {who}",
     "banPersonFromChannel": "Ban {who} from this channel",
@@ -335,17 +342,23 @@
     "sendingFullSize": "Sending images at full size. Click to reduce them instead.",
     "reducingImages": "Images are reduced before sending. Click to send them at full size.",
     "archivedPlaceholder": "This conversation is archived",
+    "deleteMessage": "Delete message",
     "deleteThisMessage": "Delete this message?",
+    "replyStays": "Its reply will stay.",
+    "repliesStay": "Its {count} replies will stay.",
+    "deleteRepliesToo": "Delete the replies too",
     "blockThisPerson": "Block this person?",
-    "blockDetail": "{name} will not be able to start a conversation with you. They are not told.",
+    "blockDetail": "{name} will not be able to start a conversation with you, and you will no longer see their messages in channels. They are not told.",
     "block": "Block",
     "goesWhenRead": "Goes when read",
+    "goesWhenReadLeft": "Goes when read, {left}",
     "goesAfterReading": "Goes after reading",
     "going": "Going",
     "minutesLeft": "{count}m left",
     "hoursLeft": "{count}h left",
     "daysLeft": "{count}d left",
     "goesOnceRead": "This message goes once everybody has read it.",
+    "goesOnceReadOrBy": "This message goes once everybody has read it, or when its time is up if that comes first.",
     "goesAfterEachRead": "This message goes a set time after each person first reads it.",
     "goesAfterSent": "This message goes a set time after it was sent.",
     "couldNotFindToBlock": "Could not find that person to block.",
@@ -468,6 +481,125 @@
     },
     "quotaUsed": "Your files use {used} of {quota}"
   },
+  "files": {
+    "title": "Media and files",
+    "close": "Close media and files",
+    "about": "About this list",
+    "notListed": "Files on messages that disappear once read are not listed here.",
+    "typeLabel": "Type of file",
+    "type": {
+      "all": "All",
+      "photos": "Photos",
+      "videos": "Videos",
+      "audio": "Audio",
+      "documents": "Documents",
+      "other": "Other"
+    },
+    "empty": {
+      "all": "Nothing shared here yet",
+      "photos": "No photos here yet",
+      "videos": "No videos here yet",
+      "audio": "No audio here yet",
+      "documents": "No documents here yet",
+      "other": "No other files here yet"
+    },
+    "shown": "{type}: {count} shown",
+    "optionsForSensitive": "Options for a file marked sensitive",
+    "goToMessage": "Go to message",
+    "notMember": "You are no longer in this conversation",
+    "couldNotLoad": "We couldn't load these files. Check your connection and try again.",
+    "couldNotCheck": "We couldn't check this file. Try again soon.",
+    "deleteTitle": {
+      "photos": "Delete this photo?",
+      "videos": "Delete this video?",
+      "audio": "Delete this audio file?",
+      "documents": "Delete this document?",
+      "other": "Delete this file?"
+    },
+    "delete": {
+      "photos": "Delete photo",
+      "videos": "Delete video",
+      "audio": "Delete audio",
+      "documents": "Delete document",
+      "other": "Delete file"
+    },
+    "deleteNamed": "Delete {name}",
+    "deleteNumbered": "Delete file {index} of {total}",
+    "frees": "This frees {size}. The message stays.",
+    "sentMoreThanOnce": "You sent this file more than once, so no space is freed until the other copies go.",
+    "messageStays": "The message stays.",
+    "othersMayKeep": "Other barazas may keep their copy.",
+    "removed": {
+      "photos": "Photo removed",
+      "videos": "Video removed",
+      "audio": "Audio removed",
+      "documents": "Document removed",
+      "other": "File removed"
+    },
+    "alreadyGone": "This file was already gone.",
+    "deleteScheduled": "This file is on a message that is waiting to be sent. Change that message to remove the file.",
+    "deleteCover": "This photo is the cover of an event. Change the cover in the event first.",
+    "deleteRefused": "You are not allowed to delete this file.",
+    "deleteFailed": "We couldn't delete this file. Check your connection and try again.",
+    "mine": {
+      "title": "Your files",
+      "hint": "Everything you have shared that takes up your space. Deleting a file keeps the message it was sent on.",
+      "used": "Your files use {used}",
+      "uploadingOne": "1 file is still uploading, {size}",
+      "uploadingMany": "{count} files are still uploading, {size}",
+      "empty": "You have not shared any files yet",
+      "unsent": "Not sent yet",
+      "scheduled": "In a scheduled message",
+      "disappearing": "On a message that disappears once read",
+      "cover": "Event cover",
+      "left": "In a conversation you have left",
+      "openEvent": "Open event",
+      "select": "Select {name}",
+      "selectedOne": "1 file selected",
+      "selectedMany": "{count} files selected",
+      "sort": "Order",
+      "largest": "Largest first",
+      "newest": "Newest first",
+      "photos": "Photo",
+      "videos": "Video",
+      "audio": "Audio",
+      "documents": "Document",
+      "other": "File",
+      "deleteTitle": "Delete {count} files?",
+      "frees": "This frees {size}.",
+      "someCopiesStay": "You sent some of these files more than once. Their space is freed when the last copy goes.",
+      "messagesStay": "The messages stay.",
+      "deleting": "Deleting {done} of {count}",
+      "removed": "{count} files removed",
+      "failedOne": "1 file could not be deleted. It is still selected, so you can try again.",
+      "failedMany": "{count} files could not be deleted. They are still selected, so you can try again."
+    }
+  },
+  "storage": {
+    "title": "Storage",
+    "used": "{used} used",
+    "usedOf": "{used} of {limit} used",
+    "addUp": "A file sent twice is stored once, so these can add up to more than the total.",
+    "notCounted": "Previews, profile pictures and backups are not counted.",
+    "conversations": "Conversations",
+    "allConversations": "All conversations",
+    "allPeople": "All people",
+    "filesOne": "1 file",
+    "filesMany": "{count} files",
+    "empty": "No files are stored here yet",
+    "nameHidden": "Name hidden",
+    "whyHidden": "Why the name is hidden",
+    "notMember": "You are not in this conversation, so its files are not shown to you.",
+    "disappearing": "This file is on a message that disappears once read, so it is not shown to you.",
+    "unsent": "This file has not been sent yet, so it is not shown to you.",
+    "cannotRemove": "Cannot be removed here",
+    "mayNotRemove": "You can look at what is stored, but not remove it. That takes permission to delete anybody's messages.",
+    "frees": "This frees up to {size}.",
+    "reasonHint": "Kept in the audit log with your name.",
+    "reasonNeeded": "Write a reason first.",
+    "freed": "{size} freed.",
+    "nothingFreed": "No space was freed, because the same file is still kept somewhere else."
+  },
   "notification": {
     "title": "Notifications",
     "whileClosed": "Told about a message while Baraza is closed. Each device is separate.",
@@ -541,6 +673,19 @@
       "saturday": "Saturday"
     }
   },
+  "linkPreview": {
+    "show": "Show preview",
+    "couldNotGet": "We couldn't get this preview."
+  },
+  "mediaLoading": {
+    "title": "Download photos and media automatically",
+    "hint": "Kept on this device. You can choose differently for one conversation, in its menu.",
+    "always": "Always",
+    "not-mobile": "Not on mobile data",
+    "never": "Never",
+    "useMySetting": "Use my setting",
+    "cannotTell": "This device can't tell when it is on mobile data."
+  },
   "settings": {
     "title": "Settings",
     "status": "Status",
@@ -557,7 +702,7 @@
     "language": "Language",
     "languageHint": "What this application speaks to you in.",
     "gettingAround": "Getting around",
-    "gettingAroundHint": "The short introduction to the application, if you would like it again.",
+    "gettingAroundHint": "Short introductions to your conversations and to files, if you would like them again. The one to files comes when you open a conversation.",
     "showMeAround": "Show me around",
     "privacy": "Privacy",
     "privacyHint": "Who may start a conversation with you. Existing conversations are unaffected by narrowing this.",
@@ -592,7 +737,7 @@
     "showsStatus": "My status",
     "showsStatusHint": "The status you have chosen and the note that goes with it.",
     "unblock": "Unblock",
-    "unblockDetail": "They will be able to start a conversation with you again. They are not told that they were blocked, or that they no longer are.",
+    "unblockDetail": "They will be able to start a conversation with you again, and you will see their messages in channels again. They are not told that they were blocked, or that they no longer are.",
     "unblockTitle": "Unblock {name}?",
     "unknownDevice": "Unknown device",
     "viewAuditLog": "View the audit log",
@@ -624,6 +769,7 @@
       "profile": "Profile",
       "security": "Account and security",
       "notifications": "Notifications",
+      "files": "Files",
       "more": "More"
     }
   },
@@ -636,7 +782,7 @@
   "tour": {
     "conversations": {
       "title": "Your conversations",
-      "body": "Channels you have joined, and the people you are talking to. Whatever you were last reading is where you come back to."
+      "body": "Channels you have joined, and the people you are talking to. Choose a name to open the conversation."
     },
     "finding": {
       "title": "Finding something",
@@ -648,7 +794,17 @@
     },
     "missed": {
       "title": "What you have missed",
-      "body": "Unread messages gather here. You decide per channel how much you want to hear, in its settings."
+      "body": "Messages sent to you, mentions of you and replies gather here. You choose how much each channel tells you, in its menu."
+    },
+    "files": {
+      "body": "Open this to find the photos, videos and files shared in this conversation."
+    },
+    "downloads": {
+      "title": "Downloading photos and media",
+      "body": "Open this menu to choose whether photos and media in this conversation download automatically."
+    },
+    "yours": {
+      "body": "Files, in Settings, shows what you have shared and how much space it takes up."
     }
   },
   "error": {
@@ -714,6 +870,21 @@
       "illegal": "Something illegal",
       "other": "Something else"
     }
+  },
+  "email": {
+    "title": "Email address",
+    "why": "If you forget your password, the link to choose a new one goes to your email address. That works only once you have confirmed it.",
+    "reading": "Loading your email address…",
+    "confirmed": "Confirmed",
+    "notConfirmed": "Not confirmed yet",
+    "none": "You have not added an email address.",
+    "pendingBefore": "Open the link we sent to",
+    "pendingAfter": " to confirm that address.",
+    "sent": "We have sent you a link. Open it to confirm the address.",
+    "changeTo": "Change it to",
+    "addAddress": "Add an email address",
+    "sendConfirmationLink": "Send link to confirm this address",
+    "sendLink": "Send link"
   },
   "admin": {
     "action": "Action",
@@ -1882,7 +2053,7 @@
       "licence": "Licence"
     },
     "keepRunningTitle": "Keep Baraza running when you close it?",
-    "keepRunningDetail": "It will stay in the tray so new messages still reach you. You can change this later in the tray menu, and quitting from there always quits.",
+    "keepRunningDetail": "It will stay in the tray so new messages still reach you. You can change this later in Settings, under Window and startup.",
     "keepRunning": "Keep it running",
     "quitOnClose": "Quit on close",
     "updates": {
@@ -1916,15 +2087,30 @@
       "windowHint": "How much of what is behind Baraza shows through. Only the empty space becomes see-through — messages and menus stay on something solid.",
       "opacity": "Window opacity",
       "perCentSolid": "{value} per cent solid",
-      "ignoredOnLinux": "Your desktop ignores this at the moment. The toolkit Baraza is built on has not implemented window transparency on Linux yet, so the window stays solid whatever this says. The setting is kept because it will work as soon as that lands.",
-      "reopenToSee": "Reopen Baraza to see this. A window's transparency is fixed when it opens, so this one stays at {percent}% until then.",
-      "sliderStops": "The slider stops at half, because below that text on any background becomes a struggle.",
+      "reopenToSee": "Close Baraza and open it again to see this. Until then the window stays as it is now.",
+      "sliderStops": "The slider stops at 65%, because below that text gets hard to read.",
+      "blur": "Blur what shows through",
+      "blurHint": "Makes text easier to read. How strong the blur is depends on your computer.",
+      "blurNeedsSeeThrough": "Make the window see-through first.",
+      "blurUnavailable": "Your desktop doesn't let Baraza do this. It may have a blur setting of its own.",
+      "blurStyle": "Blur style",
+      "style": {
+        "window": "Standard",
+        "sidebar": "Sidebar",
+        "acrylic": "Frosted glass",
+        "mica": "Wallpaper tint",
+        "tabbed": "Stronger wallpaper tint"
+      },
       "starting": "Starting",
       "startingHint": "Neither of these is on unless you turn it on.",
       "openAtLogin": "Open Baraza when I log in",
       "openAtLoginHint": "Takes effect at your next login.",
       "startInTray": "Start in the tray, without a window",
-      "startInTrayHint": "Baraza is there and receiving messages, without a window appearing over whatever you sat down to do."
+      "startInTrayHint": "Baraza is there and receiving messages, without a window appearing over whatever you sat down to do. Where there is no tray, the window opens as usual.",
+      "closing": "Closing the window",
+      "stayInTray": "Stay in the tray when I close the window",
+      "stayInTrayHint": "New messages still reach you. Where there is no tray, closing the window quits Baraza.",
+      "stayInTrayUnanswered": "You have not chosen yet, so Baraza will ask the next time you close the window. Where there is no tray, closing the window quits Baraza."
     },
     "signin": {
       "couldNotOpenBrowser": "Could not open the browser for that sign-in.",
@@ -3004,7 +3190,7 @@
     "automatic": "Automatic",
     "automaticIs": "Automatic ({provider})",
     "autoServer": "Translate everything on this baraza automatically",
-    "autoServerHint": "Your own messages are never translated. Each conversation's header can turn this on or off for that conversation.",
+    "autoServerHint": "Your own messages are never translated. You can turn this on or off for one conversation, in the conversation itself.",
     "nothingUsable": "No provider is ready yet. Connect one below to start translating.",
     "providers": "Providers",
     "inUse": "In use",

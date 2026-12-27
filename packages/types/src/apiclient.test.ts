@@ -145,6 +145,14 @@ describe("how a refusal is reported", () => {
     });
   });
 
+  it("passes on which of several reasons a status had", async () => {
+    const { send } = answering({ ok: false, status: 409, body: { code: "file_scheduled" } });
+    await expect(createApiClient(send).delete("/x")).rejects.toMatchObject({
+      code: "conflict",
+      reason: "file_scheduled",
+    });
+  });
+
   it("ignores a code it does not recognise", async () => {
     const { send } = answering({ ok: false, status: 403, body: { code: "banana" } });
 

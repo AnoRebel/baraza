@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useDropZone, useIntervalFn } from "@vueuse/core";
+import { useDropZone, useIntervalFn, useMediaQuery } from "@vueuse/core";
 import type {
   Attachment,
   Call,
@@ -16,7 +16,9 @@ import type {
 import { isApiError } from "@baraza/types";
 import { readFailure } from "#layers/ui/app/lib/reachability";
 import type { MenuItem } from "#layers/ui/app/components/ContextMenu.vue";
+import type { HeaderActions } from "#layers/ui/app/lib/conversationmenu";
 import {
+  ArrowDown,
   Check,
   CheckSquare,
   ChevronDown,
@@ -25,6 +27,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Folder,
   Timer,
   Flag,
   Forward,
@@ -120,19 +123,52 @@ const title = computed(() => {
 async function openConversationMenu(event: MouseEvent) {
   const opener = event.currentTarget as Element;
   if (!room.value) return;
-  contextMenu.showFrom(opener, await conversationMenu.itemsFor(room.value));
+  contextMenu.showFrom(
+    opener,
+    await conversationMenu.itemsFor(room.value, narrow.value ? headerActions() : {}),
+  );
 }
+
+/** What a wide header has a button for, for the menu on a phone. */
+function headerActions(): HeaderActions {
+  const { offered, available, on, toggle } = roomTranslation;
+  return {
+    files: room.value?.member ? toggleFiles : undefined,
+    translation: offered.value
+      ? {
+          label: available.value
+            ? $ts("translation.translateConversation")
+            : $ts("translation.setUp"),
+          on: available.value ? on.value : undefined,
+          toggle,
+        }
+      : undefined,
+    settings: channelSettings.value?.offered ? channelSettings.value.show : undefined,
+    bans: can("moderation.restrict")
+      ? { shown: showBans.value, toggle: () => (showBans.value = !showBans.value) }
+      : undefined,
+  };
+}
+const roomTranslation = useRoomTranslation(roomId);
+const channelSettings = ref<{ offered: boolean; show: () => void } | null>(null);
 const refreshRooms = inject<() => Promise<void>>("refreshRooms", async () => {});
 
 const room = ref<Room | null>(null);
-const messages = ref<Message[]>([]);
+const timeline = useTimeline(roomId);
+const { events: messages, hasOlder, hasNewer, loadingMore } = timeline;
 const error = ref<string | null>(null);
 const loading = ref(true);
 const editing = ref<string | null>(null);
 const editDraft = ref("");
 
 const timelineElement = ref<HTMLElement | null>(null);
+const timelineContent = ref<HTMLElement | null>(null);
 const section = ref<HTMLElement | null>(null);
+/** Where the reader is in it, and going elsewhere: scrolling reads further pages. */
+const place = useTimelinePlace(timelineElement, timelineContent, timeline, loading, () =>
+  refreshReactions(),
+);
+const { atLatest, measure, show, scrollToLatest } = place;
 /** The message box, shared with the thread: see MessageComposer. */
 const composer = ref<{
   focus: () => void;
@@ -149,7 +185,9 @@ const translation = useTranslation();
 /** What this conversation is still holding, oldest first. */
 const waiting = computed(() => outbox.waitingIn(roomId.value));
 
-const lastSeen = useLastSeen<Message, Room>();
+const lastSeen = useLastSeen();
+const marks = useSensitiveMarks();
+const { markOf } = marks;
 
 /*
  * When what is on screen was last confirmed, or null if it is current.
@@ -184,10 +222,45 @@ const contextMenu = useContextMenu();
 
 /** The message awaiting confirmation, if any. Deleting cannot be undone. */
 const pendingDelete = ref<{ id: string; body: string } | null>(null);
+/** Whether anybody's messages may be deleted here, and so a thread's replies. */
+const mayDeleteAny = computed(() => room.value?.mayDeleteAny ?? false);
 
 const openThreadId = ref<string | null>(null);
 /** A reply to bring into view when the thread opens, for a jump to one. */
 const threadHighlight = ref<string | null>(null);
+/** Whether the media and files are open beside the conversation, where a thread would be. */
+const filesOpen = ref(false);
+const filesPanel = ref<{ receive: (event: Message) => void; reload: () => Promise<void> } | null>(
+  null,
+);
+const filesButton = ref<{ $el?: HTMLElement } | null>(null);
+const menuButton = ref<{ $el?: HTMLElement } | null>(null);
+/** Under the header on a phone, for what the header says about the conversation. */
+const statusLine = ref<HTMLElement | null>(null);
+/** Where a panel fills the screen, over the conversation. */
+const narrow = useMediaQuery("(max-width: 767.98px)");
+
+function toggleFiles() {
+  if (filesOpen.value) return closeFiles();
+  openThreadId.value = null;
+  filesOpen.value = true;
+}
+
+function closeFiles() {
+  filesOpen.value = false;
+  returnFocus(filesButton.value);
+}
+
+/** The keyboard goes back to the button that opened something, or on a phone to the menu it was in. */
+function returnFocus(button: { $el?: HTMLElement } | null = null) {
+  void nextTick(() => (narrow.value ? menuButton.value : button)?.$el?.focus());
+}
+
+function goToFile(eventId: string) {
+  if (narrow.value) closeFiles();
+  void jumpTo(eventId);
+}
+
 const threadSummaries = ref<Record<string, ThreadSummary>>({});
 
 const reactions = useReactions(roomId);
@@ -294,7 +367,7 @@ useConversationSwipes(timelineElement, {
   next: () => moveChannel(1),
 });
 
-const pull = usePullToRefresh(timelineElement, () => load());
+const pull = usePullToRefresh(timelineElement, () => refresh());
 
 /*
  * What the keyboard can do to a conversation.
@@ -318,7 +391,7 @@ function editLast(): boolean {
   const mine = lastMessage(true);
   if (!mine || !room.value?.member) return false;
   startEditing(mine);
-  jumpTo(mine.id);
+  void showInChannel(mine.id).catch(() => {});
 
   // Into the field, so the keyboard that asked for the edit can make it: an
   // edit box opened from a key and left unfocused is one more Tab hunt.
@@ -365,7 +438,7 @@ useShortcutAction("react", () => {
 
 useShortcutAction("markRead", () => {
   markCaughtUp();
-  scrollToLatest();
+  void backToLatest();
   void refreshRooms();
 });
 
@@ -375,8 +448,10 @@ useShortcutAction("markRead", () => {
  * a thread closing under somebody mid-reply would lose their place.
  */
 useShortcutAction("escape", (event) => {
-  // A menu open over the thread is what this Escape closes, not the thread.
-  if (!openThreadId.value || isTyping(event) || contextMenu.open.value) return false;
+  // Whatever is open over the thread is what this Escape closes: a menu, or a
+  // picture from it.
+  if (!openThreadId.value || isTyping(event)) return false;
+  if (document.querySelector('[role="dialog"], [role="menu"]')) return false;
   openThreadId.value = null;
 });
 
@@ -410,17 +485,23 @@ async function blockSender(sender: string) {
     }
 
     await personal.block(person.id);
-    blocked.value = true;
   } catch {
     error.value = $ts("room.couldNotBlock");
+    return;
   }
+  blocked.value = true;
+
+  // Read again, without what they said. A thread they began goes altogether.
+  const root = visible.value.find(({ id }) => id === openThreadId.value);
+  if (root?.sender === sender) openThreadId.value = null;
+  await Promise.all([refresh(true), threadPanel.value?.reload()]);
 }
 
 /*
  * Said once, briefly.
  *
- * Blocking has no visible effect in the conversation — that is the point — so
- * without a word nothing would confirm it happened.
+ * What they said here goes, but in a direct conversation it stays, and the
+ * person blocked is not told. A word is what says so.
  */
 const blocked = ref(false);
 watch(blocked, (done) => {
@@ -626,7 +707,9 @@ const typingLabel = computed(() => {
 });
 
 /** What the channel shows: its messages with their edits and deletions folded in. */
-const visible = computed(() => foldMessages(messages.value));
+const { groups: removedFiles } = useRemovedFiles();
+const visible = computed(() => foldMessages(messages.value, removedFiles));
+const fileDeletion = useFileDeletion(mayDeleteAny);
 
 /**
  * Runs of messages from one sender, so a run reads as one turn, with a call's
@@ -667,6 +750,7 @@ const live = useLiveConnection({
       sequence,
       content: payload.content,
       attachments: payload.attachments,
+      removedFiles: payload.removedFiles,
       sentAt: new Date(payload.createdAt).toISOString(),
       redacted: payload.redacted,
       threadRoot: payload.threadRoot,
@@ -676,24 +760,26 @@ const live = useLiveConnection({
     // matters here: the thread's reply count, and what is new in it, change.
     if (payload.threadRoot) {
       applyEvent(arrived);
-      void refreshThreadCounts();
+      void countRepliesSoon();
       return;
     }
 
     // The sender receives their own message twice: once as the response to
     // their request, once as a live frame.
+    const following = atLatest.value;
     if (!applyEvent(arrived)) return;
-    scrollToLatest();
 
-    // Arriving messages are read as soon as they are shown, and whoever wrote
-    // one has evidently stopped typing.
-    markCaughtUp();
+    // Followed only by somebody at the end already: a reader who has scrolled
+    // up keeps their place, and is told by the count on the way back down.
+    if (following) followLatest();
+
+    // Whoever wrote one has evidently stopped typing.
     void loadTyping();
   },
 
   onResync(eventRoomId) {
     // Too far behind to replay: refetch rather than leave a hole.
-    if (eventRoomId === roomId.value) void load();
+    if (eventRoomId === roomId.value) void refresh();
   },
 
   onPrivate(eventRoomId, reply) {
@@ -765,13 +851,7 @@ async function flushWaiting() {
 
     // Only the conversation being looked at: the others reload their own
     // timelines when somebody opens them.
-    if (
-      message.roomId === roomId.value &&
-      !messages.value.some((existing) => existing.id === sent.id)
-    ) {
-      messages.value.push(sent);
-      scrollToLatest();
-    }
+    if (message.roomId === roomId.value && timeline.receive(sent) && atLatest.value) followLatest();
   });
 }
 
@@ -797,30 +877,44 @@ watch(
 
 useEventListener(window, "online", () => void flushWaiting());
 
-async function load() {
+/** Whether the count beside this conversation is from before it was opened. */
+let countIsOld = false;
+
+/** Opens the conversation at its latest messages, or at one of them. */
+async function load(at?: string) {
+  const move = place.start();
   loading.value = true;
   try {
-    room.value = await roomsApi.get(roomId.value);
-    messages.value = await roomsApi.timeline(roomId.value);
+    const opened = await roomsApi.get(roomId.value);
+    // Somebody has moved to another conversation, or this is loading again:
+    // a late answer must not be shown as that one's.
+    if (!place.is(move)) return;
+    room.value = opened;
+    const latest = await timeline.latest();
+    if (!place.is(move)) return;
+    readTo.value = 0;
+    countIsOld = true;
     // Kept so the next visit with no connection has something to show.
     lastSeen.keep(roomId.value, messages.value, room.value);
     // Current again, so the notice goes.
     showingLastSeen.value = null;
     await Promise.all([loadPresence(), loadTyping()]);
+    if (!place.is(move)) return;
     markCaughtUp();
-    // Subscribing from the last sequence means a reconnection replays exactly
-    // what was missed rather than repeating what is already shown.
-    live.subscribe(roomId.value, messages.value.at(-1)?.sequence);
+    // Subscribing from the channel's last position, which may be past the last
+    // message shown, means a reconnection replays exactly what was missed.
+    live.subscribe(roomId.value, latest);
 
     // Suppresses notifications for this conversation while it is on screen:
     // one about a message just watched arrive is pure interruption.
     live.viewing(roomId.value);
     void refreshThreadCounts();
-    void reactions.refresh();
+    refreshReactions(true);
     void pins.refresh();
     void refreshUnreadHere();
     void loadForwardable();
   } catch (cause) {
+    if (!place.is(move)) return;
     /*
      * An unreachable server is not a refused request.
      *
@@ -840,6 +934,11 @@ async function load() {
       const kept = lastSeen.of(roomId.value);
       if (kept) {
         messages.value = kept.messages;
+        // The latest there was, with perhaps more before it: scrolling up asks,
+        // and is answered once the server can be reached.
+        hasOlder.value = kept.messages.length > 0;
+        hasNewer.value = false;
+        readTo.value = messages.value.at(-1)?.sequence ?? 0;
         // The conversation too, so the header names it rather than showing a
         // blank where the channel should be.
         if (kept.room) room.value = kept.room;
@@ -851,15 +950,38 @@ async function load() {
       error.value = isApiError(cause) ? cause.message : $ts("room.couldNotOpen");
     }
   } finally {
-    loading.value = false;
+    if (place.is(move)) {
+      loading.value = false;
 
-    // A search result names the message it wants; anything else opens at the
-    // bottom, where a conversation is normally resumed.
-    if (typeof route.query.at === "string") {
-      jumpTo(route.query.at);
-    } else {
-      scrollToLatest();
+      // At the bottom, where a conversation is normally resumed — and from
+      // there to the message a search result names, if it did.
+      await scrollToLatest();
+      if (place.is(move) && at) await jumpTo(at);
+      else place.end(move);
     }
+  }
+}
+
+/**
+ * Reads again what is on screen, after something changed that no event says:
+ * the latest, or for somebody reading back, the page around where they are.
+ * That page is kept for reading offline only when asked, for what must not be
+ * there any more: otherwise the latest is what belongs there.
+ */
+async function refresh(keeping = false) {
+  void filesPanel.value?.reload();
+  const here = roomId.value;
+  try {
+    if (!(await place.reread())) return void load();
+    if (keeping && room.value && roomId.value === here) {
+      lastSeen.keep(here, messages.value, room.value);
+    }
+
+    // All of it is accounted for: a reconnection asks for what came after.
+    live.markRead(roomId.value, timeline.position());
+    refreshReactions(true);
+  } catch {
+    say($ts("error.couldNotReach"));
   }
 }
 
@@ -873,7 +995,7 @@ async function load() {
 watch(
   () => [route.query.at, route.query.jump],
   ([eventId]) => {
-    if (typeof eventId === "string" && eventId) jumpTo(eventId);
+    if (typeof eventId === "string" && eventId) void jumpTo(eventId);
   },
 );
 
@@ -938,115 +1060,174 @@ useIntervalFn(() => {
 /**
  * Records that everything shown has been read.
  *
- * The read position never moves backwards on the server, so sending it from a
- * view that is behind cannot resurface messages already read elsewhere.
+ * Only once the latest is what is shown: from an old page, there are messages
+ * after it that nobody has seen. The read position never moves backwards on
+ * the server, so sending it from a view that is behind cannot resurface
+ * messages already read elsewhere.
+ *
+ * What has been on the screen is another matter, and reported by itself: this
+ * moves past older messages nobody has scrolled up to.
+ *
+ * None is sent for somebody who is only looking in, who has no position here.
  */
 function markCaughtUp() {
   const latest = messages.value.at(-1)?.sequence;
-  if (typeof latest === "number") {
-    void roomsApi.markRead(roomId.value, latest).catch(() => {
+  if (typeof latest !== "number" || hasNewer.value || latest <= readTo.value) return;
+
+  readTo.value = latest;
+  if (!room.value?.member) return;
+  void roomsApi
+    .markRead(roomId.value, latest)
+    .then(() => {
+      // Counted before the conversation was opened, and by nobody since.
+      if (!countIsOld) return;
+      countIsOld = false;
+      void refreshRooms();
+      void refreshUnreadHere();
+    })
+    .catch(() => {
       // Unread state is a convenience; failing to record it is not worth
       // interrupting the person.
     });
-  }
 }
 
-/*
- * Runs an action once the timeline is showing the messages it will show.
- *
- * Three separate things can be missing, and each of them broke this on its
- * own. The first load is started by a watcher with immediate: true, so it runs
- * before the template has ever rendered and the ref holds null. The skeleton
- * occupies the timeline while loading is true, so a height read then belongs
- * to placeholder content. And nextTick returns before the browser has laid
- * anything out, so even the right element has the wrong height.
- *
- * Waiting on all three is what makes a room open at its newest message rather
- * than at the top. Bounded rather than a bare retry, so an empty room or a
- * reader who has navigated away does not leave a callback running every frame.
- */
-function onTimeline(action: (timeline: HTMLElement) => void) {
-  let attempts = 0;
+// Each message counts as seen once it has been on the screen, and once for each
+// time the conversation is opened.
+const seen = useSeen();
+watch(roomId, () => seen.open(), { immediate: true, flush: "sync" });
+onBeforeUnmount(seen.send);
+const noteArrival = useInSight(
+  timelineElement,
+  roomId,
+  () => (room.value?.member && !loading.value ? visible.value : []),
+  // Scrolled there again: a list in a hidden tab cannot be, so what arrived
+  // meanwhile may be below.
+  () => {
+    if (atLatest.value && !loading.value) followLatest();
+  },
+);
 
-  const attempt = () => {
-    const element = timelineElement.value;
+/** The last position read to, here and now. */
+const readTo = ref(0);
+/** New messages below what is on screen, whether held back or only out of view. */
+const unseen = computed(
+  () =>
+    timeline.waiting.value +
+    visible.value.filter(
+      (message) => message.sequence > readTo.value && !isOwnAddress(user.value, message.sender),
+    ).length,
+);
 
-    // document.contains matters as much as the null check. A room that was
-    // already open leaves the ref pointing at the previous render's element,
-    // which is detached: scrolling it succeeds silently and moves nothing on
-    // screen, which is why rooms kept opening at the top.
-    const ready =
-      element &&
-      document.contains(element) &&
-      !loading.value &&
-      element.querySelector('[id^="message-"]');
+watch(
+  atLatest,
+  () => {
+    // Measured again: a page added at the end leaves the reader short of it.
+    measure();
+    if (atLatest.value && !loading.value) markCaughtUp();
+  },
+  { flush: "post" },
+);
 
-    if (ready) {
-      // setTimeout rather than requestAnimationFrame: rAF is suspended in a
-      // background or unfocused tab, so a room restored into one would open at
-      // the top and stay there. A zero timeout still lands after the browser
-      // has laid the timeline out, and it runs whether or not anything is
-      // painting.
-      setTimeout(() => action(element), 0);
-      return;
-    }
+/** Asks for the reactions on what is shown: all of it, or what is new to it. */
+function refreshReactions(all = false) {
+  const ids = visible.value.map((message) => message.id);
+  void reactions.refresh(all ? ids : ids.filter((id) => !(id in reactions.byEvent.value)));
+}
 
-    // About a second in total: far longer than a mount and a render take, and
-    // still finite when there is nothing to scroll to.
-    if (++attempts > 60) return;
-    setTimeout(attempt, 16);
-  };
+const { say } = useNotice();
+/** What a screen reader is told on arriving somewhere in the conversation. */
+const arrivedAt = ref("");
 
-  void nextTick(attempt);
+function announce(message: { sender: string; senderName?: string; body: string } | undefined) {
+  if (message) {
+    arrivedAt.value = `${message.senderName || nameAt(message.sender)}: ${plainText(message.body)}`;
+  }
 }
 
 /**
- * Scrolls to one message and marks it.
- *
- * The highlight matters as much as the scroll: landing in the middle of a
- * conversation with no sign of which message was meant leaves the reader to
- * work it out from search terms they have already stopped looking at. It fades
- * rather than persisting, because it describes how you arrived rather than
- * anything about the message.
+ * Shows a message of the channel's, reading the page around it when it is not
+ * loaded. False when it is not there, and then nothing has moved.
  */
-function jumpTo(eventId: string) {
-  onTimeline((timeline) => {
-    const element = timeline.querySelector<HTMLElement>(`[id="message-${CSS.escape(eventId)}"]`);
-    if (!element) {
-      void jumpIntoThread(eventId);
-      return;
-    }
+async function showInChannel(eventId: string, during?: number): Promise<boolean> {
+  const move = during ?? (await place.next());
+  try {
+    if (await show(eventId)) return true;
+    if (!place.is(move)) return true;
+    const found = await timeline.around(eventId);
+    // Overtaken by another move, which is the one with something to say.
+    if (!place.is(move)) return true;
+    if (!found) return false;
+    refreshReactions(true);
+    return await show(eventId);
+  } finally {
+    place.end(move);
+  }
+}
 
-    element.scrollIntoView({ block: "center" });
-    element.classList.add("just-found");
-    setTimeout(() => element.classList.remove("just-found"), 2000);
-  });
+/**
+ * Goes to a message, wherever in the conversation it is: on screen, in a
+ * thread, or on a page not loaded. One that is gone, or that the reader may
+ * not see, is said to be gone and leaves them where they were.
+ */
+async function jumpTo(eventId: string) {
+  const move = await place.next();
+  try {
+    if (!(await show(eventId))) {
+      if (!place.is(move)) return;
+      const root = await threadOf(eventId);
+      if (!place.is(move)) return;
+      if (root) return openThread(root, eventId);
+      if (!(await showInChannel(eventId, move))) return say($ts("room.messageGone"));
+    }
+    if (place.is(move)) announce(visible.value.find((message) => message.id === eventId));
+  } catch {
+    if (place.is(move)) say($ts("error.couldNotReach"));
+  } finally {
+    place.end(move);
+  }
 }
 
 /*
- * A message that is not in the channel's list may be a reply, which lives in
- * its thread — a search result, a pin or a notification can name one. Asking
- * for the thread of a reply answers with the thread it is in, so the thread is
- * opened at that reply. Anything else is outside the loaded window, and the
- * bottom is a better answer than an unmoved view.
+ * The thread a reply is in. A search result, a pin or a notification can name
+ * a reply, which is not in the channel's list; asking for the thread of one
+ * answers with the thread it belongs to.
  */
-async function jumpIntoThread(eventId: string) {
+async function threadOf(eventId: string): Promise<string | undefined> {
   try {
-    const thread = await roomsApi.thread(roomId.value, eventId);
-    if (thread.root.id !== eventId) {
-      openThread(thread.root.id, eventId);
-      return;
-    }
-  } catch {
-    // Not found, or not readable: the bottom of the channel, as before.
+    const { root } = await roomsApi.thread(roomId.value, eventId);
+    return root.id === eventId ? undefined : root.id;
+  } catch (cause) {
+    if (readFailure(cause) === "refused") return undefined;
+    throw cause;
   }
-  scrollToLatest();
 }
 
-function scrollToLatest() {
-  onTimeline((timeline) => {
-    timeline.scrollTop = timeline.scrollHeight;
-  });
+/** Returns to the latest messages, from an old page or from further up. */
+async function backToLatest() {
+  const away = !atLatest.value;
+  const move = await place.next();
+  try {
+    if (hasNewer.value) {
+      await timeline.latest();
+      if (!place.is(move)) return;
+      refreshReactions(true);
+    }
+    await scrollToLatest();
+    if (!place.is(move)) return;
+    markCaughtUp();
+    if (away) announce(visible.value.at(-1));
+  } catch {
+    if (place.is(move)) say($ts("error.couldNotReach"));
+  } finally {
+    place.end(move);
+  }
+}
+
+/** Keeps a reader at the end there, with what has just been added read. */
+function followLatest() {
+  void scrollToLatest();
+  markCaughtUp();
+  noteArrival();
 }
 
 /**
@@ -1060,11 +1241,13 @@ function scrollToLatest() {
  * channel's list took it.
  */
 function applyEvent(event: Message): boolean {
+  if (event.type === "message.deleted" && event.content.redacts) {
+    lastSeen.discard(event.content.redacts);
+  }
   threadPanel.value?.receive(event);
+  filesPanel.value?.receive(event);
   if (event.threadRoot) return false;
-  if (messages.value.some((message) => message.id === event.id)) return false;
-  messages.value.push(event);
-  return true;
+  return timeline.receive(event);
 }
 
 /**
@@ -1082,28 +1265,27 @@ async function sendMessage(message: {
 }) {
   error.value = null;
   const { body, attachmentIds, clientToken } = message;
+  // The reader may be in another conversation by the time it is answered.
+  const to = roomId.value;
 
   try {
-    /*
-     * A room hosted elsewhere takes a different path. Nothing is added to the
-     * list here — the home server assigns the message its position and sends
-     * it back, files and all.
-     */
-    if (room.value?.homeServer) {
-      await roomsApi.sendRemote(roomId.value, body, attachmentIds);
-      return;
+    // A room hosted elsewhere assigns the message its position and sends it
+    // back, files and all, so nothing is added to the list here.
+    if (room.value?.homeServer) await roomsApi.sendRemote(to, body, attachmentIds);
+    else {
+      const sent = await roomsApi.send(to, body, clientToken, attachmentIds);
+      live.markRead(to, sent.sequence);
+      if (to === roomId.value) applyEvent(sent);
     }
-
-    const sent = await roomsApi.send(roomId.value, body, clientToken, attachmentIds);
-    if (applyEvent(sent)) scrollToLatest();
-    live.markRead(roomId.value, sent.sequence);
+    // Sending is asking to be where the message is.
+    if (to === roomId.value) void backToLatest();
   } catch (cause) {
-    const held = outbox.holdIfUnsent(
-      { clientToken, roomId: roomId.value, body, attachmentIds },
-      cause,
-    );
+    const held = outbox.holdIfUnsent({ clientToken, roomId: to, body, attachmentIds }, cause);
     if (!held) throw cause;
-    scrollToLatest();
+    if (to !== roomId.value) return;
+    // Shown waiting below the latest messages, which an old page does not reach.
+    if (hasNewer.value) say($ts("room.waitingToSend"));
+    else void scrollToLatest();
   }
 }
 
@@ -1241,19 +1423,19 @@ function menuFor(
   if (markable.length && !message.removed) {
     // A moderator cannot lift their own mark from here without seeing which
     // it is, so the label follows what is currently true of the message.
-    const anyCovered = markable.some((attachment) => attachment.sensitive);
+    const anyCovered = markable.some((attachment) => markOf(attachment).sensitive);
 
     // Somebody who is not a moderator cannot lift a moderator's mark, so the
     // control is not offered when that is all there is to lift.
     const theirsToLift =
       can("moderation.review") ||
-      markable.some((attachment) => attachment.sensitiveSource !== "moderator");
+      markable.some((attachment) => markOf(attachment).sensitiveSource !== "moderator");
 
     if (!anyCovered || theirsToLift) {
       items.push({
         label: anyCovered ? $ts("room.unmarkAsSensitive") : $ts("room.markAsSensitive"),
         icon: anyCovered ? Eye : EyeOff,
-        action: () => setSensitive(markable, !anyCovered),
+        action: () => setSensitive(message.id, markable, !anyCovered),
       });
     }
   }
@@ -1294,16 +1476,20 @@ function menuFor(
     }
   }
 
-  if (mine && !message.removed) {
-    items.push(
-      { label: $ts("action.edit"), icon: Pencil, action: () => startEditing(message) },
-      {
-        label: $ts("action.delete"),
-        icon: Trash2,
-        destructive: true,
-        action: () => confirmDelete(message),
-      },
-    );
+  if (!message.removed) items.push(...fileDeletion.menuItems(message, mine));
+
+  // Nobody changes what they said in a conversation they have left.
+  if (mine && room.value?.member && !message.removed) {
+    items.push({ label: $ts("action.edit"), icon: Pencil, action: () => startEditing(message) });
+  }
+
+  if (((mine && room.value?.member) || mayDeleteAny.value) && !message.removed) {
+    items.push({
+      label: $ts("room.deleteMessage"),
+      icon: Trash2,
+      destructive: true,
+      action: () => confirmDelete(message),
+    });
   }
 
   return items;
@@ -1338,17 +1524,27 @@ async function setLifetime(messageId: string, lifetime: { kind: string; seconds?
       `/api/rooms/${roomId.value}/messages/${encodeURIComponent(messageId)}/lifetime`,
       lifetime,
     );
-    await Promise.all([load(), threadPanel.value?.reload()]);
+    await Promise.all([refresh(), threadPanel.value?.reload()]);
   } catch (cause) {
     error.value = isApiError(cause) ? cause.message : $ts("room.expiryRefused");
   }
 }
 
-async function setSensitive(files: { id: string }[], sensitive: boolean) {
-  await Promise.allSettled(
-    files.map((file) => api.put(`/api/attachments/${file.id}/sensitive`, { sensitive })),
+async function setSensitive(messageId: string, files: { id: string }[], sensitive: boolean) {
+  const marked = await Promise.allSettled(
+    files.map(async ({ id }) => {
+      const file = await api.put<Attachment>(`/api/attachments/${id}/sensitive`, { sensitive });
+      marks.note({
+        eventId: messageId,
+        attachmentId: id,
+        sensitive: Boolean(file.sensitive),
+        sensitiveSource: file.sensitiveSource,
+      });
+    }),
   );
-  await Promise.all([load(), threadPanel.value?.reload()]);
+  if (marked.some(({ status }) => status === "rejected")) {
+    error.value = sensitive ? $ts("room.couldNotMark") : $ts("room.couldNotUnmark");
+  }
 }
 
 /*
@@ -1422,14 +1618,21 @@ function confirmDelete(message: { id: string; body: string }) {
   pendingDelete.value = { id: message.id, body: message.body };
 }
 
-async function remove(messageId: string) {
+async function remove(messageId: string, withReplies: boolean) {
   pendingDelete.value = null;
   try {
-    const deletion = await roomsApi.remove(roomId.value, messageId);
-    applyEvent(deletion);
+    const deletion = await roomsApi.remove(roomId.value, messageId, withReplies);
+    if (deletion) applyEvent(deletion);
+    // Gone from here only, or already gone, with no event to say so.
+    else {
+      lastSeen.discard(messageId);
+      await Promise.all([refresh(), threadPanel.value?.reload()]);
+    }
   } catch (cause) {
     error.value = isApiError(cause) ? cause.message : $ts("room.couldNotDelete");
   }
+  // Some of the replies may have gone even where the rest could not.
+  void countRepliesSoon();
 }
 
 async function join() {
@@ -1461,9 +1664,12 @@ async function join() {
  * conversation showing an unrelated part of itself.
  */
 function openThread(messageId: string, highlight: string | null = null) {
+  filesOpen.value = false;
   openThreadId.value = messageId;
   threadHighlight.value = highlight;
-  jumpTo(messageId);
+  // The thread is what was asked for, and it says what is wrong with itself:
+  // a root that cannot be shown behind it is not worth a word of its own.
+  void showInChannel(messageId).catch(() => {});
 }
 
 /** Refreshes reply counts after posting in a thread. */
@@ -1504,6 +1710,8 @@ provideMessageContext({
   startEditing,
   saveEdit,
   confirmDelete,
+  mayDeleteFiles: fileDeletion.mayDelete,
+  askToDeleteFile: fileDeletion.ask,
   pressAction,
   pressOutcome,
   privateReplies,
@@ -1513,27 +1721,41 @@ provideMessageContext({
   toggleSelected,
 });
 
-/** A thread just read, so the unread count beside it is stale. */
-const threadRead = useDebounceFn(() => void refreshThreadCounts(), 300);
+/**
+ * Reply counts are stale: a thread was read, or something in one changed. Asked
+ * for once when many change together, as when a whole thread is deleted.
+ */
+const countRepliesSoon = useDebounceFn(() => void refreshThreadCounts(), 300, { maxWait: 1000 });
 
 watch(roomId, () => {
-  // A thread belongs to its conversation; moving to another closes it.
+  // A thread belongs to its conversation; moving to another closes it. So do
+  // its files.
   openThreadId.value = null;
+  filesOpen.value = false;
 });
-watch(roomId, load, { immediate: true });
+watch(roomId, () => load(typeof route.query.at === "string" ? route.query.at : undefined), {
+  immediate: true,
+});
+
+defineExpose({ jumpTo });
 </script>
 
 <template>
   <div class="flex min-h-0 flex-1">
-    <section ref="section" class="relative flex min-w-0 flex-1 flex-col">
-      <header class="flex h-12 shrink-0 items-center gap-3 border-b px-3 md:px-4">
+    <!-- Out of reach behind the files where they fill the screen. -->
+    <section
+      ref="section"
+      class="relative flex min-w-0 flex-1 flex-col"
+      :inert="filesOpen && narrow"
+    >
+      <header class="flex h-12 shrink-0 items-center gap-2 border-b px-3 md:gap-3 md:px-4">
         <!-- Only where the sidebar is a drawer. On a wide screen the channel
              list is already visible and a button to reveal it would do
              nothing. -->
         <Button
           variant="ghost"
           size="icon"
-          class="shrink-0 md:hidden"
+          class="relative shrink-0 before:absolute before:-inset-1.5 md:hidden"
           :label="$ts('nav.channels')"
           @click="navigationOpen = true"
         >
@@ -1567,35 +1789,40 @@ watch(roomId, load, { immediate: true });
              unavailable when that server is down, even though this one is
              running perfectly, and somebody meeting that for the first time
              deserves to have been told where the room actually lives. -->
-        <span
-          v-if="room?.homeServer"
-          class="flex shrink-0 items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
-          :title="$ts('room.hostedElsewhereHint', { server: room.homeServer })"
-        >
-          <Globe class="size-3" aria-hidden="true" />
-          {{ room.homeServer }}
-        </span>
+        <Teleport :to="statusLine" :disabled="!narrow || !statusLine">
+          <span
+            v-if="room?.homeServer"
+            class="flex shrink-0 items-center gap-1.5 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground"
+            :title="$ts('room.hostedElsewhereHint', { server: room.homeServer })"
+          >
+            <Globe class="size-3" aria-hidden="true" />
+            {{ room.homeServer }}
+          </span>
+        </Teleport>
 
         <div class="ml-auto flex shrink-0 items-center gap-3 text-xs">
           <!-- The retention policy, said where somebody about to type can see
                it. A conversation that quietly deletes itself is one people say
                things in they would not have said knowing. -->
-          <span
-            v-if="retentionLabel"
-            class="flex items-center gap-1.5 text-muted-foreground"
-            :title="
-              room?.retentionFromChannel
-                ? $ts('room.channelRetention')
-                : $ts('room.serverRetention')
-            "
-          >
-            <Clock class="size-3.5" />
-            <span>{{ retentionLabel }}</span>
-          </span>
+          <Teleport :to="statusLine" :disabled="!narrow || !statusLine">
+            <span
+              v-if="retentionLabel"
+              class="flex items-center gap-1.5 text-muted-foreground"
+              :title="
+                room?.retentionFromChannel
+                  ? $ts('room.channelRetention')
+                  : $ts('room.serverRetention')
+              "
+            >
+              <Clock class="size-3.5" />
+              <span>{{ retentionLabel }}</span>
+            </span>
+          </Teleport>
 
+          <!-- Gives its place to the name of the conversation on a phone. -->
           <span
             v-if="onlineCount > 0"
-            class="flex items-center gap-1.5 text-muted-foreground"
+            class="flex items-center gap-1.5 text-muted-foreground max-sm:hidden"
             :title="$ts('room.onlineCount', { count: onlineCount })"
           >
             <span class="size-1.5 rounded-full bg-success" />
@@ -1603,19 +1830,24 @@ watch(roomId, load, { immediate: true });
           </span>
 
           <!-- Only worth a person's attention when it is not working. -->
-          <span
-            v-if="live.state.value !== 'connected'"
-            class="flex items-center gap-1.5 text-warning"
-          >
-            <Spinner v-if="live.state.value === 'reconnecting'" size="sm" />
-            <span v-else class="size-1.5 rounded-full bg-warning" />
-            {{ live.state.value === "reconnecting" ? $t("room.reconnecting") : $t("room.offline") }}
-          </span>
+          <Teleport :to="statusLine" :disabled="!narrow || !statusLine">
+            <span
+              v-if="live.state.value !== 'connected'"
+              class="flex items-center gap-1.5 text-warning"
+            >
+              <Spinner v-if="live.state.value === 'reconnecting'" size="sm" />
+              <span v-else class="size-1.5 rounded-full bg-warning" />
+              {{
+                live.state.value === "reconnecting" ? $t("room.reconnecting") : $t("room.offline")
+              }}
+            </span>
+          </Teleport>
 
           <Button
             v-if="callable && !roomCall && !inThisCall"
             variant="ghost"
             size="icon"
+            class="relative before:absolute before:-inset-1.5"
             :label="$ts('calls.start')"
             :title="$ts('calls.start')"
             :disabled="calling.joining.value"
@@ -1627,6 +1859,7 @@ watch(roomId, load, { immediate: true });
             v-if="callable && !roomCall && !inThisCall"
             variant="ghost"
             size="icon"
+            class="relative before:absolute before:-inset-1.5"
             :label="$ts('calls.startVideo')"
             :title="$ts('calls.startVideo')"
             :disabled="calling.joining.value"
@@ -1639,18 +1872,47 @@ watch(roomId, load, { immediate: true });
             v-if="serverOffers('calls') && room && !room.homeServer && !calling.supported.value"
           />
 
-          <TranslationRoomToggle :room-id="roomId" />
+          <!-- Drawn as its neighbours are, and answering a finger all round. -->
+          <Button
+            v-if="room?.member && !narrow"
+            ref="filesButton"
+            data-tour="files"
+            variant="ghost"
+            size="icon"
+            class="relative before:absolute before:-inset-1.5"
+            :label="$ts('files.title')"
+            :aria-expanded="filesOpen"
+            @click="toggleFiles"
+          >
+            <Folder class="size-3.5" />
+          </Button>
 
-          <ChannelSettings :room="room" :events="messages" @changed="room = $event" />
+          <TranslationRoomToggle v-if="!narrow" :room-id="roomId" />
+
+          <Teleport :to="statusLine" :disabled="!narrow || !statusLine">
+            <ChannelSettings
+              ref="channelSettings"
+              :room="room"
+              :events="messages"
+              :hide-button="narrow"
+              @changed="room = $event"
+              @closed="narrow && returnFocus()"
+            />
+          </Teleport>
 
           <!-- The reader's own choices about this conversation: pinning it,
                how much to hear from it, and what is waiting to be sent. -->
           <Button
             v-if="room"
+            ref="menuButton"
             variant="ghost"
             size="icon"
+            class="relative before:absolute before:-inset-1.5"
             aria-haspopup="menu"
             data-conversation-menu
+            :data-tour="
+              room.member && !loading ? (narrow ? 'files options' : 'options') : undefined
+            "
             :label="$ts('conversation.optionsFor', { name: title })"
             :title="$ts('conversation.options')"
             @click="openConversationMenu"
@@ -1663,7 +1925,7 @@ watch(roomId, load, { immediate: true });
           <Button
             variant="ghost"
             size="icon"
-            v-if="can('moderation.restrict')"
+            v-if="can('moderation.restrict') && !narrow"
             :label="showBans ? $ts('room.hideBans') : $ts('room.showBans')"
             :title="showBans ? $ts('room.hideBans') : $ts('room.showBans')"
             @click="showBans = !showBans"
@@ -1673,7 +1935,14 @@ watch(roomId, load, { immediate: true });
         </div>
       </header>
 
-      <div v-if="showBans" class="shrink-0 border-b bg-muted/10 px-4 py-3">
+      <!-- On a phone the header has room for the name and little else, so what
+           it says about the conversation goes under it, when there is any. -->
+      <div
+        ref="statusLine"
+        class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 text-xs empty:hidden md:hidden"
+      />
+
+      <div v-if="showBans" data-panel class="shrink-0 border-b bg-muted/10 px-4 py-3">
         <ChannelBans :room-id="roomId" />
       </div>
 
@@ -1795,7 +2064,14 @@ watch(roomId, load, { immediate: true });
         }}</span>
       </div>
 
-      <div ref="timelineElement" class="flex-1 overflow-y-auto px-4 py-4">
+      <!-- Focusable from code only: somebody returning to the latest lands
+           here, since the button that brought them goes. -->
+      <div
+        ref="timelineElement"
+        class="flex-1 overflow-y-auto px-4 py-4 outline-none [overflow-anchor:none]"
+        tabindex="-1"
+        :aria-busy="loading || loadingMore"
+      >
         <!-- Shaped like the messages it stands in for, so the layout does not
              jump when the real thing arrives. -->
         <div v-if="loading" class="space-y-5">
@@ -1808,7 +2084,10 @@ watch(roomId, load, { immediate: true });
           </div>
         </div>
 
-        <div v-else-if="grouped.length === 0" class="grid h-full place-items-center text-center">
+        <div
+          v-else-if="grouped.length === 0 && !hasOlder && !hasNewer"
+          class="grid h-full place-items-center text-center"
+        >
           <div>
             <span class="mx-auto grid size-10 place-items-center rounded-xl bg-muted">
               <Hash class="size-4 text-muted-foreground" />
@@ -1820,8 +2099,19 @@ watch(roomId, load, { immediate: true });
           </div>
         </div>
 
-        <div v-else class="space-y-3">
-          <template v-for="(group, index) in grouped" :key="index">
+        <div v-else ref="timelineContent" class="space-y-3">
+          <!-- The same height either way, so what is below does not shift. -->
+          <div class="grid h-6 place-items-center text-xs text-muted-foreground">
+            <Spinner v-if="hasOlder && loadingMore" class="size-4" />
+            <p v-else-if="!hasOlder">{{ $t("room.beginning") }}</p>
+          </div>
+
+          <!-- Keyed by the first message, not by place: a page added above
+               must not have every run below it drawn again. -->
+          <template
+            v-for="(group, index) in grouped"
+            :key="'line' in group ? group.line.id : group.items[0]!.id"
+          >
             <!-- A dated rule, so scrolling back through history stays
                  oriented. -->
             <Separator v-if="dayBreakBefore(index)" :label="dayBreakBefore(index)!" />
@@ -1837,7 +2127,7 @@ watch(roomId, load, { immediate: true });
           <MessageGroup v-if="waiting.length" :mine="true">
             <div class="flex flex-row-reverse items-center gap-2 px-0.5">
               <Avatar :address="user?.address" :name="user?.address ?? ''" size="sm" />
-              <span class="text-xs font-semibold">You</span>
+              <span class="text-xs font-semibold">{{ $t("room.you") }}</span>
               <span class="flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
                 <CloudOff class="size-3" />
                 {{ $t("room.waitingToSend") }}
@@ -1860,7 +2150,7 @@ watch(roomId, load, { immediate: true });
                   <Button
                     variant="ghost"
                     class="size-7 shrink-0 p-0 opacity-0 transition-opacity group-hover/waiting:opacity-100 focus-visible:opacity-100"
-                    :label="`Do not send: ${plainText(message.body)}`"
+                    :label="$ts('room.doNotSend', { body: plainText(message.body) })"
                     @click="unsendWaiting(message.clientToken)"
                   >
                     <X class="size-3.5" />
@@ -1877,6 +2167,33 @@ watch(roomId, load, { immediate: true });
           </MessageGroup>
         </div>
       </div>
+
+      <div class="relative">
+        <div
+          v-if="!loading && !atLatest && (hasNewer || unseen > 0)"
+          data-way-back
+          class="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center"
+        >
+          <Button
+            variant="outline"
+            class="pointer-events-auto rounded-full shadow-md"
+            @click="
+              timelineElement?.focus({ preventScroll: true });
+              backToLatest();
+            "
+          >
+            <ArrowDown class="size-3.5" aria-hidden="true" />
+            {{ $t("room.backToLatest") }}
+            <span v-if="unseen > 0" class="font-semibold">
+              {{ $t("room.newWaiting", { count: unseen }) }}
+            </span>
+          </Button>
+        </div>
+      </div>
+      <p class="sr-only" role="status">{{ arrivedAt }}</p>
+      <p class="sr-only" role="status">
+        {{ !loading && !atLatest && unseen > 0 ? $t("room.newWaiting", { count: unseen }) : "" }}
+      </p>
 
       <footer class="shrink-0 px-4 pt-1 pb-4">
         <p class="flex h-4 items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
@@ -1969,13 +2286,22 @@ watch(roomId, load, { immediate: true });
       @filed="issueLinks.refresh()"
     />
 
-    <ConfirmDialog
+    <DeleteMessageDialog
       v-if="pendingDelete"
-      :title="$ts('room.deleteThisMessage')"
-      :detail="plainText(pendingDelete.body)"
-      :confirm-label="$ts('action.delete')"
+      :text="plainText(pendingDelete.body)"
+      :replies="threadSummaries[pendingDelete.id]?.replyCount ?? 0"
+      :may-delete-replies="mayDeleteAny"
       @cancel="pendingDelete = null"
-      @confirm="remove(pendingDelete.id)"
+      @confirm="(withReplies) => remove(pendingDelete!.id, withReplies)"
+    />
+
+    <DeleteFileDialog
+      v-if="fileDeletion.asking.value"
+      v-bind="fileDeletion.asking.value"
+      :room-id="roomId"
+      :shared="room?.federated"
+      @cancel="fileDeletion.asking.value = null"
+      @done="fileDeletion.done"
     />
 
     <ConfirmDialog
@@ -2034,7 +2360,8 @@ watch(roomId, load, { immediate: true });
       @choose="(lifetime) => setLifetime(expiring!.id, lifetime)"
     />
 
-    <Transition name="motion-panel">
+    <!-- One after the other, so that a change of panel is never two wide. -->
+    <Transition name="motion-panel" mode="out-in">
       <ThreadPanel
         v-if="openThreadId && user"
         ref="threadPanel"
@@ -2044,7 +2371,16 @@ watch(roomId, load, { immediate: true });
         :highlight="threadHighlight"
         @close="openThreadId = null"
         @replied="refreshThreadCounts"
-        @read="threadRead"
+        @read="countRepliesSoon"
+      />
+      <LazyFilesPanel
+        v-else-if="filesOpen"
+        ref="filesPanel"
+        :room-id="roomId"
+        :shared="room?.federated"
+        @close="closeFiles"
+        @go="goToFile"
+        @reply="openThread"
       />
     </Transition>
   </div>

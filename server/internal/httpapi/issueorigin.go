@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/events"
 	"github.com/AnoRebel/baraza/server/internal/projects"
 )
 
@@ -113,6 +113,6 @@ func bodyOf(content []byte) string {
 	var message struct {
 		Body string `json:"body"`
 	}
-	_ = json.Unmarshal(content, &message)
+	_ = events.ReadContent(content, &message)
 	return message.Body
 }

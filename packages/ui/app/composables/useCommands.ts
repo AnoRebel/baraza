@@ -4,6 +4,7 @@ import {
   CalendarClock,
   CircleDot,
   Flag,
+  HardDrive,
   MessageSquarePlus,
   Keyboard,
   LifeBuoy,
@@ -201,6 +202,13 @@ export function useCommands(options: { openShortcuts: () => void; createChannel:
         icon: SlidersHorizontal,
         keywords: "server baraza administration limits policy filter branding",
         run: () => void router.push(localeRoute({ name: "admin" })),
+      });
+      available.push({
+        id: "storage",
+        label: $ts("storage.title"),
+        icon: HardDrive,
+        keywords: "files space size disk full remove nafasi mafaili",
+        run: () => void router.push(localeRoute({ name: "storage" })),
       });
     }
 

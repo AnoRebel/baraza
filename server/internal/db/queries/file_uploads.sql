@@ -32,8 +32,9 @@ SELECT count(*) FROM file_uploads WHERE uploader_id = $1;
 SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM file_uploads;
 
 -- What one person's uploads in progress have reserved.
--- name: PendingUploadBytesBy :one
-SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM file_uploads WHERE uploader_id = $1;
+-- name: PendingUploadsBy :one
+SELECT count(*) AS files, COALESCE(SUM(size_bytes), 0)::bigint AS bytes
+FROM file_uploads WHERE uploader_id = $1;
 
 -- Uploads nobody has added to since a moment, oldest first.
 -- name: ListAbandonedFileUploads :many
@@ -52,5 +53,18 @@ FROM (
 -- name: ListStorageDeletions :many
 SELECT key FROM storage_deletions ORDER BY queued_at LIMIT $1;
 
--- name: DeleteStorageDeletion :exec
-DELETE FROM storage_deletions WHERE key = $1;
+-- Puts an object that could not be removed behind the rest.
+-- name: PostponeStorageDeletion :exec
+UPDATE storage_deletions SET queued_at = now() WHERE key = $1;
+
+-- Takes objects off the queue, leaving any that a file being deleted at this
+-- moment is adding: whoever is deleting it sees to its bytes afterwards.
+-- name: DequeueStorageDeletions :exec
+DELETE FROM storage_deletions WHERE key IN (
+    SELECT queued.key FROM storage_deletions queued WHERE queued.key = ANY(@keys::text[]) FOR UPDATE SKIP LOCKED
+);
+
+-- name: QueueStorageDeletions :exec
+INSERT INTO storage_deletions (key)
+SELECT DISTINCT key FROM unnest(@keys::text[]) AS held (key) WHERE key <> ''
+ON CONFLICT DO NOTHING;

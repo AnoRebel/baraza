@@ -73,7 +73,7 @@ func TestDeliveryPoolFitsItsMemoryTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	keyring := events.NewKeyring(key)
-	conversation := rooms.NewService(queries, keyring, "baraza.test", quiet)
+	conversation := rooms.NewService(pool, keyring, "baraza.test", quiet)
 
 	owner, err := identity.NewService(queries, quiet).CreateUser(ctx, identity.NewUser{
 		Username: "owner", Password: "correct horse battery staple",

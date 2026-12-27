@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { LinkPreview } from "@baraza/types";
-import { ExternalLink } from "lucide-vue-next";
+import { ExternalLink, Link } from "lucide-vue-next";
+import MediaPlaceholder from "#layers/ui/app/components/MediaPlaceholder.vue";
 
 /**
  * A card summarising a link someone posted.
@@ -11,7 +12,13 @@ import { ExternalLink } from "lucide-vue-next";
  * worse than none.
  */
 
-const props = defineProps<{ url: string }>();
+const props = defineProps<{
+  url: string;
+  /** The conversation it is in, which may have its own say in what downloads. */
+  roomId: string;
+}>();
+
+const { $t, $ts } = useI18n();
 
 const preview = ref<LinkPreview | null>(null);
 /**
@@ -21,11 +28,50 @@ const preview = ref<LinkPreview | null>(null);
  */
 const imageFailed = ref(false);
 
-const { preview: fetchPreview } = useLinkPreview();
+/** Whether the picture has arrived, and so stays. */
+const imageLoaded = ref(false);
 
-onMounted(async () => {
-  preview.value = await fetchPreview(props.url);
-});
+const { preview: fetchPreview } = useLinkPreview();
+const { offers } = useServerInfo();
+const { mayLoad, allow } = useMediaLoading();
+
+const may = computed(() => mayLoad(props.roomId, props.url));
+/** Whether the server has said what there is, if anything. */
+const answered = ref(false);
+/** Whether somebody pressed for it, and is waiting or has been answered. */
+const asked = ref(false);
+/** Whether what they pressed for could not be fetched, so they may press again. */
+const failed = ref(false);
+let looking = false;
+
+const placeholder = useTemplateRef<InstanceType<typeof MediaPlaceholder>>("placeholder");
+const outcome = useTemplateRef<HTMLElement>("outcome");
+
+async function look() {
+  if (looking || answered.value) return;
+  looking = true;
+  const found = await fetchPreview(props.url);
+  looking = false;
+  if (found === undefined) {
+    failed.value = asked.value;
+    asked.value = false;
+    return;
+  }
+  // Only from the button that goes, not from wherever the reader is by now.
+  const held = placeholder.value?.$el === document.activeElement;
+  preview.value = found;
+  answered.value = true;
+  await nextTick();
+  if (held) outcome.value?.focus();
+}
+watch(may, (yes) => yes && void look(), { immediate: true });
+
+function ask() {
+  asked.value = true;
+  failed.value = false;
+  allow(props.url);
+  void look();
+}
 
 /** The site's own name where it gives one, otherwise its host. */
 const source = computed(() => {
@@ -42,6 +88,7 @@ const source = computed(() => {
 <template>
   <a
     v-if="preview"
+    ref="outcome"
     :href="preview.url"
     target="_blank"
     rel="noopener noreferrer"
@@ -50,13 +97,14 @@ const source = computed(() => {
     <!-- Lazy, and never blocking the text: a card whose picture is slow should
          still be readable, and on metered data the words are what matter. -->
     <img
-      v-if="preview.imageUrl && !imageFailed"
+      v-if="preview.imageUrl && !imageFailed && (may || imageLoaded)"
+      loading="lazy"
+      referrerpolicy="no-referrer"
       :src="preview.imageUrl"
       alt=""
-      loading="lazy"
       decoding="async"
-      referrerpolicy="no-referrer"
       class="size-16 shrink-0 rounded-md object-cover"
+      @load="imageLoaded = true"
       @error="imageFailed = true"
     />
 
@@ -78,4 +126,24 @@ const source = computed(() => {
       </span>
     </span>
   </a>
+
+  <!-- Only where the server looks links up: elsewhere there is nothing to ask for. -->
+  <template v-else-if="!answered && (asked || failed || (!may && offers('link-previews')))">
+    <MediaPlaceholder
+      ref="placeholder"
+      class="mt-1.5 w-md"
+      :name="source"
+      :icon="Link"
+      :action="$ts('linkPreview.show')"
+      :busy="asked"
+      @click="ask"
+    />
+    <p v-if="failed" role="alert" class="mt-1 text-xs text-muted-foreground">
+      {{ $t("linkPreview.couldNotGet") }}
+    </p>
+  </template>
+
+  <p v-else-if="asked" ref="outcome" tabindex="-1" class="mt-1.5 text-xs text-muted-foreground">
+    {{ $t("attachment.nothingToShow") }}
+  </p>
 </template>

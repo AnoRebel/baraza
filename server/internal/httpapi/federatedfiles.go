@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -44,49 +43,38 @@ func (s *Server) recordFederatedFiles(ctx context.Context, room dbgen.Room, even
 	if s.attachments == nil {
 		return
 	}
-	switch event.Type {
-	case events.TypeMessageSent:
-		files := rooms.FilesIn(event.Content)
-		if len(files) == 0 {
+	if event.Type != events.TypeMessageSent {
+		return
+	}
+	files := rooms.FilesIn(event.Content)
+	if len(files) == 0 {
+		return
+	}
+	if len(files) > rooms.MaxFilesPerMessage {
+		s.log.Warn("a message from elsewhere describes too many files", "event", event.ID)
+		return
+	}
+
+	// The author's own server, given its message back: its uploads are
+	// here already, waiting for the event to bind to.
+	if s.isOwnAddress(event.Sender) {
+		s.bindOwnEcho(ctx, room, event, files)
+		return
+	}
+
+	remote := make([]attachments.RemoteFile, 0, len(files))
+	for _, file := range files {
+		if err := file.Check(); err != nil {
+			s.log.Warn("ignoring the files of a message from elsewhere", "event", event.ID, "error", err)
 			return
 		}
-		if len(files) > rooms.MaxFilesPerMessage {
-			s.log.Warn("a message from elsewhere describes too many files", "event", event.ID)
-			return
-		}
-
-		// The author's own server, given its message back: its uploads are
-		// here already, waiting for the event to bind to.
-		if s.isOwnAddress(event.Sender) {
-			s.bindOwnEcho(ctx, room, event, files)
-			return
-		}
-
-		remote := make([]attachments.RemoteFile, 0, len(files))
-		for _, file := range files {
-			if err := file.Check(); err != nil {
-				s.log.Warn("ignoring the files of a message from elsewhere", "event", event.ID, "error", err)
-				return
-			}
-			remote = append(remote, attachments.RemoteFile{
-				Filename: file.Filename, ContentType: file.ContentType, Size: file.Size,
-				SHA256: file.SHA256, Width: file.Width, Height: file.Height, Caption: file.Caption,
-			})
-		}
-		if err := s.attachments.RecordRemote(ctx, room.ID, event.ID, event.Sender, event.Origin, remote); err != nil {
-			s.log.Error("cannot record the files of a message from elsewhere", "event", event.ID, "error", err)
-		}
-
-	case events.TypeMessageDeleted:
-		// The home server's deletion removes the copies here too.
-		var deletion struct {
-			Redacts string `json:"redacts"`
-		}
-		if json.Unmarshal(event.Content, &deletion) == nil && deletion.Redacts != "" {
-			if err := s.attachments.DeleteForEvent(ctx, deletion.Redacts); err != nil {
-				s.log.Error("cannot remove the files of a deleted message", "event", deletion.Redacts, "error", err)
-			}
-		}
+		remote = append(remote, attachments.RemoteFile{
+			Filename: file.Filename, ContentType: file.ContentType, Size: file.Size,
+			SHA256: file.SHA256, Width: file.Width, Height: file.Height, Caption: file.Caption,
+		})
+	}
+	if err := s.attachments.RecordRemote(ctx, room.ID, event.ID, event.Sender, event.Origin, remote); err != nil {
+		s.log.Error("cannot record the files of a message from elsewhere", "event", event.ID, "error", err)
 	}
 }
 

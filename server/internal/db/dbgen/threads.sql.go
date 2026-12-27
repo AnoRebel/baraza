@@ -31,9 +31,13 @@ func (q *Queries) ChooseThreadFollowing(ctx context.Context, arg ChooseThreadFol
 }
 
 const countThreadReplies = `-- name: CountThreadReplies :one
-SELECT COUNT(*) FROM events WHERE thread_root_id = $1 AND type = 'message.sent'
+SELECT COUNT(*) FROM events
+WHERE thread_root_id = $1 AND type = 'message.sent' AND redacted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM message_lifetimes l WHERE l.event_id = events.id AND l.expires_at <= now())
 `
 
+// The replies there are to read: one deleted is not counted, nor one whose time
+// has come, whether or not ExpireMessagesByLifetime has been round to it.
 func (q *Queries) CountThreadReplies(ctx context.Context, threadRootID *string) (int64, error) {
 	row := q.db.QueryRow(ctx, countThreadReplies, threadRootID)
 	var count int64
@@ -180,6 +184,59 @@ func (q *Queries) GetThreadRead(ctx context.Context, arg GetThreadReadParams) (T
 	return i, err
 }
 
+const listChangesToMessages = `-- name: ListChangesToMessages :many
+SELECT id, room_id, sequence, sender_id, sender_address, room_address, origin_server, type, content, created_at, signature, key_id, redacted_at, redacted_by, nonce, thread_root_id, content_hash FROM events
+WHERE room_id = $1
+  AND type IN ('message.edited', 'message.updated', 'message.deleted')
+  AND COALESCE(content->>'replaces', content->>'updates', content->>'redacts') = ANY($2::text[])
+ORDER BY sequence
+`
+
+type ListChangesToMessagesParams struct {
+	RoomID     uuid.UUID
+	MessageIds []string
+}
+
+// The edits, updates and deletions that apply to a set of messages, in the
+// order they happened. Matches the expression of events_refers_to_idx.
+func (q *Queries) ListChangesToMessages(ctx context.Context, arg ListChangesToMessagesParams) ([]Event, error) {
+	rows, err := q.db.Query(ctx, listChangesToMessages, arg.RoomID, arg.MessageIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Event{}
+	for rows.Next() {
+		var i Event
+		if err := rows.Scan(
+			&i.ID,
+			&i.RoomID,
+			&i.Sequence,
+			&i.SenderID,
+			&i.SenderAddress,
+			&i.RoomAddress,
+			&i.OriginServer,
+			&i.Type,
+			&i.Content,
+			&i.CreatedAt,
+			&i.Signature,
+			&i.KeyID,
+			&i.RedactedAt,
+			&i.RedactedBy,
+			&i.Nonce,
+			&i.ThreadRootID,
+			&i.ContentHash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDirectRoomsForUser = `-- name: ListDirectRoomsForUser :many
 SELECT rooms.id, rooms.slug, rooms.slug_folded, rooms.name, rooms.topic, rooms.kind, rooms.visibility, rooms.home_server, rooms.created_by, rooms.created_at, rooms.updated_at, rooms.archived_at, rooms.archived_by, rooms.message_ttl_seconds, rooms.participant_key, rooms.federated
 FROM rooms
@@ -225,6 +282,173 @@ func (q *Queries) ListDirectRoomsForUser(ctx context.Context, userID uuid.UUID) 
 	return items, nil
 }
 
+const listRepliesToDelete = `-- name: ListRepliesToDelete :many
+SELECT id FROM events
+WHERE thread_root_id = $1 AND type = 'message.sent' AND redacted_at IS NULL
+ORDER BY sequence
+`
+
+// The replies that still hold something, oldest first. One whose time has come
+// is among them until its content has gone.
+func (q *Queries) ListRepliesToDelete(ctx context.Context, threadRootID *string) ([]string, error) {
+	rows, err := q.db.Query(ctx, listRepliesToDelete, threadRootID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRoomMessagesAfter = `-- name: ListRoomMessagesAfter :many
+SELECT id, room_id, sequence, sender_id, sender_address, room_address, origin_server, type, content, created_at, signature, key_id, redacted_at, redacted_by, nonce, thread_root_id, content_hash FROM events
+WHERE room_id = $1 AND thread_root_id IS NULL
+  AND type NOT IN ('message.edited', 'message.updated', 'message.deleted')
+  AND sequence > $2
+  AND (type <> 'message.sent' OR NOT EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE $3::boolean AND b.blocker_id = $4 AND b.blocked_id = events.sender_id
+  ))
+ORDER BY sequence
+LIMIT $5
+`
+
+type ListRoomMessagesAfterParams struct {
+	RoomID      uuid.UUID
+	After       int64
+	HideBlocked bool
+	ReaderID    uuid.UUID
+	MaxRows     int32
+}
+
+// The channel's messages after a position, oldest first, for reading forward.
+// Blocked people's messages are left out as in ListRoomMessagesUpTo.
+func (q *Queries) ListRoomMessagesAfter(ctx context.Context, arg ListRoomMessagesAfterParams) ([]Event, error) {
+	rows, err := q.db.Query(ctx, listRoomMessagesAfter,
+		arg.RoomID,
+		arg.After,
+		arg.HideBlocked,
+		arg.ReaderID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Event{}
+	for rows.Next() {
+		var i Event
+		if err := rows.Scan(
+			&i.ID,
+			&i.RoomID,
+			&i.Sequence,
+			&i.SenderID,
+			&i.SenderAddress,
+			&i.RoomAddress,
+			&i.OriginServer,
+			&i.Type,
+			&i.Content,
+			&i.CreatedAt,
+			&i.Signature,
+			&i.KeyID,
+			&i.RedactedAt,
+			&i.RedactedBy,
+			&i.Nonce,
+			&i.ThreadRootID,
+			&i.ContentHash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRoomMessagesUpTo = `-- name: ListRoomMessagesUpTo :many
+SELECT id, room_id, sequence, sender_id, sender_address, room_address, origin_server, type, content, created_at, signature, key_id, redacted_at, redacted_by, nonce, thread_root_id, content_hash FROM events
+WHERE room_id = $1 AND thread_root_id IS NULL
+  AND type NOT IN ('message.edited', 'message.updated', 'message.deleted')
+  AND sequence <= $2
+  AND (type <> 'message.sent' OR NOT EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE $3::boolean AND b.blocker_id = $4 AND b.blocked_id = events.sender_id
+  ))
+ORDER BY sequence DESC
+LIMIT $5
+`
+
+type ListRoomMessagesUpToParams struct {
+	RoomID      uuid.UUID
+	UpTo        int64
+	HideBlocked bool
+	ReaderID    uuid.UUID
+	MaxRows     int32
+}
+
+// The channel's messages at or before a position, newest first, for reading
+// back from it. Edits, updates and deletions are not messages: they are
+// fetched alongside, by what they refer to, so a page is not spent on them.
+// Replies stay in their thread.
+//
+// Messages of people the reader has blocked are left out when asked, before
+// the limit, so a page is as full as it would be without them.
+func (q *Queries) ListRoomMessagesUpTo(ctx context.Context, arg ListRoomMessagesUpToParams) ([]Event, error) {
+	rows, err := q.db.Query(ctx, listRoomMessagesUpTo,
+		arg.RoomID,
+		arg.UpTo,
+		arg.HideBlocked,
+		arg.ReaderID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Event{}
+	for rows.Next() {
+		var i Event
+		if err := rows.Scan(
+			&i.ID,
+			&i.RoomID,
+			&i.Sequence,
+			&i.SenderID,
+			&i.SenderAddress,
+			&i.RoomAddress,
+			&i.OriginServer,
+			&i.Type,
+			&i.Content,
+			&i.CreatedAt,
+			&i.Signature,
+			&i.KeyID,
+			&i.RedactedAt,
+			&i.RedactedBy,
+			&i.Nonce,
+			&i.ThreadRootID,
+			&i.ContentHash,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRoomThreadSummaries = `-- name: ListRoomThreadSummaries :many
 SELECT e.thread_root_id,
        COUNT(*)::bigint AS reply_count,
@@ -237,12 +461,19 @@ SELECT e.thread_root_id,
 FROM events e
 LEFT JOIN thread_reads r ON r.root_event_id = e.thread_root_id AND r.user_id = $1::uuid
 WHERE e.room_id = $2::uuid AND e.thread_root_id IS NOT NULL AND e.type = 'message.sent'
+  AND e.redacted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM message_lifetimes l WHERE l.event_id = e.id AND l.expires_at <= now())
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks b
+      WHERE $3::boolean AND b.blocker_id = $1::uuid AND b.blocked_id = e.sender_id
+  )
 GROUP BY e.thread_root_id
 `
 
 type ListRoomThreadSummariesParams struct {
-	UserID uuid.UUID
-	RoomID uuid.UUID
+	UserID      uuid.UUID
+	RoomID      uuid.UUID
+	HideBlocked bool
 }
 
 type ListRoomThreadSummariesRow struct {
@@ -261,8 +492,12 @@ type ListRoomThreadSummariesRow struct {
 //
 // Unread is counted only in threads the reader follows: every thread in a busy
 // channel showing a badge would be a badge nobody reads.
+//
+// Replies by people the reader has blocked are not counted when they are
+// hidden, or the count would promise replies the thread does not show. Nor are
+// deleted and expired ones, as in CountThreadReplies.
 func (q *Queries) ListRoomThreadSummaries(ctx context.Context, arg ListRoomThreadSummariesParams) ([]ListRoomThreadSummariesRow, error) {
-	rows, err := q.db.Query(ctx, listRoomThreadSummaries, arg.UserID, arg.RoomID)
+	rows, err := q.db.Query(ctx, listRoomThreadSummaries, arg.UserID, arg.RoomID, arg.HideBlocked)
 	if err != nil {
 		return nil, err
 	}
@@ -288,20 +523,44 @@ func (q *Queries) ListRoomThreadSummaries(ctx context.Context, arg ListRoomThrea
 
 const listRoomTimelineExcludingReplies = `-- name: ListRoomTimelineExcludingReplies :many
 SELECT id, room_id, sequence, sender_id, sender_address, room_address, origin_server, type, content, created_at, signature, key_id, redacted_at, redacted_by, nonce, thread_root_id, content_hash FROM events
-WHERE room_id = $1 AND thread_root_id IS NULL
-ORDER BY sequence DESC
-LIMIT $2
+WHERE events.room_id = $1 AND events.thread_root_id IS NULL
+  AND NOT EXISTS (
+      SELECT 1
+      FROM events said
+      JOIN user_blocks b ON b.blocked_id = said.sender_id
+      WHERE $2::boolean AND b.blocker_id = $3
+        AND said.id = CASE events.type
+            WHEN 'message.sent' THEN events.id
+            WHEN 'message.edited' THEN events.content->>'replaces'
+            WHEN 'message.updated' THEN events.content->>'updates'
+        END
+  )
+  -- One whose content is gone no longer says whose message it changed. It holds
+  -- nothing to read either, so it is left out with the rest.
+  AND NOT ($2::boolean AND events.redacted_at IS NOT NULL
+           AND events.type IN ('message.edited', 'message.updated'))
+ORDER BY events.sequence DESC
+LIMIT $4
 `
 
 type ListRoomTimelineExcludingRepliesParams struct {
-	RoomID uuid.UUID
-	Limit  int32
+	RoomID      uuid.UUID
+	HideBlocked bool
+	ReaderID    uuid.UUID
+	MaxRows     int32
 }
 
 // The main timeline: replies live in their thread, not in the channel, unless
-// explicitly surfaced.
+// explicitly surfaced. Messages of people the reader has blocked, and edits of
+// them, are left out when asked, as in ListRoomEvents and before the limit, so
+// they do not use it up.
 func (q *Queries) ListRoomTimelineExcludingReplies(ctx context.Context, arg ListRoomTimelineExcludingRepliesParams) ([]Event, error) {
-	rows, err := q.db.Query(ctx, listRoomTimelineExcludingReplies, arg.RoomID, arg.Limit)
+	rows, err := q.db.Query(ctx, listRoomTimelineExcludingReplies,
+		arg.RoomID,
+		arg.HideBlocked,
+		arg.ReaderID,
+		arg.MaxRows,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -364,12 +623,35 @@ func (q *Queries) ListThreadFollowers(ctx context.Context, rootEventID string) (
 
 const listThreadReplies = `-- name: ListThreadReplies :many
 SELECT id, room_id, sequence, sender_id, sender_address, room_address, origin_server, type, content, created_at, signature, key_id, redacted_at, redacted_by, nonce, thread_root_id, content_hash FROM events
-WHERE thread_root_id = $1
-ORDER BY sequence
+WHERE events.thread_root_id = $1
+  AND NOT EXISTS (
+      SELECT 1
+      FROM events said
+      JOIN user_blocks b ON b.blocked_id = said.sender_id
+      WHERE $2::boolean AND b.blocker_id = $3
+        AND said.id = CASE events.type
+            WHEN 'message.sent' THEN events.id
+            WHEN 'message.edited' THEN events.content->>'replaces'
+            WHEN 'message.updated' THEN events.content->>'updates'
+        END
+  )
+  -- One whose content is gone no longer says whose message it changed. It holds
+  -- nothing to read either, so it is left out with the rest.
+  AND NOT ($2::boolean AND events.redacted_at IS NOT NULL
+           AND events.type IN ('message.edited', 'message.updated'))
+ORDER BY events.sequence
 `
 
-func (q *Queries) ListThreadReplies(ctx context.Context, threadRootID *string) ([]Event, error) {
-	rows, err := q.db.Query(ctx, listThreadReplies, threadRootID)
+type ListThreadRepliesParams struct {
+	ThreadRootID *string
+	HideBlocked  bool
+	ReaderID     uuid.UUID
+}
+
+// Without the messages of people the reader has blocked, when asked to hide
+// them, and without the edits of those messages, as in ListRoomEvents.
+func (q *Queries) ListThreadReplies(ctx context.Context, arg ListThreadRepliesParams) ([]Event, error) {
+	rows, err := q.db.Query(ctx, listThreadReplies, arg.ThreadRootID, arg.HideBlocked, arg.ReaderID)
 	if err != nil {
 		return nil, err
 	}
@@ -409,7 +691,8 @@ func (q *Queries) ListThreadReplies(ctx context.Context, threadRootID *string) (
 const listThreadSummaries = `-- name: ListThreadSummaries :many
 SELECT thread_root_id, COUNT(*)::bigint AS reply_count, MAX(created_at)::bigint AS last_reply_at
 FROM events
-WHERE thread_root_id = ANY($1::text[]) AND type = 'message.sent'
+WHERE thread_root_id = ANY($1::text[]) AND type = 'message.sent' AND redacted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM message_lifetimes l WHERE l.event_id = events.id AND l.expires_at <= now())
 GROUP BY thread_root_id
 `
 
@@ -419,8 +702,9 @@ type ListThreadSummariesRow struct {
 	LastReplyAt  int64
 }
 
-// How many replies each of a set of messages has, and when the latest arrived,
-// so a timeline can show "3 replies" without fetching them.
+// How many replies each of a set of messages has, counted as in
+// CountThreadReplies, and when the latest arrived, so a timeline can show
+// "3 replies" without fetching them.
 func (q *Queries) ListThreadSummaries(ctx context.Context, dollar_1 []string) ([]ListThreadSummariesRow, error) {
 	rows, err := q.db.Query(ctx, listThreadSummaries, dollar_1)
 	if err != nil {
@@ -445,14 +729,27 @@ const listUnreadCounts = `-- name: ListUnreadCounts :many
 SELECT room_members.room_id,
        COUNT(events.id)::bigint AS unread
 FROM room_members
+JOIN rooms ON rooms.id = room_members.room_id
 LEFT JOIN events ON events.room_id = room_members.room_id
     AND events.sequence > COALESCE(room_members.read_sequence, 0)
     AND events.type = 'message.sent'
     AND events.thread_root_id IS NULL
     AND (events.sender_id IS NULL OR events.sender_id <> room_members.user_id)
-WHERE room_members.user_id = $1
+    AND NOT EXISTS (
+        SELECT 1 FROM user_blocks b
+        WHERE b.blocker_id = room_members.user_id AND b.blocked_id = events.sender_id
+          AND rooms.kind <> 'direct'
+          AND COALESCE(rooms.id = ANY($1::uuid[]), false) = $2::boolean
+    )
+WHERE room_members.user_id = $3
 GROUP BY room_members.room_id
 `
+
+type ListUnreadCountsParams struct {
+	ModeratesExcept []uuid.UUID
+	Moderates       bool
+	UserID          uuid.UUID
+}
 
 type ListUnreadCountsRow struct {
 	RoomID uuid.UUID
@@ -461,8 +758,13 @@ type ListUnreadCountsRow struct {
 
 // Unread counts for every room a person is in, in one query rather than one
 // per room.
-func (q *Queries) ListUnreadCounts(ctx context.Context, userID uuid.UUID) ([]ListUnreadCountsRow, error) {
-	rows, err := q.db.Query(ctx, listUnreadCounts, userID)
+//
+// Messages of people the reader has blocked are not counted, except in direct
+// conversations and where the reader moderates. That differs by channel, so it
+// arrives as one answer for most channels and the channels it is the other way
+// round in.
+func (q *Queries) ListUnreadCounts(ctx context.Context, arg ListUnreadCountsParams) ([]ListUnreadCountsRow, error) {
+	rows, err := q.db.Query(ctx, listUnreadCounts, arg.ModeratesExcept, arg.Moderates, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -485,7 +787,8 @@ const markThreadRead = `-- name: MarkThreadRead :exec
 INSERT INTO thread_reads (user_id, root_event_id, read_sequence)
 VALUES ($1, $2, $3)
 ON CONFLICT (user_id, root_event_id)
-DO UPDATE SET read_sequence = GREATEST(thread_reads.read_sequence, EXCLUDED.read_sequence)
+DO UPDATE SET read_sequence = EXCLUDED.read_sequence
+WHERE thread_reads.read_sequence < EXCLUDED.read_sequence
 `
 
 type MarkThreadReadParams struct {
@@ -495,6 +798,7 @@ type MarkThreadReadParams struct {
 }
 
 // Never backwards: a view that is behind cannot resurface replies already read.
+// A mark that stays where it is writes nothing.
 func (q *Queries) MarkThreadRead(ctx context.Context, arg MarkThreadReadParams) error {
 	_, err := q.db.Exec(ctx, markThreadRead, arg.UserID, arg.RootEventID, arg.ReadSequence)
 	return err

@@ -148,6 +148,11 @@ what is signed, so assigning one leaves the signature intact: ordering is this
 server's to decide, authorship is not, and the split falls exactly where the
 trust does.
 
+Only messages, and only to a conversation: they are all a member's server
+sends here, a project's stream taking its changes by another way. An edit, a deletion
+or anything else is refused by its type alone, before whatever it names is
+looked at, so the refusal says nothing about what this server holds.
+
 Membership is checked here because this is the server that decides it. A
 forwarding server checking first is welcome to — it saves a round trip — but
 its answer is advice, and this one is the ruling.
@@ -180,6 +185,9 @@ func (s *Service) PostRemote(
 	}
 	if !member {
 		return dbgen.Event{}, ErrNotAMember
+	}
+	if event.Type != events.TypeMessageSent || room.Kind == "project" {
+		return dbgen.Event{}, ErrNotSentHere
 	}
 
 	sequence, err := s.nextSequence(ctx, room)

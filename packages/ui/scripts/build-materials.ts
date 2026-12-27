@@ -98,6 +98,14 @@ function face(material: string, which: "display" | "text"): string {
 /** Materials whose controls are drawn in ink, with hard offset shadows. */
 const INK = new Set(["tactile", "hybrid"]);
 
+/**
+ * Two of its reds, one step darker.
+ *
+ * This interface also writes them on a tint of themselves, which Crystal Neuo
+ * does not measure; red.test.ts does, and these fell just short of 4.5:1.
+ */
+const DARKER_RED: Roles = { "#B4232F": "#B1222E", "#9C1D17": "#991C17" };
+
 /** The variables that change between light and dark. */
 function colours(material: string, theme: "light" | "dark"): string[] {
   const r = roles(material, theme);
@@ -136,7 +144,7 @@ function colours(material: string, theme: "light" | "dark"): string[] {
     `--success: ${r.success}`,
     `--success-text: ${r["success-text"]}`,
     `--warning: ${r.warning}`,
-    `--destructive: ${r["danger-text"]}`,
+    `--destructive: ${DARKER_RED[r["danger-text"]!] ?? r["danger-text"]}`,
     `--destructive-foreground: ${r["on-state"]}`,
     `--ring: ${r.focus}`,
     `--shadow-xs: ${shadow("shadow-xs")}`,
@@ -231,18 +239,18 @@ sections.push(
     `--destructive: ${contrast["danger-text"]}`,
     `--destructive-foreground: ${contrast["on-state"]}`,
     `--ring: ${contrast.focus}`,
-    "--shadow-xs: none",
-    "--shadow-sm: none",
-    "--shadow-md: none",
-    "--shadow-lg: none",
+    "--shadow-xs: 0 0 #0000",
+    "--shadow-sm: 0 0 #0000",
+    "--shadow-md: 0 0 #0000",
+    "--shadow-lg: 0 0 #0000",
     `--cn-glass: ${contrast.glass}`,
     `--cn-glass-strong: ${contrast["glass-strong"]}`,
     `--cn-glass-rim: ${contrast["glass-rim"]}`,
     "--cn-glass-highlight: transparent",
     `--cn-ink: ${contrast.line}`,
-    "--cn-raised: none",
-    "--cn-pressed: none",
-    "--cn-overlay-shadow: none",
+    "--cn-raised: 0 0 #0000",
+    "--cn-pressed: 0 0 #0000",
+    "--cn-overlay-shadow: 0 0 #0000",
     "--cn-blur: 0px",
     "--cn-blur-strong: 0px",
     "--cn-saturation: 100%",

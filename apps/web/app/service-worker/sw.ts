@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 
 import { CacheableResponsePlugin } from "workbox-cacheable-response";
+import type { WorkboxPlugin } from "workbox-core/types.js";
 import { ExpirationPlugin } from "workbox-expiration";
 import {
   cleanupOutdatedCaches,
@@ -9,6 +10,15 @@ import {
 } from "workbox-precaching";
 import { NavigationRoute, registerRoute } from "workbox-routing";
 import { CacheFirst } from "workbox-strategies";
+
+import {
+  attachmentAt,
+  attachmentCache,
+  dropAttachment,
+  forgetAttachment,
+  forgetAttachments,
+  formerAttachmentCaches,
+} from "../lib/attachmentCache";
 
 /*
  * The service worker.
@@ -36,9 +46,9 @@ declare const self: ServiceWorkerGlobalScope & {
 precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
 
-// Attachments cached before the rename to Baraza, which nothing reads now.
+// Attachments kept under names nothing reads now.
 self.addEventListener("activate", (event) => {
-  event.waitUntil(caches.delete("tdc-attachments"));
+  event.waitUntil(Promise.all(formerAttachmentCaches.map((name) => caches.delete(name))));
 });
 
 /*
@@ -64,6 +74,74 @@ const denylist = [
 registerRoute(new NavigationRoute(createHandlerBoundToURL("/"), { denylist }));
 
 /*
+ * The address an attachment is kept under.
+ *
+ * Without its query string, which is not part of what identifies one: a
+ * cache-buster, a tracking parameter, a resize hint a future version adds
+ * would otherwise store the file under a key nothing asks for again — an entry
+ * that fills the cache and is never served, so the attachment is missing
+ * offline while appearing to be kept.
+ *
+ * Except whether a preview was asked for revealed, or as a cover. A sensitive
+ * photo has both, and that alone says which this is.
+ */
+function keptAs(address: string): string {
+  const url = new URL(address);
+  const asked = isPreview(url)
+    ? ["reveal", "cover"].find((name) => url.searchParams.get(name))
+    : undefined;
+  url.search = asked ? `?${asked}=1` : "";
+  return url.href;
+}
+
+const isPreview = (url: URL) => url.pathname.endsWith("/preview");
+
+/*
+ * Whether a preview is what its address says, and so may be kept there.
+ *
+ * Somebody who has not heard that a photo was marked asks for it plainly and
+ * is given its cover, which must not outlive the mark; one who has not heard
+ * that the mark was lifted asks for the cover and is given the photo. The
+ * server says of a cover that it is one, which is how the two are told apart.
+ */
+function isAsAddressed(address: string, response: Response): boolean {
+  const url = new URL(address);
+  if (!isPreview(url)) return true;
+  const isCover = response.headers.has("X-Baraza-Cover");
+  return isCover === new URL(keptAs(address)).searchParams.has("cover");
+}
+
+/*
+ * How many times the person files were being kept for has gone.
+ *
+ * A file asked for before that and answered after it would otherwise be kept
+ * for whoever comes next. A worker that is stopped forgets the count, but one
+ * with an answer still to come is not stopped.
+ */
+let departures = 0;
+
+/** Attachments that were deleted, for the same reason. */
+const deleted = new Set<string>();
+const isDeleted = (address: string) => deleted.has(attachmentAt(address) ?? "");
+
+const onlyWhileTheyAreHere: WorkboxPlugin = {
+  handlerWillStart: async ({ state }) => {
+    if (state) state.departures = departures;
+  },
+  cacheWillUpdate: async ({ request, response, state }) =>
+    state?.departures === departures &&
+    !isDeleted(request.url) &&
+    isAsAddressed(request.url, response)
+      ? response
+      : null,
+  // They, or it, may have gone while it was being written.
+  cacheDidUpdate: async ({ cacheName, request, state }) => {
+    if (state?.departures !== departures) await caches.delete(cacheName);
+    else if (isDeleted(request.url)) await dropAttachment(attachmentAt(request.url)!);
+  },
+};
+
+/*
  * Attachments, kept once they have been fetched.
  *
  * Cache first rather than network first, and deliberately: an attachment is
@@ -86,27 +164,17 @@ registerRoute(
    */
   ({ url }) => url.pathname.startsWith("/api/attachments/"),
   new CacheFirst({
-    cacheName: "baraza-attachments",
+    cacheName: attachmentCache,
     /*
-     * The query string is not part of what identifies an attachment.
-     *
-     * Anything appended — a cache-buster, a tracking parameter, a resize hint
-     * a future version adds — would otherwise store the file under a key
-     * nothing asks for again: an entry that fills the cache and is never
-     * served, so the attachment is missing offline while appearing to be
-     * kept.
+     * A Vary header would otherwise make a stored response unmatchable: the
+     * browser compares the named request headers, and one that differs by an
+     * Accept the browser chose this time is a miss against a file that is
+     * sitting right there.
      */
-    matchOptions: {
-      ignoreSearch: true,
-      /*
-       * A Vary header would otherwise make a stored response unmatchable for
-       * the same reason a query string does: the browser compares the named
-       * request headers, and one that differs by an Accept the browser chose
-       * this time is a miss against a file that is sitting right there.
-       */
-      ignoreVary: true,
-    },
+    matchOptions: { ignoreVary: true },
     plugins: [
+      { cacheKeyWillBeUsed: async ({ request }) => keptAs(request.url) },
+      onlyWhileTheyAreHere,
       /*
        * Only successful responses.
        *
@@ -139,6 +207,14 @@ registerRoute(
  */
 self.addEventListener("message", (event) => {
   if (event.data?.type === "SKIP_WAITING") void self.skipWaiting();
+  if (event.data?.type === forgetAttachments) {
+    departures += 1;
+    event.waitUntil(caches.delete(attachmentCache));
+  }
+  if (event.data?.type === forgetAttachment) {
+    deleted.add(event.data.id);
+    event.waitUntil(dropAttachment(event.data.id));
+  }
 });
 
 /** What the server sends. */

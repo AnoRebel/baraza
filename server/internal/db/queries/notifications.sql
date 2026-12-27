@@ -103,6 +103,15 @@ ORDER BY n.room_id, n.created_at DESC;
 UPDATE notifications SET read_at = now()
 WHERE user_id = $1 AND room_id = $2 AND read_at IS NULL;
 
+-- name: WithdrawNotificationsFrom :exec
+-- Dismisses what somebody has not read yet about one person's messages in
+-- channels, which they have just blocked: each one quotes the message.
+UPDATE notifications n SET read_at = now()
+FROM events e, rooms r
+WHERE e.id = n.event_id AND r.id = n.room_id
+  AND n.user_id = @user_id AND n.read_at IS NULL
+  AND e.sender_id = @sender_id AND e.type = 'message.sent' AND r.kind <> 'direct';
+
 -- name: SavePushSubscription :one
 -- Records where a device can be reached.
 --

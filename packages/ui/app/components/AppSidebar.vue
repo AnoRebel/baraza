@@ -505,7 +505,9 @@ function isCurrent(roomId: string): boolean {
         data-tour="notifications"
         :label="
           notifications.unread.value
-            ? $ts('nav.notificationsUnread', { count: notifications.unread.value })
+            ? $ts('nav.notificationsUnread', {
+                count: notifications.unread.value > 9 ? '9+' : notifications.unread.value,
+              })
             : $ts('notification.title')
         "
         @click="showNotifications = !showNotifications"
@@ -541,6 +543,7 @@ function isCurrent(roomId: string): boolean {
       <NuxtLink
         :to="localeRoute({ name: 'settings' })"
         class="btn btn-ghost size-7 px-0"
+        data-tour="settings"
         :aria-label="$ts('nav.settings')"
       >
         <Icon name="lucide:settings" class="size-3.5" />

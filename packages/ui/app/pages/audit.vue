@@ -37,7 +37,27 @@ const columns = [
     // as a missing value rather than an absent one.
     cell: ({ row }: { row: { original: AuditEntry } }) => row.original.targetKind ?? "—",
   },
+  {
+    id: "reason",
+    accessorFn: reasonOf,
+    header: $t("moderation.reason"),
+    // Up to a few sentences, which wrap rather than widen the table.
+    cell: ({ row }: { row: { original: AuditEntry } }) => {
+      const reason = reasonOf(row.original);
+      return reason ? h("span", { class: "block min-w-40 break-words" }, reason) : "—";
+    },
+  },
 ];
+
+/** What whoever did it gave as the reason, where the entry keeps one. */
+function reasonOf({ detail }: AuditEntry): string {
+  try {
+    const { reason } = JSON.parse(detail ?? "{}") as { reason?: unknown };
+    return typeof reason === "string" ? reason : "";
+  } catch {
+    return "";
+  }
+}
 
 useHead({ title: $ts("moderation.auditLog") });
 
@@ -49,6 +69,8 @@ interface AuditEntry {
   targetKind?: string;
   targetId?: string;
   sourceIp?: string;
+  /** What else was kept of it, as JSON. */
+  detail?: string;
 }
 
 const api = useApi();

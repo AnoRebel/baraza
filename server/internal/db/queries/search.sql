@@ -1,6 +1,10 @@
 -- name: IndexMessage :exec
+-- Never one deleted in the meantime: a message is indexed after it is shown,
+-- and waits here for a deletion of it that is under way.
 INSERT INTO message_search (event_id, room_id, sender_id, sender_address, body, sent_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+SELECT id, @room_id, sqlc.narg(sender_id), @sender_address, @body, @sent_at
+FROM events WHERE id = @event_id AND redacted_at IS NULL
+FOR SHARE
 ON CONFLICT (event_id) DO UPDATE
 SET body = EXCLUDED.body;
 
@@ -15,6 +19,11 @@ DELETE FROM message_search WHERE event_id = $1;
 --
 -- websearch_to_tsquery never raises a syntax error, whatever is typed at it,
 -- which is why hostile input needs no sanitising here.
+--
+-- Messages of people the searcher has blocked are left out here for the same
+-- reason, and so that they do not use up the limit: everywhere but in direct
+-- conversations and where the searcher moderates. moderates is the answer for
+-- most channels, and moderates_except the channels it is the other way round in.
 -- name: SearchMessages :many
 SELECT s.event_id, s.room_id, s.sender_address, s.body, s.sent_at,
        ts_headline('english', s.body, websearch_to_tsquery('english', @query::text),
@@ -24,6 +33,12 @@ FROM message_search s
 JOIN room_members m ON m.room_id = s.room_id AND m.user_id = @user_id
 WHERE s.search_vector @@ websearch_to_tsquery('english', @query::text)
   AND (@all_rooms::boolean OR s.room_id = @room_id::uuid)
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks b JOIN rooms r ON r.id = s.room_id
+      WHERE b.blocker_id = @user_id AND b.blocked_id = s.sender_id
+        AND r.kind <> 'direct'
+        AND COALESCE(r.id = ANY(@moderates_except::uuid[]), false) = @moderates::boolean
+  )
 ORDER BY s.sent_at DESC
 LIMIT @result_limit;
 
@@ -41,6 +56,12 @@ WHERE (
         OR similarity(s.body, @query::text) > 0.2
       )
   AND (@all_rooms::boolean OR s.room_id = @room_id::uuid)
+  AND NOT EXISTS (
+      SELECT 1 FROM user_blocks b JOIN rooms r ON r.id = s.room_id
+      WHERE b.blocker_id = @user_id AND b.blocked_id = s.sender_id
+        AND r.kind <> 'direct'
+        AND COALESCE(r.id = ANY(@moderates_except::uuid[]), false) = @moderates::boolean
+  )
 ORDER BY s.sent_at DESC
 LIMIT @result_limit;
 

@@ -1032,6 +1032,12 @@ type RemoteMember struct {
 	JoinedAt   time.Time
 }
 
+type RemovedFile struct {
+	EventID   string
+	FileGroup string
+	Files     int32
+}
+
 type Report struct {
 	ID              uuid.UUID
 	RoomID          *uuid.UUID

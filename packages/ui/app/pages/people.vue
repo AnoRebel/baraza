@@ -288,7 +288,7 @@ function when(value: string): string {
             <li
               v-for="person in people.people.value"
               :key="person.id"
-              class="flex items-center gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-accent"
+              class="flex items-center gap-2.5 rounded-lg px-2 py-2"
             >
               <Avatar :address="person.address" :name="nameOf(person)" size="sm" />
               <span class="min-w-0 flex-1">

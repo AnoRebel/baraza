@@ -1,5 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { pastIntroductions } from "./introductions";
+
 /*
  * The Milestone 8 demonstration.
  *
@@ -24,9 +26,7 @@ async function signIn(page: Page) {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL((url) => !url.pathname.startsWith("/signin"));
 
-  const tour = page.locator(".driver-popover");
-  await tour.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
-  if (await tour.count()) await page.keyboard.press("Escape");
+  await pastIntroductions(page);
 }
 
 test.describe("Milestone 8", () => {
@@ -161,6 +161,9 @@ test.describe("Milestone 8", () => {
       .click();
     await page.waitForURL(/\/rooms\//);
     await expect(page.getByText("Karibu")).toBeVisible();
+
+    // The worker answers a page without a network, once it has been installed.
+    await page.evaluate(async () => void (await navigator.serviceWorker.ready));
 
     // The network goes away, as it does on a train.
     await context.setOffline(true);

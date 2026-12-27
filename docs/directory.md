@@ -628,7 +628,7 @@ hidden contents they read — only that they did.
 
 ## Not shared with other servers
 
-The directory belongs to this server. Federation carries rooms an operator has
+The directory belongs to this server. Federation carries channels an operator has
 chosen to federate and nothing else: no federated route reads a directory
 profile, a company, or anything built on them, and a peer server learns about
 this server's directory only what any stranger could — by browsing it, where the

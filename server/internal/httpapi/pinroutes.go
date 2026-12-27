@@ -62,13 +62,18 @@ func (s *Server) handleUnpinMessage(c *echo.Context) error {
 
 func (s *Server) handleListPinned(c *echo.Context) error {
 	user, _ := currentUser(c)
+	ctx := c.Request().Context()
 
 	roomID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "no such room")
 	}
 
-	pinned, err := s.rooms.PinnedMessages(c.Request().Context(), roomID, user.ID)
+	room, err := s.rooms.Visible(ctx, roomID, user.ID)
+	if err != nil {
+		return roomError(err)
+	}
+	pinned, err := s.rooms.PinnedMessages(ctx, roomID, user.ID, s.hideFrom(c, room))
 	if err != nil {
 		return roomError(err)
 	}
@@ -77,7 +82,7 @@ func (s *Server) handleListPinned(c *echo.Context) error {
 	names := newNameBook(s.rooms)
 	for _, item := range pinned {
 		message := messageResponseOf(item.Event)
-		message.SenderName = names.sender(c.Request().Context(), item.Event)
+		message.SenderName = names.sender(ctx, item.Event)
 		response = append(response, pinnedResponse{
 			Message:  message,
 			PinnedBy: item.PinnedBy,

@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import type { Attachment } from "@baraza/types";
-import { Download, EyeOff, FileCode, FileText, Music, Play } from "lucide-vue-next";
+import type { Attachment, FileGroup } from "@baraza/types";
+import { Download, EyeOff, FileX, Trash2 } from "lucide-vue-next";
+import { Button } from "#layers/ui/app/components/ui/button";
+import { groupOf, iconFor, readableSize } from "#layers/ui/app/lib/files";
 
 /**
  * A message's attachments, as they appear in the conversation.
@@ -11,82 +13,112 @@ import { Download, EyeOff, FileCode, FileText, Music, Play } from "lucide-vue-ne
  * file is fetched only when someone asks to see it.
  */
 
-const props = defineProps<{ attachments: Attachment[] }>();
+const props = defineProps<{
+  attachments: Attachment[];
+  /** The conversation they are in, which may have its own say in what downloads. */
+  roomId: string;
+  /** What each file deleted from the message was. */
+  removed?: FileGroup[];
+  /** Whether to offer deleting one from the viewer. */
+  mayDelete?: boolean;
+}>();
 
-const { $t } = useI18n();
+const emit = defineEmits<{ remove: [attachment: Attachment] }>();
+
+const { $t, $ts } = useI18n();
 
 const mediaUrl = useMediaUrl();
+const previewSource = usePreviewSource();
 // Saved through the client, which on the desktop is the only one holding the session.
 const download = useDownload();
-const { obscureSensitiveMedia } = useServerInfo();
+const { covered, reveal } = useSensitiveMedia();
+const { mayLoad, allow } = useMediaLoading();
+const { asCopied } = useCopiedFiles();
+
+const files = computed(() => props.attachments.map(asCopied));
+
+const list = ref<HTMLElement | null>(null);
+// Somebody else deleted the file the keyboard was on: what says so has it next.
+watch(files, async () => {
+  if (!list.value?.contains(document.activeElement)) return;
+  await nextTick();
+  if (document.activeElement !== document.body) return;
+  list.value?.querySelector<HTMLElement>("[data-file-removed]")?.focus();
+});
 
 const viewing = ref<number | null>(null);
 
-/*
- * Which marked attachments this viewer has chosen to see.
- *
- * Per attachment and per session rather than remembered: revealing one image
- * is a decision about that image, and somebody who uncovered something
- * yesterday has not agreed to be shown everything today. It resets on reload,
- * which is the safe direction to be wrong in.
- */
-const revealed = ref(new Set<string>());
-
-/** Whether this attachment should currently be covered. */
-function covered(attachment: Attachment): boolean {
-  if (!attachment.sensitive || !obscureSensitiveMedia.value) return false;
-  return !revealed.value.has(attachment.id);
-}
-
-function reveal(attachment: Attachment) {
-  // A new Set rather than mutating: Vue does track Set mutations, but
-  // replacing it keeps this obvious to read alongside the computed above.
-  revealed.value = new Set(revealed.value).add(attachment.id);
-}
-
 /**
- * Where to fetch an attachment's preview.
- *
- * The server serves a placeholder for anything marked sensitive unless asked
- * otherwise, so revealing means fetching again with the parameter — not
- * removing a blur from something already downloaded. That is the whole point:
- * until this runs, the detail has not left the server.
+ * Attachments the viewer can display, so arrows move between those only. Not
+ * those still covered, which only choosing to see them uncovers.
  */
-function previewSource(attachment: Attachment): string {
-  const url = mediaUrl(attachment.previewUrl);
-  if (!attachment.sensitive || covered(attachment)) return url;
-
-  return `${url}${url.includes("?") ? "&" : "?"}reveal=1`;
-}
-
-/** Attachments the viewer can display, so arrows move between those only. */
-const viewable = computed(() => props.attachments.filter((attachment) => attachment.renderable));
+const viewable = computed(() =>
+  files.value.filter((attachment) => attachment.renderable && !covered(attachment)),
+);
 
 function open(attachment: Attachment) {
-  const position = viewable.value.indexOf(attachment);
+  const position = viewable.value.findIndex(({ id }) => id === attachment.id);
   viewing.value = position >= 0 ? position : null;
 }
 
-function readableSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+/** What has arrived, which stays whatever becomes of the connection or the setting. */
+const loaded = reactive(new Set<string>());
+/** A covered preview is another picture from the one under it. */
+const loadedAs = (attachment: Attachment) =>
+  covered(attachment) ? `covered ${attachment.id}` : attachment.id;
+
+const mayDraw = (attachment: Attachment) =>
+  loaded.has(loadedAs(attachment)) || mayLoad(props.roomId, attachment.id);
+
+/** A photo still on another baraza has no preview here until somebody opens it. */
+const isElsewhere = (attachment: Attachment) =>
+  attachment.held === false &&
+  attachment.kind === "image" &&
+  attachment.renderable &&
+  !attachment.previewUrl;
+
+/** Whether a covered attachment has something to show under its cover. */
+const hasCover = (attachment: Attachment) => Boolean(attachment.previewUrl) && mayDraw(attachment);
+
+/** Whether an attachment is drawn from something downloaded, and that has to wait. */
+function waits(attachment: Attachment): boolean {
+  if (isElsewhere(attachment)) return true;
+  const drawn =
+    attachment.animated ||
+    attachment.previewUrl ||
+    attachment.kind === "audio" ||
+    attachment.kind === "video";
+  return Boolean(drawn) && !mayDraw(attachment);
 }
 
-/** The icon for a file with no preview, so the type is legible at a glance. */
-function iconFor(attachment: Attachment) {
-  switch (attachment.kind) {
-    case "video":
-      return Play;
-    case "audio":
-      return Music;
-    case "markdown":
-      return FileText;
-    case "text":
-      return FileCode;
-    default:
-      return FileText;
+/** Downloads one that waited, or opens it where opening is what fetches it. */
+async function ask(attachment: Attachment, event: MouseEvent) {
+  allow(attachment.id);
+  if (isElsewhere(attachment)) return open(attachment);
+  const place = (event.currentTarget as HTMLElement).parentElement;
+  await nextTick();
+  // What was pressed has gone, and what took its place has the keyboard next.
+  place?.querySelector<HTMLElement>("button, [tabindex]")?.focus();
+}
+
+/** The longest side of a preview, as the server makes them. */
+const previewSide = 512;
+
+/** The size an attachment will have, for drawing it before anything is known of it but this. */
+function placeholderStyle({ kind, animated, previewUrl, width, height }: Attachment) {
+  const known = Boolean(width && height);
+  if (previewUrl || animated || kind === "image") {
+    const reduced = known && !animated ? Math.min(1, previewSide / Math.max(width!, height!)) : 1;
+    return {
+      width: `min(${Math.round((width || 320) * reduced)}px, 20rem)`,
+      aspectRatio: known ? `${width} / ${height}` : "4 / 3",
+    };
   }
+  // As the players are.
+  return {
+    width: "28rem",
+    aspectRatio: kind === "video" ? (known ? `${width} / ${height}` : "16 / 9") : undefined,
+  };
 }
 
 /**
@@ -104,14 +136,20 @@ function previewStyle(attachment: Attachment) {
 </script>
 
 <template>
-  <div v-if="attachments.length" class="mt-1.5 flex flex-wrap gap-2">
+  <div
+    v-if="files.length || removed?.length"
+    ref="list"
+    class="mt-1.5 flex max-w-full flex-wrap items-start gap-2"
+  >
     <!-- Each attachment and its own caption travel together, so several sent
          at once each carry their own line rather than sharing the message
          body — which cannot say which line describes which picture. -->
     <div
-      v-for="attachment in attachments"
+      v-for="attachment in files"
       :key="attachment.id"
       class="flex max-w-full flex-col gap-1"
+      @load.capture="loaded.add(loadedAs(attachment))"
+      @loadedmetadata.capture="loaded.add(loadedAs(attachment))"
     >
       <!-- Media somebody marked sensitive, covered until this viewer asks for
            it. The file is still fetchable by anybody who may read the room:
@@ -120,8 +158,9 @@ function previewStyle(attachment: Attachment) {
       <button
         v-if="covered(attachment)"
         type="button"
-        class="group/cover relative overflow-hidden rounded-lg border border-dashed bg-surface-sunken transition hover:border-border-strong"
-        :style="previewStyle(attachment)"
+        class="group/cover relative max-w-full overflow-hidden rounded-lg border border-dashed bg-surface-sunken transition hover:border-border-strong"
+        :class="!hasCover(attachment) && 'min-h-28 min-w-44'"
+        :style="hasCover(attachment) ? previewStyle(attachment) : placeholderStyle(attachment)"
         @click="reveal(attachment)"
       >
         <!--
@@ -136,11 +175,11 @@ function previewStyle(attachment: Attachment) {
           its own element.
         -->
         <img
-          v-if="attachment.previewUrl"
-          :src="mediaUrl(attachment.previewUrl)"
+          v-if="hasCover(attachment)"
+          loading="lazy"
+          :src="previewSource(attachment, true)"
           alt=""
           aria-hidden="true"
-          loading="lazy"
           decoding="async"
           class="size-full scale-110 object-cover blur-md"
         />
@@ -161,6 +200,15 @@ function previewStyle(attachment: Attachment) {
         </span>
       </button>
 
+      <MediaPlaceholder
+        v-else-if="waits(attachment)"
+        :name="attachment.filename"
+        :size="attachment.size"
+        :icon="iconFor(attachment)"
+        :style="placeholderStyle(attachment)"
+        @click="ask(attachment, $event)"
+      />
+
       <template v-else>
         <!-- An animation, played where it sits. It has no still preview by
            design: a thumbnail is a frozen first frame, and showing that in
@@ -175,9 +223,9 @@ function previewStyle(attachment: Attachment) {
           @click="open(attachment)"
         >
           <img
+            loading="lazy"
             :src="mediaUrl(attachment.url)"
             :alt="attachment.caption || attachment.filename"
-            loading="lazy"
             decoding="async"
             class="size-full object-cover"
           />
@@ -200,9 +248,9 @@ function previewStyle(attachment: Attachment) {
           @click="open(attachment)"
         >
           <img
+            loading="lazy"
             :src="previewSource(attachment)"
             :alt="attachment.filename"
-            loading="lazy"
             decoding="async"
             class="size-full object-cover"
           />
@@ -287,11 +335,36 @@ function previewStyle(attachment: Attachment) {
       </p>
     </div>
 
+    <!-- In the file's place, so that what was said about it still makes sense. -->
+    <p
+      v-for="(group, index) in removed"
+      :key="index"
+      tabindex="-1"
+      data-file-removed
+      class="flex items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    >
+      <FileX class="size-3.5 shrink-0" aria-hidden="true" />
+      {{ $t(`files.removed.${group}`) }}
+    </p>
+
     <AttachmentViewer
       v-if="viewing !== null"
       :attachments="viewable"
       :start-at="viewing"
+      :room-id="roomId"
       @close="viewing = null"
-    />
+    >
+      <template v-if="mayDelete" #actions="{ attachment }">
+        <Button
+          variant="ghost"
+          size="icon"
+          class="size-11 text-white/80 hover:not-disabled:bg-white/10 hover:not-disabled:text-white"
+          :label="$ts(`files.delete.${groupOf(attachment)}`)"
+          @click="emit('remove', attachment)"
+        >
+          <Trash2 class="size-4" aria-hidden="true" />
+        </Button>
+      </template>
+    </AttachmentViewer>
   </div>
 </template>

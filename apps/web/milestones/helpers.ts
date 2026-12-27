@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 
 import { expect, type Page } from "@playwright/test";
 
+import { pastIntroductions, SEEN } from "../tests/introductions";
+
 export const PASSWORD = "correct horse battery staple";
 
 /**
@@ -15,14 +17,7 @@ export async function signIn(page: Page, username: string): Promise<void> {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL((url) => !url.pathname.startsWith("/signin"));
 
-  // Waited for rather than asked about: the tour renders a moment after the
-  // page, and isVisible() answers before it has.
-  const tour = page.locator(".driver-popover");
-  await tour.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
-  if (await tour.count()) {
-    await page.keyboard.press("Escape");
-    await expect(tour).toHaveCount(0);
-  }
+  await pastIntroductions(page);
 }
 
 /** Opens one of a project's views by its tab. */
@@ -224,10 +219,7 @@ export async function seesCameras(page: Page, count: number, timeout = 60_000): 
  * signIn() has stopped waiting for it. Takes effect from the next page load.
  */
 export async function skipTours(page: Page): Promise<void> {
-  const answer = await inPage(page, "PUT", "/api/me/preferences/tours", {
-    seen: ["chat"],
-    reached: {},
-  });
+  const answer = await inPage(page, "PUT", "/api/me/preferences/tours", SEEN);
   expect(answer.status, `recording the tour as seen: ${answer.text}`).toBeLessThan(300);
 }
 
@@ -239,7 +231,7 @@ export async function skipTours(page: Page): Promise<void> {
 export async function tourSeen(page: Page, token: string): Promise<void> {
   const response = await page.request.put("/api/me/preferences/tours", {
     headers: { Authorization: `Bearer ${token}` },
-    data: { seen: ["chat"], reached: {} },
+    data: SEEN,
   });
   expect(response.ok(), `marking the tour seen: ${await response.text()}`).toBeTruthy();
 }

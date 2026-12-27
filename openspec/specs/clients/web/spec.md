@@ -40,6 +40,8 @@ The application MUST NOT reload itself and discard the user's work without their
 
 The application SHALL remain usable when connectivity is lost, keeping previously loaded conversations readable and clearly indicating that it is offline.
 
+What is kept to read offline, and messages somebody was writing, belong to that person. They MUST be removed from the device when the person signs out, when the server says that their session has ended, and before somebody else is let in. A server that is busy, failing or out of reach has not said so. Messages waiting to be sent MUST stay until their author can send them, and MUST NOT be sent by or shown to anybody else.
+
 Real-time and interactive paths MUST always reach the network and MUST NOT be served from a cached application shell.
 
 #### Scenario: Previously loaded content remains readable
@@ -53,6 +55,16 @@ Real-time and interactive paths MUST always reach the network and MUST NOT be se
 - **WHEN** the application is offline
 - **THEN** requests to interactive and real-time endpoints are not answered from the cached application shell
 
+#### Scenario: A session that ended by itself
+
+- **WHEN** the application is opened and the server says that the session has ended
+- **THEN** the kept conversations and unfinished messages are gone from the device, and messages waiting to be sent are still there for their author
+
+#### Scenario: A server that is busy
+
+- **WHEN** the application is opened and the server asks it to wait, or fails
+- **THEN** the person stays signed in and nothing kept is removed
+
 #### Scenario: Composed messages are not silently lost
 
 - **WHEN** a user sends a message while offline
@@ -63,7 +75,9 @@ Real-time and interactive paths MUST always reach the network and MUST NOT be se
 
 The application SHALL minimise data use. Media MUST NOT be downloaded at full size for display in a timeline, and the initial load MUST be bounded by a documented budget enforced in continuous integration.
 
-Users MUST be able to restrict automatic media loading.
+Users MUST be able to choose when photos, videos, audio and link previews download by themselves: always, not on mobile data, or never. Not on mobile data SHALL be the default, and a device asking to save data MUST count as being on mobile data. The choice SHALL be kept on the device, and one conversation can be given its own, or go back to the general one.
+
+Where media does not download by itself, a placeholder with its name, its size and a way to download it MUST take its place, or for a link a way to show its preview. Nothing of it, reduced-size previews included, may be requested before it is asked for. Where the browser does not report the type of its connection, the default SHALL download as always does, unless the device asks to save data, and the setting MUST say that the device cannot tell.
 
 #### Scenario: Initial load stays within budget
 
@@ -76,10 +90,95 @@ Users MUST be able to restrict automatic media loading.
 - **WHEN** a user disables automatic media loading
 - **THEN** media is represented by a placeholder and fetched only when the user requests it
 
+#### Scenario: One conversation has a choice of its own
+
+- **WHEN** a user whose general choice is never sets one conversation to always
+- **THEN** media in that conversation downloads by itself, and in the others it still waits to be asked for
+
+#### Scenario: The device cannot tell
+
+- **WHEN** a browser does not report the type of its connection
+- **THEN** media downloads by itself under the default
+- **AND** the setting says that the device cannot tell when it is on mobile data
+
 #### Scenario: Repeat visits are cheap
 
 - **WHEN** a returning user opens the application
 - **THEN** unchanged application assets are served from cache rather than re-downloaded
+
+### Requirement: Reading back in the client
+
+The conversation view SHALL load older messages as the reader scrolls up, to the first one, keeping what they are reading where it is on the screen. Going to a message that is not loaded — from a search result, a pin, a notification or a file — SHALL open the conversation around it, with a control that returns to the latest messages. While an old part is shown, a new message MUST be counted on that control and MUST NOT be added below a gap.
+
+When the message no longer exists, or the reader may not see it, the client MUST say that it is no longer there and leave the view as it was.
+
+#### Scenario: Scrolling up keeps the place
+
+- **WHEN** a reader scrolls up and older messages load
+- **THEN** the message they were reading stays where it was on the screen
+
+#### Scenario: A search result far back
+
+- **WHEN** a reader opens a search result older than the messages loaded
+- **THEN** the conversation opens on that message, and "Back to latest" returns to the newest
+
+#### Scenario: A message arrives meanwhile
+
+- **WHEN** a message arrives while the reader is at an old part of the conversation
+- **THEN** the control says that there is one new message, and the view does not move
+
+#### Scenario: The message has gone
+
+- **WHEN** a reader goes to a message that does not exist, or that they may not see
+- **THEN** they are told it is no longer there, and the view stays where it was
+
+### Requirement: Media and files beside the conversation
+
+Every channel and direct conversation SHALL offer its members a panel listing the files shared in it, newest first and grouped by month, with a filter by type, loading more as it is scrolled. It SHALL take the place a thread opens in, so that one of the two shows at a time, and MUST fill the screen on a phone.
+
+Each file SHALL open in place, and SHALL offer to go to its message, to reply to it in its thread, to download it, and to delete it where the reader may. Media marked sensitive MUST stay covered until the reader uncovers it. The panel MUST say that files on messages that disappear once read are not listed, MUST say when the list is empty, and MUST tell somebody who has been removed from the conversation so in place of the list. Before opening, saving or going to a file, the client MUST find out whether it is still there.
+
+#### Scenario: Going to a file's message
+
+- **WHEN** a reader chooses "Go to message" for a file sent long ago
+- **THEN** the conversation moves to that message and the list stays open beside it
+- **AND** on a phone the list closes to show the message
+
+#### Scenario: Replying to a file
+
+- **WHEN** a reader chooses "Reply" for a file
+- **THEN** its message's thread opens, ready to write in
+
+#### Scenario: Somebody is removed while the list is open
+
+- **WHEN** a person is removed from the channel whose files they are looking at
+- **THEN** the panel says that they are no longer in the conversation
+
+#### Scenario: A file whose message has gone
+
+- **WHEN** a reader opens a file whose message was removed since the list was read
+- **THEN** the file does not open, it leaves the list, and the reader is told why
+
+### Requirement: Your files, and the server's storage
+
+Settings SHALL have a tab listing the person's own files with the space they use, against their limit if there is one, in which they can delete one file or several at once. Before deleting, the client MUST say how much space comes back, that the messages stay, and, where it applies, that copies sent elsewhere keep the space in use or that other servers may keep theirs. A file that could not be deleted and may be tried again MUST stay selected. A scheduled message's file and an event's cover SHALL lead to where they can be changed rather than being offered for deletion.
+
+People holding `server.configure` SHALL have a page for the server's storage, by conversation and by person. A file they may not see MUST be shown as having its name hidden, with the reason on request, and removing files MUST ask for a reason first.
+
+#### Scenario: Deleting two files
+
+- **WHEN** a person selects two files, and confirms after being told how much space it frees
+- **THEN** both leave the list, and the space used goes down there and where files are attached
+
+#### Scenario: One could not be deleted
+
+- **WHEN** one of several files could not be deleted because the server could not be reached
+- **THEN** the person is told, and that file stays selected
+
+#### Scenario: Removing a file nobody named
+
+- **WHEN** an administrator removes a file shown as "Name hidden" and gives a reason
+- **THEN** the file leaves the list, and the audit log shows the removal with that reason
 
 ### Requirement: Attachment viewing
 
@@ -350,7 +449,9 @@ The server's configured default language MUST be used for new users, and users M
 
 The application SHALL provide guided tours introducing its main areas, since users are arriving from other messaging tools.
 
-Tours MUST be skippable, resumable, and MUST NOT block use of the application.
+Tours MUST be skippable, resumable, and MUST NOT block use of the application. Which tours an account has finished or skipped, and how far it read in one it left, SHALL be kept on the account, so that every device answers the same.
+
+There SHALL be two: a first tour of the main areas, and a second, of at most three steps, to the files of a conversation. The second SHALL be offered on opening a conversation, to every account whose first tour is finished or skipped, whenever that was, and MUST NOT follow the first until another conversation is opened. Neither SHALL be offered while a message is being written, during a call, or while a dialog, menu or panel is open. A step whose target is not on the screen SHALL be passed over. The first SHALL wait for a sidebar somebody has put away, and be offered when they bring it back. Something opened by using what a tour points at SHALL keep the keyboard.
 
 #### Scenario: First-time user is oriented
 
@@ -362,10 +463,25 @@ Tours MUST be skippable, resumable, and MUST NOT block use of the application.
 - **WHEN** a user skips or completes a tour
 - **THEN** it is not presented again unless they request it
 
+#### Scenario: Somebody who had the first tour before there was a second
+
+- **WHEN** a user whose first tour was finished or skipped in an earlier version opens a conversation
+- **THEN** they are offered the tour to files, once, and not the first again
+
+#### Scenario: Something is going on
+
+- **WHEN** a user has begun a message, is in a call, or has a dialog, menu or panel open as a tour would be offered
+- **THEN** it is not offered then, and is offered at the next screen it is about
+
+#### Scenario: A target that is not on the screen
+
+- **WHEN** a tour is given on a phone, where the sidebar is put away and the files are in the conversation's menu
+- **THEN** the step about files points at the menu, and the step pointing into the sidebar is passed over
+
 #### Scenario: Tour does not block
 
 - **WHEN** a tour is active
-- **THEN** the user can still interact with the application normally
+- **THEN** the user can still interact with the application normally, and using what the tour points at takes the tour down
 
 ### Requirement: Composing formatted messages
 

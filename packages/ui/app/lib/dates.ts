@@ -3,6 +3,7 @@ import {
   addDays,
   format,
   formatDistanceToNowStrict,
+  intlFormat,
   isSameDay,
   isSameYear,
   parseISO,
@@ -59,6 +60,38 @@ export function onDate(value: string | number | Date, timeZone?: string): string
 /** "7 Sep 2026, 14:32" — everything, for a record somebody may quote. */
 export function fully(value: string | number | Date, timeZone?: string): string {
   return format(instant(value), "d MMM yyyy, HH:mm", zone(timeZone));
+}
+
+/*
+ * The two below name a month in the reader's language. date-fns has no Swahili
+ * of its own, so they go through its door to the browser's.
+ */
+function inLanguage(
+  value: string | number | Date,
+  options: Intl.DateTimeFormatOptions,
+  locale: string,
+  timeZone?: string,
+): string {
+  // English here puts the day first, as every other date in the interface does.
+  return intlFormat(
+    instant(value),
+    { ...options, timeZone },
+    { locale: locale === "en" ? "en-GB" : locale },
+  );
+}
+
+/** "December 2026" — the heading over a month of something. */
+export function inMonth(value: string | number | Date, locale: string, timeZone?: string): string {
+  return inLanguage(value, { month: "long", year: "numeric" }, locale, timeZone);
+}
+
+/** "7 Dec" — a day, under a heading that already gives the year. */
+export function dayOfMonth(
+  value: string | number | Date,
+  locale: string,
+  timeZone?: string,
+): string {
+  return inLanguage(value, { day: "numeric", month: "short" }, locale, timeZone);
 }
 
 /** "Tue 14:32" — a weekday and a time, for something being scheduled. */

@@ -63,8 +63,9 @@ matter when planning a move:
 
 **Two roles exist without you doing anything.** `Administrator`, carrying
 `server.administer`, goes to the first account during first-run setup.
-`Member` goes to every account as it registers, and grants two things: creating
-a channel, and inviting somebody to one.
+`Member` goes to every account as it registers. It lets people read and post in
+the channels they belong to, create channels, invite others to a channel, start
+projects, schedule events, and call where calls are switched on.
 
 That default is a choice, not a fact. If your community would rather channels
 were an organiser's business, take `channel.create` away from `Member` — one
@@ -81,13 +82,9 @@ assignment — which is worth setting up before the move, so that the people who
 moderated your Telegram group are moderating here on the first day rather than
 asking you to do it for them.
 
-Note what a role does **not** cover. Thirty-seven of the thirty-nine catalogued
-permissions are enforced; the two that are not, starting and joining a call,
-are waiting for calls to exist. Reading and posting are among the enforced ones,
-per channel — which is how the announcement channel described below is made —
-and so is looking after one channel: renaming it, archiving it, and taking
-somebody out of it can each be granted for that channel alone, which is the
-nearest thing here to a Telegram group's own admins.
+Some permissions can be given for one channel alone: renaming it, archiving it,
+and taking somebody out of it. That is the nearest thing here to a Telegram
+group's own admins.
 
 Decide who holds what before the move rather than during it. An organiser who
 was an admin in Telegram is not automatically anything here.
@@ -181,10 +178,10 @@ are the operator's setup rather than the member's, and neither is on by default.
 | Pinned message             | Pinned message, listed together for the channel |
 | Group admin                | A role carrying the relevant permissions        |
 | Direct message             | Direct message                                  |
-| Group of 3+ people in a DM | Not available in either client yet              |
-| Voice or video call        | Not available at all                            |
+| Group of 3+ people in a DM | A direct conversation with several people       |
+| Voice or video call        | Calls, where your server switches them on       |
 | Disappearing messages      | Disposable chats, and per-message lifetimes     |
-| Bots                       | The HTTP API; no bot framework                  |
+| Bots                       | Applications and webhooks, which you connect    |
 
 ### Channels
 
@@ -207,7 +204,7 @@ A Telegram forum with topics maps onto Baraza in one of two ways, and the choice
 matters.
 
 **Make each topic a channel** when the topics are durable — `#jobs`, `#android`,
-`#events`. Channels are what people join, mute by leaving, and search within.
+`#events`. Channels are what people join, mute, and search within.
 
 **Use threads** when the tangent is a tangent. Any message can become a thread,
 and replies live in a panel beside the conversation rather than in the main
@@ -226,8 +223,8 @@ in the first month.
 
 ### Announcement channels are a permission, not a channel type
 
-Baraza has three kinds of room — a channel, a direct conversation, and a disposable
-chat. There is no read-only or broadcast channel type, and none is needed:
+Baraza has three kinds of conversation — a channel, a direct conversation, and a
+disposable chat. There is no read-only or broadcast channel type, and none is needed:
 posting in a channel takes `channel.post`, and a permission can be withdrawn for
 one channel.
 
@@ -249,7 +246,9 @@ Two things to know before relying on it:
 Restricting a person from posting is still there for what it was always for —
 one person, one channel, for a while — and it applies on top of all this.
 
-to the
+### Pinned messages
+
+Pinning works, and pinned messages belong to the channel rather than to the
 person who pinned them — they are listed together, and pinning takes a permission
 where reading what is pinned does not.
 
@@ -257,8 +256,8 @@ This is the natural home for what a WhatsApp group keeps in its description and
 a Telegram group keeps pinned: the rules, the code of conduct, the link to the
 next meetup.
 
-Pinning a _conversation_ to the top of your own list is a different thing, and
-that one exists on the server but has no control in either client yet.
+Pinning a _conversation_ to the top of your own list is a different thing: only
+you see it. It is in [the conversation's menu](using-baraza.md#keeping-a-conversation-to-hand).
 
 ### Admins
 
@@ -267,11 +266,10 @@ and a moderator who can remove messages and restrict posting is a different role
 from an administrator who can change registration policy — keeping them separate
 is the point of the system.
 
-As noted above, the system is ahead of the tooling: roles are created and
-assigned in the database rather than through the application, and only the
-`Administrator` role exists without somebody making one. For the first months of
-a move, expect your moderators to be administrators in practice, which is more
-authority than they need and worth acknowledging rather than glossing over.
+Roles are made and handed out in **Settings → More → Administration → Roles and
+permissions**. [Setting up a moderator](hosting.md#setting-up-a-moderator-from-the-screen)
+takes a few minutes. Do it before the move, so that your moderators do not have
+to be administrators.
 
 Everything a moderator does — removing a message, removing a channel, suspending
 an account, restricting somebody, banning them from one channel — is recorded in
@@ -287,10 +285,10 @@ other people's direct conversations, and that is enforced by the server.
 Each person controls who may open a conversation with them: anyone, only people
 who share a channel, or nobody.
 
-**Group direct messages are not available.** The server holds a conversation
-between several people and the API accepts one, but no control in either client
-opens one. A WhatsApp group of five friends who are not a channel has no home
-here yet; make a private channel instead.
+**A direct conversation can have several people in it.** A WhatsApp group of five
+friends can be one. You cannot name it or add somebody to it later: adding people
+starts a new conversation. For a group that will change, make a private channel
+instead.
 
 ## What to expect
 
@@ -308,13 +306,14 @@ convention — stays where it is. The new server starts empty on its first day.
 This is the largest single cost of the move and the one most likely to be
 underestimated. Plan for it: see the cut-over section below.
 
-**No voice or video calls.** Not reduced, not lower-quality — absent. There is no
-calling code in the server at all. A community that runs voice meetings on
-Telegram or WhatsApp keeps running them there, or moves them to Jitsi, Meet or a
-phone, and Baraza carries the text around them.
+**Calls have to be switched on.** Voice and video calls work, for a few people or
+for larger meetings, but whoever runs the server has to
+[set them up](hosting.md#calls) first. They work in a browser and in the desktop
+application on Windows and macOS. On Linux, use a browser.
 
-**No account recovery.** Covered above; it belongs in this list too. A forgotten
-password is an administrator's problem, every time.
+**A forgotten password can be somebody's problem.** Covered above; it belongs in
+this list too. Whoever has not confirmed an email address needs an administrator
+to get back in.
 
 **No account deletion and no data export — for anybody.** There is no button a
 member can press to leave and take their data or to erase it, and there is no
@@ -360,15 +359,13 @@ searching Play Store for it. Every member has to be given a link and told to
 install from the browser menu, which is an extra step that some people will not
 complete without help.
 
-**The interface is English.** Kiswahili translations are written and ship with
-the server, but the interface does not read from them yet — the text on screen is
-English whichever language is chosen.
-
-**No bots the way Telegram has bots.** There is an HTTP API and a live connection
-that anybody can write against, which is more than WhatsApp offers, and there is
-no bot framework, no BotFather equivalent and no gallery of existing bots to
-adopt. Whatever your community relies on a Telegram bot for today, somebody will
-have to write.
+**No gallery of ready-made bots.** Bots work: an
+[application](webhooks-and-apps.md#applications) can post in the channels it is
+put in, with buttons and forms people can answer, and a
+[webhook](webhooks-and-apps.md#incoming-webhooks) lets another service post
+there. But there is no BotFather and no collection to choose from. Whatever your
+community relies on a Telegram bot for today, somebody will have to write or
+connect.
 
 **Somebody is now responsible for the server.** This is the one that is easy to
 agree to and hard to live with. If the machine runs out of disk, or Postgres
@@ -378,8 +375,9 @@ what has happened is the thing that is down. Telegram's operators do this work
 invisibly and for free. Someone in your community now does it, and needs a
 second person who can do it when they are unreachable.
 
-Backups are part of that responsibility and are not automatic. The database and
-the attachments want backing up on different schedules, and a backup nobody has
+Backups are part of that responsibility. The server can take them on a schedule,
+but only once somebody [sets that up](hosting.md#backup), and they should be
+copied to another machine. A backup nobody has
 restored is a belief rather than a backup — restore one into a throwaway stack
 and read a message from it before you need it for real.
 
@@ -404,7 +402,7 @@ rather than one group at a time is something neither Telegram nor WhatsApp offer
 in any useful form.
 
 **A real moderation record.** Reports, a moderation queue, and an audit log where
-every action carries its reason and its duration, all reversible. Reporting is
+every action carries its reason and its duration. Reporting is
 anonymous to the reported person. Blocking is invisible to the blocked person,
 and moderators keep their full view regardless, because a moderation problem
 somebody can hide from moderators is not one anybody can deal with.
@@ -438,17 +436,15 @@ you are forced to make.
 
 ### What is different without being better or worse
 
-- **There is no "last seen".** Presence is online or offline, derived from
-  whether somebody is connected. Separately, a person can set Available, Busy,
-  Away or Appear offline.
-- **Typing indicators are always sent.** The server honours a preference not to
-  send yours, but neither client has a control for it yet.
+- **"Last seen" is each person's choice.** People choose whether others see that
+  they are online, their status, and when they were last here. Separately, a
+  person can set Available, Busy, Away or Appear offline.
+- **Typing indicators can be switched off**, by each person for themselves.
 - **Reactions are emoji, and GIFs upload like any other file.** A GIF tab in the
   picker exists where the operator has configured a provider.
-- **Muting one conversation has no control in either client yet.** Leaving a
-  channel is the available way to stop hearing from it.
-- **A scheduled message cannot be called back.** Scheduling works; reviewing and
-  cancelling what you scheduled is on the server but has no control yet.
+- **Muting is on or off, not for eight hours.** Each conversation can be muted, or
+  set to tell you only when somebody names you.
+- **A scheduled message can be changed or cancelled** until it is sent.
 
 ## Doing the move
 
@@ -462,15 +458,14 @@ enough that whoever is operating it has restored a backup once.
 
 Start with the organisers and the people who post most, not with everybody. A
 server with four hundred accounts and no conversation in it reads as abandoned,
-and people who join an empty room do not come back. Get twenty people talking
+and people who join an empty channel do not come back. Get twenty people talking
 first, then invite the rest into somewhere that is already alive.
 
 ### Set up the channels before anybody arrives
 
 Make the handful of channels you actually want and pin what belongs in them —
-the rules, the code of conduct, the introduction. This is the administrator's
-job, since nobody else can create a channel, so it has to happen before people
-arrive rather than as they ask.
+the rules, the code of conduct, the introduction. Members can create channels too,
+unless you take that away, so it helps if the shape is there before they arrive.
 
 Resist making one channel per topic on day one; most of those should be threads,
 and a server with thirty empty channels is harder to join than one with four busy

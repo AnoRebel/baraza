@@ -300,7 +300,7 @@ func run() (restartRequest, error) {
 	// lapsed presence: a policy nothing enforces is a policy that misleads the
 	// people it was disclosed to.
 	go expirePeriodically(ctx, moderationService, settingsService,
-		attachmentService, auditRecorder, pushService, log)
+		attachmentService, auditRecorder, pushService, backups, log)
 
 	/*
 		Passkeys, or nothing.
@@ -400,7 +400,7 @@ func run() (restartRequest, error) {
 		// Everything the web client does is an HTTP call somebody else can
 		// make; this is what lets them make it.
 		APITokens: apitokens.NewService(queries),
-		Rooms: rooms.NewService(queries, events.NewKeyring(signingKey),
+		Rooms: rooms.NewService(pool, events.NewKeyring(signingKey),
 			serverName(cfg), log),
 		Attachments: attachmentService,
 		Search:      search.NewService(pool),
@@ -692,31 +692,27 @@ func expirePeriodically(
 	attachmentService *attachments.Service,
 	auditRecorder *audit.Recorder,
 	pushService *push.Service,
+	backups *backup.Service,
 	log *slog.Logger,
 ) {
 	ticker := time.NewTicker(retentionInterval)
 	defer ticker.Stop()
-
-	removeAttachments := func(ctx context.Context, ids []uuid.UUID) error {
-		for _, id := range ids {
-			if err := attachmentService.Delete(ctx, id); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			// A backup being put back can need what this would remove.
+			if backups.Maintenance(ctx).Active {
+				continue
+			}
 			// Read each pass rather than held, so an operator's change takes
 			// effect without a restart.
 			defaultSeconds := int32(settingsService.Int(ctx, settings.RetentionSeconds))
 
 			removed, err := moderationService.ExpireDue(
-				ctx, defaultSeconds, retentionBatch, removeAttachments)
+				ctx, defaultSeconds, retentionBatch, attachmentService.DeleteAll)
 			if err != nil && ctx.Err() == nil {
 				// Logged rather than fatal: a failed pass means content goes
 				// on the next one, not that the server cannot serve.
@@ -735,7 +731,7 @@ func expirePeriodically(
 				rather than two doing the same kind of work.
 			*/
 			byLifetime, err := moderationService.ExpireLifetimes(
-				ctx, retentionBatch, removeAttachments)
+				ctx, retentionBatch, attachmentService.DeleteAll)
 			if err != nil && ctx.Err() == nil {
 				log.Error("expiring messages by lifetime failed",
 					slog.String("error", err.Error()))

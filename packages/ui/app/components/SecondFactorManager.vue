@@ -211,7 +211,7 @@ onMounted(load);
           >
             <Check v-if="copied" class="size-3.5" aria-hidden="true" />
             <Copy v-else class="size-3.5" aria-hidden="true" />
-            {{ copied ? $t("auth.copied") : $t("action.copy") }}
+            {{ copied ? $t("action.copied") : $t("action.copy") }}
           </Button>
           <Button
             variant="ghost"
@@ -346,11 +346,7 @@ onMounted(load);
           </disableForm.Field>
 
           <div class="flex gap-2">
-            <Button
-              type="submit"
-              class="h-9 bg-destructive text-destructive-foreground hover:opacity-90"
-              :disabled="busy"
-            >
+            <Button type="submit" variant="destructive" class="h-9" :disabled="busy">
               <Spinner v-if="busy" size="sm" />
               {{ busy ? $t("auth.turningOff") : $t("auth.turnOff") }}
             </Button>
