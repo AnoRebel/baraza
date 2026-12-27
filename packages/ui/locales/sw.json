@@ -2646,9 +2646,8 @@
       "title": "Kwa nini huwezi kupiga simu kutoka hapa",
       "insecure": "Simu zinahitaji muunganisho salama (https), na ukurasa huu hauko kwenye muunganisho huo.",
       "no-webrtc": "Huwezi kupiga simu kutoka kivinjari hiki: hakina WebRTC. Chrome, Edge, Firefox na Safari za sasa zote zinayo.",
-      "no-webrtc-desktop": "Huwezi kupiga simu hapa: WebKitGTK inayoendesha Baraza ilijengwa bila WebRTC. Sakinisha WebKitGTK ya usambazaji wako yenye WebRTC, au tumia Baraza kwenye kivinjari.",
       "no-media": "Huwezi kupiga simu kutoka hapa: kivinjari hiki hakiwezi kufikia maikrofoni.",
-      "gstreamer-webrtc": "Bado huwezi kupiga simu kutoka kompyuta hii: programu-jalizi za WebRTC za GStreamer hazijasakinishwa. Sakinisha gst-plugins-bad na libnice (gstreamer1.0-plugins-bad na gstreamer1.0-nice kwenye Debian na Ubuntu, gstreamer1-plugins-bad-free na libnice-gstreamer1 kwenye Fedora)."
+      "linux": "Simu bado hazifanyi kazi kwenye programu ya Linux. Fungua Baraza kwenye kivinjari ili upige simu."
     }
   },
   "names": {

@@ -1491,10 +1491,9 @@ configuring.
 
 **Clients.** Current Chrome, Edge, Firefox and Safari all place calls, on
 desktops and phones. The desktop application uses its platform's web view:
-Windows and macOS support calls. On Linux they do not work in it yet: most
-distributions build WebKitGTK without WebRTC, and the application says so instead
-of offering a call; where it is built with it, a call connects but the person on
-Linux is neither seen nor heard. They should use a browser. Picture-in-picture of the whole
+Windows and macOS support calls. On Linux they do not work in it yet: it says
+so instead of offering a call, and somebody who is rung there can only decline.
+They should use a browser, where calls work as anywhere. Picture-in-picture of the whole
 call needs a Chromium-based browser; others put the main video there instead.
 
 #### The forwarding unit

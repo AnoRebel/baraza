@@ -2194,12 +2194,10 @@ would only need to do after upgrading the operating system.
 
 macOS and Windows have one build each; there is nothing to choose.
 
-**Calls on Linux** do not work in the desktop application yet. Use Baraza in a
-browser on the same machine for them. What you see depends on WebKitGTK, which
-draws the window. On most distributions it comes without what calls need, and
-the conversation header shows a crossed-out phone that says why when you press
-it. Newer versions, such as the one in Arch, do show the call buttons, but the
-others in the call neither see nor hear you, and their picture may freeze. On macOS the
+**Calls on Linux** do not work in the desktop application yet. Instead of the
+call buttons, the conversation header shows a crossed-out phone that says so
+when you press it, and somebody who rings you sees the same words and can
+decline. Open Baraza in a browser on the same machine to call. On macOS the
 first call asks for the camera and microphone in the system's own dialog; on
 Windows, calls need nothing extra.
 

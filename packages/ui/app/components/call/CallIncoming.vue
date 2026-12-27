@@ -41,6 +41,8 @@ import { Button } from "#layers/ui/app/components/ui/button";
 const props = defineProps<{ rings: CallRing[] }>();
 const { $t, $ts } = useI18n();
 const c = useCall();
+// Where calls cannot be answered, the ring still shows and can be declined.
+const cannotAnswer = computed(() => c.unsupported.value === "linux");
 
 const surface = useTemplateRef<HTMLElement>("surface");
 const grip = useTemplateRef<HTMLElement>("grip");
@@ -224,7 +226,10 @@ function where(ring: CallRing) {
                the conference, so there is nothing to hold or end. -->
           <!-- Joined by voice or with the camera, as any call is answered:
                this is also how somebody on another server rings. -->
-          <template v-if="ring.conference">
+          <p v-if="cannotAnswer" class="basis-full text-xs text-muted-foreground" role="status">
+            {{ $t("calls.unsupported.linux") }}
+          </p>
+          <template v-else-if="ring.conference">
             <Button variant="outline" size="small" class="flex-1" @click="c.answer(ring, false)">
               <Mic class="size-3.5" aria-hidden="true" />
               {{ $t("calls.joinConference") }}

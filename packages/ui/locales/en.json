@@ -2646,9 +2646,8 @@
       "title": "Why you cannot call from here",
       "insecure": "Calls need a secure connection (https), and this page is not on one.",
       "no-webrtc": "You cannot call from this browser: it has no WebRTC. Current Chrome, Edge, Firefox and Safari all have it.",
-      "no-webrtc-desktop": "You cannot call from this window: the WebKitGTK it runs on was built without WebRTC. Install your distribution's WebKitGTK with WebRTC, or use Baraza in a browser.",
       "no-media": "You cannot call from here: this browser cannot reach a microphone.",
-      "gstreamer-webrtc": "You cannot call from this computer yet: GStreamer's WebRTC plugins are not installed. Install gst-plugins-bad and libnice (gstreamer1.0-plugins-bad and gstreamer1.0-nice on Debian and Ubuntu, gstreamer1-plugins-bad-free and libnice-gstreamer1 on Fedora)."
+      "linux": "Calls don't work in the Linux app yet. Open Baraza in a browser to call."
     }
   },
   "names": {
