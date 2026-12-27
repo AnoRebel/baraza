@@ -82,51 +82,62 @@ type NewUser struct {
 }
 
 // CreateUser registers an account.
-//
-// Uniqueness is enforced by the database rather than by checking first: a
-// check followed by an insert is a race, and under concurrent registration
-// two requests would both pass the check.
 func (s *Service) CreateUser(ctx context.Context, input NewUser) (dbgen.User, error) {
+	prepared, err := s.PrepareUser(ctx, input)
+	if err != nil {
+		return dbgen.User{}, err
+	}
+	user, err := s.CreateUserIn(ctx, s.store, prepared)
+	if err != nil {
+		return dbgen.User{}, err
+	}
+	s.Created(ctx, user)
+	return user, nil
+}
+
+// PreparedUser is an account checked and ready to be stored. See PrepareUser.
+type PreparedUser struct {
+	params       dbgen.CreateUserParams
+	passwordHash string
+	// A name given up since then is still its old owner's. Zero holds none.
+	namesHeldSince time.Time
+}
+
+/*
+PrepareUser does all of registering an account that is not storing it: checking
+what was given, hashing the password, and reading how long a name is held.
+
+Apart from CreateUserIn, so that a transaction neither lasts as long as hashing
+a password nor waits for a second connection to read a setting with.
+*/
+func (s *Service) PrepareUser(ctx context.Context, input NewUser) (PreparedUser, error) {
 	username := strings.TrimSpace(input.Username)
 	if err := ValidateUsername(username); err != nil {
-		return dbgen.User{}, err
+		return PreparedUser{}, err
 	}
 
 	email := NormaliseEmail(input.Email)
 	if email != "" {
 		if err := ValidateEmail(email); err != nil {
-			return dbgen.User{}, err
+			return PreparedUser{}, err
 		}
 	}
 
-	// Hash before inserting, so a weak password is rejected without leaving a
-	// half-created account behind.
 	var passwordHash string
 	if input.Password != "" {
 		hash, err := HashPassword(input.Password)
 		if err != nil {
-			return dbgen.User{}, err
+			return PreparedUser{}, err
 		}
 		passwordHash = hash
 	}
 
 	displayName := strings.TrimSpace(input.DisplayName)
 	if err := ValidateDisplayName(displayName); err != nil {
-		return dbgen.User{}, err
+		return PreparedUser{}, err
 	}
 	if displayName == "" {
 		displayName = username
-	}
-
-	// A name somebody else gave up recently is still theirs. Reported as
-	// taken, which is true, rather than as somebody's old name, which would
-	// say more than the person registering needs to know.
-	held, err := s.UsernameHeld(ctx, NormaliseUsername(username), uuid.Nil())
-	if err != nil {
-		return dbgen.User{}, err
-	}
-	if held {
-		return dbgen.User{}, ErrUsernameTaken
 	}
 
 	params := dbgen.CreateUserParams{
@@ -140,18 +151,41 @@ func (s *Service) CreateUser(ctx context.Context, input NewUser) (dbgen.User, er
 		params.Email = &email
 		params.EmailFolded = &email
 	}
+	return PreparedUser{params: params, passwordHash: passwordHash, namesHeldSince: s.namesHeldSince(ctx)}, nil
+}
 
-	user, err := s.store.CreateUser(ctx, params)
+/*
+CreateUserIn stores a prepared account, on the store it is given and no other,
+so it can be part of a transaction the caller holds. Nothing is told of the
+account until it stands: that is the caller's to pass to Created once committed.
+
+Uniqueness is enforced by the database rather than by checking first: a check
+followed by an insert is a race, and under concurrent registration two requests
+would both pass the check.
+*/
+func (s *Service) CreateUserIn(ctx context.Context, store Store, prepared PreparedUser) (dbgen.User, error) {
+	// A name somebody else gave up recently is still theirs. Reported as
+	// taken, which is true, rather than as somebody's old name, which would
+	// say more than the person registering needs to know.
+	held, err := usernameHeld(ctx, store, prepared.params.UsernameFolded, uuid.Nil(), prepared.namesHeldSince)
+	if err != nil {
+		return dbgen.User{}, err
+	}
+	if held {
+		return dbgen.User{}, ErrUsernameTaken
+	}
+
+	user, err := store.CreateUser(ctx, prepared.params)
 	if err != nil {
 		return dbgen.User{}, translateUniqueViolation(err)
 	}
 
-	if passwordHash != "" {
-		if _, err := s.store.CreateCredential(ctx, dbgen.CreateCredentialParams{
+	if prepared.passwordHash != "" {
+		if _, err := store.CreateCredential(ctx, dbgen.CreateCredentialParams{
 			ID:     uuid.New(),
 			UserID: user.ID,
 			Kind:   "password",
-			Secret: []byte(passwordHash),
+			Secret: []byte(prepared.passwordHash),
 		}); err != nil {
 			// The account exists but cannot be signed into. Report the failure
 			// rather than returning a half-built account as success.
@@ -159,20 +193,7 @@ func (s *Service) CreateUser(ctx context.Context, input NewUser) (dbgen.User, er
 		}
 	}
 
-	s.Created(ctx, user)
 	return user, nil
-}
-
-/*
-CreateUserIn is CreateUser as part of a transaction the caller holds. Nothing
-is told of the account until it stands: that is the caller's to pass to Created
-once committed.
-*/
-func (s *Service) CreateUserIn(ctx context.Context, store Store, input NewUser) (dbgen.User, error) {
-	within := *s
-	within.store = store
-	within.created = nil
-	return within.CreateUser(ctx, input)
 }
 
 // Created tells whatever OnCreated set about an account that now exists.

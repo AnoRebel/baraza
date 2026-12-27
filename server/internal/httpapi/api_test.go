@@ -87,6 +87,13 @@ these ask to.
 */
 var canonicalAddressForTest string
 
+// peopleForTest and settingsForTest are the services behind the handler built
+// last, for a test that has to arrange what no request can.
+var (
+	peopleForTest   *identity.Service
+	settingsForTest *settings.Service
+)
+
 // newTestAPIWithScanner builds a handler whose attachments are scanned, for the
 // tests that exercise the fail-closed policy.
 func newTestAPIWithScanner(t *testing.T, address string, failOpen bool) http.Handler {
@@ -310,6 +317,9 @@ func newTestAPIConfigured(
 	t.Cleanup(func() { poolForTest = nil })
 
 	queries := dbgen.New(pool)
+	peopleForTest = identity.NewService(queries, logger)
+	settingsForTest = settings.NewService(pool, logger)
+	t.Cleanup(func() { peopleForTest, settingsForTest = nil, nil })
 
 	signingKey, err := events.NewKeyPair("test-key")
 	if err != nil {
@@ -343,7 +353,7 @@ func newTestAPIConfigured(
 		SecureCookies:  false,
 		AllowedOrigins: origins,
 	}, pool, httpapi.Services{
-		Identity:  identity.NewService(queries, logger),
+		Identity:  peopleForTest,
 		Authz:     authz.NewService(queries),
 		Audit:     audit.NewRecorder(queries, logger),
 		Limiter:   cache.NewLimiter(memory),
@@ -359,7 +369,7 @@ func newTestAPIConfigured(
 		Search:      search.NewService(pool),
 		Notify:      notify.NewService(pool, logger),
 		Moderation:  moderation.NewService(pool, logger),
-		Settings:    settings.NewService(pool, logger),
+		Settings:    settingsForTest,
 		Invitations: invitations.NewService(pool),
 		Presence:    presence.NewService(queries),
 		// Nil on almost every test, which is the ordinary server: no provider

@@ -1,6 +1,8 @@
 package httpapi_test
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -8,6 +10,9 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
 type issuedInvitation struct {
@@ -911,5 +916,90 @@ func TestSigningInThroughAProviderDoesNotLetABannedPersonIn(t *testing.T) {
 	refusedAlike(t, handler, again, second.Token)
 	if canRead(t, handler, again, roomID) {
 		t.Error("let back in")
+	}
+}
+
+/*
+withOneConnection makes a request that has a single database connection to
+itself, and settings that have to be read again each time they are asked for. A
+request that needs a second connection while it holds the first would wait for
+ever, so it is given a few seconds.
+*/
+func withOneConnection(t *testing.T, handler http.Handler, path string, body map[string]any) *httptest.ResponseRecorder {
+	t.Helper()
+
+	peopleForTest.HoldFormerNames(func(ctx context.Context) time.Duration {
+		settingsForTest.Invalidate()
+		defer settingsForTest.Invalidate()
+		return time.Duration(settingsForTest.Int(ctx, settings.UsernameHoldDays)) * 24 * time.Hour
+	})
+	for range poolForTest.Stat().MaxConns() - 1 {
+		held, err := poolForTest.Acquire(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Release()
+	}
+
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	request := httptest.NewRequestWithContext(ctx, http.MethodPost, path, bytes.NewReader(encoded))
+	request.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	return recorder
+}
+
+// TestSigningUpNeedsOneConnection keeps many people signing up at once from
+// each holding a connection the others are waiting for.
+func TestSigningUpNeedsOneConnection(t *testing.T) {
+	handler := withProvider(t, newFakeProvider(t, map[string]any{
+		"sub": "subject", "email": "juma@example.test", "email_verified": true,
+	}))
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+	setSetting(t, handler, owner, "registration.policy", "invitation")
+	issued := issueInvitation(t, handler, owner, roomID, nil)
+	started := decode(t, mustCall(t, handler, http.MethodGet,
+		"/api/auth/oauth/testing/start?next=/invite/"+issued.Token, nil, "", http.StatusOK))
+	state, _ := started["state"].(string)
+	handle := callback(t, handler, state)
+
+	for name, one := range map[string]struct {
+		path string
+		body map[string]any
+		want int
+	}{
+		"password": {"/api/auth/register", map[string]any{
+			"username": "amina", "password": testPassword, "invitation": issued.Token,
+		}, http.StatusCreated},
+		"provider": {"/api/auth/oauth/finish", map[string]any{
+			"handle": handle, "username": "juma",
+		}, http.StatusOK},
+	} {
+		t.Run(name, func(t *testing.T) {
+			recorder := withOneConnection(t, handler, one.path, one.body)
+			if recorder.Code != one.want {
+				t.Errorf("answered %d %s", recorder.Code, truncate(recorder.Body.String()))
+			}
+		})
+	}
+	if counted, people := usesOf(t, issued.ID); counted != 2 || people != 2 {
+		t.Errorf("%d uses by %d people, want both let in", counted, people)
+	}
+}
+
+// TestAnAddressThatIsNotOneIsSaidPlainly covers a mistake somebody can correct.
+func TestAnAddressThatIsNotOneIsSaidPlainly(t *testing.T) {
+	handler := newTestAPI(t)
+	recorder := call(t, handler, http.MethodPost, "/api/auth/register",
+		map[string]any{"username": "amina", "password": testPassword, "email": "amina"}, "")
+	if recorder.Code != http.StatusBadRequest ||
+		decode(t, recorder)["message"] != "that does not look like an email address" {
+		t.Errorf("answered %d %s", recorder.Code, truncate(recorder.Body.String()))
 	}
 }

@@ -126,6 +126,10 @@ One transaction, so that where an account needs an invitation, whoever comes
 second to its last use is refused with nothing left behind. Elsewhere the
 account stands without it.
 
+Everything that needs no transaction comes first, and within it only its own
+queries are used: asking the database for a second connection while holding one
+is how many people signing up at once would leave each other waiting for ever.
+
 attach is anything else the account cannot do without, or nil.
 */
 func (s *Server) createAccount(
@@ -136,16 +140,20 @@ func (s *Server) createAccount(
 ) (dbgen.User, error) {
 	ctx := c.Request().Context()
 	required := s.registrationPolicy(ctx) == "invitation"
+	prepared, err := s.identity.PrepareUser(ctx, input)
+	if err != nil {
+		return dbgen.User{}, registrationError(err)
+	}
 
 	var (
 		user     dbgen.User
 		joined   *dbgen.Event
 		accepted bool
 	)
-	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		queries := s.queries.WithTx(tx)
 		var err error
-		if user, err = s.identity.CreateUserIn(ctx, queries, input); err != nil {
+		if user, err = s.identity.CreateUserIn(ctx, queries, prepared); err != nil {
 			return registrationError(err)
 		}
 		if attach != nil {

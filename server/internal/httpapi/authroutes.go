@@ -183,6 +183,8 @@ func registrationError(err error) error {
 		return echo.NewHTTPError(http.StatusConflict, "that username is already taken")
 	case errors.Is(err, identity.ErrEmailTaken):
 		return echo.NewHTTPError(http.StatusConflict, "that email address is already registered")
+	case errors.Is(err, identity.ErrInvalidEmail):
+		return echo.NewHTTPError(http.StatusBadRequest, "that does not look like an email address")
 	case errors.Is(err, identity.ErrInvalidUsername),
 		errors.Is(err, identity.ErrInvalidDisplayName),
 		errors.Is(err, identity.ErrWeakPassword):
