@@ -2099,7 +2099,14 @@
       "whenToLookHint": "Kuangalia huiambia seva ya matoleo kwamba Baraza limesakinishwa hapa na ni toleo lipi. Hakuna kinachopakuliwa wala kusakinishwa bila wewe kusema.",
       "checkOnLaunch": "Angalia pia muda mfupi baada ya kuanza",
       "autoDownload": "Pakua sasisho mara tu linapopatikana",
-      "autoDownloadHint": "Bado husakinishwa tu unaposema."
+      "autoDownloadHint": "Bado husakinishwa tu unaposema.",
+      "updateNow": "Sasisha sasa",
+      "restartAndUpdate": "Anzisha upya na usasishe",
+      "skip": "Ruka toleo hili",
+      "openDownloadPage": "Fungua ukurasa wa kupakua",
+      "downloadFailed": "Sasisho halikuweza kupakuliwa.",
+      "installFailed": "Sasisho halikuweza kusakinishwa.",
+      "launchCheckOff": "Haitumiki ukiwa umechagua “Ninapoomba tu”."
     },
     "appearance": {
       "window": "Mwonekano wa Baraza",
@@ -2225,6 +2232,10 @@
     "apiReference": {
       "title": "Marejeo ya API",
       "description": "Kila kiungo ambacho seva hii inahudumia, kilichotolewa kutoka njia zake."
+    },
+    "whatsNew": {
+      "title": "Mapya",
+      "description": "Kilicholetwa na kila toleo la Baraza, hadi hili unalotumia."
     },
     "allGuides": "Miongozo yote",
     "onThisPage": "Katika ukurasa huu",

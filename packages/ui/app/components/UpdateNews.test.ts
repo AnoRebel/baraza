@@ -45,6 +45,9 @@ const component = compileComponent(join(import.meta.dirname, "UpdateNews.vue"), 
   "#layers/ui/app/composables/useQuietMoment": quietMoment,
   "#layers/ui/app/lib/whats-new": whatsNew,
 });
+const list = compileComponent(join(import.meta.dirname, "NewsList.vue"), {
+  "#layers/ui/app/lib/whats-new": whatsNew,
+});
 /** Whether it is busy, which here disables the button that was pressed. */
 const busy = vue.ref(false);
 async function mount(props: Record<string, unknown> = {}) {
@@ -59,6 +62,7 @@ async function mount(props: Record<string, unknown> = {}) {
         },
       ),
   });
+  app.component("NewsList", list);
   app.mount(document.body.appendChild(document.createElement("div")));
   await settled();
 }
@@ -268,6 +272,20 @@ describe("waiting for a quiet moment", () => {
   it("stays when a call starts", async () => {
     await mount();
     document.body.insertAdjacentHTML("beforeend", "<div data-call-window></div>");
+    await settled();
+    expect(news()).not.toBeNull();
+  });
+
+  // On a desktop the menu opens one over it, whatever is on the page.
+  it("makes way for another dialog, and comes back after it", async () => {
+    await mount();
+    document.body.insertAdjacentHTML("beforeend", '<div role="dialog"></div>');
+    const other = document.body.lastElementChild!;
+    await settled();
+    expect(news()).toBeNull();
+    expect(later).not.toHaveBeenCalled();
+
+    other.remove();
     await settled();
     expect(news()).not.toBeNull();
   });

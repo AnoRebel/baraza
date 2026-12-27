@@ -99,6 +99,9 @@ const { about, showingAbout, confirmingQuit, quit } = useAppCommands();
     <NuxtPage />
   </NuxtLayout>
 
+  <!-- A new version, asked about on every page, signed in or not. -->
+  <UpdateOffer />
+
   <!--
     Guessing what closing means loses one of two things somebody cares about:
     the window they meant to tuck away, or the application they meant to quit.

@@ -17,22 +17,19 @@ const router = useRouter();
 
 useHead({ title: $ts("desktop.settings.updates") });
 
-/*
- * Where somebody downloads a version by hand.
- *
- * Needed whenever this build cannot install one for them, which is every build
- * until there is a signed release — so it is not an edge case to tuck away.
- */
-const releasesURL = "https://github.com/AnoRebel/baraza/releases";
-
-const { state, settings, busy, step, progress, refresh, check, download, install, discard, save } =
-  useUpdates();
-
-/** Megabytes, to one place: an AppImage is a hundred and more of them. */
-const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
-const percent = computed(() =>
-  progress.value?.total ? Math.round((progress.value.written / progress.value.total) * 100) : null,
-);
+const {
+  state,
+  settings,
+  busy,
+  step,
+  refresh,
+  check,
+  download,
+  install,
+  discard,
+  save,
+  releasePage,
+} = useUpdates();
 
 onMounted(() => void refresh());
 
@@ -117,55 +114,15 @@ const intervals = [
           {{ $t("desktop.updates.byHand") }}
         </p>
 
-        <p v-if="state.notes" class="mt-2 text-xs whitespace-pre-line text-muted-foreground">
-          {{ state.notes }}
-        </p>
+        <div v-if="state.news?.length" class="mt-4 space-y-3">
+          <h2 class="text-sm font-semibold">{{ $t("help.whatsNew.title") }}</h2>
+          <NewsList :news="state.news" />
+        </div>
+
+        <UpdateProgress class="mt-3" />
 
         <!-- The server's own words about what went wrong. It knows and this
              does not, and the reason is usually actionable. -->
-        <!-- What the download is doing, as it does it: an AppImage is large,
-             and a button greyed out for half a minute says nothing. -->
-        <div v-if="step" class="mt-3" role="status" aria-live="polite">
-          <template v-if="step === 'downloading'">
-            <div
-              class="h-1.5 w-full overflow-hidden rounded-full bg-muted"
-              role="progressbar"
-              :aria-valuenow="percent ?? undefined"
-              aria-valuemin="0"
-              aria-valuemax="100"
-              :aria-label="$ts('desktop.updates.downloadingLabel')"
-            >
-              <div
-                class="h-full rounded-full bg-primary transition-[width] duration-300"
-                :class="percent === null && 'w-1/3 animate-pulse'"
-                :style="percent === null ? undefined : { width: `${percent}%` }"
-              />
-            </div>
-            <p class="mt-1.5 text-xs text-muted-foreground tabular">
-              <template v-if="progress && progress.total">
-                {{
-                  $t("desktop.updates.downloadedOf", {
-                    done: megabytes(progress.written),
-                    total: megabytes(progress.total),
-                    rate: megabytes(progress.rate),
-                  })
-                }}
-              </template>
-              <template v-else>{{ $t("desktop.updates.downloadStarting") }}</template>
-            </p>
-          </template>
-          <p v-else class="flex items-center gap-2 text-xs text-muted-foreground">
-            <span
-              class="size-3 animate-spin rounded-full border-2 border-current border-t-transparent"
-            />
-            {{
-              step === "verifying"
-                ? $t("desktop.updates.verifying")
-                : $t("desktop.updates.installing")
-            }}
-          </p>
-        </div>
-
         <p v-if="state.problem" role="alert" class="mt-2 text-xs text-destructive">
           {{ state.problem }}
         </p>
@@ -176,7 +133,7 @@ const intervals = [
           <a
             v-if="!state.enabled || !state.selfUpdate"
             class="btn btn-primary"
-            :href="`${releasesURL}/tag/v${state.available}`"
+            :href="releasePage(state.available)"
             target="_blank"
             rel="noreferrer"
           >
@@ -220,10 +177,17 @@ const intervals = [
           <input
             type="checkbox"
             class="mt-0.5"
-            :checked="settings.onLaunch"
+            :checked="settings.onLaunch && settings.every !== Interval.NeverCheck"
+            :disabled="settings.every === Interval.NeverCheck"
             @change="change('onLaunch', ($event.target as HTMLInputElement).checked)"
           />
-          <span>{{ $t("desktop.updates.checkOnLaunch") }}</span>
+          <span>
+            {{ $t("desktop.updates.checkOnLaunch") }}
+            <!-- That choice stops every check nobody asked for, this one too. -->
+            <span v-if="settings.every === Interval.NeverCheck" class="block text-muted-foreground">
+              {{ $t("desktop.updates.launchCheckOff") }}
+            </span>
+          </span>
         </label>
 
         <label class="mt-2 flex items-start gap-2 text-xs">

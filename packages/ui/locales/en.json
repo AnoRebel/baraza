@@ -2099,7 +2099,14 @@
       "whenToLookHint": "Checking tells the release server that Baraza is installed here and which version. Nothing is downloaded or installed without you saying so.",
       "checkOnLaunch": "Also check shortly after starting",
       "autoDownload": "Download an update as soon as one is found",
-      "autoDownloadHint": "It is still only installed when you say so."
+      "autoDownloadHint": "It is still only installed when you say so.",
+      "updateNow": "Update now",
+      "restartAndUpdate": "Restart and update",
+      "skip": "Skip this version",
+      "openDownloadPage": "Open the download page",
+      "downloadFailed": "The update could not be downloaded.",
+      "installFailed": "The update could not be installed.",
+      "launchCheckOff": "Not used while “Only when I ask” is chosen."
     },
     "appearance": {
       "window": "Window",
@@ -2225,6 +2232,10 @@
     "apiReference": {
       "title": "API reference",
       "description": "Every endpoint this server serves, generated from its routes."
+    },
+    "whatsNew": {
+      "title": "What's new",
+      "description": "What each version of Baraza brought, up to the one you are using."
     },
     "allGuides": "All guides",
     "onThisPage": "On this page",

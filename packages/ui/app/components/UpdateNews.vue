@@ -3,12 +3,7 @@ import { onKeyStroke, useTimeoutFn } from "@vueuse/core";
 import { FocusScope } from "reka-ui";
 
 import { onPageChange, useQuietMoment } from "#layers/ui/app/composables/useQuietMoment";
-import {
-  compareVersions,
-  groupsOf,
-  spokenVersion,
-  type VersionNews,
-} from "#layers/ui/app/lib/whats-new";
+import { spokenVersion, type VersionNews } from "#layers/ui/app/lib/whats-new";
 
 /**
  * Says that a new version is ready, and what is new in it.
@@ -40,21 +35,7 @@ const emit = defineEmits<{
   later: [];
 }>();
 
-const { $t, $getLocale } = useI18n();
-
-const names = {
-  new: "room.newRepliesDivider",
-  better: "update.better",
-  fixed: "update.fixed",
-} as const;
-
-const versions = computed(() =>
-  [...(props.news ?? [])]
-    .sort((a, b) => compareVersions(b.version, a.version))
-    .map((each) => ({ version: each.version, groups: groupsOf(each, $getLocale()) }))
-    .filter(({ groups }) => groups.length),
-);
-const several = computed(() => versions.value.length > 1);
+const { $t } = useI18n();
 
 const open = ref(false);
 const quiet = useQuietMoment();
@@ -66,10 +47,13 @@ watch(quiet, (now) => (now ? start() : stop()), { immediate: true });
 /*
  * Once open it stays, except that somebody calling is never behind it: a ring,
  * and anything else that needs an answer, is a small window in a corner which
- * this would cover. It makes way, and comes back at the next quiet moment.
+ * this would cover. Nor is a dialog somebody opens meanwhile, which a desktop's
+ * menu can, and whose keyboard this would keep. It makes way, and comes back at
+ * the next quiet moment.
  */
 onPageChange(() => {
-  if (document.querySelector('[role="alertdialog"]')) open.value = false;
+  if (document.querySelector('[role="alertdialog"], [role="dialog"]:not([data-update-news])'))
+    open.value = false;
 });
 
 const panel = useTemplateRef<HTMLElement>("panel");
@@ -121,25 +105,9 @@ onKeyStroke("Escape", (event) => {
               {{ $t("update.newsTitle", { version: spokenVersion(props.version) }) }}
             </h2>
 
-            <section v-for="each in versions" :key="each.version" class="space-y-3">
-              <h3 v-if="several" class="text-sm font-semibold">
-                Baraza {{ spokenVersion(each.version) }}
-              </h3>
-              <div v-for="group in each.groups" :key="group.name">
-                <component
-                  :is="several ? 'h4' : 'h3'"
-                  class="text-xs font-medium text-muted-foreground"
-                >
-                  {{ $t(names[group.name]) }}
-                </component>
-                <ul class="mt-1 list-disc space-y-1 pl-5 text-sm">
-                  <li v-for="(line, at) in group.lines" :key="at" class="break-words">
-                    {{ line }}
-                  </li>
-                </ul>
-              </div>
-            </section>
-            <p v-if="!versions.length" class="text-sm">{{ $t("update.ready") }}</p>
+            <NewsList :news="props.news">
+              <p class="text-sm">{{ $t("update.ready") }}</p>
+            </NewsList>
 
             <a
               v-if="props.more"
