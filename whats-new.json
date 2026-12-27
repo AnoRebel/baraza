@@ -1,0 +1,36 @@
+[
+  {
+    "version": "0.3.0",
+    "date": "2027-01-15",
+    "en": {
+      "new": [
+        "Find every photo, video and file shared in a conversation in one place, and go back to the message it came with.",
+        "Choose whether photos and files download by themselves in each conversation.",
+        "A knocking sound when somebody calls. You can still pick another one."
+      ],
+      "better": [
+        "An invitation link now takes you straight to where you were invited.",
+        "Setting up two-step sign-in shows a code you can scan with your phone."
+      ],
+      "fixed": ["Your phone stops ringing when the caller hangs up."]
+    },
+    "sw": {
+      "new": [
+        "Pata picha, video na mafaili yote ya mazungumzo mahali pamoja, na urudi kwenye ujumbe uliokuja nayo.",
+        "Chagua kama picha na mafaili yajipakue yenyewe katika kila mazungumzo.",
+        "Sauti ya kubisha hodi mtu anapokupigia. Bado unaweza kuchagua nyingine."
+      ],
+      "better": [
+        "Kiungo cha mwaliko sasa kinakupeleka moja kwa moja ulikoalikwa.",
+        "Kuweka uthibitishaji wa hatua mbili kunaonyesha code unayoweza kuskani kwa simu yako."
+      ],
+      "fixed": ["Simu yako inaacha kuita anayepiga anapokata."]
+    }
+  },
+  {
+    "version": "0.2.0",
+    "date": "2026-12-23",
+    "en": { "new": ["A new name: Baraza."], "better": [], "fixed": [] },
+    "sw": { "new": ["Jina jipya: Baraza."], "better": [], "fixed": [] }
+  }
+]
