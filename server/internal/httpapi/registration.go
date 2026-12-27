@@ -5,9 +5,13 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"uuid"
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/AnoRebel/baraza/server/internal/audit"
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/invitations"
 	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
@@ -38,14 +42,7 @@ who registered under an open policy keeps their account when it closes. That is
 what makes a policy change safe to try.
 */
 func (s *Server) mayRegister(ctx context.Context, email, invitation string) error {
-	if s.settings == nil {
-		// No settings service, so no policy: the default is open, and a server
-		// that refused everybody because a service was not wired would be a
-		// worse failure than one that accepted them.
-		return nil
-	}
-
-	switch s.settings.Get(ctx, settings.RegistrationPolicy) {
+	switch s.registrationPolicy(ctx) {
 	case "closed":
 		return errRegistrationClosed
 
@@ -63,26 +60,73 @@ func (s *Server) mayRegister(ctx context.Context, email, invitation string) erro
 	}
 }
 
+// registrationPolicy is who may create an account here. Open with no settings
+// service: a server that refused everybody because a service was not wired
+// would be a worse failure than one that accepted them.
+func (s *Server) registrationPolicy(ctx context.Context) string {
+	if s.settings == nil {
+		return "open"
+	}
+	return s.settings.Get(ctx, settings.RegistrationPolicy)
+}
+
 /*
 invitationAdmits checks the invitation somebody registered with.
 
 Only whether it would be accepted, not accepting it: the account does not exist
-yet, so there is nobody to record as having used it. The use is claimed after
-the account is created, which is why this and that are separate steps.
+yet, so there is nobody to record as having used it. That happens once it does,
+in acceptWhileRegistering.
+
+That leaves a window in which two people both pass this check with one use left.
+The second still gets an account, which is the lesser of the two failures
+available, but not into the channel.
 
 Every refusal is the same refusal, for the same reason the redemption endpoint
 gives one: distinguishing "expired" from "no such invitation" during
 registration would make the registration form an oracle for guessing codes.
 */
 func (s *Server) invitationAdmits(ctx context.Context, secret, email string) error {
-	if s.invitations == nil || strings.TrimSpace(secret) == "" {
+	if !s.invitationsOffered(ctx) {
 		return errInvitationRequired
 	}
 
-	if !s.invitations.WouldAdmit(ctx, secret, email) {
+	_, err := s.lookAtInvitation(ctx, secret, invitations.IsCode(secret), uuid.Nil(), email)
+	if errors.Is(err, invitations.ErrNotUsable) {
 		return errInvitationRequired
 	}
-	return nil
+	return err
+}
+
+// invitationsOffered reports whether invitations work here at all: turning
+// them off stops the ones already issued, on every way of using them.
+func (s *Server) invitationsOffered(ctx context.Context) bool {
+	return s.invitations != nil && s.settings != nil &&
+		s.settings.Enabled(ctx, settings.FeatureInvitations)
+}
+
+/*
+acceptWhileRegistering accepts, for a new account, the invitation it was made
+with, and lets it into the channel that names.
+
+Nothing here refuses: the account exists by now, and under an open policy it
+needed no invitation. One that cannot be used leads nowhere, which the person
+is told when they open it.
+*/
+func (s *Server) acceptWhileRegistering(c *echo.Context, user dbgen.User, secret, email string) {
+	ctx := c.Request().Context()
+	if strings.TrimSpace(secret) == "" || !s.invitationsOffered(ctx) {
+		return
+	}
+
+	seen, err := s.acceptInvitation(ctx, secret, invitations.IsCode(secret), user.ID, email)
+	switch {
+	case errors.Is(err, invitations.ErrNotUsable):
+	case err != nil:
+		s.log.Error("cannot accept the invitation an account was made with",
+			"userId", user.ID, "error", err)
+	default:
+		s.recordInvitation(c, user, seen.invitation, audit.ActionInvitationAccepted)
+	}
 }
 
 /*

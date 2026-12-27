@@ -51,8 +51,8 @@ type registerRequest struct {
 	Email       string `json:"email"`
 	Password    string `json:"password"`
 	DisplayName string `json:"displayName"`
-	// Invitation is the code or token somebody was given, under a policy that
-	// requires one.
+	// Invitation is the code or token somebody was given. Needed under a policy
+	// that requires one, and accepted under every other that admits them.
 	Invitation string `json:"invitation,omitempty"`
 }
 
@@ -156,12 +156,9 @@ func (s *Server) handleRegister(c *echo.Context) error {
 	// channel rather than waiting for an administrator to notice them.
 	s.grantMembership(ctx, user.ID)
 
-	// The invitation is claimed once the account exists, since there was
-	// nobody to record as having used it before. A failure here costs the use
-	// count, not the account.
-	if s.invitations != nil && request.Invitation != "" {
-		s.invitations.ClaimForRegistration(ctx, request.Invitation, user.ID)
-	}
+	// Accepted once the account exists, since there was nobody to let in
+	// before. A failure here costs the invitation, not the account.
+	s.acceptWhileRegistering(c, user, request.Invitation, request.Email)
 
 	// Recorded before the response, so an account never exists without the
 	// record of its creation.

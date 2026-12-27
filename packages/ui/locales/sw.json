@@ -190,6 +190,19 @@
     "confirmLinkUnusable": "Kiungo hicho hakikuweza kutumika. Omba kingine kutoka kwenye mipangilio yako.",
     "confirmYourAddress": "Thibitisha anwani yako"
   },
+  "invitation": {
+    "title": "Umealikwa kwenye {baraza}",
+    "signedOut": "Fungua akaunti, au ingia kama tayari unayo. Utarudi moja kwa moja kwenye mwaliko wako.",
+    "closed": "Baraza hili halipokei akaunti mpya. Kama tayari unayo, ingia.",
+    "from": "{from} amekualika kwenye kijiwe.",
+    "privateChannel": "Kijiwe binafsi",
+    "publicChannel": "Kijiwe cha wazi",
+    "unusable": "Mwaliko huu hauwezi kutumika. Omba mwingine.",
+    "goToBaraza": "Nenda {baraza}",
+    "label": "Mwaliko",
+    "hint": "Kiungo au msimbo mfupi uliotumiwa.",
+    "needed": "Unahitaji mwaliko ili kufungua akaunti hapa."
+  },
   "nav": {
     "channels": "Vijiwe",
     "directMessages": "Ujumbe binafsi",

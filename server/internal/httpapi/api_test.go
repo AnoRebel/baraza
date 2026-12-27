@@ -360,7 +360,7 @@ func newTestAPIConfigured(
 		Notify:      notify.NewService(pool, logger),
 		Moderation:  moderation.NewService(pool, logger),
 		Settings:    settings.NewService(pool, logger),
-		Invitations: invitations.NewService(pool, logger),
+		Invitations: invitations.NewService(pool),
 		Presence:    presence.NewService(queries),
 		// Nil on almost every test, which is the ordinary server: no provider
 		// configured and the routes answering 404.

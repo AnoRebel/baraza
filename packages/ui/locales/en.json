@@ -190,6 +190,19 @@
     "confirmLinkUnusable": "That link could not be used. Ask for another from your settings.",
     "confirmYourAddress": "Confirm your address"
   },
+  "invitation": {
+    "title": "You have been invited to {baraza}",
+    "signedOut": "Create an account, or sign in if you have one. You will come straight back to your invitation.",
+    "closed": "This baraza is not taking new accounts. If you already have one, sign in.",
+    "from": "{from} has invited you to a channel.",
+    "privateChannel": "Private channel",
+    "publicChannel": "Public channel",
+    "unusable": "This invitation can't be used. Ask for a new one.",
+    "goToBaraza": "Go to {baraza}",
+    "label": "Invitation",
+    "hint": "The link or the short code you were sent.",
+    "needed": "You need an invitation to create an account here."
+  },
   "nav": {
     "channels": "Channels",
     "directMessages": "Direct messages",

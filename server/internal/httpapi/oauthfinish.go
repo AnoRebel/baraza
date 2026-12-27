@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strings"
 	"time"
 	"uuid"
 
@@ -406,8 +407,13 @@ func (s *Server) createAccountFromIdentity(
 
 	// The operator's policy governs this as it governs any other registration:
 	// signing in through a provider is a way of proving who you are, not a way
-	// past who may join.
-	if err := s.mayRegister(ctx, detail.Email, ""); err != nil {
+	// past who may join. Somebody who came from an invitation's link is on
+	// their way back to it, which is how this knows they hold one.
+	invitation, invited := strings.CutPrefix(detail.RedirectTo, "/invite/")
+	if !invited {
+		invitation = ""
+	}
+	if err := s.mayRegister(ctx, detail.Email, invitation); err != nil {
 		return policyRefusal(err)
 	}
 	if err := s.withinUserLimit(ctx); err != nil {
@@ -458,6 +464,7 @@ func (s *Server) createAccountFromIdentity(
 
 	// The same membership an account made with a password gets.
 	s.grantMembership(ctx, user.ID)
+	s.acceptWhileRegistering(c, user, invitation, detail.Email)
 
 	if err := s.audit.Record(ctx, audit.Entry{
 		ActorID:    &user.ID,

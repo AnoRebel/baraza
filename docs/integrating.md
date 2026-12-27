@@ -60,7 +60,8 @@ what the server is called, what it can do, and what it wants clients to do:
   "capabilities": ["attachments", "invitations", "public-directory", "scheduled-messages"],
   "defaultLanguage": "en",
   "obscureSensitiveMedia": true,
-  "branding": { "name": "Tanzania Developers Community", "initials": "TDC" }
+  "branding": { "name": "Tanzania Developers Community", "initials": "TDC" },
+  "registration": "open"
 }
 ```
 
@@ -70,6 +71,9 @@ values the server enforces on — so a name absent from that list is a request
 that will be refused, not merely a control a client could hide. A feature that
 also needs something configured, such as GIF search needing a provider, appears
 only when both hold.
+
+`registration` is who may create an account: `open`, `invitation`, `closed` or
+`domain`.
 
 `protocolVersions` lists the federation protocols this server speaks, newest
 first, and is empty on a server whose operator has not switched federation on.
@@ -257,7 +261,10 @@ curl -X POST http://localhost:8080/api/auth/register \
 
 Answers 201 with the new account. Under the `invitation` registration policy,
 add `"invitation":"<code or token>"`; under `domain`, the email must be in an
-admitted domain. A refusal under policy is 403, and a server at its account
+admitted domain. An invitation to a channel is accepted along with the account
+under any policy that lets it be made, so the new person is in that channel at
+once; one that cannot be used is ignored where none was needed. A refusal under
+policy is 403, and a server at its account
 limit refuses cleanly before creating anything.
 
 A display name is at most 64 characters and may not carry control or invisible

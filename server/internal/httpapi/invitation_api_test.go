@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 )
 
@@ -294,4 +295,305 @@ func registerWithEmail(t *testing.T, handler http.Handler, username, email strin
 		t.Fatalf("register %q: %d %s", username, recorder.Code, truncate(recorder.Body.String()))
 	}
 	return signIn(t, handler, username, testPassword)
+}
+
+// look asks what an invitation is for.
+func look(t *testing.T, handler http.Handler, token string, body map[string]any) *httptest.ResponseRecorder {
+	t.Helper()
+	return call(t, handler, http.MethodPost, "/api/invitations/look", body, token)
+}
+
+// registerInvited creates an account with an invitation and signs it in.
+func registerInvited(t *testing.T, handler http.Handler, username, invitation string) string {
+	t.Helper()
+	if code := tryRegister(t, handler, map[string]any{
+		"username": username, "password": testPassword, "invitation": invitation,
+	}); code != http.StatusCreated {
+		t.Fatalf("registering %q returned %d", username, code)
+	}
+	return signIn(t, handler, username, testPassword)
+}
+
+// canRead reports whether somebody is let into a channel.
+func canRead(t *testing.T, handler http.Handler, token, roomID string) bool {
+	t.Helper()
+	return call(t, handler, http.MethodGet, "/api/rooms/"+roomID, nil, token).Code == http.StatusOK
+}
+
+// issueServerInvitation creates one for the server itself.
+func issueServerInvitation(t *testing.T, handler http.Handler, token string, terms map[string]any) issuedInvitation {
+	t.Helper()
+	recorder := call(t, handler, http.MethodPost, "/api/admin/invitations", terms, token)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("issuing returned %d: %s", recorder.Code, truncate(recorder.Body.String()))
+	}
+	var issued issuedInvitation
+	if err := json.Unmarshal(recorder.Body.Bytes(), &issued); err != nil {
+		t.Fatalf("decoding: %v", err)
+	}
+	return issued
+}
+
+// TestLookingSaysWhatAnInvitationIsFor is what the page a link opens shows
+// before anybody presses Join.
+func TestLookingSaysWhatAnInvitationIsFor(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+	amina := registerAndSignIn(t, handler, "amina")
+
+	channel := issueInvitation(t, handler, owner, roomID, map[string]any{"withCode": true})
+	for name, body := range map[string]map[string]any{
+		"link": {"token": channel.Token}, "code": {"code": channel.Code},
+	} {
+		recorder := look(t, handler, amina, body)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("%s: looking returned %d: %s", name, recorder.Code, truncate(recorder.Body.String()))
+		}
+		seen := decode(t, recorder)
+		room, _ := seen["room"].(map[string]any)
+		if seen["kind"] != "channel" || seen["from"] != "founder" || seen["member"] != false ||
+			room["id"] != roomID || room["name"] != "wageni" || room["private"] != true {
+			t.Errorf("%s: looking said %v", name, seen)
+		}
+	}
+	if seen := decode(t, look(t, handler, owner, map[string]any{"token": channel.Token})); seen["member"] != true {
+		t.Errorf("somebody already in the channel was told %v", seen)
+	}
+
+	server := issueServerInvitation(t, handler, owner, nil)
+	seen := decode(t, look(t, handler, amina, map[string]any{"token": server.Token}))
+	if _, named := seen["room"]; seen["kind"] != "server" || seen["member"] != true || named {
+		t.Errorf("looking at an invitation to the server said %v", seen)
+	}
+
+	// Nothing is said to somebody who has not signed in.
+	if code := look(t, handler, "", map[string]any{"token": channel.Token}).Code; code != http.StatusUnauthorized {
+		t.Errorf("looking without signing in returned %d", code)
+	}
+}
+
+// TestLookingDoesNotUseItUp covers an invitation with a single use, opened
+// several times before it is accepted.
+func TestLookingDoesNotUseItUp(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+	issued := issueInvitation(t, handler, owner, roomID, map[string]any{"maxUses": 1})
+	amina := registerAndSignIn(t, handler, "amina")
+
+	for range 3 {
+		if code := look(t, handler, amina, map[string]any{"token": issued.Token}).Code; code != http.StatusOK {
+			t.Fatalf("looking returned %d", code)
+		}
+	}
+	if canRead(t, handler, amina, roomID) {
+		t.Error("looking let somebody in")
+	}
+	recorder := call(t, handler, http.MethodPost, "/api/invitations/redeem", map[string]any{"token": issued.Token}, amina)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("redeeming after looking returned %d", recorder.Code)
+	}
+	// Accepting answers as looking does, so a page needs no second request.
+	if seen := decode(t, recorder); seen["kind"] != "channel" || seen["member"] != true {
+		t.Errorf("redeeming said %v", seen)
+	}
+}
+
+/*
+TestLookingRefusesAsRedeemingDoes keeps looking from being a way to test
+guesses: one answer for every invitation that cannot be used, the same one
+redeeming gives, and one allowance between the two.
+*/
+func TestLookingRefusesAsRedeemingDoes(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+	closing := makeRoom(t, handler, owner, "zamani", "private")
+
+	usedUp := issueInvitation(t, handler, owner, roomID, map[string]any{"maxUses": 1})
+	juma := registerAndSignIn(t, handler, "juma")
+	if code := redeem(t, handler, juma, map[string]any{"token": usedUp.Token}); code != http.StatusOK {
+		t.Fatalf("the first use returned %d", code)
+	}
+	revoked := issueInvitation(t, handler, owner, roomID, nil)
+	mustCall(t, handler, http.MethodDelete, "/api/invitations/"+revoked.ID, nil, owner, http.StatusNoContent)
+	expired := issueInvitation(t, handler, owner, roomID, map[string]any{"expiresInHours": 1})
+	if _, err := poolForTest.Exec(t.Context(),
+		"UPDATE invitations SET expires_at = now() - interval '1 minute' WHERE id = $1", expired.ID); err != nil {
+		t.Fatal(err)
+	}
+	bound := issueInvitation(t, handler, owner, roomID, map[string]any{"boundTo": "mwingine@example.com"})
+	archived := issueInvitation(t, handler, owner, closing, map[string]any{"maxUses": 1})
+	mustCall(t, handler, http.MethodPost, "/api/rooms/"+closing+"/archive", nil, owner, http.StatusOK)
+
+	amina := registerAndSignIn(t, handler, "amina")
+	first := ""
+	for name, body := range map[string]map[string]any{
+		"expired": {"token": expired.Token}, "revoked": {"token": revoked.Token},
+		"used up": {"token": usedUp.Token}, "bound to another": {"token": bound.Token},
+		"archived channel": {"token": archived.Token}, "empty": {}, "invented": {"token": "AAAA"},
+	} {
+		for _, route := range []string{"look", "redeem"} {
+			recorder := call(t, handler, http.MethodPost, "/api/invitations/"+route, body, amina)
+			if first == "" {
+				first = recorder.Body.String()
+			}
+			if recorder.Code != http.StatusNotFound || recorder.Body.String() != first {
+				t.Errorf("%s: %s returned %d %s", name, route, recorder.Code, truncate(recorder.Body.String()))
+			}
+		}
+	}
+
+	// Five guesses at a code an hour, whichever way they are made.
+	for guess, route := range []string{"look", "redeem", "look", "redeem", "look"} {
+		if code := call(t, handler, http.MethodPost, "/api/invitations/"+route,
+			map[string]any{"code": "AAAAAAAAAA"}, amina).Code; code != http.StatusNotFound {
+			t.Errorf("guess %d returned %d", guess+1, code)
+		}
+	}
+	for _, route := range []string{"look", "redeem"} {
+		if code := call(t, handler, http.MethodPost, "/api/invitations/"+route,
+			map[string]any{"code": "AAAAAAAAAA"}, amina).Code; code != http.StatusTooManyRequests {
+			t.Errorf("a sixth guess by %s returned %d", route, code)
+		}
+	}
+}
+
+/*
+TestSigningUpWithAChannelInvitationLeadsIn covers a new person: signing up
+with a channel's invitation is accepting it, whatever the registration policy.
+*/
+func TestSigningUpWithAChannelInvitationLeadsIn(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+
+	once := map[string]any{"maxUses": 1, "withCode": true}
+	byLink := issueInvitation(t, handler, owner, roomID, once)
+	amina := registerInvited(t, handler, "amina", byLink.Token)
+	if !canRead(t, handler, amina, roomID) {
+		t.Error("signing up with a channel's invitation left the person outside")
+	}
+	if code := redeem(t, handler, amina, map[string]any{"token": byLink.Token}); code != http.StatusOK {
+		t.Errorf("redeeming the invitation she signed up with returned %d", code)
+	}
+	if code := look(t, handler, amina, map[string]any{"token": byLink.Token}).Code; code != http.StatusOK {
+		t.Errorf("looking at the invitation she signed up with returned %d", code)
+	}
+
+	// The short code, where an invitation is needed at all.
+	setSetting(t, handler, owner, "registration.policy", "invitation")
+	byCode := issueInvitation(t, handler, owner, roomID, once)
+	juma := registerInvited(t, handler, "juma", byCode.Code)
+	if !canRead(t, handler, juma, roomID) {
+		t.Error("signing up with a code left the person outside")
+	}
+	if code := tryRegister(t, handler, map[string]any{
+		"username": "neema", "password": testPassword, "invitation": byCode.Token,
+	}); code != http.StatusForbidden {
+		t.Errorf("a used-up invitation admitted a second person: %d", code)
+	}
+
+	// An invitation is not a way past a closed door.
+	setSetting(t, handler, owner, "registration.policy", "closed")
+	unused := issueInvitation(t, handler, owner, roomID, once)
+	if code := tryRegister(t, handler, map[string]any{
+		"username": "neema", "password": testPassword, "invitation": unused.Token,
+	}); code != http.StatusForbidden {
+		t.Errorf("registering while closed returned %d", code)
+	}
+}
+
+// TestSigningUpWithAnUnusableInvitationLeadsNowhere covers open registration,
+// where the account is made whatever the invitation says.
+func TestSigningUpWithAnUnusableInvitationLeadsNowhere(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+
+	revoked := issueInvitation(t, handler, owner, roomID, nil)
+	mustCall(t, handler, http.MethodDelete, "/api/invitations/"+revoked.ID, nil, owner, http.StatusNoContent)
+	bound := issueInvitation(t, handler, owner, roomID, map[string]any{"boundTo": "mwingine@example.com"})
+	good := issueInvitation(t, handler, owner, roomID, nil)
+
+	if canRead(t, handler, registerInvited(t, handler, "amina", revoked.Token), roomID) {
+		t.Error("a withdrawn invitation let somebody in")
+	}
+	if canRead(t, handler, registerInvited(t, handler, "juma", bound.Token), roomID) {
+		t.Error("an invitation meant for somebody else let somebody in")
+	}
+	setFeature(t, handler, owner, "invitations", false)
+	if canRead(t, handler, registerInvited(t, handler, "neema", good.Token), roomID) {
+		t.Error("an invitation let somebody in with invitations switched off")
+	}
+}
+
+/*
+TestAReturningPersonIsNotLetBackIn covers somebody removed from a channel. An
+invitation admits a person once, whether it was used by signing up or by
+redeeming it, and however many uses it has left.
+*/
+func TestAReturningPersonIsNotLetBackIn(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+	issued := issueInvitation(t, handler, owner, roomID, nil)
+
+	signedUp := registerInvited(t, handler, "amina", issued.Token)
+	redeemed := registerAndSignIn(t, handler, "juma")
+	if code := redeem(t, handler, redeemed, map[string]any{"token": issued.Token}); code != http.StatusOK {
+		t.Fatalf("redeeming returned %d", code)
+	}
+
+	for name, person := range map[string]string{"signed up": signedUp, "redeemed": redeemed} {
+		if !canRead(t, handler, person, roomID) {
+			t.Fatalf("%s: not in the channel to begin with", name)
+		}
+		mustCall(t, handler, http.MethodDelete,
+			"/api/rooms/"+roomID+"/members/"+accountID(t, handler, person), nil, owner, http.StatusNoContent)
+
+		for _, route := range []string{"look", "redeem"} {
+			if code := call(t, handler, http.MethodPost, "/api/invitations/"+route,
+				map[string]any{"token": issued.Token}, person).Code; code != http.StatusNotFound {
+				t.Errorf("%s: %s returned %d after being removed", name, route, code)
+			}
+		}
+		if canRead(t, handler, person, roomID) {
+			t.Errorf("%s: let back in after being removed", name)
+		}
+	}
+}
+
+/*
+TestSigningUpThroughAProviderAcceptsTheInvitation covers somebody who follows
+a link and signs up with an account they have elsewhere. The page they came
+from is kept with the sign-in, and it names the invitation.
+*/
+func TestSigningUpThroughAProviderAcceptsTheInvitation(t *testing.T) {
+	provider := newFakeProvider(t, map[string]any{
+		"sub": "subject-invited", "email": "amina@example.test", "email_verified": true,
+	})
+	handler := withProvider(t, provider)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+	issued := issueInvitation(t, handler, owner, roomID, map[string]any{"maxUses": 1})
+	setSetting(t, handler, owner, "registration.policy", "invitation")
+
+	started := decode(t, mustCall(t, handler, http.MethodGet,
+		"/api/auth/oauth/testing/start?next=/invite/"+issued.Token, nil, "", http.StatusOK))
+	state, _ := started["state"].(string)
+	handle := callback(t, handler, state)
+	recorder := finish(t, handler, map[string]any{"handle": handle, "username": "amina"})
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("signing up returned %d: %s", recorder.Code, truncate(recorder.Body.String()))
+	}
+	done := decode(t, recorder)
+	if done["redirectTo"] != "/invite/"+issued.Token {
+		t.Errorf("sent on to %v rather than back to the invitation", done["redirectTo"])
+	}
+	person, _ := done["token"].(string)
+	if !canRead(t, handler, person, roomID) {
+		t.Error("signing up through a provider left the person outside")
+	}
 }

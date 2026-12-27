@@ -266,46 +266,68 @@ room. This does not re-check it: an authority checked in two places is an
 authority two places can disagree about.
 */
 func (s *Service) AddMemberByInvitation(ctx context.Context, roomID, userID uuid.UUID) error {
+	_, err := s.addMemberByInvitation(ctx, roomID, userID)
+	return err
+}
+
+/*
+AddMemberByInvitationIn is AddMemberByInvitation as part of a transaction the
+caller holds, so an invitation is used up and its person let in together or not
+at all. The event it returns, nil for somebody already in, is the caller's to
+pass to Told once committed.
+*/
+func (s *Service) AddMemberByInvitationIn(
+	ctx context.Context,
+	q Store,
+	roomID, userID uuid.UUID,
+) (*dbgen.Event, error) {
+	return s.within(q).addMemberByInvitation(ctx, roomID, userID)
+}
+
+func (s *Service) addMemberByInvitation(ctx context.Context, roomID, userID uuid.UUID) (*dbgen.Event, error) {
 	room, err := s.store.GetRoomByID(ctx, roomID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrRoomNotFound
+		return nil, ErrRoomNotFound
 	}
 	if err != nil {
-		return fmt.Errorf("read room: %w", err)
+		return nil, fmt.Errorf("read room: %w", err)
 	}
 
 	// An archived channel is not joined, however somebody was invited to it:
 	// the invitation may predate the archiving.
 	if room.ArchivedAt != nil {
-		return ErrArchived
+		return nil, ErrArchived
 	}
 
 	already, err := s.store.IsRoomMember(ctx, dbgen.IsRoomMemberParams{
 		RoomID: roomID, UserID: userID,
 	})
 	if err != nil {
-		return fmt.Errorf("check membership: %w", err)
+		return nil, fmt.Errorf("check membership: %w", err)
 	}
 	if already {
-		return nil
+		return nil, nil
 	}
 
 	if err := s.store.AddRoomMember(ctx, dbgen.AddRoomMemberParams{
 		RoomID: roomID, UserID: userID,
 	}); err != nil {
-		return fmt.Errorf("add member: %w", err)
+		return nil, fmt.Errorf("add member: %w", err)
 	}
 
 	user, err := s.store.GetUserByID(ctx, userID)
 	if err != nil {
-		return fmt.Errorf("read user: %w", err)
+		return nil, fmt.Errorf("read user: %w", err)
 	}
 
 	content, err := json.Marshal(map[string]any{"member": s.UserAddress(user.Username)})
 	if err != nil {
-		return fmt.Errorf("encode join: %w", err)
+		return nil, fmt.Errorf("encode join: %w", err)
 	}
 
-	_, err = s.append(ctx, room, user, events.TypeMemberJoined, content, "")
-	return err
+	event, err := s.append(ctx, room, user, events.TypeMemberJoined, content, "")
+	if err != nil {
+		return nil, err
+	}
+	return &event, nil
 }

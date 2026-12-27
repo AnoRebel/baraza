@@ -1,0 +1,44 @@
+import type { InvitationView } from "@baraza/types";
+
+const withoutSpacing = (text: string) => text.replace(/[\s_-]/g, "");
+
+/** A short code has ten characters, however it was spaced; a link's secret 43. */
+const isCode = (secret: string) => withoutSpacing(secret).length === 10;
+
+const hostOf = (address: string) =>
+  address
+    .replace(/^https?:\/\//i, "")
+    .split("/")[0]!
+    .toLowerCase();
+
+/**
+ * The secret in what somebody pasted or typed: a whole link, or a short code.
+ *
+ * Null for anything else, a link to another baraza included: its secret is that
+ * baraza's, and must not be sent to this one.
+ *
+ * @param here - The addresses this baraza goes by, with or without a scheme.
+ */
+export function invitationSecret(given: string, here: (string | undefined)[]): string | null {
+  const text = given.trim();
+  const link = /^(?:https?:\/\/)?([^/?#]*)\/invite\/([^/?#]+)\/?(?:[?#].*)?$/i.exec(text);
+  if (link) {
+    const [, host, secret] = link;
+    const ours = here.some((address) => address && hostOf(address) === host!.toLowerCase());
+    return !host || ours ? secret! : null;
+  }
+  if (!text || /[/:?#]/.test(text)) return null;
+  return isCode(text) ? withoutSpacing(text) : text;
+}
+
+/** Looking at an invitation, and accepting it. */
+export function useInvitations() {
+  const api = useApi();
+  const sent = (secret: string) => (isCode(secret) ? { code: secret } : { token: secret });
+
+  return {
+    /** What an invitation is for. Uses nothing up. */
+    look: (secret: string) => api.post<InvitationView>("/api/invitations/look", sent(secret)),
+    redeem: (secret: string) => api.post<InvitationView>("/api/invitations/redeem", sent(secret)),
+  };
+}

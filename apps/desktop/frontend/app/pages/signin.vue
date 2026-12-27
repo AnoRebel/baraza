@@ -10,6 +10,7 @@ import { Checkbox } from "#layers/ui/app/components/ui/checkbox";
 import { Field } from "#layers/ui/app/components/ui/field";
 import { Input } from "#layers/ui/app/components/ui/input";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";
+import { returnAddress } from "#layers/ui/app/lib/return-address";
 import * as Api from "#bindings/api";
 
 /**
@@ -80,8 +81,7 @@ const giveUpAfter = 10 * 60 * 1000;
  * conversations list instead.
  */
 function intendedNext(): string | undefined {
-  const next = router.currentRoute.value.query.next;
-  return typeof next === "string" ? next : undefined;
+  return returnAddress(router.currentRoute.value.query.next);
 }
 
 async function chooseProvider(provider: string) {
@@ -412,7 +412,9 @@ const form = useForm({
       <p class="mt-6 text-center text-xs text-muted-foreground">
         {{ $t("auth.noAccountYet") }}
         <NuxtLink
-          :to="localeRoute({ name: 'register' })"
+          :to="
+            localeRoute({ name: 'register', query: intendedNext() ? { next: intendedNext() } : {} })
+          "
           class="font-medium text-primary hover:underline"
         >
           {{ $t("auth.createOne") }}

@@ -82,6 +82,13 @@ export interface ServerInfo {
    */
   recovery?: boolean;
   /**
+   * Who may create an account: anybody, somebody holding an invitation, nobody,
+   * or people with an address at particular domains.
+   *
+   * Absent from an older server, which has only its refusal to say so with.
+   */
+  registration?: "open" | "invitation" | "closed" | "domain";
+  /**
    * Where the operator publishes this server's own policies.
    *
    * Absent when neither is set, and each link absent when that one is not. A

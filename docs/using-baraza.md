@@ -24,12 +24,18 @@ email domains, or closed entirely, in which case the operator makes accounts.
 
 ![The sign-in page: a username or email and a password, a Sign in button, and a Create one link for somebody without an account](images/using-baraza/sign-in.webp)
 
-If you were sent an invitation, it is either a link or a short code, and either
-one is entered during registration. An invitation may expire, may be usable a
-limited number of times, and may be bound to one email address so that
-forwarding it to somebody else does not work.
+If you were sent an invitation, it is either a link or a short code. Open the
+link and choose **Create an account**, or **Sign in** if you have one: either way
+you come back to the invitation. With a short code, go to the page for creating
+an account. Where your baraza needs an invitation, there is a box for it, which
+takes the whole link too. Signing up with a channel's invitation puts you in that
+channel.
 
-If an invitation does not work, the server will not tell you why. Expired,
+An invitation may expire, may be usable a limited number of times, and may be
+bound to one email address so that forwarding it to somebody else does not work.
+
+If an invitation does not work, you see "This invitation can't be used. Ask for
+a new one.", and the server will not tell you why. Expired,
 already used up, revoked, meant for somebody else and never having existed all
 produce the same refusal, because a response that distinguished them would tell
 somebody guessing codes when they had guessed right.
@@ -1107,7 +1113,13 @@ Revoking one takes effect immediately. Somebody already holding the link cannot
 be un-sent it, so the only withdrawal that means anything is the server refusing
 to honour it.
 
-A channel invitation admits somebody to that channel and nothing else.
+A channel invitation admits somebody to that channel and nothing else, and once
+only: somebody removed from the channel cannot return with an invitation they
+have already used.
+
+Opening an invitation's link shows who sent it and which channel it is for, and
+joins only when you press **Join**. If you are in the channel already, it takes
+you straight there. Until you sign in, it names only the baraza.
 
 Pasting an invitation link somewhere that renders previews shows an invitation
 to the server and never names the channel — an invitation posted into a group

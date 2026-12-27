@@ -1885,10 +1885,16 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 200, Type: reflect.TypeFor[testDeliveryResponse]()},
 		},
 	},
+	"POST /api/invitations/look": {
+		Request: reflect.TypeFor[redeemInvitationRequest](),
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[invitationView]()},
+		},
+	},
 	"POST /api/invitations/redeem": {
 		Request: reflect.TypeFor[redeemInvitationRequest](),
 		Responses: []responseBody{
-			{Status: 200, Type: reflect.TypeFor[invitationResponse]()},
+			{Status: 200, Type: reflect.TypeFor[redeemedInvitationResponse]()},
 		},
 	},
 	"POST /api/issues/:ref/relations": {

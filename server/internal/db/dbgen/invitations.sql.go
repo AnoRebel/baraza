@@ -280,7 +280,7 @@ func (q *Queries) RecordInvitationUse(ctx context.Context, id uuid.UUID) (int64,
 	return result.RowsAffected(), nil
 }
 
-const recordInvitationUser = `-- name: RecordInvitationUser :exec
+const recordInvitationUser = `-- name: RecordInvitationUser :execrows
 INSERT INTO invitation_uses (invitation_id, user_id)
 VALUES ($1, $2)
 ON CONFLICT (invitation_id, user_id) DO NOTHING
@@ -292,10 +292,13 @@ type RecordInvitationUserParams struct {
 }
 
 // Who accepted, for the audit trail. ON CONFLICT DO NOTHING because somebody
-// accepting twice is one person, not two.
-func (q *Queries) RecordInvitationUser(ctx context.Context, arg RecordInvitationUserParams) error {
-	_, err := q.db.Exec(ctx, recordInvitationUser, arg.InvitationID, arg.UserID)
-	return err
+// accepting twice is one person, not two: no row means they already had.
+func (q *Queries) RecordInvitationUser(ctx context.Context, arg RecordInvitationUserParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recordInvitationUser, arg.InvitationID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const revokeInvitation = `-- name: RevokeInvitation :one

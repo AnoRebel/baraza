@@ -447,6 +447,8 @@ func (s *Server) routes() {
 	// outstanding ones unusable, which is the point of the switch rather than
 	// an oversight — an operator reaching for it wants the flow stopped now,
 	// not once the last issued link expires.
+	s.echo.POST("/api/invitations/look", s.handleLookAtInvitation, requireAuthentication,
+		s.requireFeature(settings.FeatureInvitations))
 	s.echo.POST("/api/invitations/redeem", s.handleRedeemInvitation, requireAuthentication,
 		s.requireFeature(settings.FeatureInvitations))
 	s.echo.DELETE("/api/invitations/:id", s.handleRevokeInvitation, requireAuthentication,
@@ -815,6 +817,16 @@ type serverInfoResponse struct {
 	*/
 	Recovery bool `json:"recovery"`
 
+	/*
+		Registration is who may create an account: "open", "invitation",
+		"closed" or "domain".
+
+		A client needs it before the sign-up form is drawn, to ask for the
+		invitation it will be refused without. Not a secret: trying to register
+		says the same.
+	*/
+	Registration string `json:"registration"`
+
 	// Legal links to the operator's own policies, absent where none is set.
 	Legal *legalResponse `json:"legal,omitempty"`
 }
@@ -936,6 +948,7 @@ func (s *Server) handleServerInfo(c *echo.Context) error {
 		SignInProviders:       s.signInProviders(),
 		Passkeys:              s.passkeys.Enabled(),
 		Recovery:              s.recovery != nil && s.recovery.Available(),
+		Registration:          s.registrationPolicy(c.Request().Context()),
 		Legal:                 s.legal(c.Request().Context()),
 	})
 }
