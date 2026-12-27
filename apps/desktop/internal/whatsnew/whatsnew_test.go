@@ -103,15 +103,27 @@ func TestEachRuleIsRefusedByName(t *testing.T) {
 	// the release would go out without its lines.
 	t.Run("a misspelt group", func(t *testing.T) {
 		_, err := Parse(bytes.ReplaceAll(encoded(t, good()), []byte(`"fixed"`), []byte(`"fixd"`)))
-		refused(t, err, `unknown field "fixd"`)
+		refused(t, err, `unknown object member name "fixd"`)
+	})
+	// Go reads this one all the same, and nothing else that reads the file does.
+	t.Run("a group with a capital", func(t *testing.T) {
+		words := bytes.ReplaceAll(encoded(t, good()), []byte(`"fixed"`), []byte(`"Fixed"`))
+		_, err := Parse(words)
+		refused(t, err, `unknown object member name "Fixed"`)
+		key, public := newKey(t)
+		_, err = Sign(words, key)
+		refused(t, err, `unknown object member name "Fixed"`)
+		if _, err := Open(signedByHand(t, string(words), "baraza whats-new v1\n"+string(words), key), public); err != nil {
+			t.Errorf("one already published does not open: %v", err)
+		}
 	})
 	t.Run("a misspelt field", func(t *testing.T) {
 		_, err := Parse(bytes.Replace(encoded(t, good()), []byte(`"sw"`), []byte(`"sv"`), 1))
-		refused(t, err, `unknown field "sv"`)
+		refused(t, err, `unknown object member name "sv"`)
 	})
 	t.Run("more after the list", func(t *testing.T) {
 		_, err := Parse(append(encoded(t, good()), "[]"...))
-		refused(t, err, "after the list of versions")
+		refused(t, err, "after top-level value")
 	})
 	t.Run("not text", func(t *testing.T) {
 		_, err := Parse(bytes.Replace(encoded(t, good()), []byte("name"), []byte("n\xffme"), 1))
@@ -262,7 +274,7 @@ func TestWhatWouldNotOpenIsNotSigned(t *testing.T) {
 	refused(t, err, "not a date")
 
 	_, err = Sign(bytes.ReplaceAll(encoded(t, good()), []byte(`"fixed"`), []byte(`"fixd"`)), key)
-	refused(t, err, `unknown field "fixd"`)
+	refused(t, err, `unknown object member name "fixd"`)
 }
 
 // A copy installed today must still read the words of a release that says more

@@ -9,15 +9,14 @@ whoever can change a download still cannot put words in front of anybody.
 package whatsnew
 
 import (
-	"bytes"
 	"crypto/ed25519"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	strict "encoding/json/v2"
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
 	"regexp"
 	"strings"
 	"time"
@@ -70,8 +69,9 @@ var plainVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-
 Parse reads the words as they are written for a release, newest first,
 refusing any that break a rule.
 
-A name it does not know is refused too: a misspelt group would otherwise be
-dropped without a word, and the release go out missing its lines.
+A name it does not know is refused too, down to its capitals: a misspelt group
+would otherwise be dropped without a word, and the release go out missing its
+lines.
 */
 func Parse(words []byte) ([]Version, error) {
 	// Decoding would quietly replace what is not UTF-8, and signing would then
@@ -79,14 +79,11 @@ func Parse(words []byte) ([]Version, error) {
 	if !utf8.Valid(words) {
 		return nil, errors.New("the words are not UTF-8 text")
 	}
-	decoder := json.NewDecoder(bytes.NewReader(words))
-	decoder.DisallowUnknownFields()
 	var all []Version
-	if err := decoder.Decode(&all); err != nil {
+	// The second version of the package tells capitals apart, and the first
+	// does not.
+	if err := strict.Unmarshal(words, &all, strict.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("the words cannot be read: %w", err)
-	}
-	if _, err := decoder.Token(); err != io.EOF {
-		return nil, errors.New("there is something after the list of versions")
 	}
 	return checked(all)
 }
