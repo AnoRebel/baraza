@@ -1936,7 +1936,8 @@ message is shown as the text that was typed (see [Formatting](#formatting)).
 
 **Show in the interface** puts away what you do not use: the Directory, Events
 and Projects links in the sidebar, link previews under messages, who is
-typing, and the dots that say who is online. Only you see the difference —
+typing, the dots that say who is online, and the welcome screen you see while
+Baraza opens. Only you see the difference —
 nobody else's view changes, and a page whose link you hid is still reachable
 from search.
 

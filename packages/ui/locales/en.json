@@ -2368,7 +2368,8 @@
       "projects": "Projects and issues links in the sidebar",
       "previews": "Link previews under messages",
       "typing": "Who is typing",
-      "presence": "Online dots on people"
+      "presence": "Online dots on people",
+      "splash": "Welcome screen while Baraza opens"
     }
   },
   "calls": {
