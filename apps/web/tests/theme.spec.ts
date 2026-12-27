@@ -184,6 +184,9 @@ test.describe("themes", () => {
    * what the browser computes for a control the keyboard is on.
    */
   test("the control the keyboard is on is marked in every palette", async ({ page }) => {
+    // Three controls in eight looks, light and dark: some engines need most of
+    // the usual time for that when nothing else is running.
+    test.slow();
     // Chosen before the page opens, so that the materials' stylesheet is there.
     await page.addInitScript(() => localStorage.setItem("baraza-palette", "tactile"));
     await open(page, "/settings");
