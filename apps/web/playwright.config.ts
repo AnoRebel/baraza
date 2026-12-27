@@ -89,7 +89,7 @@ export default defineConfig({
       // The milestone demonstration signs itself in, because two of its four
       // parts are about what happens on arrival.
       testIgnore:
-        /milestone-8\.spec\.ts|milestone-10a\.spec\.ts|tour\.spec\.ts|permissions\.spec\.ts/,
+        /milestone-8\.spec\.ts|milestone-10a\.spec\.ts|tour\.spec\.ts|permissions\.spec\.ts|invitations\.spec\.ts/,
     },
     /*
      * The other two engines a release is gated on.
@@ -109,7 +109,7 @@ export default defineConfig({
       use: { ...devices["Desktop Firefox"], storageState: SESSION },
       dependencies: ["setup"],
       testIgnore:
-        /milestone-8\.spec\.ts|milestone-10a\.spec\.ts|accessibility\.spec\.ts|tour\.spec\.ts|permissions\.spec\.ts/,
+        /milestone-8\.spec\.ts|milestone-10a\.spec\.ts|accessibility\.spec\.ts|tour\.spec\.ts|permissions\.spec\.ts|invitations\.spec\.ts/,
     },
     /*
      * WebKit needs libraries a Debian-family machine has and others may not —
@@ -124,7 +124,7 @@ export default defineConfig({
       use: { ...devices["Desktop Safari"], storageState: SESSION },
       dependencies: ["setup"],
       testIgnore:
-        /milestone-8\.spec\.ts|milestone-10a\.spec\.ts|accessibility\.spec\.ts|tour\.spec\.ts|permissions\.spec\.ts/,
+        /milestone-8\.spec\.ts|milestone-10a\.spec\.ts|accessibility\.spec\.ts|tour\.spec\.ts|permissions\.spec\.ts|invitations\.spec\.ts/,
     },
     /*
      * A two-person call, in each engine, with fake camera and microphone.
@@ -180,12 +180,13 @@ export default defineConfig({
      *
      * Separate from the engine projects because it registers its own account:
      * whether the introduction appears is a property of the account, so it
-     * cannot share the signed-in one every other check reuses.
+     * cannot share the signed-in one every other check reuses. The invitation
+     * checks make accounts too, more than an engine's own run has left.
      */
     {
       name: "arrival",
       use: { ...devices["Desktop Chrome"] },
-      testMatch: /tour\.spec\.ts|permissions\.spec\.ts/,
+      testMatch: /tour\.spec\.ts|permissions\.spec\.ts|invitations\.spec\.ts/,
       // For the stored session, which the permission checks read to build
       // their fixture as somebody who may create a channel. The pages
       // themselves run with no session at all.

@@ -9,6 +9,7 @@ import { Button } from "#layers/ui/app/components/ui/button";
 import { Field } from "#layers/ui/app/components/ui/field";
 import { Input } from "#layers/ui/app/components/ui/input";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";
+import { returnAddress } from "#layers/ui/app/lib/return-address";
 
 definePageMeta({ layout: "auth" });
 
@@ -48,8 +49,7 @@ const returnedHandle = ref("");
 
 /** Where they were trying to reach before any of this started. */
 function intendedNext(): string | undefined {
-  const next = router.currentRoute.value.query.next;
-  return typeof next === "string" ? next : undefined;
+  return returnAddress(router.currentRoute.value.query.next);
 }
 
 async function chooseProvider(provider: string) {
@@ -146,7 +146,9 @@ if (handle) {
       returned.value = result;
     }
   } catch (cause) {
-    error.value = isApiError(cause) ? cause.message : $ts("auth.couldNotCompleteSignIn");
+    const refusal = invitationRefusal(cause);
+    if (refusal) error.value = $ts(refusal);
+    else error.value = isApiError(cause) ? cause.message : $ts("auth.couldNotCompleteSignIn");
   }
 }
 
@@ -168,12 +170,10 @@ const form = useForm({
       /*
        * Back to whatever they were trying to reach.
        *
-       * A path from the query is followed as given — it is a route inside this
-       * application, recorded by the middleware that sent them here — and
+       * A page of this application, recorded by whatever sent them here;
        * anything else goes home by name.
        */
-      const next = router.currentRoute.value.query.next;
-      await router.push(typeof next === "string" ? next : localeRoute({ name: "index" }));
+      await router.push(intendedNext() || localeRoute({ name: "index" }));
     } catch (cause) {
       if (isApiError(cause) && cause.code === "rate-limited") {
         const wait = cause.retryAfterSeconds;
@@ -297,7 +297,9 @@ const form = useForm({
       <p class="mt-6 text-center text-sm text-muted-foreground">
         {{ $t("auth.noAccountYet") }}
         <NuxtLink
-          :to="localeRoute({ name: 'register' })"
+          :to="
+            localeRoute({ name: 'register', query: intendedNext() ? { next: intendedNext() } : {} })
+          "
           class="font-medium text-primary hover:underline"
         >
           {{ $t("auth.createOne") }}

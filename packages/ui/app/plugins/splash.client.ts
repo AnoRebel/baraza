@@ -16,6 +16,8 @@
  * - It gives way by itself after 15 seconds, so a page that breaks is never
  *   left covered. It is hidden from the first instant of that rule to the
  *   last, because an engine may stop a hair short of the end.
+ * - Somebody who put it away gets the plain ground alone, so the page still
+ *   does not change colour on the way, and it goes without a fade.
  * - That rule and the still ones are marked important because turning motion
  *   off ends every other animation at once.
  */
@@ -29,7 +31,8 @@ export default defineNuxtPlugin((nuxt) => {
   wrapper.removeAttribute("id");
 
   nuxt.hooks.hookOnce("app:suspense:resolve", () => {
-    if (document.documentElement.dataset.motion !== "full") return wrapper.remove();
+    const { motion, splash: shown } = document.documentElement.dataset;
+    if (motion !== "full" || shown === "off") return wrapper.remove();
     splash.animate(
       { opacity: 0 },
       { duration: 200, easing: "ease-out", fill: "forwards" },

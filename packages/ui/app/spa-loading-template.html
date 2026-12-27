@@ -17,6 +17,7 @@
 .dark[data-contrast=more] { --background: #000000; --mark: #ffd400 }
 #splash { position: fixed; inset: 0; z-index: 999; display: grid; place-content: center; justify-items: center; gap: 24px; pointer-events: none; color: var(--foreground, CanvasText); background: var(--splash-ground, var(--background, Canvas)); animation: splash-end 1ms 15s forwards !important }
 #splash div { position: relative; overflow: hidden; width: 104px; height: 104px; border-radius: 23px; color: #fff; background: var(--mark) }
+[data-splash=off] #splash * { display: none }
 [data-contrast=more] #splash div { color: #000 }
 #splash svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: currentColor; --from: 24px }
 #splash svg + svg { --from: -24px }

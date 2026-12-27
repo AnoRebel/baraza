@@ -51,8 +51,8 @@ type registerRequest struct {
 	Email       string `json:"email"`
 	Password    string `json:"password"`
 	DisplayName string `json:"displayName"`
-	// Invitation is the code or token somebody was given, under a policy that
-	// requires one.
+	// Invitation is the code or token somebody was given. Needed under a policy
+	// that requires one, and accepted under every other that admits them.
 	Invitation string `json:"invitation,omitempty"`
 }
 
@@ -133,8 +133,13 @@ func (s *Server) handleRegister(c *echo.Context) error {
 
 	// The operator's policy, checked before anything is created. Existing
 	// accounts are untouched by a policy change; this governs making one.
-	if err := s.mayRegister(ctx, request.Email, request.Invitation); err != nil {
-		return policyRefusal(err)
+	needsInvitation, err := s.mayRegister(ctx, request.Email)
+	if err != nil {
+		return policyRefusal(c, err)
+	}
+	invited, err := s.invitationFor(ctx, request.Invitation, request.Email, needsInvitation)
+	if err != nil {
+		return policyRefusal(c, err)
 	}
 
 	// A server at its limit refuses cleanly rather than part way through.
@@ -142,25 +147,14 @@ func (s *Server) handleRegister(c *echo.Context) error {
 		return err
 	}
 
-	user, err := s.identity.CreateUser(ctx, identity.NewUser{
+	user, err := s.createAccount(c, identity.NewUser{
 		Username:    request.Username,
 		Email:       request.Email,
 		Password:    request.Password,
 		DisplayName: request.DisplayName,
-	})
+	}, invited, needsInvitation, nil)
 	if err != nil {
-		return registrationError(err)
-	}
-
-	// What every account holds, so somebody who has just joined can make a
-	// channel rather than waiting for an administrator to notice them.
-	s.grantMembership(ctx, user.ID)
-
-	// The invitation is claimed once the account exists, since there was
-	// nobody to record as having used it before. A failure here costs the use
-	// count, not the account.
-	if s.invitations != nil && request.Invitation != "" {
-		s.invitations.ClaimForRegistration(ctx, request.Invitation, user.ID)
+		return policyRefusal(c, err)
 	}
 
 	// Recorded before the response, so an account never exists without the
@@ -190,6 +184,8 @@ func registrationError(err error) error {
 		return echo.NewHTTPError(http.StatusConflict, "that username is already taken")
 	case errors.Is(err, identity.ErrEmailTaken):
 		return echo.NewHTTPError(http.StatusConflict, "that email address is already registered")
+	case errors.Is(err, identity.ErrInvalidEmail):
+		return echo.NewHTTPError(http.StatusBadRequest, "that does not look like an email address")
 	case errors.Is(err, identity.ErrInvalidUsername),
 		errors.Is(err, identity.ErrInvalidDisplayName),
 		errors.Is(err, identity.ErrWeakPassword):

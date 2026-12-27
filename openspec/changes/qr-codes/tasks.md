@@ -52,13 +52,13 @@ useInvitations(): { look(secret: string): Promise<InvitationView>; redeem(secret
 // register() gains invitation?: string
 ```
 
-- [ ] **Step 1: Write the failing server tests:** `TestLookingSaysWhatAnInvitationIsFor`, channel and baraza; `TestLookingDoesNotUseItUp`; `TestLookingRefusesAsRedeemingDoes`: expired, revoked, used up, bound to another email and invented all give the same 404, and share redeeming's limits; `TestSigningUpWithAChannelInvitationLeadsIn`: a single-use one, claimed by signing up, then redeemed by the same person, makes them a member; `TestAReturningPersonIsNotLetBackIn`: somebody removed from the channel cannot use an invitation they already used to return.
-- [ ] **Step 2: Run them.** `go test ./internal/httpapi ./internal/invitations -run 'Look|SigningUp|Returning'`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Registering adds the new account to the invitation's channel in the same step that claims it; redeeming twice stays harmless and adds nobody.
-- [ ] **Step 4: Write the failing browser tests:** a new person follows a link, signs up and lands in the channel; a member signs in and comes back to the link; somebody already in goes straight to the channel; the short code works on the sign-up page when the policy is `invitation`; a dead link shows the one refusal; the page's title and preview name only the baraza.
-- [ ] **Step 5: Implement the page and the sign-up field.** The field shows when the policy needs it or a link brought one. It accepts a whole link or a code.
-- [ ] **Step 6: Run** both sets of checks and `bunx playwright test invitations`. Expected: PASS.
-- [ ] **Step 7: Commit** "Open invitation links, and accept an invitation when signing up".
+- [x] **Step 1: Write the failing server tests:** `TestLookingSaysWhatAnInvitationIsFor`, channel and baraza; `TestLookingDoesNotUseItUp`; `TestLookingRefusesAsRedeemingDoes`: expired, revoked, used up, bound to another email and invented all give the same 404, and share redeeming's limits; `TestSigningUpWithAChannelInvitationLeadsIn`: a single-use one, claimed by signing up, then redeemed by the same person, makes them a member; `TestAReturningPersonIsNotLetBackIn`: somebody removed from the channel cannot use an invitation they already used to return.
+- [x] **Step 2: Run them.** `go test ./internal/httpapi ./internal/invitations -run 'Look|SigningUp|Returning'`. Expected: FAIL.
+- [x] **Step 3: Implement.** Registering adds the new account to the invitation's channel in the same step that claims it; redeeming twice stays harmless and adds nobody.
+- [x] **Step 4: Write the failing browser tests:** a new person follows a link, signs up and lands in the channel; a member signs in and comes back to the link; somebody already in goes straight to the channel; the short code works on the sign-up page when the policy is `invitation`; a dead link shows the one refusal; the page's title and preview name only the baraza.
+- [x] **Step 5: Implement the page and the sign-up field.** The field shows when the policy needs it or a link brought one. It accepts a whole link or a code.
+- [x] **Step 6: Run** both sets of checks and `bunx playwright test invitations`. Expected: PASS.
+- [x] **Step 7: Commit** "Open invitation links, and accept an invitation when signing up".
 
 ### Task 2: Draw a code, first on the two-step screen
 
@@ -68,11 +68,11 @@ useInvitations(): { look(secret: string): Promise<InvitationView>; redeem(secret
 
 **Interfaces, produces:** `<QrCode :value="string" :label="string" />`, a square SVG image with a spoken name.
 
-- [ ] **Step 1: Write the failing tests:** black on white whatever the theme; a clear edge of 4 squares; the label is its spoken name; a value too long to draw shows nothing but keeps the text beside it; and the two-step screen draws `setup.url` with the key still below it.
-- [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement** with `encode` from `uqr`, `ecc: "M"`, `border: 4`, drawn in the template rather than as raw HTML.
-- [ ] **Step 4: Run** the interface checks. Expected: PASS.
-- [ ] **Step 5: Commit** "Show the code to scan when setting up two-step sign-in".
+- [x] **Step 1: Write the failing tests:** black on white whatever the theme; a clear edge of 4 squares; the label is its spoken name; a value too long to draw shows nothing but keeps the text beside it; and the two-step screen draws `setup.url` with the key still below it.
+- [x] **Step 2: Run them.** Expected: FAIL.
+- [x] **Step 3: Implement** with `encode` from `uqr`, `ecc: "M"`, `border: 4`, drawn in the template rather than as raw HTML.
+- [x] **Step 4: Run** the interface checks. Expected: PASS.
+- [x] **Step 5: Commit** "Show the code to scan when setting up two-step sign-in".
 
 ### Task 3: My code, and a person's page
 

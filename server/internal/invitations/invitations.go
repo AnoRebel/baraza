@@ -19,7 +19,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
 	"uuid"
@@ -45,9 +44,9 @@ var ErrNotUsable = errors.New("that invitation cannot be used")
 
 // ErrAlreadyUsed is returned when the same person redeems twice.
 //
-// Distinct from ErrNotUsable because it is not a refusal: they are already in,
-// which is what they wanted, and telling them so is not a disclosure — they
-// held a working invitation to learn it.
+// Distinct from ErrNotUsable because it is no disclosure to somebody who held a
+// working invitation. It admits nobody again: whether they are still in is for
+// the caller to say.
 var ErrAlreadyUsed = errors.New("you have already used this invitation")
 
 // Invitation is one issued invitation, without its secret.
@@ -61,6 +60,8 @@ type Invitation struct {
 	Code  string
 
 	CreatedBy string
+	// CreatorID is the account that issued it, nil once that account is gone.
+	CreatorID *uuid.UUID
 	BoundTo   string
 	MaxUses   *int32
 	Uses      int32
@@ -89,11 +90,10 @@ func (i Invitation) Usable() bool {
 // Service issues and redeems invitations.
 type Service struct {
 	queries *dbgen.Queries
-	log     *slog.Logger
 }
 
-func NewService(pool *db.Pool, log *slog.Logger) *Service {
-	return &Service{queries: dbgen.New(pool), log: log}
+func NewService(pool *db.Pool) *Service {
+	return &Service{queries: dbgen.New(pool)}
 }
 
 // Terms are the conditions an invitation is issued under.
@@ -176,84 +176,121 @@ func (s *Service) Issue(
 	return issued, nil
 }
 
-/*
-Redeem accepts an invitation, returning what it admits somebody to.
+// Beginner starts a transaction: the database, or a transaction already held,
+// inside which the new one can be undone alone.
+type Beginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
 
-The check and the increment happen in one statement, so two people accepting
-the last use of an invitation cannot both succeed — a check followed by an
-update would let an invitation limited to one use admit two people.
+// Admit lets somebody into the channel an invitation is for, using the queries
+// it is given so that it is undone if the invitation turns out not to be theirs.
+type Admit func(ctx context.Context, queries *dbgen.Queries, roomID uuid.UUID) error
+
+/*
+Redeem accepts an invitation somebody has looked at, on their behalf.
+
+Using it up and letting them in are one transaction, so nobody loses an
+invitation without getting in, and nobody gets in without using one. The check
+and the increment are one statement, so two people accepting the last use of an
+invitation cannot both succeed.
+
+Given a transaction rather than the database, all of it stands or falls with
+that one, which is how an account and the invitation it needs are made one step.
 */
 func (s *Service) Redeem(
+	ctx context.Context,
+	on Beginner,
+	invitation Invitation,
+	userID uuid.UUID,
+	admit Admit,
+) error {
+	return pgx.BeginFunc(ctx, on, func(tx pgx.Tx) error {
+		queries := s.queries.WithTx(tx)
+
+		// Who, before how many: the same person pressing twice is one use.
+		recorded, err := queries.RecordInvitationUser(ctx, dbgen.RecordInvitationUserParams{
+			InvitationID: invitation.ID,
+			UserID:       userID,
+		})
+		if err != nil {
+			return fmt.Errorf("invitations: recording who used one: %w", err)
+		}
+		if recorded == 0 {
+			return ErrAlreadyUsed
+		}
+
+		claimed, err := queries.RecordInvitationUse(ctx, invitation.ID)
+		if err != nil {
+			return fmt.Errorf("invitations: claiming a use: %w", err)
+		}
+		if claimed == 0 {
+			// Revoked, expired, or exhausted — the statement's own conditions
+			// decided, and which one it was is not disclosed.
+			return ErrNotUsable
+		}
+
+		if invitation.RoomID == nil {
+			return nil
+		}
+		return admit(ctx, queries, *invitation.RoomID)
+	})
+}
+
+/*
+Look reads an invitation without accepting it, and reports whether this person
+has already accepted it. One they have is still theirs to look at, whatever has
+become of it since; for anybody else it has to be usable now.
+
+Nobody in particular, for somebody registering, is uuid.Nil().
+*/
+func (s *Service) Look(
 	ctx context.Context,
 	secret string,
 	byCode bool,
 	userID uuid.UUID,
 	email string,
-) (Invitation, error) {
+) (invitation Invitation, used bool, err error) {
 	secret = strings.TrimSpace(secret)
 	if secret == "" {
-		return Invitation{}, ErrNotUsable
+		return Invitation{}, false, ErrNotUsable
 	}
 
 	var row dbgen.Invitation
-	var err error
-
 	if byCode {
 		row, err = s.queries.FindInvitationByCodeHash(ctx, hash(normaliseCode(secret)))
 	} else {
 		row, err = s.queries.FindInvitationByTokenHash(ctx, hash(secret))
 	}
-
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The same refusal as every other. An invitation that never existed
-		// must be indistinguishable from one that expired, or this endpoint
-		// tells somebody guessing when they have guessed right.
-		return Invitation{}, ErrNotUsable
+		// must be indistinguishable from one that expired, or this tells
+		// somebody guessing when they have guessed right.
+		return Invitation{}, false, ErrNotUsable
 	}
 	if err != nil {
-		return Invitation{}, fmt.Errorf("invitations: reading: %w", err)
+		return Invitation{}, false, fmt.Errorf("invitations: reading: %w", err)
 	}
+	invitation = invitationOf(row)
 
-	invitation := invitationOf(row)
-
-	// Bound to somebody else. Checked before the use is claimed, so a
-	// forwarded invitation does not consume one of its uses being refused.
-	if row.BoundTo != nil && *row.BoundTo != "" {
-		if !strings.EqualFold(strings.TrimSpace(email), *row.BoundTo) {
-			return Invitation{}, ErrNotUsable
-		}
-	}
-
-	// Already accepted by this person: they are in, which is what they wanted.
-	used, err := s.queries.HasUsedInvitation(ctx, dbgen.HasUsedInvitationParams{
+	used, err = s.queries.HasUsedInvitation(ctx, dbgen.HasUsedInvitationParams{
 		InvitationID: row.ID,
 		UserID:       userID,
 	})
-	if err == nil && used {
-		return invitation, ErrAlreadyUsed
-	}
-
-	claimed, err := s.queries.RecordInvitationUse(ctx, row.ID)
 	if err != nil {
-		return Invitation{}, fmt.Errorf("invitations: claiming a use: %w", err)
+		return Invitation{}, false, fmt.Errorf("invitations: reading who used one: %w", err)
 	}
-	if claimed == 0 {
-		// Revoked, expired, or exhausted — the statement's own conditions
-		// decided, and which one it was is not disclosed.
-		return Invitation{}, ErrNotUsable
+	if used {
+		return invitation, true, nil
 	}
 
-	if err := s.queries.RecordInvitationUser(ctx, dbgen.RecordInvitationUserParams{
-		InvitationID: row.ID,
-		UserID:       userID,
-	}); err != nil {
-		// The use is claimed and the person is being admitted. Failing to
-		// record who they were costs an audit entry, not their membership.
-		s.log.Error("cannot record who used an invitation",
-			"invitationId", row.ID, "userId", userID, "error", err)
+	// Bound to somebody else, or past using.
+	if invitation.BoundTo != "" && !strings.EqualFold(strings.TrimSpace(email), invitation.BoundTo) {
+		return Invitation{}, false, ErrNotUsable
 	}
-
-	return invitation, nil
+	if !invitation.Usable() {
+		return Invitation{}, false, ErrNotUsable
+	}
+	return invitation, false, nil
 }
 
 // Revoke stops an invitation working, immediately.
@@ -320,6 +357,7 @@ func invitationOf(row dbgen.Invitation) Invitation {
 		ID:        row.ID,
 		RoomID:    row.RoomID,
 		CreatedBy: row.CreatedByAddress,
+		CreatorID: row.CreatedBy,
 		MaxUses:   row.MaxUses,
 		Uses:      row.Uses,
 		ExpiresAt: row.ExpiresAt,
@@ -362,8 +400,15 @@ func newCode() (string, error) {
 	}
 
 	encoded := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw)
-	return strings.ToUpper(encoded[:10]), nil
+	return strings.ToUpper(encoded[:codeLength]), nil
 }
+
+// codeLength is how many characters a short code has.
+const codeLength = 10
+
+// IsCode tells a short code from a link's secret, for registration, where
+// somebody gives whichever they were sent and is not asked which it is.
+func IsCode(secret string) bool { return len(normaliseCode(secret)) == codeLength }
 
 // normaliseCode makes a typed code match an issued one.
 //
@@ -392,86 +437,4 @@ func optional(value string) *string {
 		return nil
 	}
 	return &value
-}
-
-/*
-WouldAdmit reports whether an invitation would be accepted, without accepting
-it.
-
-Used during registration, where the account does not exist yet: there is nobody
-to record as having used it, so the check and the claim are separate steps. The
-claim happens once the account exists.
-
-That leaves a window in which two people could both pass this check against an
-invitation with one use left, and only one of them claim it. The other is
-admitted to the server without consuming a use, which is the lesser of the two
-failures available — refusing somebody who held a valid invitation because
-another person was a moment faster is worse than an off-by-one on a count.
-
-A single answer for every refusal, so the registration form does not become an
-oracle for guessing codes.
-*/
-func (s *Service) WouldAdmit(ctx context.Context, secret, email string) bool {
-	secret = strings.TrimSpace(secret)
-	if secret == "" {
-		return false
-	}
-
-	// Either spelling: somebody registering pastes whichever they were given,
-	// and the form has no reason to ask which kind it is.
-	row, err := s.queries.FindInvitationByTokenHash(ctx, hash(secret))
-	if errors.Is(err, pgx.ErrNoRows) {
-		row, err = s.queries.FindInvitationByCodeHash(ctx, hash(normaliseCode(secret)))
-	}
-	if err != nil {
-		return false
-	}
-
-	invitation := invitationOf(row)
-	if !invitation.Usable() {
-		return false
-	}
-
-	if row.BoundTo != nil && *row.BoundTo != "" {
-		return strings.EqualFold(strings.TrimSpace(email), *row.BoundTo)
-	}
-
-	return true
-}
-
-/*
-ClaimForRegistration records that a new account used an invitation.
-
-Separate from WouldAdmit because the account has to exist before it can be
-recorded as having used one. A failure here costs the use count and the audit
-entry, not the account: somebody who registered with a valid invitation is
-registered.
-*/
-func (s *Service) ClaimForRegistration(ctx context.Context, secret string, userID uuid.UUID) {
-	secret = strings.TrimSpace(secret)
-	if secret == "" {
-		return
-	}
-
-	row, err := s.queries.FindInvitationByTokenHash(ctx, hash(secret))
-	if errors.Is(err, pgx.ErrNoRows) {
-		row, err = s.queries.FindInvitationByCodeHash(ctx, hash(normaliseCode(secret)))
-	}
-	if err != nil {
-		return
-	}
-
-	if _, err := s.queries.RecordInvitationUse(ctx, row.ID); err != nil {
-		s.log.Error("cannot claim an invitation used to register",
-			"invitationId", row.ID, "error", err)
-		return
-	}
-
-	if err := s.queries.RecordInvitationUser(ctx, dbgen.RecordInvitationUserParams{
-		InvitationID: row.ID,
-		UserID:       userID,
-	}); err != nil {
-		s.log.Error("cannot record who registered with an invitation",
-			"invitationId", row.ID, "userId", userID, "error", err)
-	}
 }

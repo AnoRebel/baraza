@@ -608,6 +608,10 @@ in **What this server offers** on the server settings page:
 | `directory`            | off     | See [The directory](#the-directory)                                    |
 | `calls`                | off     | See [Calls](#calls)                                                    |
 
+Switching `invitations` off also stops the invitations already given out,
+including for somebody signing up with one. With `registration.policy` set to
+`invitation`, that means nobody new can join until it is switched on again.
+
 ![Server settings: what the server holds against its limits, then each capability it offers with a switch, those changed from the default marked changed](images/hosting/server-settings.webp)
 
 #### Changing usernames
@@ -1491,10 +1495,9 @@ configuring.
 
 **Clients.** Current Chrome, Edge, Firefox and Safari all place calls, on
 desktops and phones. The desktop application uses its platform's web view:
-Windows and macOS support calls. On Linux they do not work in it yet: most
-distributions build WebKitGTK without WebRTC, and the application says so instead
-of offering a call; where it is built with it, a call connects but the person on
-Linux is neither seen nor heard. They should use a browser. Picture-in-picture of the whole
+Windows and macOS support calls. On Linux they do not work in it yet: it says
+so instead of offering a call, and somebody who is rung there can only decline.
+They should use a browser, where calls work as anywhere. Picture-in-picture of the whole
 call needs a Chromium-based browser; others put the main video there instead.
 
 #### The forwarding unit

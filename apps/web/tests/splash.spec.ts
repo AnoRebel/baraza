@@ -72,6 +72,22 @@ test.describe("while Baraza opens", () => {
     expect(await wrapper.evaluate((it) => it.isConnected)).toBe(false);
   });
 
+  test("somebody who put it away sees the plain ground instead", async ({ page }) => {
+    await remember(page, { "baraza-hidden": '["splash"]' });
+    let letGo!: () => void;
+    const held = new Promise<void>((resolve) => (letGo = resolve));
+    await page.route(/\/_nuxt\/.*\.js/, async (route) => {
+      await held;
+      await route.continue().catch(() => {});
+    });
+    await page.goto("/signin", { waitUntil: "commit" });
+    await expect(page.locator(SPLASH)).toBeVisible();
+    await expect(words(page)).toBeHidden();
+    await expect(page.locator(`${SPLASH} div`)).toBeHidden();
+    letGo();
+    await opened(page);
+  });
+
   test("a start that is over at once shows nothing of it", async ({ page }) => {
     await openSlowly(page);
     await at(page, 100);

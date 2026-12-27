@@ -94,6 +94,7 @@
     "keptTheseSafe": "I have kept these safe",
     "addToAuthenticator": "Add this to your authenticator app",
     "addToAuthenticatorHint": "Scan the code in your app, or type the key below if you cannot scan.",
+    "codeToScan": "Code to scan with your authenticator app",
     "codeFromApp": "Code from your app",
     "checking": "Checking",
     "cancelSettingUp": "Cancel setting this up",
@@ -189,6 +190,19 @@
     "linkMissingToken": "That link is missing its token.",
     "confirmLinkUnusable": "That link could not be used. Ask for another from your settings.",
     "confirmYourAddress": "Confirm your address"
+  },
+  "invitation": {
+    "title": "You have been invited to {baraza}",
+    "signedOut": "Create an account, or sign in if you have one. You will come straight back to your invitation.",
+    "closed": "This baraza is not taking new accounts. If you already have one, sign in.",
+    "from": "{from} has invited you to a channel.",
+    "privateChannel": "Private channel",
+    "publicChannel": "Public channel",
+    "unusable": "This invitation can't be used. Ask for a new one.",
+    "goToBaraza": "Go to {baraza}",
+    "label": "Invitation",
+    "hint": "The link or the short code you were sent.",
+    "needed": "You need an invitation to create an account here."
   },
   "nav": {
     "channels": "Channels",
@@ -2368,7 +2382,8 @@
       "projects": "Projects and issues links in the sidebar",
       "previews": "Link previews under messages",
       "typing": "Who is typing",
-      "presence": "Online dots on people"
+      "presence": "Online dots on people",
+      "splash": "Welcome screen while Baraza opens"
     }
   },
   "calls": {
@@ -2551,6 +2566,7 @@
       "counts": "Reactions during your presentation"
     },
     "tones": {
+      "knock": "Knocking",
       "classic": "Classic",
       "soft": "Soft",
       "bright": "Bright",
@@ -2631,9 +2647,8 @@
       "title": "Why you cannot call from here",
       "insecure": "Calls need a secure connection (https), and this page is not on one.",
       "no-webrtc": "You cannot call from this browser: it has no WebRTC. Current Chrome, Edge, Firefox and Safari all have it.",
-      "no-webrtc-desktop": "You cannot call from this window: the WebKitGTK it runs on was built without WebRTC. Install your distribution's WebKitGTK with WebRTC, or use Baraza in a browser.",
       "no-media": "You cannot call from here: this browser cannot reach a microphone.",
-      "gstreamer-webrtc": "You cannot call from this computer yet: GStreamer's WebRTC plugins are not installed. Install gst-plugins-bad and libnice (gstreamer1.0-plugins-bad and gstreamer1.0-nice on Debian and Ubuntu, gstreamer1-plugins-bad-free and libnice-gstreamer1 on Fedora)."
+      "linux": "Calls don't work in the Linux app yet. Open Baraza in a browser to call."
     }
   },
   "names": {

@@ -102,6 +102,7 @@ export const HIDEABLE = [
   "previews",
   "typing",
   "presence",
+  "splash",
 ] as const;
 export type Hideable = (typeof HIDEABLE)[number];
 
@@ -150,4 +151,5 @@ export const PREPAINT_INTERFACE_SCRIPT =
   "window.matchMedia('(prefers-contrast: more)').matches)){" +
   "r.setAttribute('data-contrast','more');r.classList.add('dark');r.classList.remove('light');}" +
   "if(localStorage.getItem('baraza-glass')==='false')r.setAttribute('data-glass','off');" +
+  "if((localStorage.getItem('baraza-hidden')||'').includes('\"splash\"'))r.setAttribute('data-splash','off');" +
   "}catch(e){}})();";

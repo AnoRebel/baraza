@@ -74,7 +74,10 @@ function firstError(field: AnyFieldApi): string | undefined {
 
 /** Whatever went wrong, said the way the sign-in form says it. */
 function report(cause: unknown) {
-  if (isApiError(cause) && cause.code === "rate-limited") {
+  const refusal = invitationRefusal(cause);
+  if (refusal) {
+    error.value = $ts(refusal);
+  } else if (isApiError(cause) && cause.code === "rate-limited") {
     const wait = cause.retryAfterSeconds;
     error.value = wait
       ? $ts("auth.tooManyAttemptsMinutes", { count: Math.ceil(wait / 60) })

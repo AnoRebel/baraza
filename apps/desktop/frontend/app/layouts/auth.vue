@@ -19,7 +19,7 @@
         <div
           class="mx-auto mb-3 grid size-12 place-items-center rounded-xl bg-primary text-lg font-semibold text-primary-foreground"
         >
-          T
+          B
         </div>
         <h1 class="text-lg font-semibold">Baraza</h1>
       </div>

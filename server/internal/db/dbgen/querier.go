@@ -1325,8 +1325,8 @@ type Querier interface {
 	// limited to one use admitting two people.
 	RecordInvitationUse(ctx context.Context, id uuid.UUID) (int64, error)
 	// Who accepted, for the audit trail. ON CONFLICT DO NOTHING because somebody
-	// accepting twice is one person, not two.
-	RecordInvitationUser(ctx context.Context, arg RecordInvitationUserParams) error
+	// accepting twice is one person, not two: no row means they already had.
+	RecordInvitationUser(ctx context.Context, arg RecordInvitationUserParams) (int64, error)
 	// Notes that messages have been on somebody's screen, as their application says.
 	//
 	// First view only: the clock starts when they first read it, and a second

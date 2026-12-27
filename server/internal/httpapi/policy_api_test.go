@@ -54,6 +54,11 @@ func TestClosedRegistrationRefusesEverybody(t *testing.T) {
 
 	setSetting(t, handler, owner, "registration.policy", "closed")
 
+	// Said beforehand too, so nobody fills in a form that can only be refused.
+	if said := decode(t, call(t, handler, http.MethodGet, "/api/server", nil, ""))["registration"]; said != "closed" {
+		t.Errorf("the server describes its registration as %v", said)
+	}
+
 	code := tryRegister(t, handler, map[string]any{
 		"username": "amina", "password": testPassword,
 	})

@@ -409,7 +409,7 @@ func run() (restartRequest, error) {
 		// Policy an operator changes while the server runs, as distinct from
 		// the configuration file that decides how the process is wired.
 		Settings:    settingsService,
-		Invitations: invitations.NewService(pool, log),
+		Invitations: invitations.NewService(pool),
 		/*
 			Off unless an operator configured a provider. Endpoints are stated
 			rather than discovered, so this needs no network at startup and a

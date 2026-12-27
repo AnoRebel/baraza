@@ -1,12 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import ts from "typescript";
 import * as vue from "vue";
-import { compileScript, parse } from "vue/compiler-sfc";
 import * as serverRenderer from "vue/server-renderer";
 import { describe, expect, it } from "vitest";
 
+import { compileComponent } from "../../../../packages/ui/app/lib/testing/compile";
 import en from "../../../../packages/ui/locales/en.json";
 
 /*
@@ -35,30 +34,6 @@ function translate(key: string): string {
   return typeof found === "string" ? found : key;
 }
 
-/** Compiles the layout into a component, with its imports pointed at real modules. */
-function compile(): vue.Component {
-  const { descriptor } = parse(source, { filename: "auth.vue" });
-  const script = compileScript(descriptor, {
-    id: "auth",
-    inlineTemplate: true,
-    templateOptions: { ssr: true },
-  });
-  const js = ts.transpileModule(script.content, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-
-  const modules: Record<string, unknown> = { vue, "vue/server-renderer": serverRenderer };
-  const body = js
-    .replace(
-      /import\s*\{([^}]*)\}\s*from\s*["']([^"']+)["'];?/g,
-      (_, names: string, from: string) =>
-        `const {${names.replace(/\s+as\s+/g, ": ")}} = __modules[${JSON.stringify(from)}];`,
-    )
-    .replace(/export default/, "return");
-
-  return new Function("__modules", body)(modules) as vue.Component;
-}
-
 interface Info {
   name: string;
   description: string;
@@ -79,7 +54,7 @@ async function render(info: Info): Promise<string> {
     }),
   });
 
-  const app = vue.createSSRApp(compile());
+  const app = vue.createSSRApp(compileComponent(join(HERE, "auth.vue")));
   return serverRenderer.renderToString(app);
 }
 

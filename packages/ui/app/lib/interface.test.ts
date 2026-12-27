@@ -62,6 +62,19 @@ describe("deciding motion before the first paint", () => {
     expect(document.documentElement.getAttribute("data-motion")).toBe("full");
   });
 
+  it("leaves the start screen out only for somebody who put it away", () => {
+    systemReduces(false);
+    const root = document.documentElement;
+    localStorage.setItem("baraza-hidden", '["typing"]');
+    eval(PREPAINT_INTERFACE_SCRIPT);
+    expect(root.hasAttribute("data-splash")).toBe(false);
+
+    localStorage.setItem("baraza-hidden", '["typing","splash"]');
+    eval(PREPAINT_INTERFACE_SCRIPT);
+    expect(root.getAttribute("data-splash")).toBe("off");
+    root.removeAttribute("data-splash");
+  });
+
   it("survives storage that refuses to be read", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("denied");

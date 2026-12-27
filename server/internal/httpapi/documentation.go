@@ -108,6 +108,7 @@ var documentation = map[string]entry{
 	"POST /api/rooms/:id/translations":                      {Summary: "Translate messages", Authentication: "session or token"},
 	"GET /api/health":                                       {Summary: "Health", Authentication: "none"},
 	"DELETE /api/invitations/:id":                           {Summary: "Revoke invitation", Authentication: "session or token", Permission: "channel.invite"},
+	"POST /api/invitations/look":                            {Summary: "Look at an invitation", Authentication: "session or token"},
 	"POST /api/invitations/redeem":                          {Summary: "Redeem invitation", Authentication: "session or token"},
 	"GET /api/live":                                         {Summary: "Web socket", Authentication: "session or token"},
 	"GET /api/me":                                           {Summary: "Current user", Authentication: "session or token"},

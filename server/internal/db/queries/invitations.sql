@@ -49,9 +49,9 @@ WHERE id = $1
   AND (expires_at IS NULL OR expires_at > now())
   AND (max_uses IS NULL OR uses < max_uses);
 
--- name: RecordInvitationUser :exec
+-- name: RecordInvitationUser :execrows
 -- Who accepted, for the audit trail. ON CONFLICT DO NOTHING because somebody
--- accepting twice is one person, not two.
+-- accepting twice is one person, not two: no row means they already had.
 INSERT INTO invitation_uses (invitation_id, user_id)
 VALUES ($1, $2)
 ON CONFLICT (invitation_id, user_id) DO NOTHING;

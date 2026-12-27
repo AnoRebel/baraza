@@ -1,5 +1,5 @@
 import type { CallUnsupported } from "#layers/ui/app/composables/useCallSupport";
-import { callSupportKey } from "#layers/ui/app/composables/useCallSupport";
+import { callSupportKey, whyNoCalls } from "#layers/ui/app/composables/useCallSupport";
 import type {
   Call,
   CallDeclined,
@@ -215,27 +215,28 @@ export const useCall = createGlobalState(() => {
   const { metered } = useConnection();
 
   /*
-   * Why this device cannot take part, when it cannot: what the page can see
-   * — no secure context, no WebRTC, no way to the microphone — and what only
-   * the application around it knows, such as the desktop's missing GStreamer
-   * plugins on Linux. Said to the person rather than hidden, so a call button
-   * that is not there has a reason.
+   * Why this device cannot take part, when it cannot: what the application
+   * around it says first — the Linux app cannot call yet — then what the page
+   * can see: no secure context, no WebRTC, no way to the microphone. Said to
+   * the person rather than hidden, so a call button that is not there has a
+   * reason.
    */
-  const platformMissing = ref("");
+  const platformAnswer = ref<string | null>(null);
   const checkPlatform = inject(callSupportKey, null);
   if (checkPlatform && !import.meta.server) {
     void checkPlatform()
-      .then((missing) => (platformMissing.value = missing))
-      .catch(() => {});
+      .then((missing) => (platformAnswer.value = missing))
+      .catch(() => (platformAnswer.value = ""));
   }
   const unsupported = computed<CallUnsupported | null>(() => {
     if (import.meta.server) return null;
-    if (typeof RTCPeerConnection === "undefined")
-      return checkPlatform ? "no-webrtc-desktop" : "no-webrtc";
-    if (!navigator.mediaDevices?.getUserMedia)
-      return window.isSecureContext ? "no-media" : "insecure";
-    if (platformMissing.value === "gstreamer-webrtc") return "gstreamer-webrtc";
-    return null;
+    return whyNoCalls({
+      desktop: Boolean(checkPlatform),
+      answer: platformAnswer.value,
+      webrtc: typeof RTCPeerConnection !== "undefined",
+      media: Boolean(navigator.mediaDevices?.getUserMedia),
+      secure: window.isSecureContext,
+    });
   });
   /** Whether this device can take part at all. */
   const supported = computed(() => !import.meta.server && unsupported.value === null);

@@ -37,11 +37,11 @@ Tested with Baraza's web app in a bare WebKitGTK 2.54.5 window with the desktop 
 
 **Files:** Modify `apps/desktop/internal/shell/calls.go`, `calls_linux.go`, `calls_linux_test.go`, `packages/ui/app/composables/useCall.ts`, `useCallSupport.ts`, `packages/ui/app/components/call/CallUnavailable.vue`, both locales, `docs/using-baraza.md` ("Calls on Linux")
 
-- [ ] **Step 1: Write the failing tests:** `CallSupport.Missing()` is `"linux"` on Linux, whatever plugins are installed; the window's reason is `"linux"` even where `RTCPeerConnection` exists; the call buttons are not offered and the explanation is; an incoming call shows the explanation and **Decline**.
-- [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement.** The platform's answer is asked before `RTCPeerConnection`. Words: "Calls don't work in the Linux app yet. Open Baraza in a browser to call." / "Simu bado hazifanyi kazi kwenye programu ya Linux. Fungua Baraza kwenye kivinjari ili upige simu." Remove the reasons and words that can no longer be shown.
-- [ ] **Step 4: Run** the checks. Expected: PASS.
-- [ ] **Step 5: Commit** "Say that calls do not work in the Linux app yet".
+- [x] **Step 1: Write the failing tests:** `CallSupport.Missing()` is `"linux"` on Linux, whatever plugins are installed; the window's reason is `"linux"` even where `RTCPeerConnection` exists; the call buttons are not offered and the explanation is; an incoming call shows the explanation and **Decline**.
+- [x] **Step 2: Run them.** Expected: FAIL.
+- [x] **Step 3: Implement.** The platform's answer is asked before `RTCPeerConnection`. Words: "Calls don't work in the Linux app yet. Open Baraza in a browser to call." / "Simu bado hazifanyi kazi kwenye programu ya Linux. Fungua Baraza kwenye kivinjari ili upige simu." Remove the reasons and words that can no longer be shown.
+- [x] **Step 4: Run** the checks. Expected: PASS.
+- [x] **Step 5: Commit** "Say that calls do not work in the Linux app yet".
 
 ### Task 2: Make them work, if they can
 

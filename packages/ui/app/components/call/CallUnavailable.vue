@@ -16,12 +16,10 @@ const reason = computed(() => {
       return $ts("calls.unsupported.insecure");
     case "no-webrtc":
       return $ts("calls.unsupported.no-webrtc");
-    case "no-webrtc-desktop":
-      return $ts("calls.unsupported.no-webrtc-desktop");
     case "no-media":
       return $ts("calls.unsupported.no-media");
-    case "gstreamer-webrtc":
-      return $ts("calls.unsupported.gstreamer-webrtc");
+    case "linux":
+      return $ts("calls.unsupported.linux");
   }
   return "";
 });

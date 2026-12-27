@@ -70,8 +70,11 @@ const BUDGETS = {
    * to be in the page itself, because it is there for the wait before anything
    * else has arrived. The rest is keeping each person's own colours, so that
    * it opens in them and the next person at the same computer does not.
+   *
+   * And to 228 for leaving that out, for somebody who would rather not see it:
+   * the choice has to be read before the page draws anything.
    */
-  blocking: 227,
+  blocking: 228,
   prefetched: 90,
 };
 

@@ -24,12 +24,18 @@ email domains, or closed entirely, in which case the operator makes accounts.
 
 ![The sign-in page: a username or email and a password, a Sign in button, and a Create one link for somebody without an account](images/using-baraza/sign-in.webp)
 
-If you were sent an invitation, it is either a link or a short code, and either
-one is entered during registration. An invitation may expire, may be usable a
-limited number of times, and may be bound to one email address so that
-forwarding it to somebody else does not work.
+If you were sent an invitation, it is either a link or a short code. Open the
+link and choose **Create an account**, or **Sign in** if you have one: either way
+you come back to the invitation. The short code is for a baraza that needs an
+invitation to join: its page for creating an account has a box for the code,
+which takes the whole link too. Signing up with a channel's invitation puts you
+in that channel.
 
-If an invitation does not work, the server will not tell you why. Expired,
+An invitation may expire, may be usable a limited number of times, and may be
+bound to one email address so that forwarding it to somebody else does not work.
+
+If an invitation does not work, you see "This invitation can't be used. Ask for
+a new one.", and the server will not tell you why. Expired,
 already used up, revoked, meant for somebody else and never having existed all
 produce the same refusal, because a response that distinguished them would tell
 somebody guessing codes when they had guessed right.
@@ -1107,7 +1113,13 @@ Revoking one takes effect immediately. Somebody already holding the link cannot
 be un-sent it, so the only withdrawal that means anything is the server refusing
 to honour it.
 
-A channel invitation admits somebody to that channel and nothing else.
+A channel invitation admits somebody to that channel and nothing else, and once
+only: somebody removed from the channel cannot return with an invitation they
+have already used.
+
+Opening an invitation's link shows who sent it and which channel it is for, and
+joins only when you press **Join**. If you are in the channel already, it takes
+you straight there. Until you sign in, it names only the baraza.
 
 Pasting an invitation link somewhere that renders previews shows an invitation
 to the server and never names the channel — an invitation posted into a group
@@ -1410,8 +1422,9 @@ round the setting. A separate switch decides whether people on connected barazas
 ring you, where your server allows that at all. Whoever is refused is not told
 why.
 
-**How it sounds** is in **Settings → Notifications → Ringing**, kept on each device and, in
-the desktop application, for each server separately: turn the ringer off,
+**How it sounds.** A call knocks, as somebody at the door would, until you
+choose another tone. That is in **Settings → Notifications → Ringing**, kept on
+each device and, in the desktop application, for each server separately: turn the ringer off,
 choose a tone, add your own (an audio file under 400 KB), give particular
 people their own tone by address (`name@server`), and, on phones whose browser
 supports it, vibrate for incoming calls. The incoming window has a ringer
@@ -1936,7 +1949,8 @@ message is shown as the text that was typed (see [Formatting](#formatting)).
 
 **Show in the interface** puts away what you do not use: the Directory, Events
 and Projects links in the sidebar, link previews under messages, who is
-typing, and the dots that say who is online. Only you see the difference —
+typing, the dots that say who is online, and the welcome screen you see while
+Baraza opens. Only you see the difference —
 nobody else's view changes, and a page whose link you hid is still reachable
 from search.
 
@@ -2181,12 +2195,10 @@ would only need to do after upgrading the operating system.
 
 macOS and Windows have one build each; there is nothing to choose.
 
-**Calls on Linux** do not work in the desktop application yet. Use Baraza in a
-browser on the same machine for them. What you see depends on WebKitGTK, which
-draws the window. On most distributions it comes without what calls need, and
-the conversation header shows a crossed-out phone that says why when you press
-it. Newer versions, such as the one in Arch, do show the call buttons, but the
-others in the call neither see nor hear you, and their picture may freeze. On macOS the
+**Calls on Linux** do not work in the desktop application yet. Instead of the
+call buttons, the conversation header shows a crossed-out phone that says so
+when you press it, and if somebody rings you, you see the same words and can
+decline. Open Baraza in a browser on the same machine to call. On macOS the
 first call asks for the camera and microphone in the system's own dialog; on
 Windows, calls need nothing extra.
 

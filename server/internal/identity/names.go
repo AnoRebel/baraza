@@ -87,16 +87,28 @@ the day after it was given up would receive the mentions, the profile visits
 and the trust meant for the person who had it.
 */
 func (s *Service) UsernameHeld(ctx context.Context, folded string, except uuid.UUID) (bool, error) {
+	return usernameHeld(ctx, s.store, folded, except, s.namesHeldSince(ctx))
+}
+
+// namesHeldSince is the moment before which a name given up is free again, or
+// the zero time where names are not held at all.
+func (s *Service) namesHeldSince(ctx context.Context) time.Time {
 	if s.formerNameHold == nil {
-		return false, nil
+		return time.Time{}
 	}
 	period := s.formerNameHold(ctx)
 	if period <= 0 {
+		return time.Time{}
+	}
+	return time.Now().Add(-period)
+}
+
+func usernameHeld(ctx context.Context, store Store, folded string, except uuid.UUID, since time.Time) (bool, error) {
+	if since.IsZero() {
 		return false, nil
 	}
-
-	held, err := s.store.UsernameHeldByOther(ctx, dbgen.UsernameHeldByOtherParams{
-		Folded: folded, UserID: except, Since: time.Now().Add(-period),
+	held, err := store.UsernameHeldByOther(ctx, dbgen.UsernameHeldByOtherParams{
+		Folded: folded, UserID: except, Since: since,
 	})
 	if err != nil {
 		return false, fmt.Errorf("check whether a name is held: %w", err)

@@ -83,6 +83,20 @@ export interface RegisterRequest {
   password: string;
   email?: string;
   displayName?: string;
+  /** The secret of an invitation's link, or its short code. */
+  invitation?: string;
+}
+
+/** What an invitation is for, as somebody holding it is told. */
+export interface InvitationView {
+  /** A channel, or the server alone. */
+  kind: "channel" | "server";
+  /** The name of whoever sent it. */
+  from: string;
+  /** Absent on an invitation to the server. */
+  room?: { id: string; name: string; private: boolean };
+  /** Whether they are already in what it leads to. */
+  member: boolean;
 }
 
 /** Whether a server still needs its first administrator. */

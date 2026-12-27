@@ -8,16 +8,40 @@ import { Button } from "#layers/ui/app/components/ui/button";
 import { Field } from "#layers/ui/app/components/ui/field";
 import { Input } from "#layers/ui/app/components/ui/input";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";
+import { returnAddress } from "#layers/ui/app/lib/return-address";
 
 definePageMeta({ layout: "auth" });
 
 const { register } = useAuth();
 const router = useRouter();
+const route = useRoute();
+const { info } = useServerInfo();
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();
 useHead({ title: $ts("auth.createAnAccount") });
 
 const error = ref<string | null>(null);
 const submitting = ref(false);
+
+/*
+ * The invitation somebody signs up with.
+ *
+ * One followed here from its link is filled in, from the page they are on their
+ * way back to. Otherwise it is asked for where an account needs one: because the
+ * server says so beforehand, or because it has just refused for want of one. An
+ * older server says nothing beforehand, so there it is offered and not required.
+ */
+const next = returnAddress(route.query.next);
+const serverBase = useMediaBase();
+const readInvitation = (given: string) =>
+  invitationSecret(given, [info.value?.canonicalAddress, serverBase, window.location.host]);
+const brought = next?.startsWith("/invite/") ? (readInvitation(next) ?? "") : "";
+const refusedWithout = ref(false);
+const needsInvitation = computed(
+  () => refusedWithout.value || info.value?.registration === "invitation",
+);
+const offersInvitation = computed(
+  () => needsInvitation.value || brought !== "" || (info.value && !info.value.registration),
+);
 
 /*
  * What an account needs, stated once.
@@ -44,6 +68,12 @@ const account = v.object({
     v.pipe(v.string(), v.trim(), v.email($ts("directory.form.notAnEmail"))),
   ]),
   password: v.pipe(v.string(), v.minLength(12, $ts("auth.atLeastTwelveCharacters"))),
+  invitation: v.pipe(
+    v.string(),
+    v.trim(),
+    v.check((given) => given !== "" || !needsInvitation.value, $ts("invitation.needed")),
+    v.check((given) => given === "" || readInvitation(given) !== null, $ts("invitation.unusable")),
+  ),
 });
 
 /** The first thing wrong with a field, once somebody has touched it. */
@@ -55,11 +85,12 @@ function firstError(field: AnyFieldApi): string | undefined {
 }
 
 const form = useForm({
-  defaultValues: { username: "", displayName: "", email: "", password: "" },
+  defaultValues: { username: "", displayName: "", email: "", password: "", invitation: brought },
   validators: { onSubmit: account },
   async onSubmit({ value }) {
     error.value = null;
     submitting.value = true;
+    const invitation = readInvitation(value.invitation);
 
     try {
       await register({
@@ -67,12 +98,22 @@ const form = useForm({
         password: value.password,
         email: value.email || undefined,
         displayName: value.displayName || undefined,
+        invitation: invitation || undefined,
       });
-      await router.push(localeRoute({ name: "index" }));
+      // Its page leads on into what it was for, or says that it cannot be used.
+      await router.push(
+        invitation
+          ? localeRoute({ name: "invite-secret", params: { secret: invitation } })
+          : (next ?? localeRoute({ name: "index" })),
+      );
     } catch (cause) {
       // The server names which field is the problem — a taken username, a weak
       // password — so its message is shown rather than a generic one.
-      error.value = isApiError(cause) ? cause.message : $ts("error.couldNotReach");
+      // Except about the invitation, which has words of its own.
+      const refusal = invitationRefusal(cause);
+      if (refusal === "invitation.needed") refusedWithout.value = true;
+      if (refusal) error.value = $ts(refusal);
+      else error.value = isApiError(cause) ? cause.message : $ts("error.couldNotReach");
     } finally {
       submitting.value = false;
     }
@@ -95,6 +136,32 @@ const form = useForm({
       >
         {{ error }}
       </p>
+
+      <form.Field v-if="offersInvitation" name="invitation">
+        <template #default="{ field }">
+          <Field
+            :label="$ts('invitation.label')"
+            :hint="$ts('invitation.hint')"
+            :error="firstError(field)"
+            :required="needsInvitation"
+          >
+            <template #default="{ id, invalid, describedBy }">
+              <Input
+                :id="id"
+                class="h-11"
+                :model-value="field.state.value"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                :invalid="invalid"
+                :described-by="describedBy"
+                @update:model-value="field.handleChange($event)"
+                @blur="field.handleBlur"
+              />
+            </template>
+          </Field>
+        </template>
+      </form.Field>
 
       <form.Field name="username">
         <template #default="{ field }">
@@ -189,7 +256,7 @@ const form = useForm({
     <p class="mt-6 text-center text-sm text-muted-foreground">
       {{ $t("auth.haveAccount") }}
       <NuxtLink
-        :to="localeRoute({ name: 'signin' })"
+        :to="localeRoute({ name: 'signin', query: next ? { next } : {} })"
         class="font-medium text-primary hover:underline"
       >
         {{ $t("auth.signIn") }}

@@ -2,9 +2,9 @@ import { callSupportKey } from "#layers/ui/app/composables/useCallSupport";
 import * as Shell from "#bindings/shell";
 
 /**
- * What this machine lacks for calls, as only Go can tell — GStreamer's WebRTC
- * plugins on Linux — so the window can say why it cannot call rather than
- * offering a call that would fail.
+ * Whether calls work in the app on this machine, as only Go can tell: on Linux
+ * they do not yet. The window says so rather than offering a call that would
+ * fail.
  */
 export default defineNuxtPlugin({
   name: "baraza:calls",

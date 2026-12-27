@@ -1,6 +1,8 @@
 package shell
 
 import (
+	"runtime"
+
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -13,10 +15,9 @@ WebRTC and media capture are switched off unless the application turns them
 on, and turning them on takes effect for the next page, not the one already
 loaded. So once the window's page is up the settings are switched on, and if
 they were off the page is loaded once more — which happens once per launch,
-before anybody has done anything on it. Whether that then works depends on
-WebKitGTK having been built with WebRTC and on GStreamer's WebRTC plugins
-being installed; CallSupport says which is missing, for the window to tell
-somebody why they cannot call.
+before anybody has done anything on it. Calls still do not work properly in
+WebKitGTK, so CallSupport tells the window so, for it to say why instead of
+offering them.
 */
 func EnableCalls(window *application.WebviewWindow) {
 	window.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
@@ -36,10 +37,12 @@ func NewCallSupport() *CallSupport { return &CallSupport{} }
 
 /*
 Missing names what this machine lacks for calls, or is empty when nothing is
-known to be missing: "gstreamer-webrtc" where GStreamer's WebRTC or ICE plugin
-cannot be found. The window adds what only it can see, such as a web view built
-without WebRTC at all.
+known to be missing: "linux" for every Linux machine, where calls connect but
+do not send properly yet.
 */
 func (CallSupport) Missing() string {
-	return missingForCalls()
+	if runtime.GOOS == "linux" {
+		return "linux"
+	}
+	return ""
 }

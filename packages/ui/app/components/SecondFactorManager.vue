@@ -6,6 +6,7 @@ import { Check, Copy, ShieldCheck, ShieldOff } from "lucide-vue-next";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Field } from "#layers/ui/app/components/ui/field";
 import { Input } from "#layers/ui/app/components/ui/input";
+import { QrCode } from "#layers/ui/app/components/ui/qr";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";
 
 import { isApiError } from "@baraza/types";
@@ -230,6 +231,10 @@ onMounted(load);
         <p class="mt-1 text-xs text-muted-foreground">
           {{ $t("auth.addToAuthenticatorHint") }}
         </p>
+
+        <!-- The address holds the secret, so it is drawn here and goes nowhere
+             else; the key below is for anybody who cannot scan. -->
+        <QrCode :value="setup.url" :label="$ts('auth.codeToScan')" class="mt-3" />
 
         <p class="mt-3 font-mono text-sm break-all select-all">{{ setup.secret }}</p>
 

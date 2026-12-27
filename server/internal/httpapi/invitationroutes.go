@@ -1,21 +1,25 @@
 package httpapi
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"net/http"
 	"time"
 	"uuid"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 
 	"github.com/AnoRebel/baraza/server/internal/audit"
 	"github.com/AnoRebel/baraza/server/internal/cache"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/invitations"
+	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
 
 /*
-Rate limits for redeeming an invitation.
+Rate limits for looking at an invitation and redeeming it, together.
 
 Two, because the two secrets are not comparable. A link token is 256 bits:
 guessing is not a strategy, and the limit exists only to stop somebody hammering
@@ -104,6 +108,11 @@ func (s *Server) handleIssueChannelInvitation(c *echo.Context) error {
 	if room.Kind == "event" {
 		return echo.NewHTTPError(http.StatusNotFound, "no such room")
 	}
+	// Who is in a channel is decided where it is hosted.
+	if !s.rooms.HostedHere(room) {
+		return echo.NewHTTPError(http.StatusConflict,
+			"this channel belongs to another baraza, and only people there can invite somebody to it")
+	}
 
 	var request issueInvitationRequest
 	_ = c.Bind(&request)
@@ -157,28 +166,190 @@ type redeemInvitationRequest struct {
 	Code  string `json:"code,omitempty"`
 }
 
+// secret is what was sent, and whether it is the short kind.
+func (r redeemInvitationRequest) secret() (secret string, byCode bool) {
+	if r.Token == "" && r.Code != "" {
+		return r.Code, true
+	}
+	return r.Token, false
+}
+
+// invitationView is what an invitation is for, as somebody holding it is told.
+type invitationView struct {
+	// Kind is "channel", or "server" for one that admits to the server alone.
+	Kind string `json:"kind"`
+	// From is the name of whoever issued it.
+	From string `json:"from"`
+	// Room is the channel, absent on an invitation to the server.
+	Room *invitedRoom `json:"room,omitempty"`
+	// Member reports whether they are already in what it leads to.
+	Member bool `json:"member"`
+}
+
+type invitedRoom struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Private bool   `json:"private"`
+}
+
+// redeemedInvitationResponse is an accepted invitation: the invitation, and
+// what looking at it says.
+type redeemedInvitationResponse struct {
+	invitationResponse
+	invitationView
+}
+
+// seenInvitation is an invitation somebody may use, and the channel it is for.
+type seenInvitation struct {
+	invitation invitations.Invitation
+	room       *dbgen.Room
+	member     bool
+}
+
 /*
-handleRedeemInvitation accepts an invitation.
+lookAtInvitation reads what an invitation is for, or refuses it.
 
-Every refusal is the same refusal. Expired, exhausted, revoked, bound to
-somebody else and never existed all answer identically, because a response that
-distinguished them would tell somebody guessing codes when they had guessed
-right — which is most of the work of guessing one.
+Beyond the invitation itself, its channel has to be one of this server's that
+can still be joined, by somebody not banned from it. Somebody who has used it
+already has to be still in: an invitation lets a person in once, so one who was
+removed since is refused like anybody else.
 */
-func (s *Server) handleRedeemInvitation(c *echo.Context) error {
-	user, _ := currentUser(c)
-	ctx := c.Request().Context()
+func (s *Server) lookAtInvitation(
+	ctx context.Context,
+	secret string,
+	byCode bool,
+	userID uuid.UUID,
+	email string,
+) (seenInvitation, error) {
+	invitation, used, err := s.invitations.Look(ctx, secret, byCode, userID, email)
+	if err != nil {
+		return seenInvitation{}, err
+	}
+	seen := seenInvitation{invitation: invitation}
+	if invitation.RoomID == nil {
+		// Having an account here is being in.
+		seen.member = userID != uuid.Nil()
+		return seen, nil
+	}
 
+	room, err := s.queries.GetRoomByID(ctx, *invitation.RoomID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return seenInvitation{}, invitations.ErrNotUsable
+	}
+	if err != nil {
+		return seenInvitation{}, err
+	}
+	if !s.rooms.HostedHere(room) {
+		return seenInvitation{}, invitations.ErrNotUsable
+	}
+	seen.room = &room
+	seen.member, err = s.queries.IsRoomMember(ctx, dbgen.IsRoomMemberParams{RoomID: room.ID, UserID: userID})
+	if err != nil {
+		return seenInvitation{}, err
+	}
+	if seen.member {
+		return seen, nil
+	}
+	if used || room.ArchivedAt != nil {
+		return seenInvitation{}, invitations.ErrNotUsable
+	}
+	// Asked directly, not of the moderation service, which answers "not
+	// banned" when it cannot tell.
+	banned, err := s.queries.IsBannedFromChannel(ctx, dbgen.IsBannedFromChannelParams{
+		RoomID: room.ID, UserID: userID,
+	})
+	if err != nil {
+		return seenInvitation{}, err
+	}
+	if banned {
+		return seenInvitation{}, invitations.ErrNotUsable
+	}
+	return seen, nil
+}
+
+// acceptInvitation uses an invitation and lets its person into the channel it
+// is for. Accepting one they have used already changes nothing.
+func (s *Server) acceptInvitation(
+	ctx context.Context,
+	secret string,
+	byCode bool,
+	userID uuid.UUID,
+	email string,
+) (seenInvitation, error) {
+	seen, err := s.lookAtInvitation(ctx, secret, byCode, userID, email)
+	if err != nil {
+		return seenInvitation{}, err
+	}
+
+	joined, err := s.redeemOn(ctx, s.db, seen.invitation, userID)
+	switch {
+	case errors.Is(err, invitations.ErrAlreadyUsed):
+		// Still in, or looking would have refused; or let in this moment, by
+		// the same press twice.
+		seen.member = true
+		return seen, err
+	case err != nil:
+		return seenInvitation{}, err
+	}
+	if joined != nil {
+		s.rooms.Told(ctx, *joined)
+	}
+	seen.member = true
+	return seen, nil
+}
+
+// redeemOn uses up an invitation and lets its person in, on the database or
+// within a transaction. The event it returns, nil where nobody joined, is for
+// Told once committed.
+func (s *Server) redeemOn(
+	ctx context.Context,
+	on invitations.Beginner,
+	invitation invitations.Invitation,
+	userID uuid.UUID,
+) (joined *dbgen.Event, err error) {
+	err = s.invitations.Redeem(ctx, on, invitation, userID,
+		func(ctx context.Context, queries *dbgen.Queries, roomID uuid.UUID) error {
+			var err error
+			joined, err = s.rooms.AddMemberByInvitationIn(ctx, queries, roomID, userID)
+			return err
+		})
+	if errors.Is(err, rooms.ErrArchived) || errors.Is(err, rooms.ErrRoomNotFound) {
+		err = invitations.ErrNotUsable
+	}
+	if err != nil {
+		return nil, err
+	}
+	return joined, nil
+}
+
+// viewOf says what an invitation is for.
+func (s *Server) viewOf(ctx context.Context, seen seenInvitation) invitationView {
+	view := invitationView{Kind: "server", From: seen.invitation.CreatedBy, Member: seen.member}
+	if seen.invitation.CreatorID != nil {
+		if creator, err := s.queries.GetUserByID(ctx, *seen.invitation.CreatorID); err == nil {
+			view.From = cmp.Or(creator.DisplayName, creator.Username)
+		}
+	}
+	if seen.room != nil {
+		view.Kind = "channel"
+		view.Room = &invitedRoom{
+			ID:      seen.room.ID.String(),
+			Name:    seen.room.Name,
+			Private: seen.room.Visibility != "public",
+		}
+	}
+	return view
+}
+
+// readInvitationSecret reads the secret somebody sent, within what their
+// address may ask. Looking and redeeming share the allowance, or one would be a
+// way round the other's.
+func (s *Server) readInvitationSecret(c *echo.Context) (secret string, byCode bool, err error) {
 	var request redeemInvitationRequest
 	if err := c.Bind(&request); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
+		return "", false, echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
-
-	byCode := request.Token == "" && request.Code != ""
-	secret := request.Token
-	if byCode {
-		secret = request.Code
-	}
+	secret, byCode = request.secret()
 
 	// A code is short enough to guess at; a link is not. The limits differ by
 	// an order of magnitude for that reason.
@@ -190,49 +361,82 @@ func (s *Server) handleRedeemInvitation(c *echo.Context) error {
 			bucket = "redeem-code:"
 		}
 
-		decision, err := s.limiter.Allow(ctx, bucket+address.String(), limit)
+		decision, err := s.limiter.Allow(c.Request().Context(), bucket+address.String(), limit)
 		if err != nil {
-			return err
+			return "", false, err
 		}
 		if !decision.Allowed {
-			return retryAfter(c, decision.RetryAfter)
+			return "", false, retryAfter(c, decision.RetryAfter)
 		}
 	}
+	return secret, byCode, nil
+}
 
-	email := ""
-	if user.Email != nil {
-		email = *user.Email
-	}
-
-	invitation, err := s.invitations.Redeem(ctx, secret, byCode, user.ID, email)
-
-	switch {
-	case errors.Is(err, invitations.ErrAlreadyUsed):
-		// Not a refusal: they are already in, which is what they wanted, and
-		// they held a working invitation to learn it.
-		return c.JSON(http.StatusOK, s.invitationResponseOf(invitation))
-	case errors.Is(err, invitations.ErrNotUsable):
+// invitationRefusal gives every refusal of an invitation the same answer.
+func invitationRefusal(err error) error {
+	if errors.Is(err, invitations.ErrNotUsable) {
 		return echo.NewHTTPError(http.StatusNotFound, "that invitation cannot be used")
-	case err != nil:
+	}
+	return err
+}
+
+func emailOf(user dbgen.User) string {
+	if user.Email == nil {
+		return ""
+	}
+	return *user.Email
+}
+
+// handleLookAtInvitation says what an invitation is for, without accepting it,
+// so that somebody sees where they are going before they press Join.
+func (s *Server) handleLookAtInvitation(c *echo.Context) error {
+	user, _ := currentUser(c)
+	ctx := c.Request().Context()
+
+	secret, byCode, err := s.readInvitationSecret(c)
+	if err != nil {
 		return err
 	}
+	seen, err := s.lookAtInvitation(ctx, secret, byCode, user.ID, emailOf(user))
+	if err != nil {
+		return invitationRefusal(err)
+	}
+	return c.JSON(http.StatusOK, s.viewOf(ctx, seen))
+}
 
-	/*
-		Accepting grants membership of that channel and nothing more.
+/*
+handleRedeemInvitation accepts an invitation.
 
-		The invitation names one room; joining it is the whole effect. A
-		server invitation names none, and grants only the account the person
-		already has by being here.
-	*/
-	if invitation.RoomID != nil {
-		if err := s.rooms.AddMemberByInvitation(ctx, *invitation.RoomID, user.ID); err != nil {
-			return roomError(err)
-		}
+Every refusal is the same refusal. Expired, exhausted, revoked, bound to
+somebody else and never existed all answer identically, because a response that
+distinguished them would tell somebody guessing codes when they had guessed
+right — which is most of the work of guessing one.
+
+Accepting grants membership of the channel it names and nothing more. One to
+the server names none, and grants only the account the person already has.
+*/
+func (s *Server) handleRedeemInvitation(c *echo.Context) error {
+	user, _ := currentUser(c)
+	ctx := c.Request().Context()
+
+	secret, byCode, err := s.readInvitationSecret(c)
+	if err != nil {
+		return err
+	}
+	seen, err := s.acceptInvitation(ctx, secret, byCode, user.ID, emailOf(user))
+	switch {
+	case errors.Is(err, invitations.ErrAlreadyUsed):
+		// Not a refusal: they are in already, which is what they wanted.
+	case err != nil:
+		return invitationRefusal(err)
+	default:
+		s.recordInvitation(c, user, seen.invitation, audit.ActionInvitationAccepted)
 	}
 
-	s.recordInvitation(c, user, invitation, audit.ActionInvitationAccepted)
-
-	return c.JSON(http.StatusOK, s.invitationResponseOf(invitation))
+	return c.JSON(http.StatusOK, redeemedInvitationResponse{
+		invitationResponse: s.invitationResponseOf(seen.invitation),
+		invitationView:     s.viewOf(ctx, seen),
+	})
 }
 
 // handleRevokeInvitation stops an invitation working.

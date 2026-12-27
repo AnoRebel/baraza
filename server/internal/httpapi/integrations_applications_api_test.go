@@ -141,7 +141,7 @@ func TestAnApplicationHoldsItsGrantAndNothingMore(t *testing.T) {
 		what, method, path string
 		body               any
 	}{
-		{"post in another channel", http.MethodPost, "/api/rooms/" + other + "/messages", map[string]any{"body": "hi"}},
+		{"post in another channel", http.MethodPost, "/api/rooms/" + other + "/messages", map[string]any{"body": "Not for this channel."}},
 		{"join another channel", http.MethodPost, "/api/rooms/" + other + "/join", nil},
 		{"read its own channel without channel.read", http.MethodGet, "/api/rooms/" + allowed + "/timeline", nil},
 		{"read the audit log", http.MethodGet, "/api/admin/audit", nil},
@@ -156,7 +156,7 @@ func TestAnApplicationHoldsItsGrantAndNothingMore(t *testing.T) {
 				attempt.what, recorder.Code, recorder.Body.String())
 		}
 	}
-	if strings.Contains(call(t, handler, http.MethodGet, "/api/rooms/"+other+"/timeline", nil, admin).Body.String(), "hi") {
+	if strings.Contains(call(t, handler, http.MethodGet, "/api/rooms/"+other+"/timeline", nil, admin).Body.String(), "Not for this channel.") {
 		t.Error("the refused post reached the other channel")
 	}
 
