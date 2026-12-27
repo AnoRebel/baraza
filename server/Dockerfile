@@ -24,6 +24,8 @@ COPY packages/ packages/
 COPY apps/web/ apps/web/
 # What is new in each version, which the build puts among the served files.
 COPY whats-new.json ./
+# The guides the help pages show, their text and their pictures.
+COPY docs/ docs/
 
 # Generated rather than built: the application is client-rendered, so this
 # produces static files with no server of its own — which is what lets the Go
