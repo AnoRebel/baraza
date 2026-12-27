@@ -19,8 +19,8 @@ const percent = computed(() =>
 
 const stage = computed(() => {
   if (!step.value) return "";
-  if (step.value === "downloading") return $t("desktop.updates.downloadStarting");
-  return $t(`desktop.updates.${step.value}`);
+  if (step.value === "downloading") return $ts("desktop.updates.downloadStarting");
+  return $ts(`desktop.updates.${step.value}`);
 });
 
 /*
