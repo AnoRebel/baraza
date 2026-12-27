@@ -16,4 +16,4 @@ Files: create `packages/ui/app/spa-loading-template.html`, `packages/ui/app/plug
 - [x] 1.4 Desktop: build, try off-screen, see-through and blur unchanged.
 - [x] 1.5 Font licence noted where the project lists the others.
 - [x] 1.6 Lint, types, unit tests, size limit, all three browsers.
-- [ ] 1.7 Record the moving version and show it before merging.
+- [x] 1.7 Record the moving version and show it before merging.
