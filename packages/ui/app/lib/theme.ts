@@ -152,7 +152,7 @@ export function parseColour(value: string): Rgb | null {
     return { r: r ?? 0, g: g ?? 0, b: b ?? 0 };
   }
 
-  const oklch = /^oklch\(\s*([\d.]+%?)\s+([\d.]+)\s+([\d.]+)/.exec(text);
+  const oklch = /^oklch\(\s*([\d.]+%?)\s+([\d.]+)\s+([\d.]+)\s*\)$/.exec(text);
   if (oklch?.[1] && oklch[2] && oklch[3]) {
     const lightness = oklch[1].endsWith("%")
       ? Number.parseFloat(oklch[1]) / 100
