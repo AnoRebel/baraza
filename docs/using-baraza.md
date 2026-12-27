@@ -26,10 +26,10 @@ email domains, or closed entirely, in which case the operator makes accounts.
 
 If you were sent an invitation, it is either a link or a short code. Open the
 link and choose **Create an account**, or **Sign in** if you have one: either way
-you come back to the invitation. With a short code, go to the page for creating
-an account. Where your baraza needs an invitation, there is a box for it, which
-takes the whole link too. Signing up with a channel's invitation puts you in that
-channel.
+you come back to the invitation. The short code is for a baraza that needs an
+invitation to join: its page for creating an account has a box for the code,
+which takes the whole link too. Signing up with a channel's invitation puts you
+in that channel.
 
 An invitation may expire, may be usable a limited number of times, and may be
 bound to one email address so that forwarding it to somebody else does not work.
@@ -2197,7 +2197,7 @@ macOS and Windows have one build each; there is nothing to choose.
 
 **Calls on Linux** do not work in the desktop application yet. Instead of the
 call buttons, the conversation header shows a crossed-out phone that says so
-when you press it, and somebody who rings you sees the same words and can
+when you press it, and if somebody rings you, you see the same words and can
 decline. Open Baraza in a browser on the same machine to call. On macOS the
 first call asks for the camera and microphone in the system's own dialog; on
 Windows, calls need nothing extra.

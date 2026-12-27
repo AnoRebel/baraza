@@ -608,6 +608,10 @@ in **What this server offers** on the server settings page:
 | `directory`            | off     | See [The directory](#the-directory)                                    |
 | `calls`                | off     | See [Calls](#calls)                                                    |
 
+Switching `invitations` off also stops the invitations already given out,
+including for somebody signing up with one. With `registration.policy` set to
+`invitation`, that means nobody new can join until it is switched on again.
+
 ![Server settings: what the server holds against its limits, then each capability it offers with a switch, those changed from the default marked changed](images/hosting/server-settings.webp)
 
 #### Changing usernames
