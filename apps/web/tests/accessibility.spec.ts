@@ -163,6 +163,35 @@ test.describe("the pages somebody arrives at", () => {
   }
 });
 
+test("setting up two-step sign-in shows a code to scan, with the key below it", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/settings?tab=security");
+  await page.getByRole("button", { name: "Set up two-step sign-in" }).click();
+
+  const code = page.getByRole("img", { name: "Code to scan with your authenticator app" });
+  await expect(code).toBeVisible();
+  // The key, for anybody who cannot scan.
+  const key = page.getByText(/^[A-Z2-7]{16,}$/);
+  await expect(key).toBeVisible();
+  const [picture, text] = [(await code.boundingBox())!, (await key.boundingBox())!];
+  expect(picture.width).toBeGreaterThanOrEqual(150);
+  expect(picture.height).toBeCloseTo(picture.width, 0);
+  expect(text.y).toBeGreaterThanOrEqual(picture.y + picture.height);
+  // Squares are drawn, not only the white behind them.
+  const squares = (await code.locator("path").boundingBox())!;
+  expect(squares.width).toBeGreaterThan(picture.width / 2);
+  expect(await violations(page)).toEqual([]);
+
+  // Nothing is turned on until a code from the app is given, and none was.
+  await page.getByRole("button", { name: "Cancel setting this up" }).click();
+  await expect(page.getByRole("button", { name: "Set up two-step sign-in" })).toBeVisible();
+  const status = await request.get("/api/me/second-factor", { headers: asFounder() });
+  expect(status.ok(), await status.text()).toBeTruthy();
+  expect(await status.json()).toMatchObject({ enrolled: false });
+});
+
 test.describe("with many notifications waiting", () => {
   // So that the answer below is the one the page is given, and nothing kept.
   test.use({ serviceWorkers: "block" });

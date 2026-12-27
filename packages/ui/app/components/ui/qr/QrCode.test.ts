@@ -2,51 +2,69 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { encode } from "uqr";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { computed, createSSRApp } from "vue";
+import { renderToString } from "vue/server-renderer";
+
+import { compileComponent } from "../../../lib/testing/compile";
 
 /*
  * A code that can be scanned, and what it must never do with its text.
  *
- * Read rather than mounted, like the neighbouring components' tests. The
- * encoder itself is exercised for real, since "too long" is its decision.
+ * Drawn for real and read back square by square, since a drawing that is one
+ * square out looks right and scans as nothing.
  */
 
 const HERE = import.meta.dirname;
-const source = readFileSync(join(HERE, "QrCode.vue"), "utf8");
 const manager = readFileSync(join(HERE, "..", "..", "SecondFactorManager.vue"), "utf8");
 
-describe("the code", () => {
-  it("is black on white whatever the theme", () => {
-    expect(source).toContain('fill="#fff"');
-    expect(source).toContain('fill="#000"');
-    // Nothing that follows the theme's colours.
-    expect(source).not.toMatch(/currentColor|bg-background|text-foreground|dark:/);
-  });
+vi.stubGlobal("computed", computed);
+const QrCode = compileComponent(join(HERE, "QrCode.vue"), { uqr: { encode } });
+const draw = (value: string) =>
+  renderToString(createSSRApp(QrCode, { value, label: "Code to scan" }));
 
-  it("leaves a clear edge of four squares", () => {
-    expect(source).toContain("const BORDER = 4");
-    expect(source).toContain('ecc: "M"');
-    const { size } = encode("https://example.test/a", { ecc: "M", border: 4 });
-    const { data } = encode("https://example.test/a", { ecc: "M", border: 4 });
+/** Which squares a drawing darkens, from the runs in its path. */
+function squares(svg: string): boolean[][] {
+  const size = Number(/viewBox="0 0 (\d+) \1"/.exec(svg)![1]);
+  const dark = Array.from({ length: size }, () => Array<boolean>(size).fill(false));
+  const path = / d="([^"]*)"/.exec(svg)![1]!;
+  const runs = [...path.matchAll(/M(\d+) (\d+)h(\d+)v1h-\3z/g)];
+  // Nothing in the path but runs.
+  expect(runs.map(([run]) => run).join("")).toBe(path);
+  for (const [, x, y, length] of runs)
+    for (let i = 0; i < Number(length); i++) dark[Number(y)]![Number(x) + i] = true;
+  return dark;
+}
+
+describe("the code", () => {
+  const value = "otpauth://totp/Baraza:amina?secret=JBSWY3DPEHPK3PXP&issuer=Baraza";
+
+  it("draws the squares the encoder gives, with a clear edge of four", async () => {
+    const drawn = squares(await draw(value));
+    expect(drawn).toEqual(encode(value, { ecc: "M", border: 4 }).data);
+
+    const last = drawn.length - 1;
     for (let i = 0; i < 4; i++) {
-      expect(data[i]!.slice(0, size).some(Boolean)).toBe(false);
-      expect(data[size - 1 - i]!.some(Boolean)).toBe(false);
-      expect(data.every((row) => !row[i] && !row[size - 1 - i])).toBe(true);
+      expect([...drawn[i]!, ...drawn[last - i]!]).not.toContain(true);
+      expect(drawn.some((row) => row[i] || row[last - i])).toBe(false);
     }
   });
 
-  it("is a picture whose spoken name is the label, and holds the value nowhere else", () => {
-    expect(source).toContain('role="img"');
-    expect(source).toContain(':aria-label="label"');
-    expect(source).not.toContain("v-html");
-    expect(source).not.toMatch(/:[\w-]+="(props\.)?value"/);
-    expect(source).not.toMatch(/console\./);
+  it("is black on white whatever the theme", async () => {
+    const svg = await draw(value);
+    expect(svg.match(/fill="[^"]*"/g)).toEqual(['fill="#fff"', 'fill="#000"']);
+    expect(svg).not.toMatch(/currentColor|bg-background|text-foreground|dark:/);
   });
 
-  it("draws nothing for a value too long to encode", () => {
-    expect(() => encode("x".repeat(5000), { ecc: "M", border: 4 })).toThrow(RangeError);
-    expect(source).toContain("catch");
-    expect(source).toContain('v-if="drawing"');
+  it("is a picture whose spoken name is the label, and holds the value nowhere else", async () => {
+    const svg = await draw(value);
+    expect(svg).toContain('role="img"');
+    expect(svg).toContain('aria-label="Code to scan"');
+    expect(svg).not.toMatch(/otpauth|JBSWY3DPEHPK3PXP/);
+  });
+
+  it("draws nothing for a value too long to encode", async () => {
+    expect(await draw("x".repeat(5000))).not.toContain("<svg");
   });
 });
 
