@@ -99,6 +99,20 @@ func TestEachRuleIsRefusedByName(t *testing.T) {
 		_, err := Parse([]byte("<html>"))
 		refused(t, err, "cannot be read")
 	})
+	// A misspelt group would otherwise be dropped, in both languages alike, and
+	// the release would go out without its lines.
+	t.Run("a misspelt group", func(t *testing.T) {
+		_, err := Parse(bytes.ReplaceAll(encoded(t, good()), []byte(`"fixed"`), []byte(`"fixd"`)))
+		refused(t, err, `unknown field "fixd"`)
+	})
+	t.Run("a misspelt field", func(t *testing.T) {
+		_, err := Parse(bytes.Replace(encoded(t, good()), []byte(`"sw"`), []byte(`"sv"`), 1))
+		refused(t, err, `unknown field "sv"`)
+	})
+	t.Run("more after the list", func(t *testing.T) {
+		_, err := Parse(append(encoded(t, good()), "[]"...))
+		refused(t, err, "after the list of versions")
+	})
 	t.Run("not text", func(t *testing.T) {
 		_, err := Parse(bytes.Replace(encoded(t, good()), []byte("name"), []byte("n\xffme"), 1))
 		refused(t, err, "not UTF-8")
@@ -246,6 +260,25 @@ func TestWhatWouldNotOpenIsNotSigned(t *testing.T) {
 	all[0].Date = "soon"
 	_, err := Sign(encoded(t, all), key)
 	refused(t, err, "not a date")
+
+	_, err = Sign(bytes.ReplaceAll(encoded(t, good()), []byte(`"fixed"`), []byte(`"fixd"`)), key)
+	refused(t, err, `unknown field "fixd"`)
+}
+
+// A copy installed today must still read the words of a release that says more
+// than this one knows of.
+func TestAFieldAddedLaterStillOpens(t *testing.T) {
+	key, public := newKey(t)
+	words := strings.Replace(string(encoded(t, good())), `"date"`, `"picture":"a.png","date"`, 1)
+	file := signedByHand(t, words, "baraza whats-new v1\n"+words, key)
+	file = bytes.Replace(file, []byte("{"), []byte(`{"format":2,`), 1)
+	all, err := Open(file, public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 2 || all[0].Version != "0.3.0" || all[0].En.Fixed[0] != "It stops ringing." {
+		t.Errorf("opened as %+v", all)
+	}
 }
 
 func TestBetweenIsWhatSomebodyMissed(t *testing.T) {
@@ -262,8 +295,11 @@ func TestBetweenIsWhatSomebodyMissed(t *testing.T) {
 		{"0.4.0", "0.9.0", []string{"0.9.0"}},
 		{"0.4.0", "0.4.0", nil},
 		{"0.4.0", "0.3.0", nil},
-		// An old file served again has nothing for the version offered.
+		// Nobody missed anything here, but an old file served again to somebody
+		// further behind does give what it has, without the version offered:
+		// whoever shows the words has to look for that one.
 		{"0.10.0", "0.11.0", nil},
+		{"0.9.0", "0.11.0", []string{"0.10.0"}},
 	} {
 		var got []string
 		for _, v := range Between(all, c.after, c.upTo) {

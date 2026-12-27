@@ -631,8 +631,9 @@ jobs:
             echo
             echo "### Verifying what you downloaded"
             echo
-            echo "Every artifact is signed with sigstore, keylessly — there is no signing key, and no maintainer holds one."
-            echo "\`SHA256SUMS\` covers the same files, for checking a download that may have been truncated."
+            echo "Every download is signed with sigstore, keylessly — there is no signing key, and no maintainer holds one."
+            echo "\`baraza-update-manifest.json\` and \`baraza-whats-new.json\` are the exception: the app reads those itself, and they are signed with the update key it carries."
+            echo "\`SHA256SUMS\` covers them all, for checking a download that may have been truncated."
             echo
             echo "\`\`\`"
             echo "cosign verify-blob \\"

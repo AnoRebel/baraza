@@ -9,6 +9,7 @@ whoever can change a download still cannot put words in front of anybody.
 package whatsnew
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/x509"
 	"encoding/base64"
@@ -16,6 +17,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 	"time"
@@ -64,17 +66,33 @@ type published struct {
 
 var plainVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
-// Parse reads the words, newest first, refusing any that break a rule.
+/*
+Parse reads the words as they are written for a release, newest first,
+refusing any that break a rule.
+
+A name it does not know is refused too: a misspelt group would otherwise be
+dropped without a word, and the release go out missing its lines.
+*/
 func Parse(words []byte) ([]Version, error) {
 	// Decoding would quietly replace what is not UTF-8, and signing would then
 	// be over other bytes than were published.
 	if !utf8.Valid(words) {
 		return nil, errors.New("the words are not UTF-8 text")
 	}
+	decoder := json.NewDecoder(bytes.NewReader(words))
+	decoder.DisallowUnknownFields()
 	var all []Version
-	if err := json.Unmarshal(words, &all); err != nil {
+	if err := decoder.Decode(&all); err != nil {
 		return nil, fmt.Errorf("the words cannot be read: %w", err)
 	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return nil, errors.New("there is something after the list of versions")
+	}
+	return checked(all)
+}
+
+// checked gives the versions back if they keep the rules.
+func checked(all []Version) ([]Version, error) {
 	if len(all) == 0 {
 		return nil, errors.New("there are no versions in the words")
 	}
@@ -166,8 +184,13 @@ func Sign(words []byte, key ed25519.PrivateKey) ([]byte, error) {
 	return file, nil
 }
 
-// Open reads a published file, and gives its words only if the key signed
-// them and they keep the rules.
+/*
+Open reads a published file, and gives its words only if the key signed them
+and they keep the rules.
+
+Names it does not know are passed over here, unlike in Parse: a copy installed
+today still has to read the words of a release that says more.
+*/
 func Open(file []byte, publicKeyPEM []byte) ([]Version, error) {
 	if len(file) > MaxSize {
 		return nil, tooLarge()
@@ -187,7 +210,11 @@ func Open(file []byte, publicKeyPEM []byte) ([]Version, error) {
 	if !ed25519.Verify(key, []byte(firstLine+p.Words), signature) {
 		return nil, errors.New("the signature does not hold, so these are not words from Baraza")
 	}
-	return Parse([]byte(p.Words))
+	var all []Version
+	if err := json.Unmarshal([]byte(p.Words), &all); err != nil {
+		return nil, fmt.Errorf("the words cannot be read: %w", err)
+	}
+	return checked(all)
 }
 
 func tooLarge() error {
