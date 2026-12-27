@@ -200,4 +200,22 @@ func TestACopyThatCannotUpdateItselfDownloadsNothing(t *testing.T) {
 	}
 }
 
+// The words of a newer version are never put beside an older one's download.
+func TestADownloadIsNotReadyOnceANewerVersionIsFound(t *testing.T) {
+	key, public := newKey(t)
+	f := &feed{t: t, key: key, version: "2.0.0"}
+	s := f.service(public, "", true)
+	s.CheckForUpdate(context.Background())
+	if state := s.DownloadUpdate(context.Background()); !state.Ready {
+		t.Fatalf("downloading gave %+v", state)
+	}
+	if state := s.CheckForUpdate(context.Background()); !state.Ready {
+		t.Error("checking again forgot what was downloaded")
+	}
+	f.offer("2.1.0")
+	if state := s.CheckForUpdate(context.Background()); state.Ready || state.Available != "2.1.0" {
+		t.Errorf("2.0.0 passes for 2.1.0: %+v", state)
+	}
+}
+
 func first[T any](value T, _ ...any) T { return value }

@@ -25,6 +25,7 @@ func TestTheFrontendKnowsEveryMenuEvent(t *testing.T) {
 		EventNotifications,
 		EventKeyboardHelp,
 		EventOpenConversation,
+		EventUpdateOffered,
 	} {
 		if !strings.Contains(generated, `"`+event+`"`) {
 			t.Errorf("%q is emitted by the menu and unknown to the frontend — "+
@@ -52,7 +53,7 @@ func TestTheFrontendWaitsForNothingUnsent(t *testing.T) {
 		EventAskCloseBehaviour: true, EventConfirmQuit: true,
 		EventSetCloseBehaviour: true, EventShowAbout: true,
 		EventQuitConfirmed: true, EventHideWindow: true,
-		EventShowUpdates: true,
+		EventShowUpdates: true, EventUpdateOffered: true,
 	}
 
 	for _, line := range strings.Split(generated, "\n") {

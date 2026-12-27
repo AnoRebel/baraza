@@ -81,6 +81,10 @@ const (
 	// EventShowUpdates opens the screen that says whether there is a newer
 	// version.
 	EventShowUpdates = "app:updates"
+
+	// EventUpdateOffered says that there is a new version to ask about. It
+	// carries nothing: the updater's state says which, and in what words.
+	EventUpdateOffered = "baraza:update-offered"
 )
 
 /*

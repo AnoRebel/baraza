@@ -465,6 +465,13 @@ func main() {
 		the menu already uses.
 	*/
 	notifier.OnOpen(func(target notify.Target) {
+		if target.Update {
+			// The offer is waiting in the window, on whatever page that is.
+			window.Show()
+			window.Focus()
+			tray.WindowShown(true)
+			return
+		}
 		app.Event.Emit(shell.EventOpenConversation, map[string]string{
 			"server":  target.Server,
 			"room":    target.Room,
@@ -482,6 +489,18 @@ func main() {
 	*/
 	if err := updates.Use(app.Updater); err != nil {
 		log.Printf("baraza: updates are off: %v", err)
+	}
+	/*
+		A new version to ask about.
+
+		The interface asks, when it suits what somebody is doing. With the
+		window hidden nobody would see it, so a notification says so.
+	*/
+	updates.Offered = func(version string) {
+		app.Event.Emit(shell.EventUpdateOffered)
+		if !window.IsVisible() {
+			_ = notifier.Show(api.UpdateReady(apiService, version), "", notify.Target{Update: true})
+		}
 	}
 	updateContext, stopUpdates := context.WithCancel(context.Background())
 	defer stopUpdates()
