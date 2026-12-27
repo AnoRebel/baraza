@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ref } from "vue";
 
 /*
  * Which of three sources decides each colour.
@@ -18,7 +19,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = new Map<string, { value: unknown }>();
 
 vi.stubGlobal("useState", (key: string, init: () => unknown) => {
-  if (!state.has(key)) state.set(key, { value: init() });
+  if (!state.has(key)) state.set(key, ref(init()));
   return state.get(key)!;
 });
 vi.stubGlobal("onMounted", () => {});
@@ -26,9 +27,18 @@ vi.stubGlobal("onUnmounted", () => {});
 /** What the account holds, nothing where it cannot be asked, and what it was sent. */
 let account: { palette: string; mode: string; accent: string } | undefined;
 const sent: unknown[] = [];
+let asked = 0;
+/** What an answer waits for, for the checks where it takes its time. */
+let answers: Promise<unknown>;
+let save: (choice: unknown) => Promise<unknown>;
 vi.stubGlobal("useApi", () => ({
-  put: async (_: string, choice: unknown) => sent.push(choice),
+  put: (_: string, choice: unknown) => {
+    sent.push(choice);
+    return save(choice);
+  },
   get: async () => {
+    asked++;
+    await answers;
     if (!account) throw new TypeError("Failed to fetch");
     return account;
   },
@@ -55,6 +65,9 @@ describe("resolving the colours", () => {
     localStorage.clear();
     account = undefined;
     sent.length = 0;
+    asked = 0;
+    answers = Promise.resolve();
+    save = async () => {};
     document.documentElement.removeAttribute("data-theme");
     document.documentElement.removeAttribute("style");
     document.documentElement.className = "";
@@ -171,13 +184,107 @@ describe("resolving the colours", () => {
   it("does not let a late answer undo a choice made meanwhile", async () => {
     account = { palette: "congrator", mode: "", accent: "#4f46e5" };
     const theme = useTheme();
+    void theme.ask();
     theme.setAccent("");
     theme.setPalette("default");
-    theme.learn(account);
     await settled();
 
+    expect(asked, "one question, however many are waiting for it").toBe(1);
     expect(sent.at(-1)).toEqual({ palette: "default", mode: "", accent: "" });
     expect(localStorage.getItem("baraza-accent")).toBeNull();
+  });
+
+  it("ends on the last of two quick choices, and saves nothing older after it", async () => {
+    account = { palette: "", mode: "", accent: "#4f46e5" };
+    let answer!: () => void;
+    answers = new Promise<void>((resolve) => (answer = resolve));
+    // The account takes as long over each as it likes, the first the longest.
+    const saved: unknown[] = [];
+    save = async (choice) => {
+      await new Promise((resolve) => setTimeout(resolve, sent.length === 1 ? 20 : 0));
+      saved.push(choice);
+    };
+    const theme = useTheme();
+    theme.setPalette("congrator");
+    theme.set("light");
+    answer();
+    await settled();
+    theme.set("dark");
+    theme.setPalette("default");
+    theme.setPalette("congrator");
+
+    await vi.waitFor(() =>
+      expect(saved.at(-1)).toEqual({ palette: "congrator", mode: "dark", accent: "#4f46e5" }),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(saved.at(-1)).toEqual({ palette: "congrator", mode: "dark", accent: "#4f46e5" });
+    expect(state.get("appearance-mine")!.value).toEqual(saved.at(-1));
+    expect(localStorage.getItem("baraza-palette")).toBe("congrator");
+  });
+
+  it("saves the last choice though the one before it was refused, and keeps it if it is too", async () => {
+    account = { palette: "", mode: "", accent: "" };
+    save = async () => {
+      throw new TypeError("Failed to fetch");
+    };
+    const theme = useTheme();
+    await theme.ask();
+    theme.setPalette("congrator");
+    theme.set("dark");
+    await settled();
+
+    expect(sent.at(-1)).toEqual({ palette: "congrator", mode: "dark", accent: "" });
+    expect(state.get("appearance-mine")!.value).toEqual(sent.at(-1));
+    // What was refused goes along with whatever is chosen next.
+    save = async () => {};
+    theme.setAccent("#4f46e5");
+    await settled();
+    expect(sent.at(-1)).toEqual({ palette: "congrator", mode: "dark", accent: "#4f46e5" });
+  });
+
+  it("sends what could not be sent before, once the account can be asked", async () => {
+    const theme = useTheme();
+    theme.setPalette("congrator");
+    await settled();
+    expect(sent).toEqual([]);
+
+    account = { palette: "bloom", mode: "", accent: "" };
+    theme.set("dark");
+    await settled();
+    expect(sent.at(-1)).toEqual({ palette: "congrator", mode: "dark", accent: "" });
+  });
+
+  it("does not give one person's choice, or their answer, to the next", async () => {
+    account = { palette: "", mode: "", accent: "#4f46e5" };
+    let answer!: () => void;
+    answers = new Promise<void>((resolve) => (answer = resolve));
+    const theme = useTheme();
+    state.get("auth.user")!.value = { id: "amina" };
+    theme.setPalette("congrator");
+
+    state.get("auth.user")!.value = { id: "juma" };
+    theme.forget();
+    answer();
+    await settled();
+
+    expect(sent).toEqual([]);
+    expect(state.get("appearance-mine")!.value).toBeUndefined();
+    account = { palette: "", mode: "", accent: "" };
+    theme.set("light");
+    await settled();
+    expect(sent).toEqual([{ palette: "", mode: "light", accent: "" }]);
+  });
+
+  it("opens the next start in the account's light or dark, where it has one", async () => {
+    localStorage.setItem("baraza-theme", "light");
+    account = { palette: "", mode: "", accent: "" };
+    await useTheme().ask();
+    expect(localStorage.getItem("baraza-theme")).toBe("light");
+
+    useTheme().forget();
+    account = { palette: "", mode: "dark", accent: "" };
+    await useTheme().ask();
+    expect(localStorage.getItem("baraza-theme")).toBe("dark");
   });
 
   it("clears the accent only when nobody has set one", () => {

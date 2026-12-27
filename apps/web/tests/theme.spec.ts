@@ -440,13 +440,15 @@ test.describe("colours belong to a person", () => {
     const arrive = async (who: Person) => {
       await page.getByLabel("Username or email").fill(who);
       await page.getByLabel("Password").fill(PASSWORD);
+      // The sign-in page asks as well, and is refused.
       const answered = page.waitForResponse(
         (response) =>
+          response.ok() &&
           response.url().includes("/preferences/appearance") &&
           response.request().method() === "GET",
       );
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
-      expect((await answered).ok()).toBe(true);
+      await answered;
       await page.waitForURL((url) => !url.pathname.startsWith("/signin"));
     };
 

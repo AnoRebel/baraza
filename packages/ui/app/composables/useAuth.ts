@@ -61,13 +61,11 @@ export function useAuth() {
      * What was kept to read offline, and what was being written, belong to
      * whoever was here: gone once they have signed out, once their session
      * has ended by itself, and before anybody else is let in. So do their
-     * colours, but those are kept where nobody was signed in before: whoever
-     * is arriving may have chosen them on the way.
+     * colours, which nobody can choose before they have signed in.
      */
-    const before = remembered();
-    if (before?.id !== who?.id) {
+    if (remembered()?.id !== who?.id) {
       forgetLastSeen();
-      if (before) forgetColours();
+      forgetColours();
     }
 
     try {

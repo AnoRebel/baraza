@@ -71,13 +71,6 @@ describe("what is kept on the device", () => {
     expect(localStorage.getItem("baraza-theme")).toBe("dark");
   });
 
-  it("leaves the colours chosen by whoever is arriving", async () => {
-    await useAuth().signOut();
-    localStorage.setItem("baraza-palette", "congrator");
-    await useAuth().signIn({ username: "amina", password: "a" });
-    expect(localStorage.getItem("baraza-palette")).toBe("congrator");
-  });
-
   it.each([
     ["is asked to wait", refused("rate-limited", 429)],
     ["fails", refused("internal", 503)],
