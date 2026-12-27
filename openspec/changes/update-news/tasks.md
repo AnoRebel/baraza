@@ -50,8 +50,8 @@ Produces: `<UpdateNews :version :news :busy>` with slots for progress and button
 
 ## Task 4: the desktop's window, Help and the guides
 Files: `apps/desktop/frontend/app/composables/useUpdates.ts`, `apps/desktop/frontend/app/pages/updates.vue`, the desktop's root component, `packages/ui/app/pages/help/whats-new.vue`, both locales, `docs/using-baraza.md`, `docs/hosting.md` if it speaks of updates.
-- [ ] 4.1 Failing tests: "Update now" downloads with progress and then says "Restart and update"; a copy that cannot update itself gets "Open the download page"; "Later" and "Skip this version" call the service; the Updates page shows the same words.
-- [ ] 4.2 Build it, on every page of the desktop app, signed in or not.
-- [ ] 4.3 Help → "What's new": every version up to the one running, from the app's own copy.
-- [ ] 4.4 Guides and, if the help menu's picture changes, its screenshot.
-- [ ] 4.5 Try the real Linux app off-screen against a local signed list (`BARAZA_UPDATE_MANIFEST`), with a key made for the test.
+- [x] 4.1 Failing tests: "Update now" downloads with progress and then says "Restart and update"; a copy that cannot update itself gets "Open the download page"; "Later" and "Skip this version" call the service; the Updates page shows the same words.
+- [x] 4.2 Build it, on every page of the desktop app, signed in or not.
+- [x] 4.3 Help → "What's new": every version up to the one running, from the app's own copy.
+- [x] 4.4 Guides and, if the help menu's picture changes, its screenshot.
+- [x] 4.5 Try the real Linux app off-screen against a local signed list (`BARAZA_UPDATE_MANIFEST`), with a key made for the test.
