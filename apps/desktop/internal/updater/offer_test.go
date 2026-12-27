@@ -353,6 +353,27 @@ func TestLaterAsksAgainAfterADay(t *testing.T) {
 	})
 }
 
+// The daily check comes round before the day is over, and says nothing.
+func TestTheDailyCheckLeavesWhatWasPutOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		key, public := newKey(t)
+		f := &feed{t: t, key: key, version: "2.0.0"}
+		s := f.service(public, "", true)
+		offered, quit := running(s)
+		defer quit()
+		after(5 * time.Hour)
+		s.LaterUpdate()
+		after(22 * time.Hour)
+		if checks, _ := f.counted(); checks != 2 || len(offered()) != 1 {
+			t.Errorf("after 22 hours: %d checks, offered %v", checks, offered())
+		}
+		after(3 * time.Hour)
+		if len(offered()) != 2 {
+			t.Error("not asked again once the day was over")
+		}
+	})
+}
+
 func TestLaterAsksAgainAtTheNextStart(t *testing.T) {
 	for _, c := range []struct {
 		name  string
