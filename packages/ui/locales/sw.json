@@ -791,7 +791,12 @@
     "ready": "Toleo jipya lipo tayari.",
     "typedIsKept": "Ulichoandika kimehifadhiwa.",
     "updating": "Inasasisha",
-    "notNow": "Si sasa"
+    "notNow": "Si sasa",
+    "newsTitle": "Baraza {version} lipo tayari",
+    "better": "Maboresho",
+    "fixed": "Yaliyorekebishwa",
+    "reloadNow": "Pakia upya sasa",
+    "later": "Baadaye"
   },
   "tour": {
     "conversations": {

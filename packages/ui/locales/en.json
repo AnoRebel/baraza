@@ -791,7 +791,12 @@
     "ready": "A new version is ready.",
     "typedIsKept": "What you have typed is kept.",
     "updating": "Updating",
-    "notNow": "Not now"
+    "notNow": "Not now",
+    "newsTitle": "Baraza {version} is ready",
+    "better": "Better",
+    "fixed": "Fixed",
+    "reloadNow": "Reload now",
+    "later": "Later"
   },
   "tour": {
     "conversations": {
