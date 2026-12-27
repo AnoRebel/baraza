@@ -290,15 +290,30 @@ export function useTheme() {
      * which has not reached the account yet. It outranks an operator default
      * for the same reason a stored choice does: the operator says what somebody
      * starts with, not what they must keep.
+     *
+     * So does what this browser remembers, until the account answers and where
+     * nobody is signed in. The head script has already drawn it, and the
+     * operator's put in its place for a moment is a page that changes colour
+     * twice while it opens.
      */
+    const remembered = (key: string) => {
+      try {
+        return (!mine && localStorage.getItem(key)) || "";
+      } catch {
+        return "";
+      }
+    };
+    const rememberedPalette = remembered(PALETTE_STORAGE_KEY);
     const chosenHere = chosen.value.palette;
     const wantedPalette = isPalette(mine?.palette)
       ? mine.palette
       : chosenHere
         ? palette.value
-        : isPalette(operator.palette)
-          ? operator.palette
-          : palette.value;
+        : isPalette(rememberedPalette)
+          ? rememberedPalette
+          : isPalette(operator.palette)
+            ? operator.palette
+            : palette.value;
     chosen.value = { ...chosen.value, palette: isPalette(mine?.palette) || chosenHere };
     palette.value = wantedPalette;
     showPalette(wantedPalette);
@@ -316,7 +331,7 @@ export function useTheme() {
      * Removing the property is only right when neither this person nor the
      * operator has set one — which is what the old watcher got wrong.
      */
-    const wantedAccent = mine?.accent || operator.accent || "";
+    const wantedAccent = mine?.accent || remembered(ACCENT_STORAGE_KEY) || operator.accent || "";
     chosen.value = { ...chosen.value, accent: Boolean(mine?.accent) };
     accent.value = wantedAccent;
 

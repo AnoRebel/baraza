@@ -42,6 +42,7 @@ function documentState() {
 describe("resolving the colours", () => {
   beforeEach(() => {
     state.clear();
+    localStorage.clear();
     document.documentElement.removeAttribute("data-theme");
     document.documentElement.removeAttribute("style");
     document.documentElement.className = "";
@@ -100,6 +101,26 @@ describe("resolving the colours", () => {
     theme.settle({}, { palette: "", mode: "", accent: "#4f46e5" });
 
     expect(documentState().accentLight).not.toBe("");
+  });
+
+  /*
+   * The head script draws what this browser remembers before the application
+   * is there. Putting the operator's in its place until the account answered
+   * changed the page's colour twice while it opened, and for good where nobody
+   * was signed in.
+   */
+  it("keeps what this browser remembers until the account answers", () => {
+    localStorage.setItem("baraza-palette", "congrator");
+    localStorage.setItem("baraza-accent", "#4f46e5");
+    const theme = useTheme();
+
+    theme.settle({ palette: "default", accent: "" }, undefined);
+    expect(documentState().palette).toBe("congrator");
+    expect(documentState().accentLight).not.toBe("");
+
+    theme.settle({ palette: "default", accent: "" }, { palette: "", mode: "", accent: "" });
+    expect(documentState().palette).toBeNull();
+    expect(documentState().accentLight).toBe("");
   });
 
   it("clears the accent only when nobody has set one", () => {
