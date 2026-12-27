@@ -188,7 +188,7 @@ function where(ring: CallRing) {
             </p>
           </div>
           <select
-            class="h-7 max-w-24 rounded-md border bg-background px-1 text-xs"
+            class="h-7 max-w-32 rounded-md border bg-background px-1 text-xs"
             :value="ringtones.settings.value.byPerson[ring.from.address] ?? ''"
             :aria-label="$ts('calls.toneForPerson', { name: nameOf(ring.from) })"
             :title="$ts('calls.toneForPerson', { name: nameOf(ring.from) })"

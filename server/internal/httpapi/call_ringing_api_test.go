@@ -116,6 +116,26 @@ func TestAnUnansweredRingIsAMissedCall(t *testing.T) {
 	t.Error("an unanswered ring left no missed-call notification")
 }
 
+// A caller who gives up stops the ring, long before it would have run out.
+func TestHangingUpStopsTheRing(t *testing.T) {
+	handler, _, _, amina, baraka := withCalls(t)
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	phone := liveConnection(t, ctx, server, baraka)
+
+	room := directCallBetween(t, handler, amina, baraka)
+	mustCall(t, handler, http.MethodPost, "/api/rooms/"+room+"/call/ring", map[string]any{}, amina, http.StatusOK)
+	if _, ok := nextCallFrame(t, ctx, phone, "call.ring"); !ok {
+		t.Fatal("the phone never rang")
+	}
+	mustCall(t, handler, http.MethodDelete, "/api/rooms/"+room+"/call", nil, amina, http.StatusNoContent)
+	if _, ok := nextCallFrame(t, ctx, phone, "call.ring_ended"); !ok {
+		t.Error("the phone went on ringing after the caller hung up")
+	}
+}
+
 // Declining stops the ring and tells the people in the call.
 func TestDecliningTellsTheCall(t *testing.T) {
 	handler, _, _, amina, baraka := withCalls(t)

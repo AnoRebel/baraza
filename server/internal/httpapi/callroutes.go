@@ -675,25 +675,38 @@ func (s *Server) mayRing(ctx context.Context, caller, target, roomID uuid.UUID) 
 }
 
 /*
-missedIfUnanswered stops the ring after a while and, if the person did not
-join, tells them they missed a call. On the node that rang, which is enough:
-the notification is stored, and the frame reaches their devices anywhere.
+missedIfUnanswered stops the ring after a while, or as soon as the call is over,
+and, if the person did not join, tells them they missed a call. On the node that
+rang, which is enough: the notification is stored, and the frame reaches their
+devices anywhere.
+
+It looks at the call itself rather than being told of its end, which comes about
+in several ways and maybe on another node.
 */
 func (s *Server) missedIfUnanswered(target uuid.UUID, caller dbgen.User, call rooms.Call) {
-	time.AfterFunc(ringTimeout, func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	deadline := time.Now().Add(ringTimeout)
+	go func() {
+		ctx, cancel := context.WithDeadline(context.Background(), deadline.Add(10*time.Second))
 		defer cancel()
-		if _, in := s.rooms.CallRoomOf(ctx, call.ID, target); in {
+		for {
+			time.Sleep(min(time.Second, time.Until(deadline)))
+			if _, in := s.rooms.CallRoomOf(ctx, call.ID, target); in {
+				return
+			}
+			record, err := s.rooms.CallRecord(ctx, call.ID)
+			over := err == nil && record.EndedAt != nil
+			if !over && time.Now().Before(deadline) {
+				continue
+			}
+			s.endRinging(ctx, target, call.ID)
+			if err != nil || record.StartedEvent == nil || s.notify == nil {
+				return
+			}
+			s.notify.About(ctx, target, caller.ID, s.rooms.UserAddress(caller.Username),
+				record.RoomID, *record.StartedEvent, notify.ReasonMissedCall, "")
 			return
 		}
-		s.endRinging(ctx, target, call.ID)
-		record, err := s.rooms.CallRecord(ctx, call.ID)
-		if err != nil || record.StartedEvent == nil || s.notify == nil {
-			return
-		}
-		s.notify.About(ctx, target, caller.ID, s.rooms.UserAddress(caller.Username),
-			record.RoomID, *record.StartedEvent, notify.ReasonMissedCall, "")
-	})
+	}()
 }
 
 // endRinging tells all of somebody's devices to stop ringing for a call.
