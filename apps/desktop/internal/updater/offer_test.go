@@ -615,6 +615,27 @@ func TestADownloadBegunAheadOfItsWordsIsNotTheOlderVersion(t *testing.T) {
 	}
 }
 
+/*
+Somebody may ask for a download that has already begun by itself. They wait for
+that one, and hear how it went.
+*/
+func TestADownloadAskedForTwiceIsMadeOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		key, public := newKey(t)
+		f := &feed{t: t, key: key, version: "2.0.0", slow: time.Minute}
+		s := f.service(public, "", true)
+		s.CheckForUpdate(t.Context())
+		go s.DownloadUpdate(t.Context())
+		after(time.Second)
+		if state := s.DownloadUpdate(t.Context()); !state.Ready || state.Problem != "" {
+			t.Errorf("asking during it gave %+v", state)
+		}
+		if _, downloads := f.counted(); downloads != 1 {
+			t.Errorf("downloaded %d times", downloads)
+		}
+	})
+}
+
 // Restarting would otherwise put in place whatever was downloaded last.
 func TestOnlyWhatIsReadyIsInstalled(t *testing.T) {
 	key, public := newKey(t)

@@ -94,6 +94,8 @@ type Service struct {
 	changed chan struct{}
 	// checks lets one check happen at a time.
 	checks sync.Mutex
+	// downloads holds what the one download at a time takes.
+	downloads chan struct{}
 
 	mu    sync.RWMutex
 	state State
@@ -125,6 +127,7 @@ func NewService(manifestURL string, publicKey []byte, settingsPath string) *Serv
 		Eligibility: CanSelfUpdate,
 		client:      httpClient(),
 		changed:     make(chan struct{}, 1),
+		downloads:   make(chan struct{}, 1),
 		state:       State{Current: buildinfo.Version},
 	}
 }
@@ -445,7 +448,8 @@ DownloadUpdate fetches the release found by the last check and holds it to
 the digest its signature vouches for.
 
 Separate from installing, so somebody can have it ready without having agreed
-to replace what they are running.
+to replace what they are running. Where a download is under way already, begun
+by itself or from another page, this waits for it instead of failing.
 */
 func (s *Service) DownloadUpdate(ctx context.Context) State {
 	updater, problem := s.installable()
@@ -456,6 +460,11 @@ func (s *Service) DownloadUpdate(ctx context.Context) State {
 		return s.state
 	}
 
+	s.downloads <- struct{}{}
+	defer func() { <-s.downloads }()
+	if state := s.UpdateState(); state.Ready {
+		return state
+	}
 	err := updater.DownloadAndInstall(ctx)
 
 	s.mu.Lock()
