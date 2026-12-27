@@ -23,7 +23,17 @@ vi.stubGlobal("useState", (key: string, init: () => unknown) => {
 });
 vi.stubGlobal("onMounted", () => {});
 vi.stubGlobal("onUnmounted", () => {});
-vi.stubGlobal("useApi", () => ({ put: async () => ({}), get: async () => ({}) }));
+/** What the account holds, nothing where it cannot be asked, and what it was sent. */
+let account: { palette: string; mode: string; accent: string } | undefined;
+const sent: unknown[] = [];
+vi.stubGlobal("useApi", () => ({
+  put: async (_: string, choice: unknown) => sent.push(choice),
+  get: async () => {
+    if (!account) throw new TypeError("Failed to fetch");
+    return account;
+  },
+}));
+const settled = () => new Promise((resolve) => setTimeout(resolve));
 
 const { useTheme } = await import("./useTheme");
 
@@ -43,6 +53,8 @@ describe("resolving the colours", () => {
   beforeEach(() => {
     state.clear();
     localStorage.clear();
+    account = undefined;
+    sent.length = 0;
     document.documentElement.removeAttribute("data-theme");
     document.documentElement.removeAttribute("style");
     document.documentElement.className = "";
@@ -121,6 +133,51 @@ describe("resolving the colours", () => {
     theme.settle({ palette: "default", accent: "" }, { palette: "", mode: "", accent: "" });
     expect(documentState().palette).toBeNull();
     expect(documentState().accentLight).toBe("");
+  });
+
+  /*
+   * The account's answer never came: the choices this browser remembers are
+   * still theirs, and pressing Light is not a reason to lose the other two.
+   */
+  it("keeps the remembered colours when only light or dark is chosen", async () => {
+    localStorage.setItem("baraza-palette", "congrator");
+    localStorage.setItem("baraza-accent", "#4f46e5");
+    const theme = useTheme();
+    const settle = () =>
+      theme.settle({ palette: "default" }, state.get("appearance-mine")!.value as never);
+    settle();
+
+    theme.set("light");
+    await settled();
+    settle();
+
+    expect(documentState().palette).toBe("congrator");
+    expect(documentState().accentLight).not.toBe("");
+    // Nothing is known to put beside it, so nothing is sent.
+    expect(sent).toEqual([]);
+  });
+
+  it("asks what the account holds before saving one choice over all three", async () => {
+    account = { palette: "congrator", mode: "", accent: "#4f46e5" };
+    useTheme().set("light");
+    await settled();
+
+    expect(sent).toEqual([{ palette: "congrator", mode: "light", accent: "#4f46e5" }]);
+    // And the next start opens in them.
+    expect(localStorage.getItem("baraza-palette")).toBe("congrator");
+    expect(localStorage.getItem("baraza-accent-pair")).toContain("oklch");
+  });
+
+  it("does not let a late answer undo a choice made meanwhile", async () => {
+    account = { palette: "congrator", mode: "", accent: "#4f46e5" };
+    const theme = useTheme();
+    theme.setAccent("");
+    theme.setPalette("default");
+    theme.learn(account);
+    await settled();
+
+    expect(sent.at(-1)).toEqual({ palette: "default", mode: "", accent: "" });
+    expect(localStorage.getItem("baraza-accent")).toBeNull();
   });
 
   it("clears the accent only when nobody has set one", () => {

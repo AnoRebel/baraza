@@ -36,6 +36,7 @@ const refused = (code: "unauthenticated" | "rate-limited" | "internal", status: 
 const kept = () => [
   useLastSeen().of("room") !== null,
   localStorage.getItem("baraza.drafts") !== null,
+  localStorage.getItem("baraza-palette") !== null,
 ];
 
 beforeEach(async () => {
@@ -45,6 +46,8 @@ beforeEach(async () => {
   await useAuth().refresh();
   useLastSeen().keep("room", [{ id: "$a", type: "message.sent", content: {} } as Message]);
   localStorage.setItem("baraza.drafts", "{}");
+  localStorage.setItem("baraza-palette", "congrator");
+  localStorage.setItem("baraza-theme", "dark");
 });
 
 describe("what is kept on the device", () => {
@@ -52,18 +55,27 @@ describe("what is kept on the device", () => {
     answer = refused("unauthenticated", 401);
     await useAuth().refresh();
     expect(useAuth().user.value).toBeNull();
-    expect(kept()).toEqual([false, false]);
+    expect(kept()).toEqual([false, false, false]);
   });
 
   it("goes when somebody else signs in", async () => {
     answer = { id: "juma" };
     await useAuth().signIn({ username: "juma", password: "a" });
-    expect(kept()).toEqual([false, false]);
+    expect(kept()).toEqual([false, false, false]);
   });
 
   it("goes on signing out", async () => {
     await useAuth().signOut();
-    expect(kept()).toEqual([false, false]);
+    expect(kept()).toEqual([false, false, false]);
+    // Light or dark belongs to the room, not to the person.
+    expect(localStorage.getItem("baraza-theme")).toBe("dark");
+  });
+
+  it("leaves the colours chosen by whoever is arriving", async () => {
+    await useAuth().signOut();
+    localStorage.setItem("baraza-palette", "congrator");
+    await useAuth().signIn({ username: "amina", password: "a" });
+    expect(localStorage.getItem("baraza-palette")).toBe("congrator");
   });
 
   it.each([
@@ -75,11 +87,11 @@ describe("what is kept on the device", () => {
     states.clear();
     await useAuth().refresh();
     expect(useAuth().user.value).toEqual({ id: "amina" });
-    expect(kept()).toEqual([true, true]);
+    expect(kept()).toEqual([true, true, true]);
   });
 
   it("stays when the same person comes back", async () => {
     await useAuth().refresh();
-    expect(kept()).toEqual([true, true]);
+    expect(kept()).toEqual([true, true, true]);
   });
 });

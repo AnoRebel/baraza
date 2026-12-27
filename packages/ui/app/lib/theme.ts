@@ -69,6 +69,19 @@ export const ACCENT_STORAGE_KEY = "baraza-accent";
 export const ACCENT_PAIR_STORAGE_KEY = "baraza-accent-pair";
 
 /**
+ * Forgets the colours somebody chose, for when they are no longer signed in
+ * here. Light or dark stays: it belongs to the room, not to the person.
+ */
+export function forgetColours() {
+  try {
+    for (const key of [PALETTE_STORAGE_KEY, ACCENT_STORAGE_KEY, ACCENT_PAIR_STORAGE_KEY])
+      localStorage.removeItem(key);
+  } catch {
+    // Storage that refuses to be read has kept nothing either.
+  }
+}
+
+/**
  * The theme decision, made before the first paint.
  *
  * A string rather than a function, because it is inlined into the document

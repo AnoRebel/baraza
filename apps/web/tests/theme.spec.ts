@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { MATERIALS } from "../../../packages/ui/app/lib/theme";
+import { PASSWORD, type Person, sessionOf } from "./people";
 
 /*
  * What the interface looks like, checked in a browser.
@@ -401,5 +402,93 @@ test.describe("the appearance toggle", () => {
     await page.reload();
 
     await expect(page.locator("html")).toHaveAttribute("data-theme", "congrator");
+  });
+});
+
+/*
+ * Two people at one computer. Signing in and out does not load the page again,
+ * so nothing but this says that one is not shown the other's colours.
+ */
+test.describe("colours belong to a person", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  const dress = async (baseURL: string, who: Person, palette: string, accent: string) => {
+    const { headers } = await sessionOf(baseURL, who);
+    const saved = await fetch(`${baseURL}/api/me/preferences/appearance`, {
+      method: "PUT",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ palette, mode: "", accent }),
+    });
+    expect(saved.ok, await saved.text()).toBe(true);
+  };
+
+  test("the next person does not see the last one's, and each finds their own", async ({
+    page,
+    baseURL,
+  }) => {
+    test.slow();
+    await dress(baseURL!, "neighbour", "congrator", "#0a7d4f");
+    await dress(baseURL!, "sender", "", "");
+    const root = page.locator("html");
+    const accent = () => root.evaluate((it) => it.style.getPropertyValue("--accent-light"));
+    const kept = () =>
+      page.evaluate(() =>
+        ["baraza-palette", "baraza-accent", "baraza-accent-pair"].filter(
+          (key) => localStorage.getItem(key) !== null,
+        ),
+      );
+    const arrive = async (who: Person) => {
+      await page.getByLabel("Username or email").fill(who);
+      await page.getByLabel("Password").fill(PASSWORD);
+      const answered = page.waitForResponse(
+        (response) =>
+          response.url().includes("/preferences/appearance") &&
+          response.request().method() === "GET",
+      );
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      expect((await answered).ok()).toBe(true);
+      await page.waitForURL((url) => !url.pathname.startsWith("/signin"));
+    };
+
+    try {
+      await page.addInitScript(() => localStorage.setItem("baraza-theme", "dark"));
+      await page.goto("/signin?next=/settings");
+      await page.evaluate(() => Object.assign(window, { neverLoadedAgain: true }));
+
+      await arrive("neighbour");
+      await expect(root).toHaveAttribute("data-theme", "congrator");
+      await expect.poll(accent).not.toBe("");
+
+      await page.getByRole("button", { name: "Sign out", exact: true }).first().click();
+      await page.waitForURL(/\/signin/);
+      await expect(root).not.toHaveAttribute("data-theme", /./);
+      await expect.poll(accent).toBe("");
+      expect(await kept()).toEqual([]);
+      await expect(root).toHaveClass(/dark/);
+
+      await arrive("sender");
+      await expect(root).not.toHaveAttribute("data-theme", /./);
+      expect(await accent()).toBe("");
+      expect(await page.evaluate(() => "neverLoadedAgain" in window)).toBe(true);
+
+      // Their session ends by itself, and the first person is back.
+      await page.context().clearCookies();
+      await page.goto("/settings");
+      await page.waitForURL(/\/signin/);
+      await arrive("neighbour");
+      await expect(root).toHaveAttribute("data-theme", "congrator");
+      await expect.poll(accent).not.toBe("");
+
+      // And once more, the same person after their own session ended.
+      await page.context().clearCookies();
+      await page.goto("/settings");
+      await page.waitForURL(/\/signin/);
+      expect(await kept()).toEqual([]);
+      await arrive("neighbour");
+      await expect(root).toHaveAttribute("data-theme", "congrator");
+      await expect.poll(accent).not.toBe("");
+    } finally {
+      await dress(baseURL!, "neighbour", "", "");
+    }
   });
 });

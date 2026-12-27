@@ -20,9 +20,14 @@ export function useAppearanceSync() {
   /** What the server has stored for this person, once it is known. */
   const mine = useState<Appearance | undefined>("appearance-mine", () => undefined);
 
-  onMounted(async () => {
+  const { user } = useAuth();
+
+  async function ask() {
+    const who = user.value?.id;
     try {
-      mine.value = await api.get<Appearance>("/api/me/preferences/appearance");
+      const held = await api.get<Appearance>("/api/me/preferences/appearance");
+      // Somebody else may be here by now, and this is not about them.
+      if (user.value?.id === who) theme.learn(held);
     } catch {
       /*
        * Signed out, or nothing reachable. The operator's defaults still apply,
@@ -30,7 +35,19 @@ export function useAppearanceSync() {
        * paint — so somebody sees what they chose either way.
        */
     }
-  });
+  }
+
+  onMounted(ask);
+
+  // Signing in and out does not load the page again, so whoever comes next
+  // would otherwise go on seeing the last person's colours.
+  watch(
+    () => user.value?.id,
+    (who) => {
+      theme.forget();
+      if (who) void ask();
+    },
+  );
 
   watchEffect(() => {
     theme.settle({ accent: branding.value.accent, palette: branding.value.palette }, mine.value);

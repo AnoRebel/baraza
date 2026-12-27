@@ -60,6 +60,8 @@ export function useTheme() {
   const api = useApi();
   /** What the account holds, shared with the appearance sync that reads it. */
   const onAccount = useState<StoredAppearance | undefined>("appearance-mine", () => undefined);
+  /** Who is signed in, as useAuth keeps it. */
+  const user = useState<{ id: string } | null>("auth.user", () => null);
 
   /** Whether dark is what should currently be shown. */
   function resolve(choice: Appearance): boolean {
@@ -137,8 +139,52 @@ export function useTheme() {
     }
   }
 
+  /** Stores the accent somebody chose, and the shades the head script draws. */
+  function rememberAccent(colour: string) {
+    const derived = colour ? deriveAccent(colour) : undefined;
+    const usable = derived && "light" in derived;
+    remember(ACCENT_STORAGE_KEY, usable ? colour : "");
+    remember(ACCENT_PAIR_STORAGE_KEY, usable ? JSON.stringify(derived) : "");
+  }
+
   /**
-   * Sends the three choices to the server, where there is one to send to.
+   * Makes these the account's choices, and this browser's too, so that the
+   * next start opens in these colours instead of changing to them.
+   */
+  function hold(mine: StoredAppearance) {
+    onAccount.value = mine;
+    remember(PALETTE_STORAGE_KEY, mine.palette === "default" ? "" : mine.palette);
+    rememberAccent(mine.accent);
+  }
+
+  /**
+   * Takes what the account holds, except where something was chosen here while
+   * the answer was on its way.
+   */
+  function learn(held: StoredAppearance) {
+    if (onAccount.value) return;
+
+    hold({
+      palette: chosen.value.palette ? palette.value : held.palette,
+      mode: chosen.value.mode ? preference.value : held.mode,
+      accent: chosen.value.accent ? accent.value : held.accent,
+    });
+  }
+
+  /** Lets go of one person's choices, before the next person's are known. */
+  function forget() {
+    onAccount.value = undefined;
+    chosen.value = { palette: false, mode: false, accent: false };
+    palette.value = "default";
+    accent.value = "";
+  }
+
+  /**
+   * Sends a choice to the server, where there is one to send to.
+   *
+   * The server keeps all three choices as one, so the other two have to be
+   * what the account holds. Where that was never heard, it is asked for first:
+   * sending nothing in their place would wipe what somebody had saved.
    *
    * Failures are swallowed deliberately. The choice has already been applied
    * and stored in this browser, so somebody signed out or offline still gets
@@ -146,23 +192,25 @@ export function useTheme() {
    * request failed would be a worse answer than the theme not following them
    * to another client yet.
    */
-  async function publish() {
+  async function publish(changed: Partial<StoredAppearance>) {
     if (import.meta.server) return;
 
-    const choice = {
-      palette: chosen.value.palette ? palette.value : "",
-      mode: chosen.value.mode ? preference.value : "",
-      accent: chosen.value.accent ? accent.value : "",
-    };
-    /*
-     * What the account holds, as the appearance sync last read it, made what
-     * was just chosen. Otherwise the copy read at startup outranks every later
-     * choice: somebody who had saved Warm, and chose Cool, saw Warm come back
-     * the moment anything made the sync settle again.
-     */
-    onAccount.value = choice;
     try {
-      await api.put<StoredAppearance>("/api/me/preferences/appearance", choice);
+      if (!onAccount.value) {
+        const who = user.value?.id;
+        const held = await api.get<StoredAppearance>("/api/me/preferences/appearance");
+        if (user.value?.id !== who) return;
+        learn(held);
+      }
+      /*
+       * What the account holds, as it was last read, made what was just
+       * chosen. Otherwise the copy read at startup outranks every later
+       * choice: somebody who had saved Warm, and chose Cool, saw Warm come
+       * back the moment anything made the sync settle again.
+       */
+      const mine = { ...onAccount.value!, ...changed };
+      hold(mine);
+      await api.put<StoredAppearance>("/api/me/preferences/appearance", mine);
     } catch {
       // Not signed in, or nothing reachable. This browser still has it.
     }
@@ -173,7 +221,7 @@ export function useTheme() {
     chosen.value = { ...chosen.value, mode: true };
     apply(choice);
     remember(THEME_STORAGE_KEY, choice);
-    void publish();
+    void publish({ mode: choice });
   }
 
   function setPalette(choice: Palette) {
@@ -183,7 +231,7 @@ export function useTheme() {
     if (!import.meta.server) showPalette(choice);
 
     remember(PALETTE_STORAGE_KEY, choice === "default" ? "" : choice);
-    void publish();
+    void publish({ palette: choice });
   }
 
   /**
@@ -210,16 +258,14 @@ export function useTheme() {
 
       accent.value = wanted;
       if (!import.meta.server) applyAccent(derived.light, derived.dark);
-      remember(ACCENT_PAIR_STORAGE_KEY, JSON.stringify(derived));
     } else {
       accent.value = "";
       if (!import.meta.server) applyAccent(null, null);
-      remember(ACCENT_PAIR_STORAGE_KEY, "");
     }
 
     chosen.value = { ...chosen.value, accent: Boolean(wanted) };
-    remember(ACCENT_STORAGE_KEY, wanted);
-    void publish();
+    rememberAccent(wanted);
+    void publish({ accent: wanted });
     return {};
   }
 
@@ -331,8 +377,10 @@ export function useTheme() {
      * Removing the property is only right when neither this person nor the
      * operator has set one — which is what the old watcher got wrong.
      */
-    const wantedAccent = mine?.accent || remembered(ACCENT_STORAGE_KEY) || operator.accent || "";
-    chosen.value = { ...chosen.value, accent: Boolean(mine?.accent) };
+    const accentHere = !mine && chosen.value.accent ? accent.value : "";
+    const wantedAccent =
+      mine?.accent || accentHere || remembered(ACCENT_STORAGE_KEY) || operator.accent || "";
+    chosen.value = { ...chosen.value, accent: Boolean(mine?.accent || accentHere) };
     accent.value = wantedAccent;
 
     if (wantedAccent) {
@@ -350,6 +398,8 @@ export function useTheme() {
     preference,
     set,
     settle,
+    learn,
+    forget,
     palette,
     setPalette,
     palettes: PALETTES,
