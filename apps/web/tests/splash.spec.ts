@@ -158,6 +158,21 @@ test.describe("while Baraza opens", () => {
   test("readable, on one ground, in high contrast", ({ page }) =>
     readableOnOneGround(page, { "baraza-theme": "light", "baraza-contrast": "more" }));
 
+  test("the mark takes the colour somebody chose, in dark too", async ({ page }) => {
+    // Pale, so that the shade made for dark could not carry white.
+    const pair = deriveAccent("#ffd84d") as AccentPair;
+    await remember(page, {
+      "baraza-theme": "dark",
+      "baraza-accent": "#ffd84d",
+      "baraza-accent-pair": JSON.stringify(pair),
+    });
+    await openSlowly(page);
+    const { bubble, tile } = await colours(page);
+    expect(contrastRatio(tile!, pair.light)!).toBeLessThan(1.02);
+    expect(bubble).toBe("#ffffff");
+    expect(contrastRatio(bubble!, tile!)!).toBeGreaterThanOrEqual(3);
+  });
+
   test("the mark takes the colour somebody chose, and it stays chosen", async ({ page }) => {
     const pair = deriveAccent("#0a7d4f") as AccentPair;
     await remember(page, {
@@ -177,34 +192,48 @@ test.describe("while Baraza opens", () => {
   });
 });
 
-/** The words can be read, and the ground is the one the application then has. */
+/**
+ * As the browser paints them, whatever way they are written: the splash's own
+ * ground while it is there, and the page's after.
+ */
+const colours = (page: Page) =>
+  page.evaluate(() => {
+    const canvas = document.createElement("canvas").getContext("2d")!;
+    const hex = (colour: string) => {
+      canvas.fillStyle = colour;
+      canvas.fillRect(0, 0, 1, 1);
+      const pixel = [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
+      return `#${pixel.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+    };
+    const splash = document.querySelector("#splash");
+    const of = (part: string, property: "color" | "backgroundColor" | "fill") => {
+      const found = splash?.querySelector(part);
+      return found && hex(getComputedStyle(found)[property]);
+    };
+    return {
+      ground: hex(getComputedStyle(splash ?? document.body).backgroundColor),
+      words: of("p", "color"),
+      tile: of("div", "backgroundColor"),
+      bubble: of("svg + svg", "fill"),
+    };
+  });
+
+/**
+ * The words can be read, the mark is Baraza's own, and the ground is the one
+ * the application then has.
+ */
 async function readableOnOneGround(page: Page, stored: Record<string, string>) {
   await remember(page, stored);
   const letGo = await openSlowly(page);
-  // As the browser paints them, whatever way they are written: the splash's
-  // own ground while it is there, and the page's after.
-  const colours = () =>
-    page.evaluate(() => {
-      const canvas = document.createElement("canvas").getContext("2d")!;
-      const hex = (colour: string) => {
-        canvas.fillStyle = colour;
-        canvas.fillRect(0, 0, 1, 1);
-        const pixel = [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3);
-        return `#${pixel.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
-      };
-      const splash = document.querySelector("#splash");
-      const said = splash?.querySelector("p");
-      return {
-        ground: hex(getComputedStyle(splash ?? document.body).backgroundColor),
-        words: said && hex(getComputedStyle(said).color),
-      };
-    });
 
-  const opening = await colours();
+  const opening = await colours(page);
   expect(contrastRatio(opening.words!, opening.ground)!).toBeGreaterThanOrEqual(7);
+  // White, as on the icon, except where high contrast has its own pair.
+  expect(opening.bubble).toBe(stored["baraza-contrast"] ? "#000000" : "#ffffff");
+  expect(contrastRatio(opening.bubble!, opening.tile!)!).toBeGreaterThanOrEqual(3);
 
   letGo();
   await expect(signIn(page)).toBeVisible();
   await expect(page.locator(SPLASH)).toHaveCount(0);
-  expect((await colours()).ground).toBe(opening.ground);
+  expect((await colours(page)).ground).toBe(opening.ground);
 }

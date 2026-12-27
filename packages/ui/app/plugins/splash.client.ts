@@ -5,10 +5,13 @@
  *
  * - It is in the page itself, letters included, so it is there before any
  *   script. The letters are Bricolage Grotesque, only those the words need.
- * - The colours are the interface's own. A material or high contrast brings
- *   its own in a stylesheet that arrives later, so their grounds and accents
- *   are repeated there and the ground never changes on the way;
- *   splash.test.ts holds the two together.
+ * - The ground is the interface's own. A material or high contrast brings its
+ *   own in a stylesheet that arrives later, so theirs are repeated there and
+ *   the ground never changes on the way.
+ * - The mark is white on the palette's accent, as the icon is, and on the
+ *   light one in dark as well, since the dark one is made for black. Only high
+ *   contrast keeps its own pair. splash.test.ts holds all these colours to the
+ *   interface's.
  * - Nothing shows for the first moment, so a fast start has no flash of it.
  * - It gives way by itself after 15 seconds, so a page that breaks is never
  *   left covered. It is hidden from the first instant of that rule to the
