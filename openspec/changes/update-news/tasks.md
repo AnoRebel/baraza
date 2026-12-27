@@ -31,9 +31,9 @@ The published `baraza-whats-new.json` is `{ "words": "<the file, as text>", "sig
 ## Task 1: the words, their signature and the release
 Files: create `whats-new.json`; `apps/desktop/internal/whatsnew/{whatsnew.go,whatsnew_test.go}`; `apps/desktop/cmd/whats-new/main.go`; change `.github/workflows/release.yml`, `apps/desktop/README.md`.
 Produces: `whatsnew.Parse([]byte) ([]Version, error)`, `whatsnew.Sign(words []byte, key ed25519.PrivateKey) ([]byte, error)`, `whatsnew.Open(published []byte, publicKeyPEM []byte) ([]Version, error)`, `whatsnew.Between(all []Version, after, upTo string) []Version`. `Version{Version, Date string; En, Sw Lines}`, `Lines{New, Better, Fixed []string}`, JSON names as in the file.
-- [ ] 1.1 Failing tests: each rule of "Good when" refused by name; a signed file opens; a changed byte, another key, a missing first line in what was signed and an over-large file do not; `Between("0.2.0","0.4.0")` gives 0.4.0 then 0.3.0; the project's own `whats-new.json` is good and has words for `VERSION`.
-- [ ] 1.2 Build the package and the command: `whats-new check -version X`, `whats-new sign -key FILE -out FILE`, `whats-new notes -version X` (English Markdown with the three headings, empty ones left out). The key is read as Wails' own command reads it.
-- [ ] 1.3 Release: the `version` job runs `check`, so a release without words stops before anything is built; `publish` writes and opens again `artifacts/baraza-whats-new.json` before the checksums; `notes` goes above "What changed since" on the release page.
+- [x] 1.1 Failing tests: each rule of "Good when" refused by name; a signed file opens; a changed byte, another key, a missing first line in what was signed and an over-large file do not; `Between("0.2.0","0.4.0")` gives 0.4.0 then 0.3.0; the project's own `whats-new.json` is good and has words for `VERSION`.
+- [x] 1.2 Build the package and the command: `whats-new check -version X`, `whats-new sign -key FILE -out FILE`, `whats-new notes -version X` (English Markdown with the three headings, empty ones left out). The key is read as Wails' own command reads it.
+- [x] 1.3 Release: the `version` job runs `check`, so a release without words stops before anything is built; `publish` writes and opens again `artifacts/baraza-whats-new.json` before the checksums; `notes` goes above "What changed since" on the release page.
 
 ## Task 2: the desktop: when to say it
 Files: `apps/desktop/internal/updater/{service.go,settings.go}` + tests, `apps/desktop/main.go`.
