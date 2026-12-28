@@ -11,7 +11,7 @@ import { useLastSeen } from "./useLastSeen";
  * and people who share a browser.
  */
 
-let answer: { id: string } | ApiError | TypeError;
+let answer: { id: string; address: string } | ApiError | TypeError;
 const states = new Map<string, unknown>();
 
 vi.stubGlobal("computed", computed);
@@ -33,19 +33,22 @@ const { useAuth } = await import("./useAuth");
 
 const refused = (code: "unauthenticated" | "rate-limited" | "internal", status: number) =>
   new ApiError({ code, message: code } as ConstructorParameters<typeof ApiError>[0], status);
+const amina = { id: "amina", address: "@amina@hapa.example" };
+const juma = { id: "juma", address: "@juma@hapa.example" };
+const drafts = (who: { address: string }) => localStorage.getItem(`baraza.drafts/${who.address}`);
+const written = '{"room":"half a thought"}';
 const kept = () => [
   useLastSeen().of("room") !== null,
-  localStorage.getItem("baraza.drafts") !== null,
   localStorage.getItem("baraza-palette") !== null,
 ];
 
 beforeEach(async () => {
   states.clear();
   localStorage.clear();
-  answer = { id: "amina" };
+  answer = amina;
   await useAuth().refresh();
   useLastSeen().keep("room", [{ id: "$a", type: "message.sent", content: {} } as Message]);
-  localStorage.setItem("baraza.drafts", "{}");
+  localStorage.setItem(`baraza.drafts/${amina.address}`, written);
   localStorage.setItem("baraza-palette", "congrator");
   localStorage.setItem("baraza-theme", "dark");
 });
@@ -55,18 +58,18 @@ describe("what is kept on the device", () => {
     answer = refused("unauthenticated", 401);
     await useAuth().refresh();
     expect(useAuth().user.value).toBeNull();
-    expect(kept()).toEqual([false, false, false]);
+    expect(kept()).toEqual([false, false]);
   });
 
   it("goes when somebody else signs in", async () => {
-    answer = { id: "juma" };
+    answer = juma;
     await useAuth().signIn({ username: "juma", password: "a" });
-    expect(kept()).toEqual([false, false, false]);
+    expect(kept()).toEqual([false, false]);
   });
 
   it("goes on signing out", async () => {
     await useAuth().signOut();
-    expect(kept()).toEqual([false, false, false]);
+    expect(kept()).toEqual([false, false]);
     // Light or dark belongs to the room, not to the person.
     expect(localStorage.getItem("baraza-theme")).toBe("dark");
   });
@@ -79,12 +82,64 @@ describe("what is kept on the device", () => {
     answer = cause;
     states.clear();
     await useAuth().refresh();
-    expect(useAuth().user.value).toEqual({ id: "amina" });
-    expect(kept()).toEqual([true, true, true]);
+    expect(useAuth().user.value).toEqual(amina);
+    expect(kept()).toEqual([true, true]);
   });
 
   it("stays when the same person comes back", async () => {
     await useAuth().refresh();
-    expect(kept()).toEqual([true, true, true]);
+    expect(kept()).toEqual([true, true]);
+  });
+});
+
+/*
+ * Unlike what was read, what was written is the only copy. It stays for the
+ * person who wrote it, whoever else is here in between, until they sign out.
+ */
+describe("what somebody was writing", () => {
+  it("stays when their session has ended by itself", async () => {
+    answer = refused("unauthenticated", 401);
+    await useAuth().refresh();
+    expect(drafts(amina)).toBe(written);
+  });
+
+  it("stays when somebody else signs in, and when they sign out again", async () => {
+    answer = juma;
+    await useAuth().signIn({ username: "juma", password: "a" });
+    localStorage.setItem(`baraza.drafts/${juma.address}`, written);
+    await useAuth().signOut();
+    expect([drafts(amina), drafts(juma)]).toEqual([written, null]);
+  });
+
+  it("goes when they sign out themselves", async () => {
+    await useAuth().signOut();
+    expect(drafts(amina)).toBeNull();
+  });
+});
+
+describe("what was being written before a change of username", () => {
+  it("is found under the new one", async () => {
+    answer = { ...amina, address: "@amina-juma@hapa.example" };
+    await useAuth().refresh();
+    expect([drafts(amina), drafts(answer)]).toEqual([null, written]);
+  });
+});
+
+describe("what was being written before it was kept by person", () => {
+  beforeEach(() => {
+    localStorage.removeItem(`baraza.drafts/${amina.address}`);
+    localStorage.setItem("baraza.drafts", written);
+  });
+
+  it.each([
+    ["is still signed in", amina],
+    ["cannot reach the server", new TypeError("Failed to fetch")],
+    ["has been signed out since", refused("unauthenticated", 401)],
+    ["has made room for somebody else", juma],
+  ])("goes to the person who was here, who %s", async (_, next) => {
+    answer = next;
+    await useAuth().refresh();
+    expect([drafts(amina), drafts(juma)]).toEqual([written, null]);
+    expect(localStorage.getItem("baraza.drafts")).toBeNull();
   });
 });

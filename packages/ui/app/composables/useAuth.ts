@@ -10,6 +10,7 @@ import type {
   User,
 } from "@baraza/types";
 import { isApiError, needsSecondFactor } from "@baraza/types";
+import { draftsKey } from "#layers/ui/app/lib/drafts-key";
 import { forgetLastSeen } from "#layers/ui/app/lib/lastseen-store";
 import { forgetColours } from "#layers/ui/app/lib/theme";
 
@@ -54,18 +55,34 @@ export function useAuth() {
     }
   }
 
+  /** Hands what was being written under one key to the person it belongs to. */
+  function handDrafts(from: string, to: User | null) {
+    try {
+      const drafts = localStorage.getItem(from);
+      if (drafts && to) localStorage.setItem(draftsKey(to.address), drafts);
+      localStorage.removeItem(from);
+    } catch {
+      // Full, or refused. They stay where they were.
+    }
+  }
+
   function remember(who: User | null) {
     if (import.meta.server) return;
 
     /*
-     * What was kept to read offline, and what was being written, belong to
-     * whoever was here: gone once they have signed out, once their session
-     * has ended by itself, and before anybody else is let in. So do their
-     * colours, which nobody can choose before they have signed in.
+     * What was kept to read offline belongs to whoever was here: gone once
+     * they have signed out, once their session has ended by itself, and before
+     * anybody else is let in. So do their colours, which nobody can choose
+     * before they have signed in. What they were writing is the only copy
+     * there is, so it stays for them until they sign out.
      */
-    if (remembered()?.id !== who?.id) {
+    const before = remembered();
+    if (before?.id !== who?.id) {
       forgetLastSeen();
       forgetColours();
+    } else if (before && who && before.address !== who.address) {
+      // The same person, under a new username.
+      handDrafts(draftsKey(before.address), who);
     }
 
     try {
@@ -93,6 +110,8 @@ export function useAuth() {
 
   /** Loads the current user, if the browser holds a valid session. */
   async function refresh(): Promise<void> {
+    // Drafts were once kept without a name, and only for the person here last.
+    if (!import.meta.server) handDrafts(draftsKey(), remembered());
     try {
       user.value = await api.get<User>("/api/me");
       remember(user.value);
@@ -186,6 +205,7 @@ export function useAuth() {
       // Cleared even if the request fails: the session may already be gone,
       // and leaving the interface showing a signed-in state would be worse.
       // Somebody who signed out has said what they want, connection or not.
+      if (user.value) handDrafts(draftsKey(user.value.address), null);
       remember(null);
       user.value = null;
       permissions.value = [];

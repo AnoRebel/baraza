@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { becomes, founderAgain, sessionOf } from "./people";
+
 /*
  * The messaging cycle, between two clients at once.
  *
@@ -150,4 +152,43 @@ test("the message box is a full line high however the page is reached", async ({
   const before = await lines();
   await page.setViewportSize({ width: 800, height: 720 });
   await expect.poll(lines).toBeGreaterThan(before);
+});
+
+/*
+ * What somebody was writing is the only copy there is, and a browser may be
+ * shared: it waits for its writer, and nobody else is shown it.
+ */
+test("a half-written message waits for whoever wrote it", async ({ page, baseURL }) => {
+  const mine = await founderAgain(baseURL!);
+  const theirs = await sessionOf(baseURL!, "neighbour");
+  await becomes(page.context(), baseURL!, mine);
+  const composer = await openChannel(page);
+  const address = page.url();
+  const room = new URL(address).pathname.split("/").pop()!;
+  const joined = await page.request.post(`/api/rooms/${room}/join`, { headers: theirs.headers });
+  expect(joined.ok(), await joined.text()).toBeTruthy();
+  await composer.fill("between me and nobody else");
+
+  // The session ends by itself, and somebody else is next at this browser.
+  await page.context().clearCookies({ name: "baraza_session" });
+  await page.goto(address);
+  await page.waitForURL(/signin/);
+  await becomes(page.context(), baseURL!, theirs);
+  await page.goto(address);
+  await expect(composer).toHaveValue("");
+  await composer.fill("mine this time");
+
+  await becomes(page.context(), baseURL!, mine);
+  await page.goto(address);
+  await expect(composer).toHaveValue("between me and nobody else");
+
+  // Signing out is what says that nothing should be left.
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Sign out", exact: true }).first().click();
+  await page.waitForURL(/signin/);
+  expect(
+    await page.evaluate(() =>
+      Object.entries(localStorage).filter(([key]) => key.startsWith("baraza.drafts")),
+    ),
+  ).toEqual([[expect.stringContaining("neighbour"), expect.stringContaining("mine this time")]]);
 });

@@ -1,18 +1,17 @@
 import { ref } from "vue";
 
+import { draftsKey } from "#layers/ui/app/lib/drafts-key";
+
 // Counts the times text was added from outside a message box, for the one that
 // may be on the page already.
 const added = ref(0);
 
 /*
- * storageKey holds unsent text, per conversation.
- *
  * Drafts are kept apart from the outbox on purpose: a queued message is
  * something somebody finished and meant to send, and a draft is something they
  * are still writing. Losing the first is a broken promise; losing the second
  * is merely rude, and they deserve different treatment on failure.
  */
-const storageKey = "baraza.drafts";
 
 /**
  * Text somebody has typed and not yet sent.
@@ -23,11 +22,16 @@ const storageKey = "baraza.drafts";
  * if the sentence survives it.
  */
 export function useDrafts() {
+  const { user } = useAuth();
+  /** Where this person's are. Nobody's are kept while nobody is signed in. */
+  const place = () => (user.value ? draftsKey(user.value.address) : null);
+
   function all(): Record<string, string> {
-    if (import.meta.server) return {};
+    const at = place();
+    if (import.meta.server || !at) return {};
 
     try {
-      const stored = localStorage.getItem(storageKey);
+      const stored = localStorage.getItem(at);
       if (!stored) return {};
 
       const parsed: unknown = JSON.parse(stored);
@@ -46,7 +50,8 @@ export function useDrafts() {
 
   /** Records what is being written, or forgets it once it is empty. */
   function keep(roomId: string, text: string) {
-    if (import.meta.server) return;
+    const at = place();
+    if (import.meta.server || !at) return;
 
     try {
       const drafts = all();
@@ -60,7 +65,7 @@ export function useDrafts() {
       if (text.trim()) drafts[roomId] = text;
       else delete drafts[roomId];
 
-      localStorage.setItem(storageKey, JSON.stringify(drafts));
+      localStorage.setItem(at, JSON.stringify(drafts));
     } catch {
       // Full, or a private window. The draft still works for this session; it
       // simply will not survive a reload.
@@ -78,16 +83,5 @@ export function useDrafts() {
     added.value++;
   }
 
-  /** Forgets every draft, for signing out. */
-  function forget() {
-    if (import.meta.server) return;
-
-    try {
-      localStorage.removeItem(storageKey);
-    } catch {
-      // Nothing to do.
-    }
-  }
-
-  return { of, keep, add, added, forget };
+  return { of, keep, add, added };
 }
