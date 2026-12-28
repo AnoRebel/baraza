@@ -21,14 +21,15 @@ itself. The session is not there to go with it, so the server would refuse. The
 address is the application's own instead, and this passes the request on with
 the session and the answer back as it arrives.
 
-Only attachments and the picture behind somebody's own chats, and only to be read. The rest of the API is reached through
-Send, and must not be reachable by anything that can name an address.
+Only attachments and the picture behind somebody's own chats, and only to be
+read. The rest of the API is reached through Send, and must not be reachable by
+anything that can name an address.
 */
 
 const attachmentsPath = "/api/attachments"
 
-// chatPicturePath is an address the server gives that picture. Written out in full,
-// so that what fits it is passed on as it is.
+// chatPicturePath is an address the server gives that picture. Written out in
+// full, so that what fits it is passed on as it is.
 var chatPicturePath = regexp.MustCompile(`^/api/me/chat-background/[0-9a-f]{24}$`)
 
 /*
@@ -154,8 +155,10 @@ func (s *Service) serveMedia(w http.ResponseWriter, r *http.Request, asked strin
 			header.Set(name, value)
 		}
 	}
-	// A store the server sends the client on to says nothing of it.
-	if header.Get("Cache-Control") == "" {
+	// A store the server sends the client on to says nothing of it. And the
+	// picture behind somebody's chats is theirs alone: the server has a browser
+	// keep it by session, and the webview has none to tell the next person by.
+	if header.Get("Cache-Control") == "" || chatPicturePath.MatchString(asked) {
 		header.Set("Cache-Control", "private, no-store")
 	}
 	setInert(header, incoming.Header)

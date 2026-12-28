@@ -164,7 +164,8 @@
    * Words that sit straight on the ground: names, times, dates, what is under
    * a message. Behind them goes the palette's background, whole, because a
    * picture can be anything. As a shadow rather than padding, so that nothing
-   * moves; and not where they have a surface of their own.
+   * moves; and not where they have a surface of their own. Never on a control
+   * itself, whose focus ring is a shadow as well, but on what it is in.
    */
   :root:not([data-contrast]) [data-chat-ground] [data-on-ground]:not([data-own-ground] *) {
     border-radius: 0.625rem;
@@ -178,5 +179,13 @@
       [data-own-ground] *
     ) {
     background-color: var(--background);
+  }
+
+  /* Somebody's own set of colours, asked of the whole device. It takes over
+     every colour, and would leave the picture where it is. */
+  @media (forced-colors: active) {
+    :root:not([data-contrast]) [data-chat-ground] {
+      background-image: none;
+    }
   }
 }

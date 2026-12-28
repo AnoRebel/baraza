@@ -2160,7 +2160,7 @@ defineExpose({ jumpTo });
                   </Button>
 
                   <div class="flex w-fit max-w-full flex-col items-end gap-1" data-on-ground>
-                    <Bubble variant="mine" align="end" :continued="position > 0" class="opacity-60">
+                    <Bubble variant="mine" align="end" :continued="position > 0">
                       <MessageBody :body="message.body" />
                     </Bubble>
                   </div>

@@ -94,6 +94,29 @@ func TestAPictureIsFetchedWithTheSession(t *testing.T) {
 }
 
 /*
+The server lets a browser keep the picture for a year, and tells it that the
+copy is one session's alone. A webview has no session to tell apart, so the
+next person to sign in would be shown it.
+*/
+func TestThePictureBehindChatsIsNotKept(t *testing.T) {
+	service, _ := signedInTo(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+		w.Header().Set("Vary", "Cookie")
+		w.Header().Set("Content-Type", "image/jpeg")
+	})
+
+	for target, want := range map[string]string{
+		chatPicture:                  "private, no-store",
+		chatPicture + "?for=x":       "private, no-store",
+		"/api/attachments/" + fileID: "private, max-age=31536000, immutable",
+	} {
+		if got := ask(service, http.MethodGet, target).Header().Get("Cache-Control"); got != want {
+			t.Errorf("%s: Cache-Control is %q, want %q", target, got, want)
+		}
+	}
+}
+
+/*
 A server's name may be written in any alphabet, and the address may end in a
 bare colon. Neither is what the address looks like once it is read, and the
 session goes all the same.

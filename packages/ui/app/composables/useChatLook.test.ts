@@ -47,12 +47,14 @@ vi.stubGlobal("useApi", () => ({
     }
     sent.push(body);
     await save(body);
+    if (body.background === "picture" && !account?.picture) throw refusal();
     account = { ...body, picture: account?.picture ?? "" };
   },
   delete: async () => {
     const held = await reached();
     removed++;
     held.picture = "";
+    if (held.background === "picture") held.background = "";
   },
 }));
 const refusal = () => new ApiError({ code: "invalid", message: "no" }, 400);
@@ -77,7 +79,7 @@ const signIn = (id: string | undefined) => {
   state.get("auth.user")!.value = id ? { id } : null;
 };
 
-/** The page opened again, by whoever is signed in. */
+/** The page opened again, by whoever is signed in. One opened before this stays open. */
 function openAgain() {
   const { value } = state.get("auth.user")!;
   state.clear();
@@ -168,11 +170,11 @@ describe("how somebody's own chats look", () => {
       throw refusal();
     };
     const { look, set } = useChatLook();
-    set({ background: "picture" });
+    set({ strength: 500 });
     await settled();
-    expect(look.value.background).toBe("pattern");
-    expect(sent).toHaveLength(1);
-    expect(kept()).not.toContain('picture":"picture');
+    expect(look.value).toEqual(account);
+    expect(sent, "asked once more before it is dropped").toHaveLength(2);
+    expect(kept()).not.toContain("500");
   });
 
   it("keeps the kept look where the account cannot be reached", async () => {
@@ -192,6 +194,70 @@ describe("how somebody's own chats look", () => {
     window.dispatchEvent(new Event("online"));
     await settled();
     expect(account.others).toBe("#ffe4b5");
+  });
+});
+
+describe("two devices open at once", () => {
+  /** Two pages that have both read the account, sharing nothing else. */
+  async function two() {
+    const here = useChatLook();
+    await settled();
+    openAgain();
+    localStorage.clear();
+    const elsewhere = useChatLook();
+    await settled();
+    return { here, elsewhere };
+  }
+
+  it("leaves what was chosen elsewhere as it is", async () => {
+    const { here, elsewhere } = await two();
+    elsewhere.set({ others: "#ffe4b5" });
+    await settled();
+    here.set({ mine: "#ff0000" });
+    here.set({ mine: "#14213d" });
+    await settled();
+    expect(account).toMatchObject({ mine: "#14213d", others: "#ffe4b5" });
+    expect(here.look.value).toEqual(account);
+  });
+
+  it("keeps a colour chosen after the picture was deleted elsewhere", async () => {
+    account = { ...UNCHOSEN, background: "picture", picture: "/before" };
+    const { here, elsewhere } = await two();
+    await elsewhere.removePicture();
+    await settled();
+    here.set({ mine: "#14213d" });
+    await settled();
+    expect(account).toMatchObject({ mine: "#14213d", background: "", picture: "" });
+    expect(here.look.value).toEqual(account);
+
+    // Nor does choosing the picture that is gone take the colour with it.
+    here.set({ background: "picture", others: "#ffe4b5" });
+    await settled();
+    expect(account).toMatchObject({ others: "#ffe4b5", background: "" });
+    expect(here.look.value).toEqual(account);
+  });
+
+  it("keeps it even when the picture goes just before it is sent", async () => {
+    account = { ...UNCHOSEN, background: "picture", picture: "/before" };
+    const { set, look } = useChatLook();
+    await settled();
+    save = async () => {
+      if (sent.length === 1) account = { ...account!, background: "", picture: "" };
+    };
+    set({ mine: "#14213d" });
+    await settled();
+    expect(sent).toHaveLength(2);
+    expect(account).toMatchObject({ mine: "#14213d", background: "" });
+    expect(look.value).toEqual(account);
+  });
+
+  it("deletes a picture that was put there elsewhere", async () => {
+    const { here, elsewhere } = await two();
+    await elsewhere.setPicture(new Blob(["one"]));
+    await settled();
+    await here.reset();
+    await settled();
+    expect(account).toEqual(UNCHOSEN);
   });
 });
 
@@ -280,6 +346,39 @@ describe("the picture", () => {
     const again = useChatLook();
     await settled();
     expect(again.drawn.value).toEqual({});
+  });
+
+  it("is tried again when the network comes back", async () => {
+    account = { ...UNCHOSEN, background: "picture", picture: "/one" };
+    loads = async () => {
+      throw new Error("unreachable");
+    };
+    const { drawn } = useChatLook();
+    await settled();
+    expect(drawn.value).toEqual({});
+    loads = async () => {};
+    window.dispatchEvent(new Event("online"));
+    await settled();
+    expect(drawn.value).toHaveProperty("data-chat-ground", "picture");
+  });
+
+  it("is not lost to what an earlier read of the account said", async () => {
+    const { set, setPicture, look } = useChatLook();
+    await settled();
+    // Read before the picture was there, and answered after.
+    let answer!: () => void;
+    answers = new Promise<void>((resolve) => (answer = resolve));
+    set({ mine: "#14213d" });
+    const sending = setPicture(picture("one"));
+    answer();
+    await sending;
+    await settled();
+    expect(look.value).toMatchObject({
+      mine: "#14213d",
+      background: "picture",
+      picture: "/api/me/chat-background/1",
+    });
+    expect(account).toEqual(look.value);
   });
 
   it("leaves what was there when one is refused, and says so", async () => {

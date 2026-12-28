@@ -20,6 +20,9 @@ import { asFounder } from "./stored-session";
  * The reader is the neighbour, so the founder writes everybody else's messages.
  */
 
+// Each of these loads the conversation several times over.
+test.describe.configure({ timeout: 120_000 });
+
 const run = Date.now().toString(36);
 const LOOK = "/api/me/preferences/chats";
 const PICTURE = "/api/me/chat-background";
@@ -222,9 +225,8 @@ test("nothing chosen sets no style at all", async ({ browser, baseURL }) => {
       it.getAttributeNames().filter((name) => name === "style" || name.startsWith("data-chat")),
     );
     expect(set).toEqual([]);
-    expect(await timeline(page).evaluate((it) => getComputedStyle(it).background)).toContain(
-      "rgba(0, 0, 0, 0) none",
-    );
+    await expect(timeline(page)).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(timeline(page)).toHaveCSS("background-image", "none");
   } finally {
     await page.context().close();
   }
@@ -232,8 +234,6 @@ test("nothing chosen sets no style at all", async ({ browser, baseURL }) => {
 
 for (const [name, colour] of Object.entries(shades)) {
   test(`everything in a ${name} bubble can be read`, async ({ browser, baseURL }) => {
-    // A page for each of light and dark, and every part waited for in both.
-    test.slow();
     await wear({ mine: colour, others: colour });
     for (const mode of ["light", "dark"] as const) {
       const page = await pageOf(browser, baseURL!, "neighbour");
@@ -290,7 +290,6 @@ test("words on every background can be read, in a conversation and in a thread",
   browser,
   baseURL,
 }) => {
-  test.setTimeout(120_000);
   for (const [mode, picture] of [
     // The wrong way round on purpose, and with nothing laid over them.
     ["dark", [250, 250, 245]],
@@ -319,6 +318,91 @@ test("words on every background can be read, in a conversation and in a thread",
         }
         await reads(page.locator("footer").first(), `under it, ${mode}`);
       }
+    } finally {
+      await page.context().close();
+    }
+  }
+});
+
+test("what is pressed on a background still shows where it is", async ({ browser, baseURL }) => {
+  await keepPicture([250, 250, 245]);
+  await wear({ background: "picture", strength: 100 });
+  const page = await pageOf(browser, baseURL!, "neighbour");
+  try {
+    await visit(page, "dark");
+    await expect(timeline(page)).toHaveAttribute("data-chat-ground", "picture");
+    // The backing is a shadow, as a focus ring is, so it goes behind a control
+    // and never on one.
+    await expect(page.locator(":is(a, button, input, [tabindex='0'])[data-on-ground]")).toHaveCount(
+      0,
+    );
+
+    const replies = page
+      .locator(`[id="message-${thread}"]`)
+      .getByRole("button", { name: /2 replies/ });
+    const look = () =>
+      replies.evaluate((button) => {
+        const { backgroundColor, boxShadow } = getComputedStyle(button);
+        return { backgroundColor, boxShadow };
+      });
+    const before = await look();
+    await page.keyboard.press("Tab");
+    await replies.focus();
+    await expect(replies).toHaveCSS("box-shadow", /0px 0px 0px 2px/);
+    await replies.hover();
+    await expect.poll(async () => (await look()).backgroundColor).not.toBe(before.backgroundColor);
+    await reads(replies, "pointed at");
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("a device's own set of colours has no picture and no pattern", async ({
+  browser,
+  baseURL,
+}) => {
+  await keepPicture([250, 250, 245]);
+  const page = await pageOf(browser, baseURL!, "neighbour");
+  try {
+    await page.emulateMedia({ forcedColors: "active" });
+    for (const look of [
+      { background: "picture", strength: 100 },
+      { background: "pattern", pattern: "waves" },
+    ]) {
+      await wear(look);
+      await visit(page);
+      await expect(timeline(page)).toHaveAttribute(
+        "data-chat-ground",
+        look.pattern ?? look.background,
+      );
+      test.skip(
+        !(await page.evaluate(() => matchMedia("(forced-colors: active)").matches)),
+        "this browser has no such setting",
+      );
+      await expect(timeline(page)).toHaveCSS("background-image", "none");
+    }
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("a message waiting to be sent can be read, and says that it waits", async ({
+  browser,
+  baseURL,
+}) => {
+  for (const look of [{}, { mine: shades.pale }, { mine: shades.mid }, { mine: shades.dark }]) {
+    await wear(look);
+    const page = await pageOf(browser, baseURL!, "neighbour");
+    try {
+      await visit(page);
+      await page.route(`**/api/rooms/${room}/messages`, (route) =>
+        route.request().method() === "POST" ? route.abort() : route.continue(),
+      );
+      await page.getByRole("textbox", { name: /message/i }).fill("not gone yet");
+      await page.keyboard.press("Enter");
+      await expect(page.getByText("waiting to send").first()).toBeVisible();
+      const bubble = page.locator('[data-slot="bubble"]').filter({ hasText: "not gone yet" });
+      await reads(bubble, `waiting, ${look.mine ?? "nothing chosen"}`);
     } finally {
       await page.context().close();
     }

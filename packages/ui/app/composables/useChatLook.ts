@@ -17,9 +17,7 @@ interface Chats {
   unsent: Partial<ChatLook>;
   /** Whether the account has answered since this page was opened. */
   known: boolean;
-  asking?: Promise<void>;
-  saving: boolean;
-  /** Changes of picture, which wait for one another. */
+  /** Whatever is being sent, which the next thing waits for. */
   changing: Promise<unknown>;
   /** How many times a background was chosen. */
   turns: number;
@@ -62,7 +60,6 @@ export function useChatLook() {
       held: { ...UNCHOSEN, ...(theirs && kept.held) },
       unsent: { ...(theirs && kept.unsent) },
       known: false,
-      saving: false,
       changing: Promise.resolve(),
       turns: 0,
     };
@@ -83,66 +80,73 @@ export function useChatLook() {
 
   /** Takes what the account holds. Which picture that is goes to the web client's kept-attachments plugin. */
   function hold(mine: Chats, held: ChatLook) {
+    const news = !mine.known || held.picture !== mine.held.picture;
     mine.held = held;
     keep(mine);
-    if (isHere(mine)) {
+    if (news && isHere(mine)) {
       window.dispatchEvent(new CustomEvent("baraza:chat-picture", { detail: held.picture }));
     }
   }
 
-  /** Asks what the account holds, once for everybody waiting and until it answers. */
-  function ask(mine: Chats): Promise<void> {
-    if (mine.known || !isHere(mine)) return Promise.resolve();
-    mine.asking ??= api
-      .get<ChatLook>(LOOK)
-      .then((held) => {
-        mine.known = true;
-        hold(mine, { ...UNCHOSEN, ...held });
-      })
+  /** Reads what the account holds, and says whether it answered while its owner was here. */
+  async function read(mine: Chats): Promise<boolean> {
+    try {
+      const held = await api.get<ChatLook>(LOOK);
+      if (!isHere(mine)) return false;
+      hold(mine, { ...UNCHOSEN, ...held });
+      return (mine.known = true);
+    } catch {
       // Offline still has what this browser keeps.
-      .catch(() => {})
-      .finally(() => (mine.asking = undefined));
-    return mine.asking;
+      return false;
+    }
   }
 
   /**
-   * Sends what was chosen, once the account has been asked: it keeps a look
-   * whole, and the rest of it has to be what was there.
+   * Sends what was chosen here, on top of what the account holds by now: it
+   * keeps a look whole, and the rest may have been chosen on another device
+   * since this page was opened.
    *
    * One at a time and always the latest, since two sent together may arrive in
    * either order. What cannot be sent stays, for the next choice, the next
    * time a conversation is opened, or the network coming back.
    */
-  async function send(mine: Chats) {
-    if (!mine.who || mine.saving) return;
-    mine.saving = true;
-    try {
-      await ask(mine);
-      while (mine.known && isHere(mine) && Object.keys(mine.unsent).length) {
-        const sent = mine.unsent;
-        const whole = { ...mine.held, ...sent };
-        try {
-          await api.put(LOOK, whole);
-          mine.held = { ...whole, picture: mine.held.picture };
-        } catch (cause) {
-          // Unreachable, or only for now. A look it will not have is not
-          // offered again, and what it holds instead is what is shown.
-          if (!isApiError(cause) || cause.code !== "invalid") return;
-          mine.known = false;
+  async function save(mine: Chats) {
+    if (!mine.who || !isHere(mine)) return;
+    if (!mine.known) await read(mine);
+    let refused = false;
+    while (Object.keys(mine.unsent).length && (await read(mine))) {
+      const sent = mine.unsent;
+      const whole = { ...mine.held, ...sent };
+      // A picture that was deleted elsewhere cannot be chosen, and does not
+      // take the rest of what was chosen with it.
+      if (whole.background === "picture" && !whole.picture) whole.background = "";
+      try {
+        await api.put(LOOK, whole);
+        mine.held = { ...whole, picture: mine.held.picture };
+      } catch (cause) {
+        // Unreachable, or only for now.
+        if (!isApiError(cause) || cause.code !== "invalid") return;
+        // The account may have changed between the two, so it is asked once
+        // more. A look it still will not have is not offered again, and what
+        // it holds instead is what is shown.
+        if (!refused) {
+          refused = true;
+          continue;
         }
-        // Less what was chosen again meanwhile.
-        mine.unsent = Object.fromEntries(
-          Object.entries(mine.unsent).filter(
-            ([name, value]) => value !== sent[name as keyof ChatLook],
-          ),
-        );
-        keep(mine);
-        await ask(mine);
       }
-    } finally {
-      mine.saving = false;
+      refused = false;
+      // Less what was chosen again meanwhile.
+      mine.unsent = Object.fromEntries(
+        Object.entries(mine.unsent).filter(
+          ([name, value]) => value !== sent[name as keyof ChatLook],
+        ),
+      );
+      keep(mine);
     }
   }
+
+  /** In turn with changes of picture, so that neither reads what the other is about to change. */
+  const send = () => void inTurn(save);
 
   /** Changes some of it, shown at once. Where the picture is comes from the server alone. */
   function set(change: Partial<Omit<ChatLook, "picture">>) {
@@ -153,10 +157,10 @@ export function useChatLook() {
     if ("background" in change) mine.turns++;
     mine.unsent = { ...mine.unsent, ...change };
     keep(mine);
-    void send(mine);
+    send();
   }
 
-  /** Runs a change of picture after those before it, whether or not they worked. */
+  /** Runs something after whatever is being sent, whether or not that works. */
   function inTurn(change: (mine: Chats) => Promise<void>): Promise<void> {
     const mine = chats.value;
     const done = mine.changing.catch(() => {}).then(() => change(mine));
@@ -173,7 +177,6 @@ export function useChatLook() {
     const { turns } = chats.value;
     return inTurn(async (mine) => {
       const image = await base64(picture);
-      await ask(mine);
       if (!isHere(mine)) return;
       const { url } = await api.put<{ url: string }>(PICTURE, { image });
       if (!isHere(mine)) return;
@@ -185,7 +188,7 @@ export function useChatLook() {
   /** Deletes the picture, and goes back to a plain background where it was in use. */
   function removePicture(): Promise<void> {
     return inTurn(async (mine) => {
-      await ask(mine);
+      await read(mine);
       if (!isHere(mine) || !mine.held.picture) return;
       await api.delete(PICTURE);
       if (!isHere(mine)) return;
@@ -220,32 +223,36 @@ export function useChatLook() {
         chats.value = open(who);
         loaded.value = undefined;
       }
-      void send(chats.value);
+      send();
     },
     { immediate: true },
   );
-
-  useEventListener(window, "online", () => void send(chats.value));
 
   /*
    * Put on only once it is there and ready to be drawn, so that one that has
    * gone, or cannot be reached, is a plain background. Until then the one
    * before it stays.
    */
-  watch(
-    wanted,
-    async (address) => {
-      if (!address || loaded.value?.address === address) return;
-      const image = new Image();
-      image.src = address;
-      const there = await image.decode().then(
-        () => true,
-        () => false,
-      );
-      if (wanted.value === address) loaded.value = there ? { address, image } : undefined;
-    },
-    { immediate: true },
-  );
+  async function load() {
+    const address = wanted.value;
+    const isLoaded = () => loaded.value?.address === address;
+    if (!address || isLoaded()) return;
+    const image = new Image();
+    image.src = address;
+    const there = await image.decode().then(
+      () => true,
+      () => false,
+    );
+    // Asked for twice, it may be there from the other time.
+    if (wanted.value === address && !isLoaded())
+      loaded.value = there ? { address, image } : undefined;
+  }
+  watch(wanted, load, { immediate: true });
+
+  useEventListener(window, "online", () => {
+    send();
+    void load();
+  });
 
   return { look, drawn, set, setPicture, removePicture, reset };
 }

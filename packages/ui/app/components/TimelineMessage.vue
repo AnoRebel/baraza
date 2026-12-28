@@ -343,26 +343,26 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
 
       <!-- The thread under this message, right beneath it, with what is new
            in it marked — a count alone does not say whether to look. -->
-      <button
-        v-if="summary?.replyCount"
-        type="button"
-        class="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs font-medium text-primary transition hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        data-on-ground
-        @click="context.openThread(message.id)"
-      >
-        <MessageSquareText class="size-3" aria-hidden="true" />
-        {{
-          summary.replyCount === 1
-            ? $t("room.oneReply")
-            : $t("room.manyReplies", { count: summary.replyCount })
-        }}
-        <span
-          v-if="summary.unread"
-          class="rounded-full bg-primary px-1.5 text-[0.625rem] leading-4 text-primary-foreground tabular"
+      <div v-if="summary?.replyCount" class="w-fit max-w-full" data-on-ground>
+        <button
+          type="button"
+          class="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs font-medium text-primary transition hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          @click="context.openThread(message.id)"
         >
-          {{ $t("room.newReplies", { count: summary.unread }) }}
-        </span>
-      </button>
+          <MessageSquareText class="size-3" aria-hidden="true" />
+          {{
+            summary.replyCount === 1
+              ? $t("room.oneReply")
+              : $t("room.manyReplies", { count: summary.replyCount })
+          }}
+          <span
+            v-if="summary.unread"
+            class="rounded-full bg-primary px-1.5 text-[0.625rem] leading-4 text-primary-foreground tabular"
+          >
+            {{ $t("room.newReplies", { count: summary.unread }) }}
+          </span>
+        </button>
+      </div>
     </div>
   </MessageRow>
 </template>
