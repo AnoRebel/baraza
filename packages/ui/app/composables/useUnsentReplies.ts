@@ -25,6 +25,8 @@ export interface UnsentReplies {
    * Two showing one conversation would otherwise each put them in its box.
    */
   alone?: (work: () => Promise<void>) => Promise<void>;
+  /** A conversation, or one of its threads, has been on the page for a moment. */
+  opened?: (roomId: string, threadRoot?: string) => void;
   /** Counts the times there may be more of them. */
   changed: Ref<number>;
 }

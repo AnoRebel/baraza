@@ -34,10 +34,23 @@ const { copy, copied, text: lastCopied } = useClipboard({ legacy: true });
 const shown = ref<UnsentReply[]>([]);
 
 watch(
-  [() => props.draftKey, () => props.usable, () => user.value?.address, kept.changed],
+  [
+    () => props.draftKey,
+    () => props.usable,
+    () => user.value?.address,
+    kept.changed,
+    () => props.threadRoot,
+  ],
   async ([key, usable, who], _, onCleanup) => {
     let current = true;
-    onCleanup(() => (current = false));
+    // Not at once: pressing a notification brings back a window that may be on
+    // its way from one conversation to another.
+    const { roomId, threadRoot } = props;
+    const moment = setTimeout(() => kept.opened?.(roomId, threadRoot), 1000);
+    onCleanup(() => {
+      current = false;
+      clearTimeout(moment);
+    });
     const place = async () => {
       const found = who ? await kept.of(who, props.roomId, props.threadRoot).catch(() => []) : [];
       if (!current) return;

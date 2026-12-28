@@ -1,10 +1,10 @@
-import { ref } from "vue";
+import { shallowRef } from "vue";
 
 import { draftsAt, draftsKey, dropped, storeDrafts } from "#layers/ui/app/lib/drafts-key";
 
-// Counts the times text was added from outside a message box, for the one that
-// may be on the page already.
-const added = ref(0);
+// The message box that text was added to from outside, which may be on the page
+// already. Heard of at once: the next may be for another box.
+const added = shallowRef({ key: "" });
 
 /*
  * What words that may have been sent once were sent under, while nobody changes
@@ -79,7 +79,7 @@ export function useDrafts() {
     const before = boxes.get(key)?.() || of(key);
     const stored = keep(key, before ? `${before}\n${text}` : text);
     if (token && !before) tokens.set(place() + key, { text, token });
-    added.value++;
+    added.value = { key };
     return stored;
   }
 
@@ -99,10 +99,12 @@ export function useDrafts() {
       // They signed out since, which leaves nothing behind. A session that
       // ended by itself is another matter.
       if (dropped.slice(before).includes(at)) return;
-      const since = of(key, at);
+      // Somebody else's message box shows nothing of it.
+      const here = at === place();
+      const since = (here && boxes.get(key)?.()) || of(key, at);
       keep(key, since ? `${text}\n${since}` : text, at);
       if (token && !since) tokens.set(at + key, { text, token });
-      added.value++;
+      if (here) added.value = { key };
     };
   }
 

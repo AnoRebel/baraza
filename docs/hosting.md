@@ -446,7 +446,9 @@ page, and need no restart:
 notification, still counted and still listed — the list already shows one entry
 per conversation — so what the window changes is how often somebody's phone
 lights up during a busy exchange. Reading the conversation ends the window
-early, so the next message after that is news again.
+early, so the next message after that is news again. A message in a channel that
+mentions somebody is pushed to them inside the window too, unless another
+message that mentions them came within it.
 
 **Summaries** are each member's own choice: a daily or weekly email, at an hour
 in their own time zone, listing the conversations where something went unread

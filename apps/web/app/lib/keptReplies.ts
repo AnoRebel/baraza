@@ -39,8 +39,8 @@ export type ToWorker =
   | { type: "SIGNED_OUT"; person: string }
   | { type: "CONVERSATION_OPENED"; room: string; thread?: string };
 
-/** And the worker the page: to go somewhere, or that a reply is on its way. */
-export type ToPage = { type: "OPEN"; path: string } | { type: "REPLYING" };
+/** And the worker the page: to go somewhere, where it is, or that a reply is on its way. */
+export type ToPage = { type: "OPEN"; path: string } | { type: "WHERE" } | { type: "REPLYING" };
 
 const replies = "baraza-replies";
 const notifications = "baraza-notifications";
@@ -74,18 +74,26 @@ export const words = async (): Promise<Words> => ({
   ...(await read<Partial<Words>>(notifications, wordsAt).catch(() => undefined)),
 });
 
+/** Who signed out, also where the device has no room to write that down. */
+const left = new Set<string>();
+export const hasLeft = async (person: string) =>
+  left.has(person) || Boolean(await read(notifications, signedOutAt(person)));
+
 export async function signedIn(person: string, said?: Partial<Words>): Promise<void> {
-  if (said) await write(notifications, wordsAt, said);
+  left.delete(person);
+  if (said) await write(notifications, wordsAt, said).catch(() => {});
   await (await caches.open(notifications)).delete(signedOutAt(person));
 }
 
 /** Somebody signed out, which leaves nothing of theirs behind. */
-export const signedOut = (person: string) =>
-  alone(async () => {
+export function signedOut(person: string): Promise<void> {
+  left.add(person);
+  return alone(async () => {
     const theirs = (await all()).filter((reply) => reply.person === person);
     await lettingGo(theirs.map(({ token }) => token));
-    await write(notifications, signedOutAt(person), true);
+    await write(notifications, signedOutAt(person), true).catch(() => {});
   });
+}
 
 async function all(): Promise<KeptReply[]> {
   if (!(await caches.has(replies))) return [];
@@ -101,7 +109,7 @@ async function all(): Promise<KeptReply[]> {
 /** Keeps a reply, unless its writer signed out or the device has no room. */
 export const keep = (reply: KeptReply): Promise<"kept" | "signedOut" | "full"> =>
   alone(async () => {
-    if (await read(notifications, signedOutAt(reply.person))) return "signedOut";
+    if (await hasLeft(reply.person)) return "signedOut";
     try {
       await write(replies, replyAt(reply.token), reply);
       return "kept";
@@ -156,11 +164,12 @@ export async function waitingFor(
   return waiting;
 }
 
-/** Those the worker was stopped in the middle of, once each. They may have arrived. */
-export const cutShort = (): Promise<KeptReply[]> =>
+/** One person's that the worker was stopped in the middle of, once each. They may have arrived. */
+export const cutShort = (person: string | undefined): Promise<KeptReply[]> =>
   alone(async () => {
     const found: KeptReply[] = [];
-    for (const reply of (await all()).filter(({ state }) => state === "sending")) {
+    const theirs = (await all()).filter((reply) => reply.person === person);
+    for (const reply of theirs.filter(({ state }) => state === "sending")) {
       const now = await settled(reply);
       if (now?.state !== "unsure") continue;
       await write(replies, replyAt(now.token), now);

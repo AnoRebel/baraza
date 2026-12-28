@@ -149,6 +149,33 @@ describe("words added from outside", () => {
     expect(words()).toBe("about the hall");
   });
 
+  it("leave the other message boxes on the page as they are", async () => {
+    const thread = box("room/thread/$root");
+    await thread.write("in this window");
+    const room = box();
+    await room.write("about the hall");
+    const [key] = Object.keys(localStorage).filter((name) => name.startsWith("baraza.drafts"));
+    const inTheOther = () =>
+      localStorage.setItem(
+        key!,
+        JSON.stringify({
+          ...JSON.parse(localStorage.getItem(key!)!),
+          "room/thread/$root": "in the other",
+        }),
+      );
+    inTheOther();
+    // Both at once: each box hears of its own.
+    useDrafts().add("room", "on my way");
+    useDrafts().add("elsewhere", "not here");
+    await settled();
+    expect([room.words(), thread.words()]).toEqual(["about the hall\non my way", "in this window"]);
+
+    await room.submit();
+    inTheOther();
+    await room.ends("no");
+    expect([room.words(), thread.words()]).toEqual(["about the hall\non my way", "in this window"]);
+  });
+
   it.each(["yes", "no"] as const)("stay when what was being sent ends with %s", async (how) => {
     const { words, write, submit, ends } = box();
     await write("first");

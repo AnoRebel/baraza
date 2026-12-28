@@ -728,12 +728,16 @@ func (s *Server) handleDeclineRing(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "no such room")
 	}
 	var request struct {
+		forAccount
 		// Message is a few words for the caller, shown with the decline. The
 		// client also posts it in the conversation, where it stays.
 		Message string `json:"message"`
 	}
 	if err := c.Bind(&request); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
+	}
+	if err := request.refuse(user); err != nil {
+		return err
 	}
 	message := strings.TrimSpace(request.Message)
 	if utf8.RuneCountInString(message) > maxDeclineMessage {

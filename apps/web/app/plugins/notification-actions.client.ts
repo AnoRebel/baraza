@@ -25,6 +25,7 @@ export default defineNuxtPlugin((nuxtApp) => {
   // Absent where the page is not on a secure address, and then nothing notifies.
   if (!serviceWorker) return;
   const { user } = useAuth();
+  const router = useRouter();
   const { $ts, $getLocale } = useI18n();
 
   watch(
@@ -54,9 +55,14 @@ export default defineNuxtPlugin((nuxtApp) => {
   useEventListener(window, ["focus", "visibilitychange"], () => changed.value++);
   useEventListener(serviceWorker, "message", ({ data, ports }: MessageEvent<ToPage>) => {
     if (data.type === "REPLYING") changed.value++;
+    if (data.type === "WHERE") ports[0]!.postMessage(location.pathname);
     if (data.type === "OPEN") {
       ports[0]!.postMessage(true);
-      void navigateTo(data.path);
+      // Not navigateTo, which goes nowhere while the page is already going
+      // somewhere. The first page is let come first, or it would take over.
+      const go = () => void router.push(data.path);
+      if (nuxtApp.isHydrating) nuxtApp.hooks.hookOnce("app:suspense:resolve", go);
+      else go();
     }
   });
 
@@ -65,13 +71,14 @@ export default defineNuxtPlugin((nuxtApp) => {
     async of(_, room, thread) {
       // Another window may be the one in front, and the words go to one.
       if (!user.value || document.hidden) return [];
-      // Asked for whenever a conversation is opened or come back to, and its
-      // notifications have then done their work.
-      if (document.hasFocus()) tellWorker({ type: "CONVERSATION_OPENED", room, thread });
       if (!(await caches.has("baraza-replies"))) return [];
       return (await kept()).waitingFor(user.value.id, room, thread, () => changed.value++);
     },
     letGo: async (tokens) => (await kept()).lettingGo(tokens),
+    // Its notifications have then done their work.
+    opened(room, thread) {
+      if (document.hasFocus()) tellWorker({ type: "CONVERSATION_OPENED", room, thread });
+    },
     async alone(work) {
       // Loaded before anybody is kept waiting, and only where there is a need.
       return (await caches.has("baraza-replies")) ? (await kept()).alone(work) : work();

@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -524,6 +525,52 @@ func TestSeenMarksReadUpToThatMessage(t *testing.T) {
 	}
 }
 
+// What was meant for one account is not done as another, and leaves no trace.
+func TestActingAsSomebodyElseIsRefused(t *testing.T) {
+	handler, _, _, amina, baraka := withCalls(t)
+	direct := directCallBetween(t, handler, amina, baraka)
+	said := sendMessage(t, handler, amina, direct, "are you coming?")
+	acting := map[string]map[string]any{
+		"/messages/" + said + "/answer": {"body": "yes", "clientToken": "one"},
+		"/messages/" + said + "/seen":   {},
+		"/call/decline":                 {},
+	}
+	as := func(path, from string) int {
+		t.Helper()
+		request := map[string]any{"from": from}
+		maps.Copy(request, acting[path])
+		return call(t, handler, http.MethodPost, "/api/rooms/"+direct+path, request, baraka).Code
+	}
+	before := len(messagesIn(t, handler, amina, direct))
+
+	for path := range acting {
+		if got := as(path, accountID(t, handler, amina)); got != http.StatusPreconditionFailed {
+			t.Errorf("%s from somebody else returned %d, want 412", path, got)
+		}
+	}
+	if now := len(messagesIn(t, handler, amina, direct)); now != before {
+		t.Errorf("a refused answer left %d messages, want %d", now, before)
+	}
+	if len(unreadNotificationsOf(t, handler, baraka)) == 0 {
+		t.Error("a refused answer marked the conversation as read")
+	}
+
+	// As themselves, with the token that was refused.
+	for path, want := range map[string]int{
+		"/messages/" + said + "/answer": http.StatusCreated,
+		"/messages/" + said + "/seen":   http.StatusNoContent,
+		"/call/decline":                 http.StatusNoContent,
+	} {
+		if got := as(path, accountID(t, handler, baraka)); got != want {
+			t.Errorf("%s from themselves returned %d, want %d", path, got, want)
+		}
+	}
+	// And a second try is not given somebody else's answer.
+	if got := as("/messages/"+said+"/answer", accountID(t, handler, amina)); got != http.StatusPreconditionFailed {
+		t.Errorf("trying again as somebody else returned %d, want 412", got)
+	}
+}
+
 // watchPushes has the handler built next push to a test, and returns the next
 // push to somebody.
 func watchPushes(t *testing.T) func(userID string) push.Payload {
@@ -764,6 +811,14 @@ func TestAPushOffersAReplyOnlyWithItsWords(t *testing.T) {
 		map[string]any{"users": []string{accountID(t, handler, baraka)}}, amina, http.StatusOK)
 	if got := next(); got.Room != event || got.Reply || got.Thread != "" {
 		t.Errorf("an invitation was pushed as %+v, want no reply offered", got)
+	}
+
+	// Nor in an event's conversation, which has no place to write.
+	mustCall(t, handler, http.MethodPut, "/api/events/"+event+"/rsvp",
+		map[string]any{"status": "going"}, baraka, http.StatusOK)
+	said := sendMessage(t, handler, amina, event, "@baraka bring a chair")
+	if got := next(); got.Event != said || got.Body == "" || got.Reply {
+		t.Errorf("a message about an event was pushed as %+v, want its words and no reply offered", got)
 	}
 
 	mustCall(t, handler, http.MethodPut, "/api/me/preferences/hide-push-content",

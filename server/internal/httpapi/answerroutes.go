@@ -20,7 +20,28 @@ which message it is about, and nothing of the conversation around it. Where an
 answer belongs is decided here, so that no two clients can disagree about it.
 */
 
+/*
+forAccount is part of a request made from a notification. It may be pressed long
+after it was shown, when somebody else is signed in on that device.
+*/
+type forAccount struct {
+	// From is the account it was for. Without it, whoever is signed in acts.
+	From string `json:"from"`
+}
+
+/*
+refuse is the answer when somebody else is signed in: a status nothing else here
+gives, so that it can be told from every other refusal.
+*/
+func (f forAccount) refuse(user dbgen.User) error {
+	if f.From == "" || f.From == user.ID.String() {
+		return nil
+	}
+	return echo.NewHTTPError(http.StatusPreconditionFailed, "somebody else is signed in")
+}
+
 type answerRequest struct {
+	forAccount
 	Body string `json:"body"`
 	// ClientToken makes a retry safe, as it does when sending. It has no effect
 	// where another server hosts the conversation.
@@ -43,6 +64,9 @@ func (s *Server) handleAnswer(c *echo.Context) error {
 	var request answerRequest
 	if err := c.Bind(&request); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
+	}
+	if err := request.refuse(user); err != nil {
+		return err
 	}
 
 	/*
@@ -98,6 +122,13 @@ func (s *Server) handleSeen(c *echo.Context) error {
 	roomID, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "no such room")
+	}
+	var request forAccount
+	if err := c.Bind(&request); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
+	}
+	if err := request.refuse(user); err != nil {
+		return err
 	}
 	_, message, err := s.messageShownTo(c, roomID, user.ID, c.Param("eventId"))
 	if err != nil {

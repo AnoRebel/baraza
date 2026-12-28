@@ -103,12 +103,16 @@ rather than news.
 
 One raised before they last read anything of the conversation does not count.
 It may itself have been held back, so reading ends the burst it was part of.
+
+Being named is held back only by having been named: what gathered before it
+said nothing of that.
 */
 -- name: RecentlyNotifiedInRoom :one
 SELECT EXISTS (
     SELECT 1 FROM notifications n
     WHERE n.user_id = $1 AND n.room_id = $2 AND n.read_at IS NULL
       AND n.event_id <> @event_id::text
+      AND (n.reason = 'mention' OR NOT @mentions_only::boolean)
       AND n.created_at > now() - make_interval(secs => @window_seconds::double precision)
       AND NOT EXISTS (
           SELECT 1 FROM notifications r

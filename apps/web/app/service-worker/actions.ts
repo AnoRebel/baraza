@@ -1,5 +1,6 @@
 import {
   endedAs,
+  hasLeft,
   keep,
   type KeptReply,
   lettingGo,
@@ -114,7 +115,10 @@ async function isHere(person: string | undefined): Promise<"here" | "signedOut" 
 const about = ({ room, event }: NotificationData) =>
   `/api/rooms/${encodeURIComponent(room!)}/messages/${encodeURIComponent(event!)}`;
 
-type Ending = "sent" | "failed" | "signedOut" | "unsure";
+/** What the server says when somebody else is signed in than a request is from. */
+const notThem = 412;
+
+type Ending = "sent" | "failed" | "signedOut" | "unsure" | "unsureSignedOut";
 
 /** Sends it, twice where the server knows the second for the first. */
 async function send(to: NotificationData, body: string, clientToken: string): Promise<Ending> {
@@ -122,7 +126,7 @@ async function send(to: NotificationData, body: string, clientToken: string): Pr
   if (who !== "here") return who === "signedOut" ? "signedOut" : "failed";
 
   for (let attempt = 0; attempt < (to.hostedElsewhere ? 1 : 2); attempt++) {
-    const answer = await ask(`${about(to)}/answer`, { body, clientToken });
+    const answer = await ask(`${about(to)}/answer`, { body, clientToken, from: to.person });
     if (answer?.status === 201 && typeof answer.id === "string") return "sent";
     // Its server says 409 as well where the hosting one took too long, which
     // may have it all the same.
@@ -131,7 +135,10 @@ async function send(to: NotificationData, body: string, clientToken: string): Pr
       answer.status >= 400 &&
       answer.status < 500 &&
       !(answer.status === 409 && to.hostedElsewhere);
-    if (refused && !attempt) return answer.status === 401 ? "signedOut" : "failed";
+    const gone = answer?.status === 401 || answer?.status === notThem;
+    if (refused && !attempt) return gone ? "signedOut" : "failed";
+    // The first try may have arrived, while they were still here.
+    if (gone) return "unsureSignedOut";
   }
   // Something was lost on the way, and it may have been only the answer.
   return "unsure";
@@ -173,17 +180,21 @@ export function answer(
       if (kept === "kept") await lettingGo([reply.token]);
       return undefined;
     }
+    const unsure = ending === "unsure" || ending === "unsureSignedOut";
+    // Not if they signed out meanwhile, which leaves nothing to show.
     const stillTheirs =
-      kept === "full" || (await endedAs(reply.token, ending === "unsure" ? "unsure" : "failed"));
+      kept === "full"
+        ? !(await hasLeft(reply.person))
+        : await endedAs(reply.token, unsure ? "unsure" : "failed");
     return {
-      title: ending === "unsure" ? "replyMaybeNotSent" : "replyNotSent",
+      title: unsure ? "replyMaybeNotSent" : "replyNotSent",
       detail:
-        !stillTheirs || ending === "signedOut"
+        !stillTheirs || ending === "signedOut" || ending === "unsureSignedOut"
           ? "signedOut"
-          : ending === "unsure"
+          : unsure
             ? "checkConversation"
             : "openToTryAgain",
-      ...(kept === "full" && { words: text }),
+      ...(kept === "full" && stillTheirs && { words: text }),
     };
   });
 }
@@ -195,6 +206,7 @@ export async function act(to: NotificationData, action: "read" | "decline"): Pro
     action === "read"
       ? `${about(to)}/seen`
       : `/api/rooms/${encodeURIComponent(to.room!)}/call/decline`,
+    { from: to.person },
   );
   return done !== undefined && done.status < 300;
 }

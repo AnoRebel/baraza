@@ -71,6 +71,7 @@ func (d *Delivering) Deliver(ctx context.Context, userID uuid.UUID, about notify
 		Body:            about.Body,
 		Thread:          about.ThreadRoot,
 		HostedElsewhere: about.HostedElsewhere,
+		NoReply:         about.NoReply,
 		Private:         about.Private,
 		HideContent:     hide,
 	})

@@ -99,10 +99,15 @@ watch(
 );
 watch(draft, (text) => drafts.keep(props.draftKey, text));
 // Words added here from outside, such as a reply that was not sent.
-watch(drafts.added, () => {
-  draft.value = drafts.of(props.draftKey);
-  void nextTick().then(fitComposer);
-});
+watch(
+  drafts.added,
+  ({ key }) => {
+    if (key !== props.draftKey) return;
+    draft.value = drafts.of(key);
+    void nextTick().then(fitComposer);
+  },
+  { flush: "sync" },
+);
 
 /** Grows the box with the message, up to a limit, then scrolls. */
 function fitComposer() {

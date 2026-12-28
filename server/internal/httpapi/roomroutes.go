@@ -1210,6 +1210,9 @@ func (s *Server) notifyRecipients(
 		// which is told about them separately.
 		Private:         room.Visibility != "public",
 		HostedElsewhere: !s.rooms.HostedHere(room),
+		// An event's page shows no conversation, so what is written there from
+		// a notification would not be seen, nor could it be given back.
+		NoReply: room.Kind == "event",
 	}
 	if event.SenderID != nil {
 		if sender, err := s.queries.GetUserByID(ctx, *event.SenderID); err == nil {

@@ -676,7 +676,8 @@ curl -X POST "http://localhost:8080/api/rooms/$ROOM/messages/$MESSAGE/seen" \
 A message's id begins with `$`. Encode it in the path (`%24`).
 
 **`answer`** posts `body` in the message's thread if it is in one, and otherwise
-in the room. It takes `body` and `clientToken` only, with no files and no buttons.
+in the room. It takes `body`, `clientToken` and [`from`](#saying-who-it-is-from)
+only, with no files and no buttons.
 It also marks the room, or the thread, as read up to the message answered, and
 withdraws the caller's notifications as far. It needs `channel.read` and
 `channel.post`.
@@ -686,9 +687,9 @@ when it went into a thread. In a room another server hosts, it passes the answer
 on to that server and gives `{"id","sequence","sender"}`, as
 [posting there](#posting-takes-a-different-endpoint) does.
 
-**`seen`** marks the same as read and posts nothing. It has no body, needs
-`channel.read`, and answers **204**. Neither route ever moves a read mark
-backwards. Neither counts as having shown the message, so `shown` is still
+**`seen`** marks the same as read and posts nothing. It needs no body, but may
+have `from`. It needs `channel.read`, and answers **204**. Neither route ever
+moves a read mark backwards. Neither counts as having shown the message, so `shown` is still
 [yours to send](#saying-what-has-been-read).
 
 | Status | Route    | What happened                                                                                                                                                                                                                     |
@@ -700,6 +701,7 @@ backwards. Neither counts as having shown the message, so `shown` is still
 | `404`  | both     | `no such room`: the room or the message is not there for the caller. The message may be deleted, expired, in another room, not a message at all, or kept from them because they blocked its sender or whoever started its thread. |
 | `409`  | `answer` | The room is archived, or `clientToken` was used in another room.                                                                                                                                                                  |
 | `409`  | `answer` | Another server hosts the room, and it refused or could not be reached. That includes not being a member of a public room there.                                                                                                   |
+| `412`  | both     | `from` names another account than the one signed in.                                                                                                                                                                              |
 | `422`  | `answer` | The operator's content filter refused it. Rooms hosted here only.                                                                                                                                                                 |
 
 A server from before these routes answers **404** with `Not Found` as its
@@ -711,6 +713,17 @@ that was received is finished even if your connection drops. **In a room another
 server hosts, `clientToken` has no effect, and a second try may post twice.** A
 **409** there can mean that the hosting server took too long, and may still have
 it. Look at the room before you try again.
+
+#### Saying who it is from
+
+A notification may be pressed long after it was shown, when somebody else is
+signed in on that device. Send `from`, the id of the account the notification
+was for, and the request is refused with **412** if the caller is anybody else.
+Nothing is posted or marked as read then. This is checked before `clientToken`,
+so a second try is refused as well.
+
+`from` is optional. Without it, the caller acts, whoever they are.
+[Declining a call](#calls) takes it too.
 
 ### Offering a choice
 
@@ -1589,7 +1602,7 @@ past the mesh limit, where the operator has turned on the forwarding unit.
 | `PATCH /api/rooms/:id/call`                                                                     | Say what you are sending, and whether you are holding the call — `{"audio", "video", "held"}`                                                                                                                                                            |
 | `DELETE /api/rooms/:id/call`                                                                    | Leave                                                                                                                                                                                                                                                    |
 | `POST /api/rooms/:id/call/ring`                                                                 | Ring people into it — `{"users": [ids], "addresses": ["name@server"]}`; empty rings everybody else in a direct conversation. Addresses on other servers need `calls.federated` in `capabilities`                                                         |
-| `POST /api/rooms/:id/call/decline`                                                              | Decline a ring, optionally with `{"message": "…"}` for the caller                                                                                                                                                                                        |
+| `POST /api/rooms/:id/call/decline`                                                              | Decline a ring, optionally with `{"message": "…"}` for the caller. Takes [`from`](#saying-who-it-is-from)                                                                                                                                                |
 | `PUT`/`DELETE /api/rooms/:id/call/hand`, `DELETE …/hand/:userId`                                | Raise or lower your hand (`handRaisedAt` on the participant, oldest first); lowering somebody else's needs to be the presenter or hold `moderation.restrict`                                                                                             |
 | `POST /api/rooms/:id/call/reactions`                                                            | `{"kind": "clap"}` — one of `clap`, `laugh`, `heart`, `thumbs_up`, `surprise`, `celebrate` — passed to the call's participants as `call.reaction` and kept nowhere; 20 per person every 10 seconds                                                       |
 | `PUT`/`DELETE /api/rooms/:id/call/stage`                                                        | Start or stop presenting your screen; a second presenter is refused with 409 while the first is on the stage. `DELETE …/stage/presenter` takes whoever presents off it (needs `moderation.restrict`)                                                     |

@@ -247,7 +247,7 @@ self.addEventListener("message", (event) => {
 self.addEventListener("message", (event) => {
   const told = event.data as ToWorker | undefined;
   if (told?.type === "SIGNED_IN") {
-    event.waitUntil(signedIn(told.person, told.words).then(sayWhatWasCutShort));
+    event.waitUntil(signedIn(told.person, told.words).then(() => sayWhatWasCutShort(told.person)));
   }
   if (told?.type === "SIGNED_OUT") {
     const { person } = told;
@@ -314,7 +314,7 @@ self.addEventListener("push", (event) => {
     return;
   }
 
-  event.waitUntil(arrived(payload, title, body).then(sayWhatWasCutShort));
+  event.waitUntil(arrived(payload, title, body).then(() => sayWhatWasCutShort(payload.person)));
 });
 
 async function arrived(payload: PushPayload, title: string, body: string) {
@@ -388,9 +388,9 @@ async function sayNotSent({ person, room, thread }: NotificationData, said: NotS
   });
 }
 
-/** And of those the browser stopped this worker in the middle of sending. */
-async function sayWhatWasCutShort() {
-  for (const reply of await cutShort()) {
+/** And of somebody's that the browser stopped this worker in the middle of sending. */
+async function sayWhatWasCutShort(person: string | undefined) {
+  for (const reply of await cutShort(person)) {
     await sayNotSent(reply, { title: "replyMaybeNotSent", detail: "checkConversation" });
   }
 }
@@ -445,24 +445,31 @@ async function open(data: NotificationData, write: boolean) {
   const pages = (await self.clients.matchAll({ type: "window", includeUncontrolled: true }))
     // A guest's window, in a call and nowhere else.
     .filter((page) => !at(page).startsWith("/call/"));
-  const page = pages.find((each) => at(each) === here) ?? pages[0];
+  // Asked, since what the browser says is only where each was loaded.
+  const shows =
+    pages.length > 1
+      ? await Promise.all(pages.map((page) => ask(page, { type: "WHERE" }, 300)))
+      : [];
+  const page = pages[shows.indexOf(here)] ?? pages[0];
   if (!page) return void (await self.clients.openWindow(path));
 
+  // Asked to go there by itself, as loading it anew would end a call and lose
+  // the files somebody has picked: that is only for one with no answer. And
+  // before it comes to the front, where it would otherwise take what it
+  // shows now for what was opened.
+  const going = ask(page, { type: "OPEN", path }, 2000);
   await page.focus().catch(() => {});
-  if (await goesTo(page, path)) return;
+  if (await going) return;
   // One this worker does not control cannot be taken anywhere.
   await page.navigate(path).catch(() => self.clients.openWindow(path));
 }
 
-/*
- * Asks the page to go there by itself. Loading it anew would end a call and
- * lose the files somebody has picked, so that is only for one with no answer.
- */
-function goesTo(page: WindowClient, path: string): Promise<boolean> {
+/** What a page answers, or nothing if it does not within so many milliseconds. */
+function ask(page: WindowClient, message: ToPage, patience: number): Promise<unknown> {
   return new Promise((resolve) => {
     const { port1, port2 } = new MessageChannel();
-    port1.onmessage = () => resolve(true);
-    setTimeout(resolve, 2000, false);
-    page.postMessage({ type: "OPEN", path } as ToPage, [port2]);
+    port1.onmessage = ({ data }) => resolve(data);
+    setTimeout(resolve, patience);
+    page.postMessage(message, [port2]);
   });
 }

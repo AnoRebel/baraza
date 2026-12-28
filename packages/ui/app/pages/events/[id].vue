@@ -27,6 +27,7 @@ const calling = useCall();
 const uploads = useUploads();
 
 const id = computed(() => String(route.params.id));
+const keepsUnsent = Boolean(useUnsentReplies());
 const event = ref<EventDetail | null>(null);
 const failed = ref<string | null>(null);
 const busy = ref(false);
@@ -117,7 +118,7 @@ const repeatText = computed(() => {
 /* Other calendars */
 // The event's address on the server, which on the desktop is not this page's.
 const details = computed(() =>
-  `${event.value?.description ?? ""}\n\n${serverBase || window.location.origin}${route.fullPath}`.trim(),
+  `${event.value?.description ?? ""}\n\n${serverBase || window.location.origin}${route.path}`.trim(),
 );
 const googleHref = computed(() =>
   event.value && occurrence.value
@@ -236,6 +237,17 @@ const answers = computed(() => [
         </Button>
       </div>
     </header>
+
+    <!-- What somebody answered to a message about this event. There is no message
+         box here to put it in. -->
+    <LazyUnsentReplies
+      v-if="keepsUnsent"
+      class="mx-4 mt-4"
+      :room-id="id"
+      :thread-root="route.query.thread ? String(route.query.thread) : undefined"
+      :draft-key="id"
+      :usable="false"
+    />
 
     <p v-if="failed" class="px-4 py-10 text-center text-sm text-muted-foreground" role="alert">
       {{ failed }}

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { nextTick, ref, watch } from "vue";
+import { ref, watch } from "vue";
 
 import { draftsKey, dropDrafts } from "#layers/ui/app/lib/drafts-key";
 
@@ -120,14 +120,18 @@ describe("adding to what is being written", () => {
     expect(useDrafts().of("room")).toBe("");
   });
 
-  it("is heard of by a message box already on the page", async () => {
-    let heard = 0;
-    const stop = watch(useDrafts().added, () => heard++);
+  it("is heard of by the message box it is for, and only where that is on the page", () => {
+    const heard: string[] = [];
+    const stop = watch(useDrafts().added, ({ key }) => heard.push(key), { flush: "sync" });
     useDrafts().add("room", "on my way");
-    await nextTick();
+    useDrafts().add("room", "nearly there");
+    const back = useDrafts().take("room/thread/$root", "to the thread");
     useDrafts().keep("room", "what is typed there says so itself");
-    await nextTick();
+    back();
+    const late = useDrafts().take("room", "Amina's");
+    user.value = { address: "@juma@hapa.example" };
+    late();
     stop();
-    expect(heard).toBe(1);
+    expect(heard).toEqual(["room", "room", "room/thread/$root"]);
   });
 });

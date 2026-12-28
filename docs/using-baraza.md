@@ -1021,9 +1021,10 @@ notifications bearable:
 - Several messages arriving quickly are gathered rather than shown one by one.
   Your notification list has one entry per conversation, with a count. A browser
   is told about the first message, and not again until you have read the
-  conversation or a minute has passed, even if a later one mentions you. Your
-  operator chooses that time, and can turn it off. The desktop application
-  gathers for itself: see [Notifications on the
+  conversation or a minute has passed. A message in a channel that mentions you
+  is shown at once all the same, unless another one that mentions you came less
+  than a minute before. Your operator chooses that time, and can turn it off.
+  The desktop application gathers for itself: see [Notifications on the
   desktop](#notifications-on-the-desktop).
 - A status that suppresses notifications suppresses them.
 
@@ -1068,12 +1069,18 @@ shows them.
   Look in the conversation first. If your reply is there, clear the message box
   so that you do not send it twice.
 
-If your session has ended, the reply is not sent. It waits on that device until
-you sign in there again. If you signed out yourself, it is not sent either, and
+If your session has ended, or somebody else is signed in there by then, the
+reply is not sent, and never in their name. It waits on that device until you
+sign in there again. If you signed out yourself, it is not sent either, and
 replies that were waiting on that device are forgotten.
 
 If **Mark as read** does not reach your baraza, nothing tells you: the
 conversation simply stays unread.
+
+**A message about an event** has no **Reply** and no **Mark as read** in a
+browser, since an event's page has no message box. If a reply to one is waiting
+on your device all the same, it is on the event's page, with **Copy** and
+**Delete**.
 
 **If you hide message text**, there is no **Reply** and no **Mark as read**, since
 you would be acting on something you cannot see. Pressing the notification still

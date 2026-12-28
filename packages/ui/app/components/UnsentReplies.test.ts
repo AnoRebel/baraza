@@ -17,6 +17,7 @@ for (const name of ["ref", "watch"] as const) vi.stubGlobal(name, vue[name]);
 const user = vue.ref<{ address: string } | null>(null);
 let held: Array<UnsentReply & { who: string; key: string }> = [];
 const changed = vue.ref(0);
+const opened = vi.fn();
 /** One at a time, as between the windows of a browser. */
 let turn: Promise<unknown> = Promise.resolve();
 const alone = (work: () => Promise<void>) => (turn = turn.then(work));
@@ -33,6 +34,7 @@ vi.stubGlobal("useUnsentReplies", () => ({
     ),
   letGo,
   alone,
+  opened,
   changed,
 }));
 
@@ -143,6 +145,37 @@ describe("a reply that was not sent", () => {
     expect(useDrafts().of("room")).toBe("on my way");
     expect(held).toHaveLength(1);
     useDrafts().keep("room", "");
+  });
+});
+
+describe("a conversation that was opened", () => {
+  beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => {
+    vi.useRealTimers();
+    opened.mockClear();
+  });
+
+  it("is said to be once it has been there for a moment", async () => {
+    held = [];
+    const wrapper = await show({ threadRoot: "$root" });
+    expect(opened).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(2000);
+    expect(opened.mock.calls).toEqual([["room", "$root"]]);
+
+    // Come back to, and gone from for another.
+    changed.value++;
+    await settled();
+    Object.assign(wrapper.given, { roomId: "another", draftKey: "another", threadRoot: undefined });
+    await settled();
+    vi.advanceTimersByTime(2000);
+    expect(opened.mock.calls.slice(1)).toEqual([["another", undefined]]);
+  });
+
+  it("is not where it was left at once", async () => {
+    await show();
+    shown.pop()!();
+    vi.advanceTimersByTime(2000);
+    expect(opened).not.toHaveBeenCalled();
   });
 });
 

@@ -30,6 +30,8 @@ type Describing struct {
 	Thread string
 	// HostedElsewhere marks a conversation another server hosts.
 	HostedElsewhere bool
+	// NoReply marks a conversation the application has no place to write in.
+	NoReply bool
 	// Private marks a direct conversation or a private channel — somewhere
 	// whose contents are not already visible to everybody on the server.
 	Private bool
@@ -65,7 +67,7 @@ func Describe(about Describing) Payload {
 		// The body is Markdown source, and a lock screen shows text: the
 		// markers come off before the cut, so they cannot use up its length.
 		words := truncate(markup.PlainText(about.Body), maxBodyLength)
-		reply := words != ""
+		reply := words != "" && !about.NoReply
 		return Payload{
 			Title: titleFor(about), Body: words, Thread: about.Thread,
 			Reply: reply, HostedElsewhere: reply && about.HostedElsewhere,

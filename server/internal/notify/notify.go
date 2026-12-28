@@ -201,6 +201,8 @@ type Delivery struct {
 	ThreadRoot string
 	// HostedElsewhere marks a conversation another server hosts.
 	HostedElsewhere bool
+	// NoReply marks a conversation the application has no place to write in.
+	NoReply bool
 	// Private marks a conversation whose contents are not already visible to
 	// everybody on the server.
 	Private bool
@@ -270,9 +272,11 @@ Two reasons. They asked for a summary instead of interruptions, which is what
 choosing one means. Or this is a burst: they were told about this conversation
 moments ago and have not read it since, so the conversation's entry in their
 list already stands for this message too, and a second push says nothing the
-first did not.
+first did not. Being named is news all the same, unless they just were.
 */
-func (s *Service) heldBack(ctx context.Context, userID, roomID uuid.UUID, eventID string) bool {
+func (s *Service) heldBack(
+	ctx context.Context, userID, roomID uuid.UUID, eventID string, reason Reason,
+) bool {
 	if s.digestChosen != nil && s.digestChosen(ctx, userID) {
 		return true
 	}
@@ -289,6 +293,7 @@ func (s *Service) heldBack(ctx context.Context, userID, roomID uuid.UUID, eventI
 		UserID:        userID,
 		RoomID:        roomID,
 		EventID:       eventID,
+		MentionsOnly:  reason == ReasonMention,
 		WindowSeconds: window.Seconds(),
 	})
 	if err != nil {
@@ -489,7 +494,7 @@ func (s *Service) forMessage(
 			looking at a channel should not have their phone light up about
 			the message they are reading, and that rule lives here.
 		*/
-		if s.pushing != nil && !s.heldBack(ctx, member.ID, event.RoomID, event.ID) {
+		if s.pushing != nil && !s.heldBack(ctx, member.ID, event.RoomID, event.ID, reason) {
 			delivery := about
 			delivery.Body = body
 			// A message that is only its files says which files, rather

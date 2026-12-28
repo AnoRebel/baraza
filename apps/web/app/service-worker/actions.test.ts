@@ -41,7 +41,7 @@ class Caches {
 
 const amina = "amina-id";
 let store: Caches;
-let asked: Array<{ path: string; body?: { body: string; clientToken: string } }>;
+let asked: Array<{ path: string; body?: { body: string; clientToken: string; from: string } }>;
 /** What the server says of who is signed in, and then to each try. */
 let me: () => Response | Promise<Response>;
 let answers: Array<() => Response | Promise<Response>>;
@@ -139,7 +139,7 @@ describe("a reply that arrives", () => {
     expect(asked).toEqual([
       {
         path: "/api/rooms/r1/messages/%24e1/answer",
-        body: { body: "on my way", clientToken: JSON.parse(before[0]!).token },
+        body: { body: "on my way", clientToken: JSON.parse(before[0]!).token, from: amina },
       },
     ]);
     expect(await kept("$root")).toEqual([]);
@@ -168,6 +168,15 @@ describe("a reply that does not", () => {
     ["is answered by something else", {}, [portal, portal], unsure, "unsure", 2],
     ["is said to be there by no message", {}, [says(201, {}), says(201, {})], unsure, "unsure", 2],
     ["finds the session ended", {}, [says(401, {})], signedOutSaid, "failed", 1],
+    ["finds somebody else signed in by now", {}, [says(412, {})], signedOutSaid, "failed", 1],
+    [
+      "is lost, and then finds somebody else signed in",
+      {},
+      [lost, says(412, {})],
+      { title: "replyMaybeNotSent", detail: "signedOut" },
+      "unsure",
+      2,
+    ],
     ["is lost on its way elsewhere", { hostedElsewhere: true }, [lost], unsure, "unsure", 1],
     [
       "is refused elsewhere, or timed out there",
@@ -246,6 +255,31 @@ describe("signing out", () => {
   });
 });
 
+describe("signing out of a device with no room", () => {
+  const signedOutSaid = { title: "replyNotSent", detail: "signedOut" };
+
+  it("is remembered all the same, and shows none of their words", async () => {
+    store.full = true;
+    await signedOut(amina);
+    expect(await answer(to(), "mine")).toEqual(signedOutSaid);
+    expect(asked).toEqual([]);
+    // Back, even though there is still no room to write anything down.
+    await signedIn(amina, { reply: "Jibu" });
+    expect(await answer(to(), "mine")).toBeUndefined();
+  });
+
+  it("while a reply is on its way shows none of it", async () => {
+    store.full = true;
+    answers = [
+      async () => {
+        await signedOut(amina);
+        return Response.json({}, { status: 401 });
+      },
+    ];
+    expect(await answer(to(), "mine")).toEqual(signedOutSaid);
+  });
+});
+
 describe("a reply on its way", () => {
   it("is not given to the page, which is told when it has ended", async () => {
     let end = (_: Response) => {};
@@ -257,7 +291,7 @@ describe("a reply on its way", () => {
 
     const again = vi.fn();
     expect(await kept(undefined, amina, again)).toEqual([]);
-    expect(await cutShort()).toEqual([]);
+    expect(await cutShort(amina)).toEqual([]);
     expect(again).not.toHaveBeenCalled();
 
     end(Response.json({}, { status: 403 }));
@@ -277,9 +311,11 @@ describe("a reply on its way", () => {
     };
     await (await store.open("baraza-replies")).put("/kept-reply/t1", Response.json(left));
     expect(await kept()).toEqual([{ ...left, state: "unsure" }]);
-    // Said once, whenever the worker is next at work.
-    expect(await cutShort()).toEqual([{ ...left, state: "unsure" }]);
-    expect(await cutShort()).toEqual([]);
+    // Said once, to whoever wrote it and nobody else.
+    expect(await cutShort("juma-id")).toEqual([]);
+    expect(await cutShort(undefined)).toEqual([]);
+    expect(await cutShort(amina)).toEqual([{ ...left, state: "unsure" }]);
+    expect(await cutShort(amina)).toEqual([]);
     expect(await kept()).toHaveLength(1);
   });
 
@@ -300,7 +336,7 @@ describe("the other buttons", () => {
   ] as const)("%s", async (action, path) => {
     answers = [() => new Response(null, { status: 204 })];
     expect(await act(to(), action)).toBe(true);
-    expect(asked).toEqual([{ path, body: undefined }]);
+    expect(asked).toEqual([{ path, body: { from: amina } }]);
   });
 
   it("do nothing as somebody else", async () => {
