@@ -2214,10 +2214,22 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 201, Type: reflect.TypeFor[messageResponse]()},
 		},
 	},
+	"POST /api/rooms/:id/messages/:eventId/answer": {
+		Request: reflect.TypeFor[answerRequest](),
+		Responses: []responseBody{
+			{Status: 201, Type: reflect.TypeFor[messageResponse]()},
+			{Status: 201, Type: reflect.TypeFor[map[string]any]()},
+		},
+	},
 	"POST /api/rooms/:id/messages/:eventId/forward": {
 		Request: reflect.TypeFor[forwardRequest](),
 		Responses: []responseBody{
 			{Status: 201, Type: reflect.TypeFor[messageResponse]()},
+		},
+	},
+	"POST /api/rooms/:id/messages/:eventId/seen": {
+		Responses: []responseBody{
+			{Status: 204, Type: nil},
 		},
 	},
 	"POST /api/rooms/:id/presses/:eventId/reply": {

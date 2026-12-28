@@ -526,12 +526,15 @@ func (s *Server) handleSendMessage(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
 
-	return s.postMessage(c, roomID, user, request, "")
+	return s.postMessage(c, roomID, user, request, "", nil)
 }
 
 /*
 postMessage posts a message to a room, or a reply into one of its threads when
 threadRoot names one.
+
+answered is the message it answers, for somebody who answered it by name and not
+from the conversation. That is then how far they have read, whatever came since.
 
 One path for both, so a reply is checked exactly as a message is — its files,
 its buttons, the content filter — and is followed by everything a message is.
@@ -543,6 +546,7 @@ func (s *Server) postMessage(
 	user dbgen.User,
 	request sendMessageRequest,
 	threadRoot string,
+	answered *dbgen.Event,
 ) error {
 	ctx := c.Request().Context()
 
@@ -610,7 +614,15 @@ func (s *Server) postMessage(
 		s.log.Error("cannot withdraw typing indication", "error", err)
 	}
 
-	s.afterMessage(ctx, event, request.Body)
+	readUpTo := event.Sequence
+	if answered != nil {
+		readUpTo = answered.Sequence
+		// The answer is posted, and that is what they are told.
+		if err := s.markReadUpTo(ctx, user.ID, *answered); err != nil {
+			s.log.Error("cannot mark an answered message read", "eventId", answered.ID, "error", err)
+		}
+	}
+	s.afterMessage(ctx, event, request.Body, readUpTo)
 
 	return c.JSON(http.StatusCreated, s.withAttachments(ctx, messageResponseOf(event), event))
 }
@@ -620,14 +632,15 @@ afterMessage is what follows a message being stored, however it was sent — by
 somebody now, or by the scheduler on their behalf.
 
 body is what the sender wrote, before any masking, which is what search and
-mentions are worked out from.
+mentions are worked out from. readUpTo is how far a reply's author has read its
+thread.
 */
-func (s *Server) afterMessage(ctx context.Context, event dbgen.Event, body string) {
+func (s *Server) afterMessage(ctx context.Context, event dbgen.Event, body string, readUpTo int64) {
 	// A reply follows its thread for whoever wrote it and whoever started
 	// it, before anybody is notified: the thread's author must be among the
 	// followers this very reply reaches.
 	if event.ThreadRootID != nil {
-		if err := s.rooms.TookPart(ctx, event); err != nil {
+		if err := s.rooms.TookPart(ctx, event, readUpTo); err != nil {
 			s.log.Error("cannot record taking part in a thread", "eventId", event.ID, "error", err)
 		}
 	}

@@ -35,6 +35,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/oauth"
 	"github.com/AnoRebel/baraza/server/internal/passkeys"
 	"github.com/AnoRebel/baraza/server/internal/presence"
+	"github.com/AnoRebel/baraza/server/internal/push"
 	"github.com/AnoRebel/baraza/server/internal/recovery"
 	"github.com/AnoRebel/baraza/server/internal/rooms"
 	"github.com/AnoRebel/baraza/server/internal/search"
@@ -155,6 +156,20 @@ func (p *testPostbox) Send(_ context.Context, message mail.Message) error {
 	defer p.mu.Unlock()
 	p.sent = append(p.sent, message)
 	return nil
+}
+
+/*
+pushForTest observes what the handler built next pushes to devices.
+
+Nil on almost every test, which is a server with no keys that pushes nothing.
+*/
+var pushForTest func(ctx context.Context, userID uuid.UUID, payload push.Payload) error
+
+func pushServiceForTest(pool *db.Pool, logger *slog.Logger) *push.Service {
+	if pushForTest == nil {
+		return nil
+	}
+	return push.NewService(pool, push.Keys{Public: "public", Private: "private"}, logger).WithSending(pushForTest)
 }
 
 // Configured is true whenever a test made one, which is what "this server sends
@@ -368,6 +383,7 @@ func newTestAPIConfigured(
 		),
 		Search:      search.NewService(pool),
 		Notify:      notify.NewService(pool, logger),
+		Push:        pushServiceForTest(pool, logger),
 		Moderation:  moderation.NewService(pool, logger),
 		Settings:    settingsForTest,
 		Invitations: invitations.NewService(pool),

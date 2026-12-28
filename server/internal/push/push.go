@@ -84,6 +84,14 @@ type Payload struct {
 	Room string `json:"room,omitempty"`
 	// Event names the message, so opening it can land on the right one.
 	Event string `json:"event,omitempty"`
+	// Thread is the root of the thread the message is in, if it is in one, so
+	// that opening it opens the thread.
+	Thread string `json:"thread,omitempty"`
+	// Reply is whether answering the message, or marking it as read, may be
+	// offered: only where its words are shown. Whether this person may post
+	// there is for the answer to find out, since asking here would be more
+	// queries for everybody a message reaches.
+	Reply bool `json:"reply,omitempty"`
 	// Call marks a ring, which a device already showing the application
 	// rings for itself, and which ends when the call stops ringing.
 	Call string `json:"call,omitempty"`

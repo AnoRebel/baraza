@@ -85,7 +85,7 @@ func (s *Server) handleReplyInThread(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
 
-	return s.postMessage(c, roomID, user, request, c.Param("eventId"))
+	return s.postMessage(c, roomID, user, request, c.Param("eventId"), nil)
 }
 
 // handleMarkThreadRead records how far the reader has read one thread.

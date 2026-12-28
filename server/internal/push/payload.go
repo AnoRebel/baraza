@@ -26,6 +26,8 @@ type Describing struct {
 	Room string
 	// Body is what was said.
 	Body string
+	// Thread is the root of the thread it was said in, if it was in one.
+	Thread string
 	// Private marks a direct conversation or a private channel — somewhere
 	// whose contents are not already visible to everybody on the server.
 	Private bool
@@ -54,16 +56,15 @@ something" at two in the morning discloses the thing worth hiding.
 */
 func Describe(about Describing) Payload {
 	if !about.HideContent {
-		return Payload{
-			Title: titleFor(about),
-			// The body is Markdown source, and a lock screen shows text: the
-			// markers come off before the cut, so they cannot use up its length.
-			Body: truncate(markup.PlainText(about.Body), maxBodyLength),
-		}
+		// The body is Markdown source, and a lock screen shows text: the
+		// markers come off before the cut, so they cannot use up its length.
+		words := truncate(markup.PlainText(about.Body), maxBodyLength)
+		return Payload{Title: titleFor(about), Body: words, Thread: about.Thread, Reply: words != ""}
 	}
 
 	/*
-		Content hidden.
+		Content hidden, and no reply offered with it: that would be answering
+		what they have not been shown.
 
 		A private conversation says nothing about who: the fact of the
 		correspondence is what somebody hiding content is usually hiding. A

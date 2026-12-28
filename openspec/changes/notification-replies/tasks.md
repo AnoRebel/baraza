@@ -51,11 +51,11 @@ Thread string `json:"thread,omitempty"` // the thread's root, if the message is 
 Reply  bool   `json:"reply,omitempty"`  // whether Reply and Mark as read may be offered
 ```
 
-- [ ] **Step 1: Write the failing tests:** `TestAnAnswerGoesWhereTheMessageWas` (channel, direct chat, and a thread's reply lands in the thread); `TestAnAnswerMarksItRead`, thread and channel each, and never moves the mark backwards; `TestAnAnswerTwiceIsPostedOnce` with one token; `TestAnAnswerIsRefusedAsSendingIs` for a non-member, a banned and a silenced person, and a message that is deleted, expired, from a blocked person, or in another conversation; `TestAnAnswerReachesTheHostingBaraza` for a conversation hosted elsewhere; `TestSeenMarksReadUpToThatMessage`; `TestAPushOffersAReplyOnlyWithItsWords`: `reply` and `thread` are set with content shown, and absent with it hidden, for calls and for events.
-- [ ] **Step 2: Run them.** `go test ./internal/httpapi ./internal/push -run 'Answer|Seen|OffersAReply'`. Expected: FAIL.
-- [ ] **Step 3: Implement.** `answer` carries `s.requirePosting()`, finds the message as the reader may see it, then calls `postMessage` with its thread root, or the code behind `handleSendToRemoteRoom` when the conversation has a home elsewhere. It marks read after sending; a failure to mark read is logged and does not fail the answer.
-- [ ] **Step 4: Run the server checks.** Expected: PASS.
-- [ ] **Step 5: Commit** "Answer a message by naming it".
+- [x] **Step 1: Write the failing tests:** `TestAnAnswerGoesWhereTheMessageWas` (channel, direct chat, and a thread's reply lands in the thread); `TestAnAnswerMarksItRead`, thread and channel each, and never moves the mark backwards; `TestAnAnswerTwiceIsPostedOnce` with one token; `TestAnAnswerIsRefusedAsSendingIs` for a non-member, a banned and a silenced person, and a message that is deleted, expired, from a blocked person, or in another conversation; `TestAnAnswerReachesTheHostingBaraza` for a conversation hosted elsewhere; `TestSeenMarksReadUpToThatMessage`; `TestAPushOffersAReplyOnlyWithItsWords`: `reply` and `thread` are set with content shown, and absent with it hidden, for calls and for events.
+- [x] **Step 2: Run them.** `go test ./internal/httpapi ./internal/push -run 'Answer|Seen|OffersAReply'`. Expected: FAIL.
+- [x] **Step 3: Implement.** `answer` carries `s.requirePosting()`, finds the message as the reader may see it, then calls `postMessage` with its thread root, or the code behind `handleSendToRemoteRoom` when the conversation has a home elsewhere. It marks read after sending; a failure to mark read is logged and does not fail the answer.
+- [x] **Step 4: Run the server checks.** Expected: PASS.
+- [x] **Step 5: Commit** "Answer a message by naming it".
 
 ### Task 2: Actions on the desktop app's notifications
 

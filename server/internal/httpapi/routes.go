@@ -348,6 +348,12 @@ func (s *Server) routes() {
 	rooms.PUT("/:id/threads/:eventId/follow", s.handleFollowThread)
 	rooms.DELETE("/:id/threads/:eventId/follow", s.handleUnfollowThread)
 	rooms.POST("/:id/read", s.handleMarkRead)
+
+	// Answering a message, or having read it, from a notification that names
+	// it. Both say whether the message is there, so both take reading it.
+	rooms.POST("/:id/messages/:eventId/answer", s.handleAnswer,
+		requireChannelPermission(authz.PermChannelRead), s.requirePosting())
+	rooms.POST("/:id/messages/:eventId/seen", s.handleSeen, requireChannelPermission(authz.PermChannelRead))
 	rooms.GET("/:id/presence", s.handleRoomPresence, requireChannelPermission(authz.PermChannelRead))
 	rooms.POST("/:id/typing", s.handleStartTyping)
 	rooms.GET("/:id/typing", s.handleListTyping, requireChannelPermission(authz.PermChannelRead))

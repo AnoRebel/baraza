@@ -73,7 +73,7 @@ func (s *Server) scheduledDelivery() rooms.ScheduledDelivery {
 	delivery := rooms.ScheduledDelivery{
 		MayPost: s.mayStillPost,
 		Sent: func(ctx context.Context, event dbgen.Event, row dbgen.ScheduledMessage) {
-			s.afterMessage(ctx, event, row.Body)
+			s.afterMessage(ctx, event, row.Body, event.Sequence)
 		},
 	}
 	if s.attachments != nil {

@@ -1,10 +1,16 @@
 package push_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+	"uuid"
 
+	webpush "github.com/SherClockHolmes/webpush-go"
+
+	"github.com/AnoRebel/baraza/server/internal/identity"
 	"github.com/AnoRebel/baraza/server/internal/push"
+	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
 
 /*
@@ -128,6 +134,52 @@ func TestALockScreenShowsTheWordsNotTheMarkdown(t *testing.T) {
 
 	if want := "Build failed passed: go test ./...\nok"; payload.Body != want {
 		t.Errorf("Body = %q, want %q", payload.Body, want)
+	}
+}
+
+/*
+A reply is offered to what can be read: somebody shown only that something
+arrived would be answering what they have not seen.
+*/
+func TestAPayloadOffersAReplyOnlyWithItsWords(t *testing.T) {
+	about := push.Describing{Sender: "Amina", Room: "general", Body: "Unakuja?", Thread: "$root"}
+	if payload := push.Describe(about); !payload.Reply || payload.Thread != "$root" {
+		t.Errorf("a message shown is pushed as %+v, want its thread and a reply offered", payload)
+	}
+	for _, private := range []bool{false, true} {
+		hidden := about
+		hidden.HideContent, hidden.Private = true, private
+		if payload := push.Describe(hidden); payload.Reply || payload.Thread != "" {
+			t.Errorf("a hidden message is pushed as %+v, want no thread and no reply", payload)
+		}
+	}
+	about.Body = "  "
+	if payload := push.Describe(about); payload.Reply {
+		t.Errorf("a push with no words offers a reply: %+v", payload)
+	}
+}
+
+// A push service refuses what is over its size, and the message is then never
+// announced. The longest names and words there can be, each character at its
+// longest once encoded, are well inside it.
+func TestTheLargestPayloadFitsAPush(t *testing.T) {
+	const longest = "\u2028" // six bytes in JSON, where it is escaped
+	id := "$" + strings.Repeat("x", 43)
+	payload := push.Describe(push.Describing{
+		Sender: strings.Repeat(longest, identity.MaxDisplayNameLength),
+		Room:   strings.Repeat(longest, rooms.MaxRoomNameLength),
+		Body:   "a" + strings.Repeat(longest, 1000) + "a",
+		Thread: id,
+	})
+	payload.Room, payload.Event = uuid.New().String(), id
+
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// What encrypting adds: a header of 86 bytes, a tag of 16 and a delimiter.
+	if size := len(encoded) + 103; size > int(webpush.MaxRecordSize) {
+		t.Errorf("the largest payload is %d bytes, over the %d a push may be", size, webpush.MaxRecordSize)
 	}
 }
 

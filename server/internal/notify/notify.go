@@ -197,6 +197,8 @@ type Delivery struct {
 	RoomID uuid.UUID
 	// EventID names the message, so opening it can land on the right one.
 	EventID string
+	// ThreadRoot is the root of the thread the message is in, if it is in one.
+	ThreadRoot string
 	// Private marks a conversation whose contents are not already visible to
 	// everybody on the server.
 	Private bool
@@ -490,6 +492,9 @@ func (s *Service) forMessage(
 			}
 			delivery.RoomID = event.RoomID
 			delivery.EventID = event.ID
+			if event.ThreadRootID != nil {
+				delivery.ThreadRoot = *event.ThreadRootID
+			}
 			delivery.Private = delivery.Private || directRoom
 
 			s.pushing.Deliver(ctx, member.ID, delivery)

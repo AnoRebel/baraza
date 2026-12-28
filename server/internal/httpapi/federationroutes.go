@@ -1236,14 +1236,7 @@ func (s *Server) handleJoinRemoteRoom(c *echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{"joined": true, "member": member})
 }
 
-/*
-handleSendToRemoteRoom posts one of this server's people into a room elsewhere.
-
-Nothing is stored here on the way out. The home server sequences the message
-and replicates it back through the ordinary delivery path, so the message a
-person sees in the room is the one everybody else sees — rather than a local
-copy that might differ from what was actually accepted.
-*/
+// handleSendToRemoteRoom posts one of this server's people into a room elsewhere.
 func (s *Server) handleSendToRemoteRoom(c *echo.Context) error {
 	user, ok := currentUser(c)
 	if !ok {
@@ -1262,12 +1255,33 @@ func (s *Server) handleSendToRemoteRoom(c *echo.Context) error {
 	if err := c.Bind(&request); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
-	attachmentIDs, err := parseAttachmentIDs(request.AttachmentIDs)
+	return s.postToRemoteRoom(c, roomID, user, request.Body, request.AttachmentIDs, nil)
+}
+
+/*
+postToRemoteRoom posts a message, or an answer to one, into a room elsewhere.
+
+Nothing is stored here on the way out. The home server sequences the message
+and replicates it back through the ordinary delivery path, so the message a
+person sees in the room is the one everybody else sees — rather than a local
+copy that might differ from what was actually accepted.
+
+answered is as for postMessage. Only how far they have read is kept here.
+*/
+func (s *Server) postToRemoteRoom(
+	c *echo.Context,
+	roomID uuid.UUID,
+	user dbgen.User,
+	body string,
+	attached []string,
+	answered *dbgen.Event,
+) error {
+	attachmentIDs, err := parseAttachmentIDs(attached)
 	if err != nil {
 		return err
 	}
 	// Files alone are a message, here as anywhere.
-	if strings.TrimSpace(request.Body) == "" && len(attachmentIDs) == 0 {
+	if strings.TrimSpace(body) == "" && len(attachmentIDs) == 0 {
 		return echo.NewHTTPError(http.StatusBadRequest, rooms.ErrEmptyMessage.Error())
 	}
 
@@ -1291,7 +1305,7 @@ func (s *Server) handleSendToRemoteRoom(c *echo.Context) error {
 
 	slug := rooms.LocalPart(room)
 
-	payload := map[string]any{"body": strings.TrimSpace(request.Body)}
+	payload := map[string]any{"body": strings.TrimSpace(body)}
 	if len(files) > 0 {
 		payload["attachments"] = files
 	}
@@ -1305,6 +1319,12 @@ func (s *Server) handleSendToRemoteRoom(c *echo.Context) error {
 	if err != nil {
 		s.log.Warn("a remote post was refused", "room", roomID, "error", err)
 		return echo.NewHTTPError(http.StatusConflict, err.Error())
+	}
+
+	if answered != nil {
+		if err := s.markReadUpTo(ctx, user.ID, *answered); err != nil {
+			s.log.Error("cannot mark an answered message read", "eventId", answered.ID, "error", err)
+		}
 	}
 
 	return c.JSON(http.StatusCreated, map[string]any{
