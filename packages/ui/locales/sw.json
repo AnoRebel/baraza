@@ -641,7 +641,8 @@
       "replyNotSent": "Jibu lako halijatumwa",
       "openToTryAgain": "Fungua mazungumzo ujaribu tena",
       "replyMaybeNotSent": "Jibu lako huenda halijatumwa",
-      "checkConversation": "Angalia mazungumzo"
+      "checkConversation": "Angalia mazungumzo",
+      "cannotWriteHere": "Huwezi kuandika hapa sasa. Unaweza kunakili maneno yako, au kuyafuta."
     },
     "reasons": {
       "andOther": "{who} na mwingine {count}",

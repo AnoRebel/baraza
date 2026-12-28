@@ -25,6 +25,7 @@ func TestTheFrontendKnowsEveryMenuEvent(t *testing.T) {
 		EventNotifications,
 		EventKeyboardHelp,
 		EventOpenConversation,
+		EventReplyNotSent,
 		EventUpdateOffered,
 	} {
 		if !strings.Contains(generated, `"`+event+`"`) {
@@ -47,7 +48,7 @@ func TestTheFrontendWaitsForNothingUnsent(t *testing.T) {
 	sent := map[string]bool{
 		EventSearch: true, EventPreferences: true, EventNewChannel: true,
 		EventNotifications: true, EventKeyboardHelp: true,
-		EventOpenConversation: true, EventQuitRequested: true,
+		EventOpenConversation: true, EventReplyNotSent: true, EventQuitRequested: true,
 		EventMuteFor: true, EventUnmute: true, EventAddServer: true,
 		EventNewChannelFromTray: true, EventOpenRoom: true,
 		EventAskCloseBehaviour: true, EventConfirmQuit: true,

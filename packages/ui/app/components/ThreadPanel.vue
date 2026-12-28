@@ -64,6 +64,7 @@ const composer = ref<{
 } | null>(null);
 
 const member = computed(() => context.member.value);
+const keepsUnsent = Boolean(useUnsentReplies());
 const mine = (sender: string) => isOwnAddress(user.value, sender);
 
 const { groups: removedFiles } = useRemovedFiles();
@@ -434,6 +435,13 @@ useIntervalFn(() => {
         {{ typingLabel }}
       </p>
 
+      <LazyUnsentReplies
+        v-if="keepsUnsent && !loading"
+        :room-id="roomId"
+        :thread-root="rootId"
+        :draft-key="`${roomId}/thread/${rootId}`"
+        :usable="member && !room?.archived"
+      />
       <MessageComposer
         v-if="member"
         ref="composer"

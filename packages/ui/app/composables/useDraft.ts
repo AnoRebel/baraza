@@ -1,10 +1,16 @@
 import { ref } from "vue";
 
-import { draftsKey } from "#layers/ui/app/lib/drafts-key";
+import { draftsKey, unstored } from "#layers/ui/app/lib/drafts-key";
 
 // Counts the times text was added from outside a message box, for the one that
 // may be on the page already.
 const added = ref(0);
+
+/*
+ * What words that may have been sent once were sent under, while nobody changes
+ * them: the server then takes sending them again for the same message.
+ */
+const tokens = new Map<string, { text: string; token: string }>();
 
 /*
  * Drafts are kept apart from the outbox on purpose: a queued message is
@@ -26,9 +32,10 @@ export function useDrafts() {
   /** Where this person's are. Nobody's are kept while nobody is signed in. */
   const place = () => (user.value ? draftsKey(user.value.address) : null);
 
-  function all(): Record<string, string> {
-    const at = place();
+  function all(at: string | null): Record<string, string> {
     if (import.meta.server || !at) return {};
+    const here = unstored.get(at);
+    if (here) return here;
 
     try {
       const stored = localStorage.getItem(at);
@@ -44,44 +51,73 @@ export function useDrafts() {
   }
 
   /** What was being written in one conversation. */
-  function of(roomId: string): string {
-    return all()[roomId] ?? "";
+  function of(roomId: string, at = place()): string {
+    return all(at)[roomId] ?? "";
   }
 
-  /** Records what is being written, or forgets it once it is empty. */
-  function keep(roomId: string, text: string) {
-    const at = place();
-    if (import.meta.server || !at) return;
+  /**
+   * Records what is being written, or forgets it once it is empty. Says whether
+   * it will still be there after a reload.
+   */
+  function keep(roomId: string, text: string, at = place()): boolean {
+    if (import.meta.server || !at) return false;
+
+    if (tokens.get(at + roomId)?.text !== text) tokens.delete(at + roomId);
+    const drafts = { ...all(at) };
+
+    /*
+     * An empty draft is removed rather than stored as "".
+     *
+     * Otherwise every conversation somebody has ever opened accumulates an
+     * entry, and the store grows without ever holding anything.
+     */
+    if (text.trim()) drafts[roomId] = text;
+    else delete drafts[roomId];
 
     try {
-      const drafts = all();
-
-      /*
-       * An empty draft is removed rather than stored as "".
-       *
-       * Otherwise every conversation somebody has ever opened accumulates an
-       * entry, and the store grows without ever holding anything.
-       */
-      if (text.trim()) drafts[roomId] = text;
-      else delete drafts[roomId];
-
       localStorage.setItem(at, JSON.stringify(drafts));
+      unstored.delete(at);
+      return true;
     } catch {
       // Full, or a private window. The draft still works for this session; it
       // simply will not survive a reload.
+      unstored.set(at, drafts);
+      return false;
     }
   }
 
   /**
    * Adds text that was written somewhere else, such as a reply in a
    * notification that could not be sent: on a new line, after anything already
-   * being written.
+   * being written. The token is the one it was sent under. Says what keep does.
    */
-  function add(key: string, text: string) {
+  function add(key: string, text: string, token?: string): boolean {
     const before = of(key);
-    keep(key, before ? `${before}\n${text}` : text);
+    const stored = keep(key, before ? `${before}\n${text}` : text);
+    if (token && !before) tokens.set(place() + key, { text, token });
     added.value++;
+    return stored;
   }
 
-  return { of, keep, add, added };
+  /** What the words in a message box were sent under before, if they were. */
+  const tokenOf = (key: string) => tokens.get(place() + key)?.token;
+
+  /**
+   * Holds words that have left a message box to be sent, and returns how to put
+   * them back: before anything written there since, and for whoever wrote them,
+   * who may no longer be the person here.
+   */
+  function take(key: string, text: string, token?: string) {
+    const at = place();
+    return () => {
+      // Signed out, which leaves nothing behind.
+      if (!at || !user.value) return;
+      const since = of(key, at);
+      keep(key, since ? `${text}\n${since}` : text, at);
+      if (token && !since) tokens.set(at + key, { text, token });
+      added.value++;
+    };
+  }
+
+  return { of, keep, add, added, tokenOf, take };
 }

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
@@ -137,12 +138,12 @@ func TestNothingIsRegisteredBeforeTheFirstNotification(t *testing.T) {
 	}
 }
 
-// Words that were not sent wait in a notification no later message replaces.
-func TestUnsentWordsAreNotReplacedByTheNextMessage(t *testing.T) {
+// That something was not sent is not replaced by the next message.
+func TestAnUnsentReplyIsNotReplacedByTheNextMessage(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
 	notifier := New(platform)
 	unsent := about
-	unsent.Text = "on my way"
+	unsent.Unsent = true
 	_ = notifier.Show("Your reply wasn't sent", "", KindPlain, unsent)
 	_ = notifier.Show("amina", "Karibu", KindMessage, about)
 	other := unsent
@@ -164,30 +165,63 @@ func TestUnsentWordsAreNotReplacedByTheNextMessage(t *testing.T) {
 }
 
 /*
-Signing out forgets them: the notification is taken down, and one the system
-keeps showing no longer has the words. Another person's stay.
+What was shown to somebody goes when they do, or with its server. Another
+person's stay.
 */
-func TestSigningOutForgetsUnsentWords(t *testing.T) {
+func TestNotificationsAreTakenDownWithTheirPersonOrServer(t *testing.T) {
+	mine, theirs, there := about, about, about
+	theirs.Who, theirs.Room = "other@a.example", "another"
+	there.Server, there.Who = "https://b.example", "me@b.example"
+
+	for who, want := range map[string]int{mine.Who: 1, "": 2} {
+		platform := &fakePlatform{allowed: true}
+		notifier := New(platform)
+		for _, target := range []Target{mine, theirs, there} {
+			_ = notifier.Show("amina", "Karibu", KindMessage, target)
+		}
+		notifier.TakeDown(mine.Server, who)
+		slices.Sort(platform.removed)
+		expected := []string{platform.sent[0].ID, platform.sent[1].ID}[:want]
+		slices.Sort(expected)
+		if !slices.Equal(platform.removed, expected) {
+			t.Errorf("for %q it took down %v, want %v", who, platform.removed, expected)
+		}
+	}
+}
+
+// Some systems deliver one answer twice. It is one answer.
+func TestAnAnswerDeliveredTwiceIsActedOnOnce(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
 	notifier := New(platform)
-	mine := about
-	mine.Text = "on my way"
-	theirs := mine
-	theirs.Server, theirs.Who = "https://b.example", "me@b.example"
-	_ = notifier.Show("Your reply wasn't sent", "", KindPlain, mine)
-	_ = notifier.Show("Your reply wasn't sent", "", KindPlain, theirs)
+	_ = notifier.Show("amina", "Karibu", KindMessage, about)
+	var asked []string
+	notifier.OnAction(func(action Action) { asked = append(asked, action.Kind+" "+action.Text) })
 
-	NewService(notifier).ForgetUnsent(mine.Who)
-
-	if !slices.Equal(platform.removed, []string{platform.sent[0].ID}) {
-		t.Errorf("took down %v", platform.removed)
+	platform.press(t, platform.sent[0], buttonReply, "yes")
+	platform.press(t, platform.sent[0], buttonReply, "yes")
+	platform.press(t, platform.sent[0], buttonReply, "and no")
+	// The same again, much later.
+	notifier.lastAt = notifier.lastAt.Add(-time.Minute)
+	platform.press(t, platform.sent[0], buttonReply, "and no")
+	if want := []string{"reply yes", "reply and no", "reply and no"}; !slices.Equal(asked, want) {
+		t.Errorf("it was asked for %q", asked)
 	}
-	var texts []string
-	notifier.OnAction(func(action Action) { texts = append(texts, action.Target.Text) })
-	platform.press(t, platform.sent[0], notifications.DefaultActionIdentifier, "")
-	platform.press(t, platform.sent[1], notifications.DefaultActionIdentifier, "")
-	if !slices.Equal(texts, []string{"", "on my way"}) {
-		t.Errorf("the words handed back are %q", texts)
+}
+
+// A press may be what starts the application, before anything can hear of it.
+func TestAPressWaitsUntilItIsAskedForOnce(t *testing.T) {
+	notifier := New(&fakePlatform{allowed: true})
+	service := NewService(notifier)
+	if waiting := service.Opening(); waiting != nil {
+		t.Fatalf("with nothing pressed, %+v", waiting)
+	}
+	notifier.Open(Target{Room: "earlier"})
+	notifier.Open(about)
+	if waiting := service.Opening(); waiting == nil || *waiting != about {
+		t.Errorf("what waited is %+v", waiting)
+	}
+	if waiting := service.Opening(); waiting != nil {
+		t.Errorf("asked again, %+v", waiting)
 	}
 }
 
@@ -228,13 +262,13 @@ func TestALongMessageStillFitsWithItsButtons(t *testing.T) {
 	}
 }
 
-// Where nothing can be shown, whoever holds the words is told, to put them
-// somewhere else. Nothing else is worth saying so for.
-func TestUnsentWordsThatCannotBeShownAreHandedBack(t *testing.T) {
+// Where nothing can be shown, whoever asked is told, to say it another way.
+// Nothing else is worth that.
+func TestAnUnsentReplyThatCannotBeSaidIsReported(t *testing.T) {
 	notifier := New(&fakePlatform{allowed: false})
 	unsent := about
-	unsent.Text = "on my way"
+	unsent.Unsent = true
 	if err := notifier.Show("Your reply wasn't sent", "", KindPlain, unsent); err == nil {
-		t.Error("the words went nowhere, and nobody was told")
+		t.Error("nobody was told")
 	}
 }

@@ -28,11 +28,13 @@ var (
 	ErrNotSignedIn = errors.New("that person is not signed in there")
 
 	/*
-		ErrMaybeSent is an answer that nobody can say arrived: the connection was
-		lost on the way to a conversation another baraza hosts, which has nothing
-		to recognise a second try by.
+		ErrMaybeSent is an answer that nobody can say arrived: a connection was
+		lost, or something gave up, after it had left.
 	*/
 	ErrMaybeSent = errors.New("the answer may not have been sent")
+
+	// errNeverLeft is a request that was certainly not received.
+	errNeverLeft = errors.New("the request was not made")
 )
 
 // answerWithin is how long one try may take: a little over the half minute the
@@ -40,31 +42,55 @@ var (
 const answerWithin = 40 * time.Second
 
 /*
-Answer sends what was typed in answer to a message.
+Answer sends what was typed in answer to a message, having written it down.
 
 Tried once more if the connection was lost, with the same token, so that the
-server can tell it already has it. A refusal is final, and what the server said
-is left out of the error: the words may be another baraza's.
+server can tell it already has it. Not where another baraza hosts the
+conversation, which has nothing to recognise a second try by. A refusal is
+final, and what the server said is left out of the error: the words may be
+another baraza's.
 */
 //wails:ignore
 func (s *Service) Answer(ctx context.Context, target Target, text string) error {
-	body, err := json.Marshal(map[string]string{"body": text, "clientToken": uuid.New().String()})
+	token := uuid.New().String()
+	body, err := json.Marshal(map[string]string{"body": text, "clientToken": token})
 	if err != nil {
 		return err
 	}
+	s.unsent.add(UnsentReply{
+		Token: token, Who: target.Who, Server: target.Server, Room: target.Room, Thread: target.Thread,
+		Text: text, State: answerSending,
+	})
 
 	path := messagePath(target) + "/answer"
 	status, err := s.act(ctx, target, path, body)
-	if target.HostedElsewhere {
-		var dial *net.OpError
-		neverLeft := errors.Is(err, ErrNotSignedIn) || errors.As(err, &dial) && dial.Op == "dial"
-		if err != nil && !neverLeft || status >= http.StatusInternalServerError {
-			return errors.Join(ErrMaybeSent, err)
-		}
-	} else if err != nil && !errors.Is(err, ErrNotSignedIn) {
+	maybe := mayHaveArrived(status, err)
+	if err != nil && !errors.Is(err, ErrNotSignedIn) && !target.HostedElsewhere {
 		status, err = s.act(ctx, target, path, body)
+		maybe = maybe || mayHaveArrived(status, err)
 	}
-	return refusal(status, err)
+
+	switch err = refusal(status, err); {
+	case err == nil:
+		s.unsent.drop(func(reply UnsentReply) bool { return reply.Token == token })
+		return nil
+	case maybe:
+		s.unsent.settle(token, answerUnsure)
+		return errors.Join(ErrMaybeSent, err)
+	}
+	s.unsent.settle(token, answerFailed)
+	return err
+}
+
+// mayHaveArrived reports whether a request that did not succeed may still have
+// been acted on.
+func mayHaveArrived(status int, err error) bool {
+	if err != nil {
+		var dial *net.OpError
+		neverLeft := errors.Is(err, errNeverLeft) || errors.As(err, &dial) && dial.Op == "dial"
+		return !neverLeft
+	}
+	return status >= http.StatusInternalServerError
 }
 
 // Seen marks what is up to a message as read.
@@ -89,18 +115,12 @@ func messagePath(target Target) string {
 
 // act posts to the notification's own baraza, as the person it was for.
 func (s *Service) act(ctx context.Context, target Target, path string, body json.RawMessage) (int, error) {
-	if target.Who == "" || s.signedInTo(target.Server) != target.Who {
-		return 0, ErrNotSignedIn
-	}
-	s.mu.RLock()
-	client := s.clients[target.Server]
-	s.mu.RUnlock()
-	if client == nil {
-		return 0, ErrNotSignedIn
-	}
-
 	ctx, cancel := context.WithTimeout(ctx, answerWithin)
 	defer cancel()
+	client, err := s.sessionOf(ctx, target.Server, target.Who)
+	if err != nil {
+		return 0, errors.Join(errNeverLeft, err)
+	}
 	response, err := send(ctx, client, target.Server, Request{Method: http.MethodPost, Path: path, Body: body})
 	return response.Status, err
 }

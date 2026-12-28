@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -23,8 +24,14 @@ type barazaStub struct {
 	mu    sync.Mutex
 	asked []string
 	sent  []map[string]string
-	drop  int
-	code  int
+	// The session the last request came with.
+	session string
+	drop    int
+	code    int
+	// Who /api/me says is asking, by the session they ask with.
+	who map[string]string
+	// What happens while a request is being answered.
+	meanwhile func()
 }
 
 func newBarazaStub(t *testing.T) *barazaStub {
@@ -32,7 +39,20 @@ func newBarazaStub(t *testing.T) *barazaStub {
 	stub := &barazaStub{code: http.StatusCreated}
 	stub.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		stub.mu.Lock()
+		meanwhile := stub.meanwhile
+		stub.mu.Unlock()
+		if meanwhile != nil && r.URL.Path != "/api/auth/signout" {
+			meanwhile()
+		}
+		stub.mu.Lock()
 		defer stub.mu.Unlock()
+		if cookie, _ := r.Cookie("baraza_session"); cookie != nil {
+			stub.session = cookie.Value
+		}
+		if r.URL.Path == "/api/me" {
+			_ = json.NewEncoder(w).Encode(map[string]string{"address": stub.who[stub.session]})
+			return
+		}
 		body := map[string]string{}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		stub.asked = append(stub.asked, r.Method+" "+r.URL.Path)
@@ -54,6 +74,39 @@ func (b *barazaStub) does(drop, code int) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.drop, b.code, b.asked, b.sent = drop, code, nil, nil
+}
+
+func (b *barazaStub) before(meanwhile func()) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.meanwhile = meanwhile
+}
+
+// signs gives the application a session here, as signing in does.
+func (b *barazaStub) signs(t *testing.T, s *Service, session, who string) {
+	t.Helper()
+	b.mu.Lock()
+	if b.who == nil {
+		b.who = map[string]string{}
+	}
+	b.who[session] = who
+	b.mu.Unlock()
+	address, err := url.Parse(b.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.clients[b.URL].Jar.SetCookies(address, []*http.Cookie{{Name: "baraza_session", Value: session, Path: "/"}})
+}
+
+// signedInAt is one person signed in to one baraza, and a message there.
+func signedInAt(t *testing.T, s *Service, stub *barazaStub) Target {
+	t.Helper()
+	if _, err := s.UseServer(stub.URL); err != nil {
+		t.Fatal(err)
+	}
+	stub.signs(t, s, "mine", "me@first.test")
+	s.SignedInAs("me@first.test")
+	return Target{Server: stub.URL, Room: "room-1", Message: "$m/1", Who: "me@first.test"}
 }
 
 // got is what reached it, the requests and their bodies.
@@ -109,7 +162,7 @@ func TestADroppedAnswerIsSentOnceMoreWithTheSameToken(t *testing.T) {
 
 	first.does(5, http.StatusCreated)
 	err := service.Answer(context.Background(), target, "yes")
-	if _, sent := first.got(); err == nil || errors.Is(err, ErrMaybeSent) || len(sent) != 2 {
+	if _, sent := first.got(); !errors.Is(err, ErrMaybeSent) || len(sent) != 2 {
 		t.Errorf("dropped every time, it tried %d times and said %v", len(sent), err)
 	}
 }
@@ -118,10 +171,14 @@ func TestARefusedAnswerIsNotSentAgain(t *testing.T) {
 	service, first, _, target := signedInToBoth(t)
 
 	// 404 is also what a baraza too old to know of answering says.
-	for _, code := range []int{http.StatusNotFound, http.StatusConflict, http.StatusInternalServerError} {
+	for code, maybe := range map[int]bool{
+		http.StatusNotFound: false, http.StatusConflict: false,
+		// Given up on, by the baraza or by something in between.
+		http.StatusInternalServerError: true, http.StatusGatewayTimeout: true,
+	} {
 		first.does(0, code)
 		err := service.Answer(context.Background(), target, "yes")
-		if _, sent := first.got(); err == nil || errors.Is(err, ErrMaybeSent) || len(sent) != 1 {
+		if _, sent := first.got(); err == nil || errors.Is(err, ErrMaybeSent) != maybe || len(sent) != 1 {
 			t.Errorf("%d: it tried %d times and said %v", code, len(sent), err)
 		}
 		if err != nil && strings.Contains(err.Error(), "words of another baraza") {
@@ -158,6 +215,49 @@ func TestAnAnswerHostedElsewhereIsTriedOnce(t *testing.T) {
 	first.Close()
 	if err := service.Answer(context.Background(), target, "yes"); err == nil || errors.Is(err, ErrMaybeSent) {
 		t.Errorf("with nothing listening, it said %v", err)
+	}
+}
+
+// The first try may have arrived, whatever becomes of the second.
+func TestALostTryIsNotForgottenWhenTheNextIsRefused(t *testing.T) {
+	service, first, _, target := signedInToBoth(t)
+	first.does(1, http.StatusForbidden)
+	if err := service.Answer(context.Background(), target, "yes"); !errors.Is(err, ErrMaybeSent) {
+		t.Errorf("it said %v", err)
+	}
+}
+
+/*
+The session goes with the person, in one step. Somebody else may sign in to the
+same baraza at any moment, and their session is there before anybody has said
+whose it is.
+*/
+func TestAnAnswerGoesWithTheSessionOfWhoeverWroteIt(t *testing.T) {
+	stub := newBarazaStub(t)
+	service := New()
+	target := signedInAt(t, service, stub)
+	ctx := context.Background()
+
+	// While the first try is lost.
+	stub.does(1, http.StatusCreated)
+	stub.before(func() { stub.signs(t, service, "theirs", "other@first.test") })
+	err := service.Answer(ctx, target, "yes")
+	if asked, _ := stub.got(); !errors.Is(err, ErrMaybeSent) || len(asked) != 1 {
+		t.Errorf("it was asked %v and said %v", asked, err)
+	}
+
+	// Theirs is there now, and nobody has said so yet.
+	stub.before(nil)
+	stub.does(0, http.StatusCreated)
+	err = service.Answer(ctx, target, "yes")
+	if asked, _ := stub.got(); !errors.Is(err, ErrNotSignedIn) || len(asked) != 0 {
+		t.Errorf("it was asked %v and said %v", asked, err)
+	}
+
+	// The same person with a new session, as after a change to their account.
+	stub.signs(t, service, "mine-again", "me@first.test")
+	if err := service.Answer(ctx, target, "yes"); err != nil || stub.session != "mine-again" {
+		t.Errorf("with a new session, %q: %v", stub.session, err)
 	}
 }
 

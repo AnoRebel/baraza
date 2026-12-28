@@ -78,7 +78,7 @@ export function useOutbox() {
   function holdIfUnsent(message: Omit<Queued, "composedAt" | "attempts">, cause: unknown): boolean {
     if (readFailure(cause) !== "unreachable") return false;
 
-    hold({ ...message, composedAt: Date.now(), attempts: 0, author: user.value?.address });
+    hold({ author: user.value?.address, ...message, composedAt: Date.now(), attempts: 0 });
     return true;
   }
 

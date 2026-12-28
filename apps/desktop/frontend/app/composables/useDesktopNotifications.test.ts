@@ -3,27 +3,33 @@ import { flushPromises, mount } from "@vue/test-utils";
 import * as vue from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/*
- * Where a pressed notification leads, and what becomes of a reply it says was
- * not sent.
- */
+/* Where a pressed notification leads, whenever it was pressed. */
 
 const go = vi.hoisted(() => ({
   current: "https://a.example",
-  press: (_event: { data: unknown }) => {},
+  pressed: () => {},
+  opening: null as object | null,
 }));
 vi.mock("@wailsio/runtime", () => ({
   Events: {
-    On(_name: string, handler: typeof go.press) {
-      go.press = handler;
+    On(_name: string, handler: typeof go.pressed) {
+      go.pressed = handler;
       return () => {};
     },
   },
 }));
 vi.mock("#bindings/api", () => ({ Service: { CurrentServer: async () => go.current } }));
-vi.mock("#bindings/notify", () => ({ Service: {} }));
+vi.mock("#bindings/notify", () => ({
+  Service: {
+    async Opening() {
+      const target = go.opening;
+      go.opening = null;
+      return target;
+    },
+  },
+}));
 
-for (const name of ["watch", "onMounted", "onBeforeUnmount"] as const) {
+for (const name of ["onMounted", "onBeforeUnmount"] as const) {
   vi.stubGlobal(name, vue[name]);
 }
 
@@ -42,9 +48,6 @@ vi.stubGlobal("useServers", () => ({
     go.current = url;
     steps.push(`use ${url}`);
   },
-}));
-vi.stubGlobal("useDrafts", () => ({
-  add: (key: string, text: string) => steps.push(`add ${key}: ${text}`),
 }));
 interface Place {
   name: string;
@@ -67,7 +70,8 @@ function opens() {
   mount(vue.defineComponent({ setup: () => (useNotificationOpens(), () => null) }));
 }
 async function press(target: object) {
-  go.press({ data: [target] });
+  go.opening = target;
+  go.pressed();
   await flushPromises();
 }
 
@@ -87,48 +91,19 @@ describe("a pressed notification", () => {
     expect(steps).toEqual(["go rooms-id r1 $m"]);
   });
 
-  it("puts an unsent reply in the message box first", async () => {
+  it("opens where it was pressed before the page was there, and once", async () => {
+    go.opening = message;
     opens();
-    await press({ ...message, text: "on my way" });
-    await press({ ...message, thread: "$root", text: "yes" });
-    expect(steps).toEqual([
-      "add r1: on my way",
-      "go rooms-id r1 $m",
-      "add r1/thread/$root: yes",
-      "go rooms-id r1 $m",
-    ]);
+    await flushPromises();
+    opens();
+    await flushPromises();
+    expect(steps).toEqual(["go rooms-id r1 $m"]);
   });
 
   it("goes to its own baraza, where the session there still holds", async () => {
     opens();
     answer = { address: "me@b.example" };
-    await press({ ...message, server: "https://b.example", who: "me@b.example", text: "yes" });
-    expect(steps).toEqual([
-      "use https://b.example",
-      "go signin /rooms/r1 ",
-      "add r1: yes",
-      "go rooms-id r1 $m",
-    ]);
-  });
-
-  it("keeps the words for whoever wrote them, until they sign in", async () => {
-    opens();
-    await press({ ...message, server: "https://b.example", who: "me@b.example", text: "yes" });
-    expect(steps).toEqual(["use https://b.example", "go signin /rooms/r1 "]);
-
-    user.value = { address: "other@b.example" };
-    await flushPromises();
-    expect(steps).toHaveLength(2);
-
-    user.value = { address: "me@b.example" };
-    await flushPromises();
-    expect(steps[2]).toBe("add r1: yes");
-
-    // Once only.
-    user.value = null;
-    await flushPromises();
-    user.value = { address: "me@b.example" };
-    await flushPromises();
-    expect(steps).toHaveLength(3);
+    await press({ ...message, server: "https://b.example", who: "me@b.example" });
+    expect(steps).toEqual(["use https://b.example", "go signin /rooms/r1 ", "go rooms-id r1 $m"]);
   });
 });

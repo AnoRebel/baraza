@@ -72,8 +72,6 @@ export default defineNuxtPlugin({
           void privacy.refresh().catch(() => {});
         } else {
           void Api.Service.SignedOut().catch(() => {});
-          // Replies they typed and could not send go with them.
-          if (previous) void Notify.Service.ForgetUnsent(previous).catch(() => {});
         }
       },
       { immediate: true },

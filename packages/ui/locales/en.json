@@ -641,7 +641,8 @@
       "replyNotSent": "Your reply wasn't sent",
       "openToTryAgain": "Open the conversation to try again",
       "replyMaybeNotSent": "Your reply may not have been sent",
-      "checkConversation": "Check the conversation"
+      "checkConversation": "Check the conversation",
+      "cannotWriteHere": "You can't write here now. You can copy your words, or delete them."
     },
     "reasons": {
       "andOther": "{who} and {count} other",

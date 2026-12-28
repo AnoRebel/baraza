@@ -181,6 +181,7 @@ const threadPanel = ref<{ receive: (event: Message) => void; reload: () => Promi
   null,
 );
 const outbox = useOutbox();
+const keepsUnsent = Boolean(useUnsentReplies());
 // Translation offered inline, with whichever provider this person chose.
 const translation = useTranslation();
 
@@ -1267,8 +1268,10 @@ async function sendMessage(message: {
 }) {
   error.value = null;
   const { body, attachmentIds, clientToken } = message;
-  // The reader may be in another conversation by the time it is answered.
+  // The reader may be in another conversation by the time it is answered, or
+  // somebody else on another server.
   const to = roomId.value;
+  const author = user.value?.address;
 
   try {
     // A room hosted elsewhere assigns the message its position and sends it
@@ -1282,7 +1285,10 @@ async function sendMessage(message: {
     // Sending is asking to be where the message is.
     if (to === roomId.value) void backToLatest();
   } catch (cause) {
-    const held = outbox.holdIfUnsent({ clientToken, roomId: to, body, attachmentIds }, cause);
+    const held = outbox.holdIfUnsent(
+      { clientToken, roomId: to, body, attachmentIds, author },
+      cause,
+    );
     if (!held) throw cause;
     if (to !== roomId.value) return;
     // Shown waiting below the latest messages, which an old page does not reach.
@@ -2232,6 +2238,12 @@ defineExpose({ jumpTo });
           </button>
         </Transition>
 
+        <LazyUnsentReplies
+          v-if="keepsUnsent && !loading"
+          :room-id="roomId"
+          :draft-key="roomId"
+          :usable="Boolean(room?.member && !room.archived)"
+        />
         <MessageComposer
           v-if="room?.member"
           ref="composer"

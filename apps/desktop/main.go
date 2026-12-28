@@ -113,6 +113,18 @@ func windowSettingsPath() string {
 }
 
 /*
+unsentRepliesPath is where what was typed in a notification waits when it could
+not be sent.
+*/
+func unsentRepliesPath() string {
+	config, err := os.UserConfigDir()
+	if err != nil || config == "" {
+		return ""
+	}
+	return filepath.Join(config, "baraza", "unsent-replies.json")
+}
+
+/*
 bannersFor lets the live bridge raise a system notification.
 
 The two packages describe the same thing — where a notification takes somebody
@@ -151,33 +163,27 @@ func asReceived(target notify.Target) api.Target {
 /*
 opened answers a pressed notification.
 
-Where it leads is emitted rather than navigated directly: the interface knows
-how to reach a conversation and this does not, and an event is the same path
-the menu already uses. An update's offer is waiting in the window, on whatever
-page that is.
+Where it leads is left for the interface, which knows how to reach a
+conversation and is told that something waits. It may not be listening yet, and
+asks again when it starts. An update's offer is waiting in the window, on
+whatever page that is.
 */
-func opened(target notify.Target, show func(), emit func(string, ...any) bool) {
+func opened(target notify.Target, notifier *notify.Notifier, show func(), emit func(string, ...any) bool) {
 	show()
 	if target.Update {
 		return
 	}
-	emit(shell.EventOpenConversation, map[string]string{
-		"server":  target.Server,
-		"room":    target.Room,
-		"message": target.Message,
-		"thread":  target.Thread,
-		"who":     target.Who,
-		"text":    target.Text,
-	})
+	notifier.Open(target)
+	emit(shell.EventOpenConversation)
 }
 
 /*
 acted does what a notification's button asked for, with the window left alone.
 
-A reply that was not sent is said so in a notification of its own, which holds
-the words until somebody presses it. If not even that can be shown, the
-conversation is opened with them instead: nothing typed is lost without a word.
-The other two are not worth interrupting anybody for.
+A reply that was not sent is said so in a notification of its own, and its words
+are kept for the message box. If not even that can be shown, the conversation is
+opened with them instead: nothing typed is lost without a word. The other two
+are not worth interrupting anybody for.
 */
 func acted(
 	action notify.Action,
@@ -194,7 +200,7 @@ func acted(
 		}
 		log.Printf("baraza: a reply from a notification was not sent: %v", err)
 		unsent := action.Target
-		unsent.Text = action.Text
+		unsent.Unsent = true
 		title, body := api.NotSent(service, err)
 		if err := say(title, body, unsent); err != nil {
 			log.Printf("baraza: and could not be said so: %v", err)
@@ -240,6 +246,10 @@ func main() {
 	// exists, needs the same instance the webview's requests go through — the
 	// one whose cookie jar holds the session the live socket must carry.
 	apiService := api.New()
+	if path := unsentRepliesPath(); path != "" {
+		api.KeepUnsentIn(apiService, path)
+	}
+	api.OnForgotten(apiService, notifier.TakeDown)
 
 	app := application.New(application.Options{
 		Name:        "Baraza",
@@ -533,7 +543,7 @@ func main() {
 	// Pressing a notification brings up the window, on what it was about. Its
 	// buttons do not, and wait for a server, so not on the caller's time.
 	open := func(target notify.Target) {
-		opened(target, func() {
+		opened(target, notifier, func() {
 			window.Show()
 			window.Focus()
 			tray.WindowShown(true)
@@ -545,6 +555,7 @@ func main() {
 			return
 		}
 		go acted(action, apiService, func(title, body string, target notify.Target) error {
+			app.Event.Emit(shell.EventReplyNotSent)
 			return notifier.Show(title, body, notify.KindPlain, target)
 		}, open)
 	})

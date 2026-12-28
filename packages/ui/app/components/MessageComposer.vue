@@ -313,12 +313,10 @@ async function submit() {
   closeMention();
 
   // A fresh token per message, so a retry after a lost response returns the
-  // original rather than posting twice.
-  const clientToken = crypto.randomUUID();
-  const previous = draft.value;
-  draft.value = "";
-  await nextTick();
-  fitComposer();
+  // original rather than posting twice. Words that were sent before keep
+  // theirs, but not with files, which that message did not have.
+  const clientToken = (ready.length === 0 && drafts.tokenOf(props.draftKey)) || crypto.randomUUID();
+  const putBack = takeWords(ready.length === 0 ? clientToken : undefined);
 
   try {
     await props.send({ body, attachmentIds: ready.map((file) => file.id), clientToken });
@@ -326,13 +324,30 @@ async function submit() {
     pending.clear();
   } catch (cause) {
     // The text is restored, so a refusal does not lose what was typed.
-    draft.value = previous;
-    await nextTick();
-    fitComposer();
+    putBack();
     emit("error", isApiError(cause) ? cause.message : $ts("room.couldNotSend"));
   } finally {
     sending.value = false;
   }
+}
+
+let closed = false;
+onBeforeUnmount(() => (closed = true));
+
+/**
+ * Takes the words out of the box to be sent, and returns how to put them back
+ * where they came from. More may be written there meanwhile, or added from a
+ * notification, and another conversation may be open by then.
+ */
+function takeWords(clientToken?: string) {
+  const putBack = drafts.take(props.draftKey, draft.value, clientToken);
+  draft.value = "";
+  void nextTick().then(fitComposer);
+  return () => {
+    // What was written since may not have been kept yet.
+    if (!closed) drafts.keep(props.draftKey, draft.value);
+    putBack();
+  };
 }
 
 /** Sends the message later rather than now — a reply stays a reply. */
@@ -342,6 +357,7 @@ async function scheduleDraft(sendAt: Date) {
   // A message may be nothing but its files, later as much as now.
   if (!body && uploads.completed.value.length === 0) return;
 
+  const putBack = takeWords();
   try {
     await roomsApi.schedule(
       props.roomId,
@@ -350,11 +366,11 @@ async function scheduleDraft(sendAt: Date) {
       uploads.completed.value.map((file) => file.id),
       props.threadRoot,
     );
-    draft.value = "";
     uploads.clearFinished();
     scheduled.value = true;
     void scheduledMessages.refresh();
   } catch (cause) {
+    putBack();
     emit("error", isApiError(cause) ? cause.message : $ts("room.couldNotSchedule"));
   }
 }

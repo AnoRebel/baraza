@@ -10,6 +10,7 @@ import (
 	"github.com/AnoRebel/baraza/apps/desktop/internal/api"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/notify"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/shell"
+	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
 
 /*
@@ -17,41 +18,47 @@ A pressed notification is somebody asking to see something, and the window may
 be hidden in the tray by then.
 */
 func TestAPressedNotificationBringsUpTheWindow(t *testing.T) {
+	about := notify.Target{Server: "https://a.example", Room: "r1", Message: "m1", Thread: "t1", Who: "me@a.example"}
 	for _, c := range []struct {
-		name   string
-		target notify.Target
-		want   []any
+		name    string
+		target  notify.Target
+		want    []string
+		waiting *notify.Target
 	}{
-		{"about a message", notify.Target{Server: "https://a.example", Room: "r1", Message: "m1", Thread: "t1", Who: "me@a.example", Text: "yes"}, []any{
-			"shown", shell.EventOpenConversation,
-			map[string]string{"server": "https://a.example", "room": "r1", "message": "m1",
-				"thread": "t1", "who": "me@a.example", "text": "yes"},
-		}},
-		{"about an update", notify.Target{Update: true}, []any{"shown"}},
+		{"about a message", about, []string{"shown", shell.EventOpenConversation}, &about},
+		{"about an update", notify.Target{Update: true}, []string{"shown"}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			var got []any
-			opened(c.target,
+			notifier := notify.New(noPlatform{})
+			var got []string
+			opened(c.target, notifier,
 				func() { got = append(got, "shown") },
-				func(event string, data ...any) bool {
-					got = append(append(got, event), data...)
+				func(event string, _ ...any) bool {
+					got = append(got, event)
 					return true
 				})
-			if !reflect.DeepEqual(got, c.want) {
-				t.Errorf("it did %v, want %v", got, c.want)
+			waiting := notify.NewService(notifier).Opening()
+			if !reflect.DeepEqual(got, c.want) || !reflect.DeepEqual(waiting, c.waiting) {
+				t.Errorf("it did %v and left %+v, want %v and %+v", got, waiting, c.want, c.waiting)
 			}
 		})
 	}
 }
 
+// Nowhere to show anything, which none of this needs.
+type noPlatform struct{ notify.Platform }
+
+func (noPlatform) OnNotificationResponse(func(notifications.NotificationResult)) {}
+
 /*
-Words typed in a notification either arrive or come back: in a notification
-that says they did not, or in the window if that cannot be shown.
+Words typed in a notification either arrive or are kept, and it is said that they
+did not: in a notification, or by opening the window if that cannot be shown.
 */
 func TestAReplyThatIsNotSentKeepsItsWords(t *testing.T) {
 	code := http.StatusCreated
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(code)
+		_, _ = w.Write([]byte(`{"id":"$sent"}`))
 	}))
 	defer server.Close()
 	service := api.New()
@@ -62,7 +69,7 @@ func TestAReplyThatIsNotSentKeepsItsWords(t *testing.T) {
 
 	target := notify.Target{Server: server.URL, Room: "r1", Message: "$m1", Thread: "$t1", Who: "me@a.example"}
 	unsent := target
-	unsent.Text = "on my way"
+	unsent.Unsent = true
 
 	for _, c := range []struct {
 		name   string
@@ -90,6 +97,13 @@ func TestAReplyThatIsNotSentKeepsItsWords(t *testing.T) {
 				func(target notify.Target) { got = append(got, "opened", target) })
 			if !reflect.DeepEqual(got, c.want) {
 				t.Errorf("it did %v, want %v", got, c.want)
+			}
+			kept := service.UnsentReplies(target.Who, target.Room, target.Thread)
+			if (len(kept) == 1 && kept[0].Text == "on my way") != (c.want != nil) {
+				t.Errorf("it kept %+v", kept)
+			}
+			for _, reply := range kept {
+				service.LetGoOfReplies([]string{reply.Token})
 			}
 		})
 	}

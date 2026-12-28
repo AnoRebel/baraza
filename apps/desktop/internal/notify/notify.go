@@ -16,8 +16,10 @@ package notify
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
@@ -80,11 +82,15 @@ type Notifier struct {
 	*/
 	do func(Action)
 
-	/*
-		Whose words each notification about an unsent reply carries, by its
-		identifier. Empty once they have signed out.
-	*/
-	unsent map[string]string
+	// What each notification shown is about, by its identifier.
+	shown map[string]Target
+
+	// The last answer to one, and when it came. See again.
+	last   notifications.NotificationResponse
+	lastAt time.Time
+
+	// What was pressed and not yet asked for by the interface.
+	opening *Target
 
 	// Held while buttons are registered, and apart from mu because macOS may
 	// take seconds over it.
@@ -119,8 +125,9 @@ type Target struct {
 	// HostedElsewhere is a conversation another server holds, where sending
 	// twice posts twice.
 	HostedElsewhere bool `json:"hostedElsewhere,omitempty"`
-	// Text is a reply that could not be sent, to put back in the message box.
-	Text string `json:"text,omitempty"`
+	// Unsent is set on the one saying that a reply was not sent. The words are
+	// kept elsewhere: a notification can be dismissed.
+	Unsent bool `json:"unsent,omitempty"`
 	// Update is set, and the rest empty, on the one saying that a new version
 	// is ready.
 	Update bool `json:"update,omitempty"`
@@ -158,13 +165,25 @@ func (s *Service) AskToNotify() (bool, error) { return s.notifier.Ask() }
 // UseWords takes the buttons' words in the interface's language.
 func (s *Service) UseWords(words Words) { s.notifier.UseWords(words) }
 
-// ForgetUnsent forgets the replies somebody could not send. Called when they
-// sign out.
-func (s *Service) ForgetUnsent(who string) { s.notifier.ForgetUnsent(who) }
+/*
+Opening is what was last pressed, once: nil if it has been asked for already.
+
+Asked for by the interface, on hearing that something was pressed and when it
+starts, as a press may be what started the application, and nobody was listening
+yet.
+*/
+func (s *Service) Opening() *Target {
+	n := s.notifier
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	target := n.opening
+	n.opening = nil
+	return target
+}
 
 // New builds a notifier over the platform's own service.
 func New(service Platform) *Notifier {
-	notifier := &Notifier{service: service, unsent: map[string]string{}}
+	notifier := &Notifier{service: service, shown: map[string]Target{}}
 
 	/*
 		Registered once, at construction. A response may arrive at any time
@@ -191,6 +210,14 @@ func (n *Notifier) OnAction(do func(Action)) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.do = do
+}
+
+// Open leaves what was pressed for the interface to ask for. The latest press is
+// the one somebody is waiting for.
+func (n *Notifier) Open(target Target) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.opening = &target
 }
 
 /*
@@ -250,11 +277,11 @@ Silently does nothing where permission was refused. That is not an error to
 report: somebody who turned notifications off has said what they want, and an
 application complaining about it every time would be arguing with them.
 
-Except about a reply that was not sent, whose words have to go somewhere.
+Except about a reply that was not sent, which has to be said somehow.
 */
 func (n *Notifier) Show(title, body string, kind Kind, target Target) error {
 	if !n.Allowed() {
-		if target.Text != "" {
+		if target.Unsent {
 			return errNotAllowed
 		}
 		return nil
@@ -296,11 +323,9 @@ func (n *Notifier) Show(title, body string, kind Kind, target Target) error {
 		InterruptionLevel: "active",
 	}
 
-	if target.Text != "" {
-		n.mu.Lock()
-		n.unsent[options.ID] = target.Who
-		n.mu.Unlock()
-	}
+	n.mu.Lock()
+	n.shown[options.ID] = target
+	n.mu.Unlock()
 	if kind == KindPlain {
 		return n.service.SendNotification(options)
 	}
@@ -321,6 +346,39 @@ func (n *Notifier) Withdraw(target Target) error {
 }
 
 /*
+TakeDown takes down what was shown to somebody about a server, or to anybody
+with nobody named. Windows offers no way to do that; there they stay until they
+are dismissed.
+*/
+func (n *Notifier) TakeDown(server, who string) {
+	n.mu.Lock()
+	var gone []string
+	for id, target := range n.shown {
+		if target.Server == server && (who == "" || target.Who == who) {
+			gone = append(gone, id)
+			delete(n.shown, id)
+		}
+	}
+	n.mu.Unlock()
+	for _, id := range gone {
+		_ = n.service.RemoveDeliveredNotification(id)
+	}
+}
+
+/*
+again reports whether an answer is the one that just came, delivered twice.
+Called with the lock held.
+
+Only within moments: the same words may well be typed in answer to the same
+notification later, where the system keeps it.
+*/
+func (n *Notifier) again(response notifications.NotificationResponse) bool {
+	same := reflect.DeepEqual(n.last, response) && time.Since(n.lastAt) < 3*time.Second
+	n.last, n.lastAt = response, time.Now()
+	return same
+}
+
+/*
 handle takes an answered notification back to what it was about.
 
 Runs on whatever goroutine the platform delivers on, which is why the callback
@@ -335,16 +393,10 @@ func (n *Notifier) handle(result notifications.NotificationResult) {
 
 	n.mu.Lock()
 	do := n.do
-	if target.Text != "" {
-		// Unknown is one from before the application was last started, which
-		// still says whose words they are.
-		if whose, known := n.unsent[identify(target)]; known && whose == "" {
-			target.Text = ""
-		}
-	}
+	again := n.again(result.Response)
 	n.mu.Unlock()
 
-	if do == nil {
+	if do == nil || again {
 		return
 	}
 
@@ -362,13 +414,13 @@ identify names a notification by what it is about, so a later one for the same
 conversation replaces it.
 
 Except a call, which is declined rather than answered and is taken down when it
-stops ringing, and a reply that was not sent, whose words would go with it.
+stops ringing, and a reply that was not sent, which has to be seen.
 */
 func identify(target Target) string {
 	switch {
 	case target.Update:
 		return "baraza:update"
-	case target.Text != "":
+	case target.Unsent:
 		return "baraza:unsent:" + target.Server + ":" + target.Room + ":" + target.Message
 	case target.Call != "":
 		return "baraza:call:" + target.Server + ":" + target.Call

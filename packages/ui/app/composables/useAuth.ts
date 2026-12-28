@@ -10,7 +10,7 @@ import type {
   User,
 } from "@baraza/types";
 import { isApiError, needsSecondFactor } from "@baraza/types";
-import { draftsKey } from "#layers/ui/app/lib/drafts-key";
+import { draftsKey, unstored } from "#layers/ui/app/lib/drafts-key";
 import { forgetLastSeen } from "#layers/ui/app/lib/lastseen-store";
 import { forgetColours } from "#layers/ui/app/lib/theme";
 
@@ -57,6 +57,7 @@ export function useAuth() {
 
   /** Hands what was being written under one key to the person it belongs to. */
   function handDrafts(from: string, to: User | null) {
+    unstored.delete(from);
     try {
       const drafts = localStorage.getItem(from);
       if (drafts && to) localStorage.setItem(draftsKey(to.address), drafts);

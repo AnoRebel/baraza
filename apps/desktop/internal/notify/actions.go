@@ -133,27 +133,6 @@ func actionFrom(response notifications.NotificationResponse, target Target) Acti
 }
 
 /*
-ForgetUnsent forgets the replies somebody could not send, when they sign out.
-
-Their notifications are taken down. Windows offers no way to do that, so one
-pressed there afterwards still opens the conversation, without the words.
-*/
-func (n *Notifier) ForgetUnsent(who string) {
-	n.mu.Lock()
-	var gone []string
-	for id, whose := range n.unsent {
-		if whose == who {
-			n.unsent[id] = ""
-			gone = append(gone, id)
-		}
-	}
-	n.mu.Unlock()
-	for _, id := range gone {
-		_ = n.service.RemoveDeliveredNotification(id)
-	}
-}
-
-/*
 data is the target as the notification carries it, and targetFrom reads it back.
 
 Through JSON because every platform takes it that way, and so that a field added

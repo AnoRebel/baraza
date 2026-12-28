@@ -55,6 +55,7 @@ export const menuEvents = {
 		{"notifications", shell.EventNotifications},
 		{"keyboardHelp", shell.EventKeyboardHelp},
 		{"openConversation", shell.EventOpenConversation},
+		{"replyNotSent", shell.EventReplyNotSent},
 		{"quitRequested", shell.EventQuitRequested},
 		{"muteFor", shell.EventMuteFor},
 		{"unmute", shell.EventUnmute},

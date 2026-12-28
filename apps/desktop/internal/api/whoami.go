@@ -1,6 +1,13 @@
 package api
 
-import "sync"
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+	"sync"
+)
 
 /*
 Who is signed in, as far as Go needs to know it.
@@ -20,7 +27,7 @@ type identity struct {
 	mu sync.RWMutex
 	// By server, since each has its own session and a banner may be answered
 	// after another has been chosen.
-	addresses map[string]string
+	people map[string]person
 
 	/*
 		Whether banners keep what was written to themselves, and what they say
@@ -32,6 +39,9 @@ type identity struct {
 	private     bool
 	placeholder string
 }
+
+// person is who signed in to a server, and the session they were given.
+type person struct{ address, session string }
 
 /*
 KeepContentPrivate says whether message banners show what was written, and
@@ -58,15 +68,23 @@ func (s *Service) bannerBody(words string) (string, bool) {
 // SignedInAs records who the webview signed in as, on the current server.
 func (s *Service) SignedInAs(address string) {
 	server := s.CurrentServer()
-	s.who.mu.Lock()
-	defer s.who.mu.Unlock()
-	if s.who.addresses == nil {
-		s.who.addresses = map[string]string{}
-	}
-	s.who.addresses[server] = address
+	_, session := s.frozen(server)
+	s.who.know(server, person{address, session})
 }
 
-// SignedOut forgets it.
+func (i *identity) know(server string, who person) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.people == nil {
+		i.people = map[string]person{}
+	}
+	i.people[server] = who
+}
+
+/*
+SignedOut forgets it. Also when a session ended by itself, so it says nothing
+about what was typed: only signing out does. See signingOut.
+*/
 func (s *Service) SignedOut() {
 	s.who.forget(s.CurrentServer())
 	s.who.mu.Lock()
@@ -78,14 +96,85 @@ func (s *Service) SignedOut() {
 func (i *identity) forget(server string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	delete(i.addresses, server)
+	delete(i.people, server)
 }
 
 // signedInTo is who is signed in to a server, or empty for nobody.
 func (s *Service) signedInTo(server string) string {
 	s.who.mu.RLock()
 	defer s.who.mu.RUnlock()
-	return s.who.addresses[server]
+	return s.who.people[server].address
+}
+
+/*
+signingOut is somebody saying that they are done here: what they typed and could
+not send goes with them. Heard from their asking the server for it, which is the
+only thing that means it, and before the server has answered, as they may have
+no connection.
+*/
+func (s *Service) signingOut(server string) {
+	who := s.signedInTo(server)
+	if who == "" {
+		return
+	}
+	s.who.forget(server)
+	s.unsent.drop(func(reply UnsentReply) bool { return reply.Server == server && reply.Who == who })
+	s.forgotten(server, who)
+}
+
+/*
+frozen is a client with the session a server has given this one, and which
+session that is. A later one does not reach it.
+*/
+func (s *Service) frozen(server string) (*http.Client, string) {
+	s.mu.RLock()
+	client := s.clients[server]
+	s.mu.RUnlock()
+	address, err := url.Parse(server)
+	if client == nil || err != nil {
+		return nil, ""
+	}
+	cookies := client.Jar.Cookies(address)
+	jar, _ := cookiejar.New(nil)
+	jar.SetCookies(address, cookies)
+	session := ""
+	for _, cookie := range cookies {
+		session += cookie.String() + ";"
+	}
+	return &http.Client{Jar: jar, Transport: client.Transport, Timeout: client.Timeout}, session
+}
+
+/*
+sessionOf is a client that acts as one person on one server, whoever signs in
+there meanwhile.
+
+A session other than the one they are known by is asked whose it is. It may be
+theirs, given again when they changed something about their account, or that of
+somebody who has just signed in.
+*/
+func (s *Service) sessionOf(ctx context.Context, server, who string) (*http.Client, error) {
+	s.who.mu.RLock()
+	known := s.who.people[server]
+	s.who.mu.RUnlock()
+	client, session := s.frozen(server)
+	if client == nil || who == "" || known.address != who {
+		return nil, ErrNotSignedIn
+	}
+	if session == known.session {
+		return client, nil
+	}
+
+	response, err := send(ctx, client, server, Request{Method: http.MethodGet, Path: "/api/me"})
+	if err != nil {
+		return nil, err
+	}
+	var me struct {
+		Address string `json:"address"`
+	}
+	if !response.OK || json.Unmarshal(response.Body, &me) != nil || me.Address != who {
+		return nil, ErrNotSignedIn
+	}
+	return client, nil
 }
 
 /*

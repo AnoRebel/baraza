@@ -38,18 +38,6 @@ export function useDesktopNotifications() {
   return { allowed, refresh, ask };
 }
 
-/** What a pressed notification was about, as Go hands it over. */
-interface Pressed {
-  server?: string;
-  room?: string;
-  message?: string;
-  thread?: string;
-  /** Who it was shown to, by address. */
-  who?: string;
-  /** A reply they typed in it that was not sent. */
-  text?: string;
-}
-
 /**
  * Takes an activated notification to the conversation it was about.
  *
@@ -62,39 +50,12 @@ export function useNotificationOpens() {
   const { $localeRoute: localeRoute } = useI18n();
   const { user, refresh } = useAuth();
   const { use } = useServers();
-  const drafts = useDrafts();
-
-  /*
-   * Replies that were not sent, until whoever wrote them is signed in: they go
-   * in that person's message box and nobody else's. Held in memory only, and
-   * placed once.
-   */
-  let unsent: Array<{ who: string; key: string; text: string }> = [];
-
-  function placeUnsent() {
-    const mine = unsent.filter(({ who }) => who === user.value?.address);
-    unsent = unsent.filter((reply) => !mine.includes(reply));
-    for (const { key, text } of mine) drafts.add(key, text);
-  }
-  watch(() => user.value?.address, placeUnsent);
 
   onMounted(() => {
-    const stop = Events.On(menuEvents.openConversation, async (event: { data?: unknown }) => {
-      /*
-       * Wails delivers the emitted payload as the event's data, which arrives
-       * as an array of the emitted arguments.
-       */
-      const payload = Array.isArray(event?.data) ? event.data[0] : event?.data;
-      const target = payload as Pressed | undefined;
-
+    async function open() {
+      // Handed over once, so asking when nothing was pressed is harmless.
+      const target = await Notify.Service.Opening();
       if (!target?.room) return;
-
-      if (target.text && target.who) {
-        // The key is the message box's own: the thread's, or the conversation's.
-        const key = target.thread ? `${target.room}/thread/${target.thread}` : target.room;
-        unsent.push({ who: target.who, key, text: target.text });
-        placeUnsent();
-      }
 
       /*
        * By name, like every other navigation here: a conversation's own
@@ -124,8 +85,10 @@ export function useNotificationOpens() {
         if (!target.who || user.value?.address !== target.who) return;
       }
       await router.push(conversation);
-    });
+    }
 
-    onBeforeUnmount(() => stop());
+    onBeforeUnmount(Events.On(menuEvents.openConversation, () => void open()));
+    // One may have been pressed before the page was there to hear of it.
+    void open();
   });
 }

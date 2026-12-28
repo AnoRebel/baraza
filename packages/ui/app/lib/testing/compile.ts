@@ -30,3 +30,20 @@ export function compileComponent(
     .replace(/export default/, "return");
   return new Function("__modules", body)({ vue, ...imports }) as vue.Component;
 }
+
+/** Puts a component on a page of its own, with properties that can be changed. */
+export function showComponent(
+  component: vue.Component,
+  props: Record<string, unknown>,
+  parts: Record<string, vue.Component> = {},
+) {
+  const given = vue.reactive({ ...props });
+  const root = document.body.appendChild(document.createElement("div"));
+  const app = vue.createApp({ render: () => vue.h(component, given) });
+  for (const [name, part] of Object.entries(parts)) app.component(name, part);
+  app.mount(root);
+  return { root, given, close: () => app.unmount() };
+}
+
+/** Waits for what was started, and for it to be drawn. */
+export const settled = () => new Promise((done) => setTimeout(done));

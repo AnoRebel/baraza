@@ -123,6 +123,10 @@ type Service struct {
 	who identity
 	// What banners say, in the interface's language.
 	words bannerWords
+	// What was typed in a notification and not sent. See unsent.go.
+	unsent unsentReplies
+	// Told whose notifications no longer belong here. See OnForgotten.
+	forgotten func(server, who string)
 }
 
 // ErrNoServer is what a request before choosing a server gets.
@@ -138,7 +142,10 @@ exactly the connections that most need patience. Requests that should give up
 sooner pass their own context.
 */
 func New() *Service {
-	service := &Service{clients: map[string]*http.Client{}}
+	service := &Service{
+		clients:   map[string]*http.Client{},
+		forgotten: func(string, string) {},
+	}
 	service.closing, service.endDownloads = context.WithCancel(context.Background())
 
 	/*
@@ -246,6 +253,12 @@ func (s *Service) Recall(server string) (string, error) {
 }
 
 /*
+OnForgotten says what to do about a person's notifications when they sign out of
+a server. A function rather than a method, so that it is not bound.
+*/
+func OnForgotten(s *Service, do func(server, who string)) { s.forgotten = do }
+
+/*
 clientFor returns the client holding this server's session, making one if this
 is the first time this server has been used.
 
@@ -334,6 +347,7 @@ func (s *Service) ForgetServer(address string) error {
 	// shared machine the wrong kind.
 	_ = s.store.Forget(checked.URL)
 	s.who.forget(checked.URL)
+	s.unsent.drop(func(reply UnsentReply) bool { return reply.Server == checked.URL })
 
 	// Switching away from the one being removed rather than leaving requests
 	// pointed at a server this no longer holds a session for.
@@ -366,6 +380,9 @@ func (s *Service) Send(ctx context.Context, request Request) (Response, error) {
 
 	if base == "" || client == nil {
 		return Response{}, ErrNoServer
+	}
+	if strings.Trim(request.Path, "/") == "api/auth/signout" {
+		s.signingOut(base)
 	}
 	return send(ctx, client, base, request)
 }
