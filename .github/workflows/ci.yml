@@ -318,7 +318,19 @@ jobs:
           --health-timeout 5s
           --health-retries 10
 
+      # What several nodes share their limits through. Without one the tests
+      # of that are skipped.
+      valkey:
+        image: valkey/valkey:9-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     env:
+      BARAZA_TEST_CACHE_ADDRESS: 127.0.0.1:6379
       BARAZA_TEST_DATABASE_URL: postgres://baraza:baraza@127.0.0.1:5432/baraza?sslmode=disable
 
     steps:
