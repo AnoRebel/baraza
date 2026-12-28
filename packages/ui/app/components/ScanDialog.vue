@@ -21,7 +21,7 @@ const { $t, $ts } = useI18n();
 const reader = useCodeReader();
 const { user } = useAuth();
 const { info } = useServerInfo();
-const route = useRoute();
+const router = useRouter();
 
 const panel = useTemplateRef<HTMLElement>("panel");
 const video = useTemplateRef<HTMLVideoElement>("video");
@@ -33,8 +33,10 @@ const PICTURE_WITHIN = 5;
 
 const found = ref<Scanned | null>(null);
 const link = ref("");
+/** Whether there is a camera to ask for, as there is not on a page without https. */
+const mayLook = Boolean(navigator.mediaDevices?.getUserMedia);
 /** What became of the camera. */
-const camera = ref<"none" | "opening" | "on">("none");
+const camera = ref<"none" | "opening" | "on">(mayLook ? "opening" : "none");
 const said = ref($ts("scan.without"));
 /** What was wrong with a picture somebody chose. */
 const problem = ref("");
@@ -53,7 +55,7 @@ function turnOff(why?: string) {
 }
 
 async function look() {
-  if (!navigator.mediaDevices?.getUserMedia) return;
+  if (!mayLook || found.value) return;
   ending.abort();
   const { signal } = (ending = new AbortController());
   camera.value = "opening";
@@ -123,11 +125,12 @@ onChange(async (files) => {
   problem.value = "";
   try {
     const text = await reader.fromPicture(file);
-    // The camera may have seen one meanwhile.
-    if (found.value) return;
+    // The camera may have seen one meanwhile, or somebody opened their own.
+    if (found.value || showingCode.value) return;
     if (text === null) problem.value = $ts("scan.pictureHasNone");
     else show(text);
   } catch (cause) {
+    if (found.value || showingCode.value) return;
     problem.value = $ts(
       cause instanceof CouldNotLoad ? "scan.couldNotLoad" : "scan.pictureNotOpened",
     );
@@ -138,6 +141,7 @@ function readLink() {
   if (link.value.trim()) show(link.value);
 }
 
+/** From the beginning, for another code or for the camera another time. */
 async function again() {
   found.value = null;
   await nextTick();
@@ -157,12 +161,13 @@ async function showCode(shown: boolean) {
 onMounted(look);
 useEventListener(window, "pagehide", () => turnOff());
 onBeforeUnmount(() => ending.abort());
-onUnmounted(() => opener?.focus?.());
-// Another page, by whatever way somebody got there.
-watch(
-  () => route.fullPath,
-  () => emit("close"),
-);
+onUnmounted(() => {
+  // The list of commands is gone by now, and its field with it.
+  const back = opener?.isConnected && opener !== document.body;
+  (back ? opener : document.querySelector<HTMLElement>("[data-scan]"))?.focus();
+});
+// Another page, by whatever way somebody goes there, and before it has loaded.
+onBeforeUnmount(router.beforeEach(() => emit("close")));
 </script>
 
 <template>
@@ -219,6 +224,14 @@ watch(
             />
             <p role="status" class="text-sm text-pretty text-muted-foreground">{{ said }}</p>
 
+            <Button
+              v-if="mayLook && camera === 'none'"
+              variant="outline"
+              class="h-11 w-full"
+              @click="again"
+            >
+              {{ $t("scan.tryCamera") }}
+            </Button>
             <div class="flex flex-wrap gap-2">
               <Button variant="outline" class="h-11 flex-1 px-4" @click="choosePicture()">
                 <ImageIcon class="size-4" aria-hidden="true" />

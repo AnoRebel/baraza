@@ -18,7 +18,14 @@ const translate = (key: string, values: Record<string, string> = {}) =>
       .reduce<unknown>((at, part) => (at as Record<string, unknown> | undefined)?.[part], en) ??
       key,
   ).replace(/\{(\w+)\}/g, (_, name: string) => values[name]!);
-for (const name of ["computed", "ref", "useTemplateRef", "watch"] as const)
+for (const name of [
+  "onBeforeUnmount",
+  "ref",
+  "shallowRef",
+  "useId",
+  "useTemplateRef",
+  "watch",
+] as const)
   vi.stubGlobal(name, vue[name]);
 vi.stubGlobal("useI18n", () => ({ $ts: translate }));
 
@@ -35,14 +42,18 @@ const get = async (path: string) => {
   return answers[path];
 };
 const push = vi.fn(async () => {});
-const other = { known: vi.fn(async () => false), open: vi.fn(async () => "opened") };
+const other = {
+  known: vi.fn(async () => false),
+  open: vi.fn(async (_url: string, _signal: AbortSignal) => "opened"),
+};
+let base = "";
 let desktop = false;
 vi.stubGlobal("useApi", () => ({ get }));
 vi.stubGlobal("useRooms", () => ({ get: (id: string) => get(`/api/rooms/${id}`) }));
 vi.stubGlobal("useAuth", () => ({ user }));
 vi.stubGlobal("useServerInfo", () => ({ info }));
 vi.stubGlobal("useRouter", () => ({ push }));
-vi.stubGlobal("useMediaBase", () => "");
+vi.stubGlobal("useMediaBase", () => base);
 vi.stubGlobal("useOtherBaraza", () => (desktop ? other : null));
 
 const Button = vue.defineComponent(
@@ -91,6 +102,7 @@ beforeEach(() => {
   answers = {};
   asked.length = 0;
   desktop = false;
+  base = "";
   vi.clearAllMocks();
 });
 afterEach(() => {
@@ -162,6 +174,8 @@ describe("something on this baraza", () => {
 
 describe("something on another baraza, on the web", () => {
   const link = () => document.querySelector("a")!;
+  const unchecked =
+    "We haven't checked whether it is a baraza. Open it only if you trust whoever gave you the code.";
 
   it("is a person who cannot be messaged from here", async () => {
     expect(await scan(`${THERE}/u/neema`)).toEqual({
@@ -179,10 +193,7 @@ describe("something on another baraza, on the web", () => {
 
   it("is an invitation, named by where it leads and shown without its secret", async () => {
     expect(await scan(`${THERE}/invite/${secret}`)).toEqual({
-      said: [
-        "You have been invited to mybaraza.org",
-        "That is another baraza, not the one you are using.",
-      ],
+      said: ["An invitation from mybaraza.org", unchecked],
       buttons: ["Open mybaraza.org"],
     });
     expect(asked).toEqual([]);
@@ -191,8 +202,10 @@ describe("something on another baraza, on the web", () => {
 
   it("is a channel of a baraza this one does not know", async () => {
     answers[servers] = [{ domain: "elsewhere.example" }];
-    const { buttons } = await scan(`${THERE}/rooms/${id}`);
-    expect(buttons).toEqual(["Open mybaraza.org"]);
+    expect(await scan(`${THERE}/rooms/${id}`)).toEqual({
+      said: ["A channel on mybaraza.org", unchecked],
+      buttons: ["Open mybaraza.org"],
+    });
     expect(asked).toEqual([servers]);
   });
 
@@ -233,22 +246,57 @@ describe("something on another baraza, on the desktop", () => {
   it("offers to add it, and goes only when that is pressed", async () => {
     expect((await scan(`${THERE}/invite/${secret}`)).buttons).toEqual(["Add mybaraza.org"]);
     await press();
-    expect(other.open).toHaveBeenCalledExactlyOnceWith(`${THERE}/invite/${secret}`);
+    expect(other.open).toHaveBeenCalledExactlyOnceWith(
+      `${THERE}/invite/${secret}`,
+      expect.any(AbortSignal),
+    );
     expect(closed).toHaveBeenCalled();
   });
 
-  it("speaks of no other baraza where none is in use yet", async () => {
-    const before = info.value;
-    info.value = null;
-    user.value = null;
-    try {
-      expect(await scan(`${THERE}/rooms/${id}`)).toEqual({
-        said: ["A channel on mybaraza.org"],
-        buttons: ["Add mybaraza.org"],
+  it("says only what is known of one that is not on the list", async () => {
+    expect(await scan(`${THERE}/rooms/${id}`)).toEqual({
+      said: ["A channel on mybaraza.org", "If it is a baraza, it will be added to your list."],
+      buttons: ["Add mybaraza.org"],
+    });
+  });
+
+  it("stops waiting for an answer once the scanner is closed", async () => {
+    other.open.mockReturnValueOnce(new Promise(() => {}));
+    await scan(THERE);
+    await press();
+    const [, signal] = other.open.mock.calls[0]!;
+    expect(signal.aborted).toBe(false);
+    shown.close();
+    expect(signal.aborted).toBe(true);
+  });
+
+  // The one in use says it is chat.example.org, and is reached somewhere else.
+  describe("the address the one in use says it has", () => {
+    beforeEach(() => void (base = "https://elsewhere.example"));
+
+    it("is not where an invitation is taken on its word", async () => {
+      expect((await scan(`${HERE}/invite/${secret}`)).buttons).toEqual(["Add chat.example.org"]);
+      await press();
+      expect(push).not.toHaveBeenCalled();
+      expect(other.open.mock.calls[0]![0]).toBe(`${HERE}/invite/${secret}`);
+    });
+
+    it("comes after one on the list", async () => {
+      other.known.mockResolvedValueOnce(true);
+      expect((await scan(`${HERE}/u/neema`)).buttons).toEqual(["Open chat.example.org"]);
+      expect(asked).toEqual([]);
+      await press();
+      expect(other.open).toHaveBeenCalled();
+    });
+
+    it("opens here otherwise, by a button that says where that is", async () => {
+      expect(await scan(`${HERE}/u/neema`)).toEqual({
+        said: ["neema", "@neema"],
+        buttons: ["Open elsewhere.example"],
       });
-    } finally {
-      info.value = before;
-    }
+      await press();
+      expect(push).toHaveBeenCalledExactlyOnceWith("/u/neema");
+    });
   });
 
   it("offers to open one that is on the list", async () => {
@@ -275,4 +323,41 @@ it("shows anything else as it is written, with what would disguise it made plain
   });
   expect(document.querySelector("a")).toBeNull();
   expect(asked).toEqual([]);
+});
+
+it.each([
+  ["blank letters", "https://example.org/" + "\u3164".repeat(3) + "x", 3],
+  ["blank dots", "https://example.org/\u2800x", 1],
+  ["many empty lines", "https://example.org/" + "\n".repeat(400) + "x", 1],
+  ["many spaces", "https://example.org/" + " ".repeat(400) + "x", 1],
+])("shows where %s would put the rest out of sight", async (_, text, marks) => {
+  expect((await scan(text)).text).toBe(`https://example.org/${"\uFFFD".repeat(marks)}x`);
+});
+
+it("keeps ordinary lines and spaces as they are", async () => {
+  const text = "Table 4\n\n  Menu:  https://example.org/menu";
+  expect((await scan(text)).text).toBe(text);
+});
+
+it("reads out what stands under the name, with the name", async () => {
+  await scan(`${HERE}/u/neema`);
+  const described = document.querySelector("h3")!.getAttribute("aria-describedby");
+  expect(document.getElementById(described!)!.textContent).toBe("@neema");
+});
+
+it("keeps the button it showed when an answer comes late", async () => {
+  vi.useFakeTimers();
+  try {
+    let answer = (_: unknown) => {};
+    answers["/api/people/neema"] = new Promise((resolve) => (answer = resolve));
+    shown = showComponent(ScannedResult, { found: readScanned(`${HERE}/u/neema`) });
+    await vi.advanceTimersByTimeAsync(4000);
+    const button = () => document.querySelector("button")!.textContent!.trim();
+    expect(button()).toBe("Message neema");
+    answer({ username: "neema", displayName: "Neema Mushi" });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(button()).toBe("Message neema");
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -44,7 +44,7 @@ export interface LeavingQuestion {
   /** Why it cannot simply be opened: absent where it can. "unknown" is one that was removed. */
   why?: "unknown" | "unreachable" | "signedOut";
   /** What is lost here by going. */
-  losing: Array<"inCall" | "filesNotSent">;
+  losing: Array<"inCall" | "filesNotSent" | "fileOnItsWay">;
 }
 
 /** What going to another baraza would cut short in this one. */
@@ -60,6 +60,7 @@ export function useUnfinished() {
     if (inCall()) losing.push("inCall");
     // The page already says so, wherever the message box is.
     if (document.querySelector("[data-uploads]")) losing.push("filesNotSent");
+    if (document.querySelector("[data-transfer-under-way]")) losing.push("fileOnItsWay");
     return losing;
   }
   return { inCall, unfinished };

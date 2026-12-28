@@ -2107,6 +2107,7 @@
       "openTitle": "Open the other baraza?",
       "inCall": "You are in a call. You will leave it.",
       "filesNotSent": "The files you picked have not been sent. You will have to pick them again.",
+      "fileOnItsWay": "A file is still on its way. It will stop, and will have to be sent again.",
       "open": "Open it",
       "signedOutTitle": "You are not signed in there any more",
       "signedOutDetail": "Sign in to {server} as {who} to open this conversation.",
@@ -3803,6 +3804,7 @@
     "refused": "The camera was not allowed. Choose a picture of the code, or paste its link.",
     "noCamera": "The camera could not be opened. Choose a picture of the code, or paste its link.",
     "noPicture": "The camera is on, but shows no picture. Choose a picture of the code, or paste its link.",
+    "tryCamera": "Try the camera again",
     "couldNotLoad": "Codes can't be read right now. Check your connection and try again, or paste the link.",
     "choosePicture": "Choose a picture",
     "pictureHasNone": "No code was found in that picture. Try one where the whole code can be seen clearly.",
@@ -3823,13 +3825,15 @@
     "usingIt": "This is the baraza you are using.",
     "personElsewhere": "{name} is on {host}",
     "personElsewhereHint": "To message them, you need an account there, or a channel you are both in.",
+    "anInvitation": "An invitation from {host}",
     "channelElsewhere": "A channel on {host}",
     "elsewhere": "That is another baraza, not the one you are using.",
+    "elsewhereUnchecked": "We haven't checked whether it is a baraza. Open it only if you trust whoever gave you the code.",
     "connected": "Your baraza is connected to that one, so you can ask to join from here.",
     "seeChannels": "See the channels of {host}",
     "addHint": "If it is a baraza, it will be added to your list.",
     "add": "Add {host}",
     "noAnswer": "{host} did not answer as a baraza. Check the address and your connection.",
-    "busy": "You are in a call, or files are still waiting to be sent. Finish that first, then try again."
+    "busy": "You are in a call, or files are still on their way. Finish that first, then try again."
   }
 }

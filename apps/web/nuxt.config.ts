@@ -7,6 +7,9 @@ import manifest from "./package.json" with { type: "json" };
 
 const { version } = manifest;
 
+/** The reader of codes, whose name is only known once it is built. */
+const codeReader = new Set<string>();
+
 export default defineNuxtConfig({
   compatibilityDate: "2026-08-29",
 
@@ -144,6 +147,13 @@ export default defineNuxtConfig({
        * the one file it needs most.
        */
       maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+      /*
+       * Not the reader of codes: it is of no use without its program, which is
+       * not here either, and few people scan anything.
+       */
+      manifestTransforms: [
+        (entries) => ({ manifest: entries.filter(({ url }) => !codeReader.has(url)) }),
+      ],
     },
 
     client: {
@@ -193,7 +203,8 @@ export default defineNuxtConfig({
     // what gives back an unsent reply when there may be one: neither ahead of
     // time on every visit in case there might be.
     "build:manifest": (built) => {
-      for (const chunk of Object.values(built)) {
+      for (const [name, chunk] of Object.entries(built)) {
+        if (name.includes("/barcode-detector/")) codeReader.add(`_nuxt/${chunk.file}`);
         chunk.dynamicImports = chunk.dynamicImports?.filter(
           (at) => !["lib/updateNews.ts", "lib/keptReplies.ts"].includes(at),
         );

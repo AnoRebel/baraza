@@ -223,6 +223,8 @@ const opened = reactive({
 });
 // Gone when it is closed, and the camera with it.
 const scanning = useState("scan.open", () => false);
+// By a page with another layout too, which would leave it to open here again.
+onBeforeUnmount(() => (scanning.value = false));
 const newMessage = useNewMessage();
 const showingStatus = useState("status.open", () => false);
 const showingScheduled = useScheduled().showing;

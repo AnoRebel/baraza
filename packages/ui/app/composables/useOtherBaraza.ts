@@ -11,9 +11,10 @@ export interface OtherBaraza {
    * Opens a page of it, adding it to the list first where it is not there.
    *
    * Nothing is changed unless it says "opened": it may not answer as a baraza,
-   * and there may be something here that leaving would cut short.
+   * there may be something here that leaving would cut short, and the signal
+   * says that nobody is waiting for it any more.
    */
-  open(url: string): Promise<"opened" | "noAnswer" | "busy">;
+  open(url: string, signal: AbortSignal): Promise<"opened" | "noAnswer" | "busy" | "stopped">;
 }
 
 export const otherBarazaKey = Symbol("baraza.other") as InjectionKey<OtherBaraza>;

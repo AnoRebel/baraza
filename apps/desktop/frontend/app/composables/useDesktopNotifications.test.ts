@@ -164,9 +164,9 @@ describe("a notification from another baraza", () => {
   it("asks before ending a call or leaving files behind", async () => {
     const { question, answer } = opens();
     calls.value = { r9: {} };
-    document.body.innerHTML = "<div data-uploads></div>";
+    document.body.innerHTML = "<div data-uploads></div><div data-transfer-under-way></div>";
     await press(there);
-    expect(question.value).toMatchObject({ losing: ["inCall", "filesNotSent"] });
+    expect(question.value).toMatchObject({ losing: ["inCall", "filesNotSent", "fileOnItsWay"] });
     expect(question.value!.why).toBeUndefined();
     expect(steps).toEqual([]);
 

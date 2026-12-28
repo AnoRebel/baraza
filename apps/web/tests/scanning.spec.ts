@@ -295,7 +295,7 @@ test("what is on another baraza names it, and asks nothing of it", async ({ page
   const cases: [string, string][] = [
     [`${THERE}/u/neema`, "neema is on mybaraza.example"],
     [`${THERE}/rooms/${room}`, "A channel on mybaraza.example"],
-    [`${THERE}/invite/${SECRET}`, "You have been invited to mybaraza.example"],
+    [`${THERE}/invite/${SECRET}`, "An invitation from mybaraza.example"],
   ];
   for (const [link, says] of cases) {
     await paste(page, link);
@@ -420,7 +420,6 @@ test("the camera goes off on closing, on another page, and when it is allowed to
 }) => {
   await showNothing(page);
   await watchCamera(page);
-  await page.goto("/settings");
   await page.goto("/");
   const video = dialog(page).locator("video");
 
@@ -435,10 +434,7 @@ test("the camera goes off on closing, on another page, and when it is allowed to
   // Another page of the application, with the scanner still open over this one.
   await opener(page).click();
   await expect.poll(() => tracks(page)).toEqual(["ended", "live"]);
-  await page.evaluate(() => {
-    history.pushState({ ...history.state }, "", "/help");
-    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
-  });
+  await goTo(page, "/help");
   await expect(dialog(page)).toHaveCount(0);
   await expect.poll(() => tracks(page)).toEqual(["ended", "ended"]);
 
@@ -485,6 +481,151 @@ test("your own code is one press away, and the scanner comes back after it", asy
   await expect(opener(page)).toBeFocused();
 });
 
+/** Goes to another page as a link or the browser's own button does, without a load. */
+const goTo = (page: Page, path: string) =>
+  page.evaluate((path) => {
+    history.pushState({ ...history.state }, "", path);
+    dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+  }, path);
+
+test("a page that looks quite different does not leave the scanner to come back", async ({
+  page,
+  baseURL,
+}) => {
+  await sessionOf(baseURL!, "neighbour");
+  await showNothing(page);
+  await watchCamera(page);
+  await page.goto("/");
+  await opener(page).click();
+  await expect.poll(() => tracks(page)).toEqual(["live"]);
+
+  await goTo(page, "/u/neighbour");
+  await expect(page.getByRole("button", { name: "Message", exact: true })).toBeVisible();
+  await expect.poll(() => tracks(page)).toEqual(["ended"]);
+  await goTo(page, "/");
+  await expect(opener(page)).toBeVisible();
+  // As long as it takes for the scanner to be fetched and to ask for the camera.
+  await page.waitForTimeout(1500);
+  await expect(dialog(page)).toHaveCount(0);
+  expect(await tracks(page)).toEqual(["ended"]);
+});
+
+test("the camera goes off as somebody leaves, and not once the next page is there", async ({
+  page,
+}) => {
+  await showNothing(page);
+  await watchCamera(page);
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  await opener(page).click();
+  await expect.poll(() => tracks(page)).toEqual(["live"]);
+
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  let waited = false;
+  await page.route("**/_nuxt/*.js", async (route) => {
+    waited = true;
+    await held;
+    await route.continue();
+  });
+  // Nothing on this page leads there, so it is not here yet.
+  await goTo(page, "/servers/mybaraza.example");
+  await expect.poll(() => waited).toBe(true);
+  await expect.poll(() => tracks(page)).toEqual(["ended"]);
+  const before = page.getByRole("heading", { name: "Karibu, founder" });
+  await expect(before).toBeVisible();
+  answer();
+  await expect(before).toHaveCount(0);
+});
+
+test("the button to another baraza opens it beside this one", async ({ page, context }) => {
+  // Whatever is asked for there is answered here: nothing of this leaves the machine.
+  await context.route(`${THERE}/**`, (route) =>
+    route.fulfill({ contentType: "text/html", body: "<h1>Another baraza</h1>" }),
+  );
+  await openWithout(page);
+  await paste(page, `${THERE}/u/neema`);
+  const [tab] = await Promise.all([
+    context.waitForEvent("page"),
+    found(page).getByRole("link", { name: "Open mybaraza.example" }).click(),
+  ]);
+  await expect(tab.getByRole("heading", { name: "Another baraza" })).toBeVisible();
+  expect(tab.url()).toBe(`${THERE}/u/neema`);
+  expect(await tab.evaluate(() => [window.opener, document.referrer])).toEqual([null, ""]);
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(opener(page)).toBeVisible();
+});
+
+test("the camera can be tried again once it is allowed", async ({ page }) => {
+  await showNothing(page);
+  await watchCamera(page);
+  await page.goto("/");
+  await page.evaluate(() => {
+    const ask = MediaDevices.prototype.getUserMedia;
+    MediaDevices.prototype.getUserMedia = () => {
+      MediaDevices.prototype.getUserMedia = ask;
+      return Promise.reject(new DOMException("no", "NotAllowedError"));
+    };
+  });
+  await opener(page).click();
+  await expect(dialog(page).getByRole("status")).toContainText("The camera was not allowed.");
+  expect(await violations(page)).toEqual([]);
+  await dialog(page).getByRole("button", { name: "Try the camera again" }).click();
+  await expect(dialog(page).locator("video")).toBeVisible();
+  await expect(dialog(page)).toBeFocused();
+  await expect(dialog(page).getByRole("button", { name: "Try the camera again" })).toHaveCount(0);
+  await expect.poll(() => tracks(page)).toEqual(["live"]);
+});
+
+test("a picture read while somebody shows their own code changes nothing", async ({ page }) => {
+  await page.route("**/api/server", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      json: { ...(await response.json()), canonicalAddress: "chat.example.org" },
+    });
+  });
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/*.wasm", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await openWithout(page);
+  await choose(page, await photograph(page, `${THERE}/u/neema`));
+  await dialog(page).getByRole("button", { name: "My code" }).click();
+  const mine = page.getByText("https://chat.example.org/u/founder");
+  await expect(mine).toBeVisible();
+  const read = page.waitForResponse("**/*.wasm");
+  answer();
+  await (await read).finished();
+  await page.waitForTimeout(1500);
+  await page.keyboard.press("Escape");
+  await expect(mine).toHaveCount(0);
+  await expect(dialog(page)).toBeFocused();
+  await expect(found(page)).toHaveCount(0);
+  await expect(dialog(page).getByLabel("Paste a link")).toBeVisible();
+});
+
+test("the reader is not among what an installed application fetches ahead", async ({
+  page,
+  request,
+}) => {
+  await openWithout(page);
+  const scripts: string[] = [];
+  page.on("response", async (each) => {
+    if (!each.url().endsWith(".js")) return;
+    if ((await each.text()).includes("data_matrix")) scripts.push(each.url());
+  });
+  await choose(page, await photograph(page, `${THERE}/u/neema`));
+  await expect(found(page)).toBeVisible();
+  await expect.poll(() => scripts.length).toBeGreaterThan(0);
+  const ahead = await (await request.get("/sw.js")).text();
+  // It is a list of such names, and this is not one of them.
+  expect(ahead).toMatch(/_nuxt\/[\w-]+\.js/);
+  for (const each of scripts) expect(ahead).not.toContain(new URL(each).pathname.slice(1));
+  expect(ahead).not.toContain(".wasm");
+});
+
 test("it opens from the command list and works by keyboard, in Swahili, on a phone", async ({
   page,
   baseURL,
@@ -516,7 +657,7 @@ test("it opens from the command list and works by keyboard, in Swahili, on a pho
     await page.keyboard.press("Tab");
     names.push(await name(page.locator(":focus")));
   }
-  expect(names).toEqual(["Funga", "Chagua picha", "Bandika link"]);
+  expect(names).toEqual(["Funga", "Jaribu kamera tena", "Chagua picha"]);
   for (const control of await scanner.locator("button:visible, input:visible").all())
     expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
@@ -529,4 +670,23 @@ test("it opens from the command list and works by keyboard, in Swahili, on a pho
   const box = (await scanner.getByRole("link").boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(360);
   expect(await violations(page)).toEqual([]);
+});
+
+test("closing it gives the keyboard a place again, opened from the command list too", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(opener(page)).toBeVisible();
+  await noCamera(page);
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog");
+  await expect(palette.getByRole("textbox")).toBeFocused();
+  await page.keyboard.type("scan a code");
+  await expect(palette.getByRole("button").first()).toHaveText("Scan a code");
+  await page.keyboard.press("Enter");
+  await expect(dialog(page)).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(opener(page)).toBeFocused();
 });

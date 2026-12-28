@@ -2107,6 +2107,7 @@
       "openTitle": "Ufungue baraza lingine?",
       "inCall": "Uko kwenye simu. Utaondoka kwenye simu hiyo.",
       "filesNotSent": "Mafaili uliyochagua hayajatumwa. Itabidi uyachague tena.",
+      "fileOnItsWay": "Kuna faili ambalo bado liko njiani. Litasimama, na itabidi litumwe tena.",
       "open": "Lifungue",
       "signedOutTitle": "Hujaingia tena kwenye baraza hilo",
       "signedOutDetail": "Ingia kwenye {server} kama {who} ili ufungue mazungumzo haya.",
@@ -3803,6 +3804,7 @@
     "refused": "Kamera haikuruhusiwa. Chagua picha ya code, au bandika link yake.",
     "noCamera": "Kamera haikuweza kufunguka. Chagua picha ya code, au bandika link yake.",
     "noPicture": "Kamera imewaka, lakini haionyeshi picha. Chagua picha ya code, au bandika link yake.",
+    "tryCamera": "Jaribu kamera tena",
     "couldNotLoad": "Code haziwezi kusomwa kwa sasa. Angalia mtandao wako kisha ujaribu tena, au bandika link.",
     "choosePicture": "Chagua picha",
     "pictureHasNone": "Hakuna code iliyoonekana kwenye picha hiyo. Jaribu nyingine inayoonyesha code yote vizuri.",
@@ -3823,13 +3825,15 @@
     "usingIt": "Hili ndilo baraza unalotumia.",
     "personElsewhere": "{name} yuko {host}",
     "personElsewhereHint": "Ili kumtumia ujumbe, unahitaji akaunti huko, au kijiwe ambacho nyote wawili mmo.",
+    "anInvitation": "Mwaliko kutoka {host}",
     "channelElsewhere": "Kijiwe cha {host}",
     "elsewhere": "Hilo ni baraza jingine, si hili unalotumia.",
+    "elsewhereUnchecked": "Hatujahakikisha kama ni baraza. Ifungue tu kama unamwamini aliyekupa code.",
     "connected": "Baraza lako limeunganishwa na hilo, kwa hiyo unaweza kuomba kujiunga kutoka hapa.",
     "seeChannels": "Ona vijiwe vya {host}",
     "addHint": "Kama ni baraza, litaongezwa kwenye orodha yako.",
     "add": "Ongeza {host}",
     "noAnswer": "{host} halikujibu kama baraza. Angalia anwani na mtandao wako.",
-    "busy": "Uko kwenye simu, au kuna mafaili yanayosubiri kutumwa. Maliza hilo kwanza, kisha ujaribu tena."
+    "busy": "Uko kwenye simu, au kuna mafaili ambayo bado yako njiani. Maliza hilo kwanza, kisha ujaribu tena."
   }
 }

@@ -308,6 +308,10 @@ function speed(item: Item): string {
   return seconds > 1 ? `${readableSize(item.transferred / seconds)}/s` : "";
 }
 
+/** Whether leaving would cut it short: not one that has ended, or that nobody accepted here. */
+const underWay = (item: Item) =>
+  ["waiting", "connecting", "sending", "uploading"].includes(item.phase);
+
 const canFallBack = (item: Item) =>
   item.outgoing &&
   files.has(item.transfer.id) &&
@@ -363,6 +367,7 @@ function line(item: Item): string {
       :role="item.phase === 'offered' ? 'alertdialog' : 'status'"
       :aria-label="item.transfer.filename"
       data-direct-transfer
+      :data-transfer-under-way="underWay(item) || undefined"
     >
       <div class="flex items-start gap-2.5">
         <span

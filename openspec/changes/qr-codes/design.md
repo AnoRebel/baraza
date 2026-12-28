@@ -81,7 +81,7 @@ For reading codes, one library is used everywhere, loaded only when the scanner 
 | My code | Code yangu |
 | Scan a code | Skani code |
 | Choose a picture | Chagua picha |
-| Paste a link | Bandika kiungo |
+| Paste a link | Bandika link |
 | This isn't a Baraza code | Hii si code ya Baraza |
 | This invitation can't be used. Ask for a new one. | Mwaliko huu hauwezi kutumika. Omba mwingine. |
 
@@ -96,4 +96,6 @@ Easy to change now:
 
 ## What is known about the camera on Linux
 
-Checked on 2026-12-24 with WebKitGTK 2.54.5 and a pretend camera, off-screen: the web view asks for permission and opens the camera, but its picture did not appear in the page, and why is not known. The real app and a real camera have not been tried. If the picture cannot be shown there, Linux keeps **Choose a picture** and **Paste a link**.
+Checked again on 2026-12-29 with WebKitGTK 2.54.5 and a pretend camera, off-screen. A video often does not begin the first time it is given the camera, which is why its picture did not appear in the earlier check; why that is, is not known. It begins once it is given the camera again, so the scanner does that each second until there is a picture. In the real app the pretend camera's picture then appears.
+
+A real camera has not been tried. If no picture arrives within five seconds, **Choose a picture** and **Paste a link** are still there, as everywhere.
