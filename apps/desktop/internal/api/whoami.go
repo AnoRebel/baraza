@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 )
@@ -32,6 +33,11 @@ type identity struct {
 	// Who signed out in this run and has not signed in again, which is not the
 	// same as nobody being known.
 	left map[membership]bool
+	/*
+		What somebody goes by since they changed their username in this run, by
+		the name they had. What was shown to them until then still names that.
+	*/
+	renamed map[membership]string
 
 	/*
 		Whether banners keep what was written to themselves, and what they say
@@ -45,12 +51,7 @@ type identity struct {
 }
 
 // person is who signed in to a server, and the session they were given.
-type person struct {
-	address, session string
-	// before is the address they had until they changed their username, which
-	// what was shown to them until then still names.
-	before string
-}
+type person struct{ address, session string }
 
 // membership is one person on one server.
 type membership struct{ server, who string }
@@ -89,7 +90,7 @@ could not send is theirs under the new one.
 func (s *Service) SignedInAs(address, before string) {
 	server := s.CurrentServer()
 	_, session := s.frozen(server)
-	s.who.know(server, person{address, session, before})
+	s.who.know(server, person{address, session}, before)
 	if before == "" {
 		return
 	}
@@ -103,15 +104,33 @@ func (s *Service) SignedInAs(address, before string) {
 	})
 }
 
-// nowAt is the address somebody goes by on a server, given one they may have
-// had before.
+// nowAt is the address somebody goes by on a server, given any they had in this
+// run.
 func (s *Service) nowAt(server, who string) string {
 	s.who.mu.RLock()
 	defer s.who.mu.RUnlock()
-	if known := s.who.people[server]; who != "" && known.before == who {
-		return known.address
+	return s.who.now(server, who)
+}
+
+// now is nowAt, with the lock held.
+func (i *identity) now(server, who string) string {
+	if now, changed := i.renamed[membership{server, who}]; changed {
+		return now
 	}
 	return who
+}
+
+// names are all those somebody had on a server in this run, and has.
+func (s *Service) names(server, who string) []string {
+	s.who.mu.RLock()
+	defer s.who.mu.RUnlock()
+	names := []string{who}
+	for had := range s.who.renamed {
+		if had.server == server && s.who.now(server, had.who) == who {
+			names = append(names, had.who)
+		}
+	}
+	return names
 }
 
 /*
@@ -124,10 +143,10 @@ func (s *Service) hasLeft(server, who string) bool {
 	s.mu.RUnlock()
 	s.who.mu.RLock()
 	defer s.who.mu.RUnlock()
-	return removed || s.who.left[membership{server, who}]
+	return removed || s.who.left[membership{server, s.who.now(server, who)}]
 }
 
-func (i *identity) know(server string, who person) {
+func (i *identity) know(server string, who person, before string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	if i.people == nil {
@@ -135,6 +154,20 @@ func (i *identity) know(server string, who person) {
 	}
 	i.people[server] = who
 	delete(i.left, membership{server, who.address})
+	// Theirs from now on, whoever had it.
+	delete(i.renamed, membership{server, who.address})
+	if before != "" && before != who.address {
+		if i.renamed == nil {
+			i.renamed = map[membership]string{}
+		}
+		// Each leads to the last, not through names somebody else may take.
+		for had, now := range i.renamed {
+			if had.server == server && now == before {
+				i.renamed[had] = who.address
+			}
+		}
+		i.renamed[membership{server, before}] = who.address
+	}
 }
 
 /*
@@ -180,8 +213,13 @@ func (s *Service) signingOut(server string) {
 	}
 	s.who.left[membership{server, who}] = true
 	s.who.mu.Unlock()
-	s.unsent.drop(func(reply UnsentReply) bool { return reply.Server == server && reply.Who == who })
-	s.forgotten(server, who)
+	names := s.names(server, who)
+	s.unsent.drop(func(reply UnsentReply) bool {
+		return reply.Server == server && slices.Contains(names, reply.Who)
+	})
+	for _, name := range names {
+		s.forgotten(server, name)
+	}
 }
 
 /*
@@ -215,6 +253,7 @@ theirs, given again when they changed something about their account, or that of
 somebody who has just signed in.
 */
 func (s *Service) sessionOf(ctx context.Context, server, who string) (*http.Client, error) {
+	who = s.nowAt(server, who)
 	s.who.mu.RLock()
 	known := s.who.people[server]
 	s.who.mu.RUnlock()

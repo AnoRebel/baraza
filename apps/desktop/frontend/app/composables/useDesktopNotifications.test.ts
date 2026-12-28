@@ -237,6 +237,20 @@ describe("a notification from another baraza", () => {
     vi.useRealTimers();
   });
 
+  it("does not say so once another was pressed instead", async () => {
+    vi.useFakeTimers();
+    const { asking } = opens();
+    go.answered = new Promise(() => {});
+    go.opening = there;
+    go.pressed();
+    await vi.advanceTimersByTimeAsync(300);
+    go.opening = message;
+    go.pressed();
+    await vi.advanceTimersByTimeAsync(600);
+    expect([asking.value, steps]).toEqual([false, ["go rooms-id r1 $m"]]);
+    vi.useRealTimers();
+  });
+
   it("leaves somebody alone who has gone on to something else meanwhile", async () => {
     vi.useFakeTimers();
     const { question, asking } = opens();

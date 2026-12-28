@@ -101,6 +101,7 @@ export function useNotificationOpens() {
      */
     let page = "";
     const slow = setTimeout(() => {
+      if (press !== latest) return;
       page = router.currentRoute.value.fullPath;
       asking.value = true;
     }, 500);

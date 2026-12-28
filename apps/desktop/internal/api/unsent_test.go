@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -231,5 +232,77 @@ func TestUnsentAnswersMoveWithAChangeOfUsername(t *testing.T) {
 	}
 	if left := service.UnsentReplies(target.Who, target.Room, target.Thread); len(left) != 0 {
 		t.Errorf("under the old one are %v", left)
+	}
+}
+
+/*
+Notifications from before a change of username name somebody as they were, once
+or more than once ago, and also after their session ended and they came back.
+*/
+func TestEveryNameSomebodyHadIsTheirs(t *testing.T) {
+	stub := newBarazaStub(t)
+	service := New()
+	first := signedInAt(t, service, stub)
+	second, now := first, first
+	second.Who, now.Who = "second@first.test", "now@first.test"
+	service.SignedInAs(second.Who, first.Who)
+	service.SignedInAs(now.Who, second.Who)
+	service.SignedOut()
+	service.SignedInAs(now.Who, "")
+	stub.signs(t, service, "mine", now.Who)
+	var gone []string
+	OnForgotten(service, func(_, who string) { gone = append(gone, who) })
+
+	stub.does(0, http.StatusNoContent)
+	for _, target := range []Target{first, second, now} {
+		if err := errors.Join(service.Seen(t.Context(), target), service.Decline(t.Context(), target)); err != nil {
+			t.Errorf("as %s: %v", target.Who, err)
+		}
+	}
+	stub.does(0, http.StatusForbidden)
+	_ = service.Answer(t.Context(), first, "one")
+	if got := texts(service.UnsentReplies(now.Who, now.Room, now.Thread)); got != "failed one" {
+		t.Errorf("under the name they have are %q", got)
+	}
+
+	_, _ = service.Send(t.Context(), Request{Method: http.MethodPost, Path: "/api/auth/signout"})
+	slices.Sort(gone)
+	if want := []string{first.Who, now.Who, second.Who}; !slices.Equal(gone, want) {
+		t.Errorf("taken down were those of %q, want %q", gone, want)
+	}
+	for _, target := range []Target{first, second, now} {
+		if err := service.Answer(t.Context(), target, "too late"); !errors.Is(err, ErrSignedOut) {
+			t.Errorf("as %s, signed out: %v", target.Who, err)
+		}
+	}
+	if len(service.unsent.held) != 0 {
+		t.Errorf("held %v", service.unsent.held)
+	}
+}
+
+// The name is theirs from then on, and nothing of whoever had it before is.
+func TestANameTakenBySomebodyElseIsTheirs(t *testing.T) {
+	stub := newBarazaStub(t)
+	service := New()
+	old := signedInAt(t, service, stub)
+	service.SignedInAs("new@first.test", old.Who)
+	stub.does(0, http.StatusForbidden)
+	_ = service.Answer(t.Context(), old, "from the first")
+	service.SignedOut()
+	service.SignedInAs(old.Who, "")
+	if found := service.UnsentReplies(old.Who, old.Room, old.Thread); len(found) != 0 {
+		t.Errorf("they were given %v", found)
+	}
+	_, _ = service.Send(t.Context(), Request{Method: http.MethodPost, Path: "/api/auth/signout"})
+	if len(service.unsent.held) != 1 {
+		t.Errorf("their signing out left %v", service.unsent.held)
+	}
+	// Nor does a name once had lead to them, through one they took.
+	service.SignedInAs("a@first.test", "")
+	service.SignedInAs("b@first.test", "a@first.test")
+	service.SignedInAs("c@first.test", "b@first.test")
+	service.SignedInAs("b@first.test", "")
+	if now := service.nowAt(old.Server, "a@first.test"); now != "c@first.test" {
+		t.Errorf("the one who had a different name is taken for %s", now)
 	}
 }
