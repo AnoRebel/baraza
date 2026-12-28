@@ -642,6 +642,7 @@
       "openToTryAgain": "Open the conversation to try again",
       "replyMaybeNotSent": "Your reply may not have been sent",
       "checkConversation": "Check the conversation",
+      "signedOut": "You are signed out",
       "cannotWriteHere": "You can't write here now. You can copy your words, or delete them."
     },
     "reasons": {
@@ -2075,12 +2076,14 @@
       "removeDetail": "{url} will be forgotten, along with the session kept for it. You will need to sign in again to add it back. Nothing on the baraza itself is changed."
     },
     "otherBaraza": {
+      "asking": "Checking the other baraza…",
       "openTitle": "Open the other baraza?",
       "inCall": "You are in a call. You will leave it.",
       "filesNotSent": "The files you picked have not been sent. You will have to pick them again.",
       "open": "Open it",
       "signedOutTitle": "You are not signed in there any more",
       "signedOutDetail": "Sign in to {server} as {who} to open this conversation.",
+      "signedOutDetailUnnamed": "Sign in to {server} to open this conversation.",
       "unreachableTitle": "That baraza cannot be reached",
       "unreachableDetail": "{server} did not answer. Nothing has changed here.",
       "unknownTitle": "That baraza is not on your list",

@@ -10,7 +10,7 @@ import type {
   User,
 } from "@baraza/types";
 import { isApiError, needsSecondFactor } from "@baraza/types";
-import { draftsKey, unstored } from "#layers/ui/app/lib/drafts-key";
+import { draftsKey, dropDrafts, moveDrafts } from "#layers/ui/app/lib/drafts-key";
 import { forgetLastSeen } from "#layers/ui/app/lib/lastseen-store";
 import { forgetColours } from "#layers/ui/app/lib/theme";
 
@@ -55,18 +55,6 @@ export function useAuth() {
     }
   }
 
-  /** Hands what was being written under one key to the person it belongs to. */
-  function handDrafts(from: string, to: User | null) {
-    unstored.delete(from);
-    try {
-      const drafts = localStorage.getItem(from);
-      if (drafts && to) localStorage.setItem(draftsKey(to.address), drafts);
-      localStorage.removeItem(from);
-    } catch {
-      // Full, or refused. They stay where they were.
-    }
-  }
-
   function remember(who: User | null) {
     if (import.meta.server) return;
 
@@ -81,9 +69,11 @@ export function useAuth() {
     if (before?.id !== who?.id) {
       forgetLastSeen();
       forgetColours();
+      // Nobody knows whose these were.
+      if (who) dropDrafts(draftsKey());
     } else if (before && who && before.address !== who.address) {
       // The same person, under a new username.
-      handDrafts(draftsKey(before.address), who);
+      moveDrafts(draftsKey(before.address), draftsKey(who.address));
     }
 
     try {
@@ -112,7 +102,8 @@ export function useAuth() {
   /** Loads the current user, if the browser holds a valid session. */
   async function refresh(): Promise<void> {
     // Drafts were once kept without a name, and only for the person here last.
-    if (!import.meta.server) handDrafts(draftsKey(), remembered());
+    const last = remembered();
+    if (last) moveDrafts(draftsKey(), draftsKey(last.address));
     try {
       user.value = await api.get<User>("/api/me");
       remember(user.value);
@@ -206,7 +197,8 @@ export function useAuth() {
       // Cleared even if the request fails: the session may already be gone,
       // and leaving the interface showing a signed-in state would be worse.
       // Somebody who signed out has said what they want, connection or not.
-      if (user.value) handDrafts(draftsKey(user.value.address), null);
+      if (user.value) dropDrafts(draftsKey(user.value.address));
+      dropDrafts(draftsKey());
       remember(null);
       user.value = null;
       permissions.value = [];

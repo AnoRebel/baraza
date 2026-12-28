@@ -12,7 +12,7 @@ import type {
   IceConfiguration,
 } from "@baraza/types";
 import { isApiError } from "@baraza/types";
-import { createGlobalState } from "@vueuse/core";
+import { createGlobalState, until } from "@vueuse/core";
 
 import {
   encodingFor,
@@ -150,6 +150,8 @@ export const useCall = createGlobalState(() => {
     Object.values(calls.value).filter((each) => each.roomId !== roomId.value),
   );
   const joining = ref(false);
+  /** Counts the times every call was left, which stops one still being joined. */
+  let timesLeft = 0;
   const microphone = ref(true);
   const camera = ref(false);
   const error = ref<string | null>(null);
@@ -724,6 +726,8 @@ export const useCall = createGlobalState(() => {
     }
     joining.value = true;
     error.value = null;
+    const before = timesLeft;
+    const stopped = () => before !== timesLeft;
     try {
       if (!local.value) {
         local.value = await navigator.mediaDevices.getUserMedia({
@@ -738,10 +742,18 @@ export const useCall = createGlobalState(() => {
       joining.value = false;
       return;
     }
+    /** Puts down what was taken up for it, and leaves it if the server has us in it. */
+    const giveUp = async (id?: string) => {
+      early = [];
+      if (!Object.keys(calls.value).length) stopLocal();
+      if (id) await api.delete(`/api/calls/${id}`).catch(() => {});
+    };
     try {
+      if (stopped()) return await giveUp();
       iceServers = (await api.get<IceConfiguration>("/api/calls/ice")).iceServers;
       if (options.endCurrent && roomId.value) await leave(roomId.value, { keepMedia: true });
       else await holdCurrent();
+      if (stopped()) return await giveUp();
       let started = await api.post<Call>(
         options.asGuestOf ? `/api/calls/${options.asGuestOf}` : `/api/rooms/${room}/call`,
         { audio: microphone.value, video: camera.value },
@@ -754,7 +766,7 @@ export const useCall = createGlobalState(() => {
        */
       const me = user.value?.id;
       const recorders = (started.recording ?? []).filter((id) => id !== me);
-      if (recorders.length) {
+      if (recorders.length && !stopped()) {
         const stay = await new Promise<boolean>((resolve) => {
           recordingNotice.value = {
             room,
@@ -766,14 +778,10 @@ export const useCall = createGlobalState(() => {
         });
         recordingNotice.value = null;
         answerRecordingNotice = null;
-        if (!stay) {
-          early = [];
-          await api.delete(`/api/calls/${started.id}`).catch(() => {});
-          if (!Object.keys(calls.value).length) stopLocal();
-          return;
-        }
+        if (!stay) return await giveUp(started.id);
         started = await api.get<Call>(`/api/calls/${started.id}`).catch(() => started);
       }
+      if (stopped()) return await giveUp(started.id);
       if (options.asGuestOf) guestOf.value = [...guestOf.value, room];
       calls.value = { ...calls.value, [room]: started };
       roomId.value = room;
@@ -878,9 +886,22 @@ export const useCall = createGlobalState(() => {
     }
   }
 
-  /** Leaves every call we are in. */
+  /**
+   * Leaves every call we are in, and stops one being joined or waited for.
+   *
+   * For a few seconds at most: whoever asks is on the way to somewhere else,
+   * and the server takes us out by itself once the connection is gone. What we
+   * were sending stops either way.
+   */
   async function leaveAll() {
-    for (const room of Object.keys(calls.value)) await leave(room);
+    timesLeft++;
+    answerRecording(false);
+    const rooms = Object.keys(calls.value);
+    await Promise.race([
+      Promise.all([until(joining).toBe(false), stopWaiting(), ...rooms.map((room) => leave(room))]),
+      new Promise((resolve) => setTimeout(resolve, 3000)),
+    ]);
+    for (const room of Object.keys(calls.value)) void leave(room, { local: true });
   }
 
   /**

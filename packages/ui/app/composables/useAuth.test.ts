@@ -4,6 +4,8 @@ import { ApiError } from "@baraza/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { computed, readonly, ref } from "vue";
 
+import { draftsKey, unstored } from "#layers/ui/app/lib/drafts-key";
+
 import { useLastSeen } from "./useLastSeen";
 
 /*
@@ -122,6 +124,55 @@ describe("what was being written before a change of username", () => {
     answer = { ...amina, address: "@amina-juma@hapa.example" };
     await useAuth().refresh();
     expect([drafts(amina), drafts(answer)]).toEqual([null, written]);
+  });
+});
+
+describe("what was being written, brought together", () => {
+  const renamed = { ...amina, address: "@amina-juma@hapa.example" };
+  const older = '{"room":"old","hall":"about the hall"}';
+  const both = { room: "half a thought", hall: "about the hall" };
+
+  it("keeps what either had, and the newer of two", async () => {
+    localStorage.setItem("baraza.drafts", older);
+    await useAuth().refresh();
+    expect(JSON.parse(drafts(amina)!)).toEqual(both);
+  });
+
+  it("does so on a change of username", async () => {
+    localStorage.setItem(`baraza.drafts/${amina.address}`, older);
+    localStorage.setItem(`baraza.drafts/${renamed.address}`, written);
+    answer = renamed;
+    await useAuth().refresh();
+    expect([drafts(amina), JSON.parse(drafts(renamed)!)]).toEqual([null, both]);
+  });
+
+  it("brings those the device had no room for", async () => {
+    unstored.set(draftsKey(amina.address), both);
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("full");
+    });
+    answer = renamed;
+    await useAuth().refresh();
+    full.mockRestore();
+    expect(unstored.get(draftsKey(renamed.address))).toEqual(both);
+    unstored.clear();
+  });
+});
+
+describe("what was being written by nobody knows whom", () => {
+  it.each([
+    ["the person here signs out", async () => useAuth().signOut()],
+    [
+      "somebody else signs in",
+      async () => {
+        answer = juma;
+        await useAuth().signIn({ username: "juma", password: "a" });
+      },
+    ],
+  ])("goes when %s", async (_, then) => {
+    localStorage.setItem("baraza.drafts", written);
+    await then();
+    expect([localStorage.getItem("baraza.drafts"), drafts(juma)]).toEqual([null, null]);
   });
 });
 

@@ -642,6 +642,7 @@
       "openToTryAgain": "Fungua mazungumzo ujaribu tena",
       "replyMaybeNotSent": "Jibu lako huenda halijatumwa",
       "checkConversation": "Angalia mazungumzo",
+      "signedOut": "Umetoka kwenye akaunti yako",
       "cannotWriteHere": "Huwezi kuandika hapa sasa. Unaweza kunakili maneno yako, au kuyafuta."
     },
     "reasons": {
@@ -2075,12 +2076,14 @@
       "removeDetail": "{url} itasahauliwa, pamoja na kipindi kilichohifadhiwa kwa ajili yake. Utahitaji kuingia tena ili kuirudisha. Hakuna kinachobadilishwa kwenye baraza lenyewe."
     },
     "otherBaraza": {
+      "asking": "Inaangalia baraza lingine…",
       "openTitle": "Ufungue baraza lingine?",
       "inCall": "Uko kwenye simu. Utaondoka kwenye simu hiyo.",
       "filesNotSent": "Mafaili uliyochagua hayajatumwa. Itabidi uyachague tena.",
       "open": "Lifungue",
       "signedOutTitle": "Hujaingia tena kwenye baraza hilo",
       "signedOutDetail": "Ingia kwenye {server} kama {who} ili ufungue mazungumzo haya.",
+      "signedOutDetailUnnamed": "Ingia kwenye {server} ili ufungue mazungumzo haya.",
       "unreachableTitle": "Baraza hilo halipatikani",
       "unreachableDetail": "{server} halikujibu. Hakuna kilichobadilika hapa.",
       "unknownTitle": "Baraza hilo halipo kwenye orodha yako",

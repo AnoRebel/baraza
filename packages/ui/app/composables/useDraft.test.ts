@@ -2,6 +2,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, ref, watch } from "vue";
 
+import { draftsKey, dropDrafts } from "#layers/ui/app/lib/drafts-key";
+
 import { useDrafts } from "./useDraft";
 
 const user = ref<{ address: string } | null>(null);
@@ -84,12 +86,24 @@ describe("words that come back from being sent", () => {
     expect(useDrafts().of("room")).toBe("first\nsecond");
   });
 
-  it("do not come back to somebody who has signed out", () => {
-    const back = useDrafts().take("room", "first", "t1");
+  it("come back after the session has ended by itself", () => {
+    const back = useDrafts().take("room", "first");
     user.value = null;
     back();
     user.value = { address: "@amina@hapa.example" };
+    expect(useDrafts().of("room")).toBe("first");
+  });
+
+  it("do not come back to somebody who has signed out, or in again since", () => {
+    const back = [useDrafts().take("room", "first", "t1"), useDrafts().take("room", "second")];
+    user.value = null;
+    dropDrafts(draftsKey("@amina@hapa.example"));
+    back[0]!();
+    user.value = { address: "@amina@hapa.example" };
+    back[1]!();
     expect(useDrafts().of("room")).toBe("");
+    useDrafts().take("room", "third")();
+    expect(useDrafts().of("room")).toBe("third");
   });
 });
 

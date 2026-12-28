@@ -1,6 +1,6 @@
 import { ref } from "vue";
 
-import { draftsKey, unstored } from "#layers/ui/app/lib/drafts-key";
+import { draftsAt, draftsKey, dropped, storeDrafts } from "#layers/ui/app/lib/drafts-key";
 
 // Counts the times text was added from outside a message box, for the one that
 // may be on the page already.
@@ -34,20 +34,7 @@ export function useDrafts() {
 
   function all(at: string | null): Record<string, string> {
     if (import.meta.server || !at) return {};
-    const here = unstored.get(at);
-    if (here) return here;
-
-    try {
-      const stored = localStorage.getItem(at);
-      if (!stored) return {};
-
-      const parsed: unknown = JSON.parse(stored);
-      return typeof parsed === "object" && parsed !== null
-        ? (parsed as Record<string, string>)
-        : {};
-    } catch {
-      return {};
-    }
+    return draftsAt(at);
   }
 
   /** What was being written in one conversation. */
@@ -74,16 +61,7 @@ export function useDrafts() {
     if (text.trim()) drafts[roomId] = text;
     else delete drafts[roomId];
 
-    try {
-      localStorage.setItem(at, JSON.stringify(drafts));
-      unstored.delete(at);
-      return true;
-    } catch {
-      // Full, or a private window. The draft still works for this session; it
-      // simply will not survive a reload.
-      unstored.set(at, drafts);
-      return false;
-    }
+    return storeDrafts(at, drafts);
   }
 
   /**
@@ -109,9 +87,12 @@ export function useDrafts() {
    */
   function take(key: string, text: string, token?: string) {
     const at = place();
+    if (!at) return () => {};
+    const before = dropped.length;
     return () => {
-      // Signed out, which leaves nothing behind.
-      if (!at || !user.value) return;
+      // They signed out since, which leaves nothing behind. A session that
+      // ended by itself is another matter.
+      if (dropped.slice(before).includes(at)) return;
       const since = of(key, at);
       keep(key, since ? `${text}\n${since}` : text, at);
       if (token && !since) tokens.set(at + key, { text, token });

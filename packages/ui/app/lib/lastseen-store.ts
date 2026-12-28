@@ -1,5 +1,6 @@
 import type { Message, Room } from "@baraza/types";
 import type { Remembered } from "./lastseen";
+import { forgetStored, readStored } from "./stored";
 
 /*
  * What every page needs of the conversations kept for reading offline: taking
@@ -19,16 +20,8 @@ export const storageKey = "baraza.lastseen";
 
 /** Everything kept, as it is stored. */
 export function readLastSeen(): Store {
-  if (import.meta.server) return {};
-
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "null");
-    return typeof parsed === "object" && parsed !== null ? (parsed as Store) : {};
-  } catch {
-    // Unreadable or written by a version that shaped it differently.
-    // Nothing here is worth failing over: it is a convenience, not a record.
-    return {};
-  }
+  // Unreadable is nothing: it is a convenience, not a record.
+  return import.meta.server ? {} : readStored<Store>(storageKey);
 }
 
 /** Changes the messages of every conversation, leaving when each was last seen. */
@@ -53,12 +46,7 @@ export function amendLastSeen(change: (message: Message) => Message) {
 export function forgetLastSeen() {
   if (import.meta.server) return;
 
-  try {
-    localStorage.removeItem(storageKey);
-    // The sidebar's list too: it is the same person's conversations, kept
-    // under its own key because the layout writes it.
-    localStorage.removeItem("baraza.lastseen.rooms");
-  } catch {
-    // Nothing to do. The next sign-in overwrites it anyway.
-  }
+  // The sidebar's list too: it is the same person's conversations, kept under
+  // its own key because the layout writes it.
+  forgetStored(storageKey, "baraza.lastseen.rooms");
 }

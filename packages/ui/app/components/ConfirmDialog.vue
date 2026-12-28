@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AlertTriangle } from "lucide-vue-next";
+import { AlertTriangle, Info } from "lucide-vue-next";
 import { Button } from "#layers/ui/app/components/ui/button";
 
 const { $t } = useI18n();
@@ -28,6 +28,8 @@ const props = defineProps<{
   confirmLabel?: string;
   /** Defaults to "Cancel". */
   cancelLabel?: string;
+  /** Whether nothing is lost by saying yes, which is then not drawn in red. */
+  harmless?: boolean;
   /** Why it could not be done, for a dialog that stays open to say so. */
   error?: string;
   /** Whether it is being done, when a second press is not a second request. */
@@ -97,8 +99,15 @@ onKeyStroke("Escape", dismiss);
         class="animate-in fade-in zoom-in-95 w-full max-w-sm rounded-xl border bg-surface p-5 shadow-lg duration-150"
       >
         <div class="flex gap-3">
-          <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-destructive/12">
-            <AlertTriangle class="size-4 text-destructive" />
+          <span
+            class="grid size-9 shrink-0 place-items-center rounded-lg"
+            :class="
+              props.harmless
+                ? 'bg-muted text-muted-foreground'
+                : 'bg-destructive/12 text-destructive'
+            "
+          >
+            <component :is="props.harmless ? Info : AlertTriangle" class="size-4" />
           </span>
 
           <div :id="about" class="min-w-0 flex-1">
@@ -133,7 +142,7 @@ onKeyStroke("Escape", dismiss);
             {{ props.cancelLabel ?? $t("action.cancel") }}
           </Button>
           <Button
-            variant="destructive"
+            :variant="props.harmless ? 'primary' : 'destructive'"
             class="pointer-coarse:h-11 pointer-coarse:px-4"
             :aria-disabled="props.busy || undefined"
             @click="confirm"
