@@ -99,6 +99,9 @@ type Payload struct {
 	// Call marks a ring, which a device already showing the application
 	// rings for itself, and which ends when the call stops ringing.
 	Call string `json:"call,omitempty"`
+	// Person is the account it is for, which Send fills in. Somebody else may
+	// be signed in to that browser by now, and an answer must not go as them.
+	Person string `json:"person,omitempty"`
 }
 
 // Service sends push notifications.
@@ -207,6 +210,7 @@ func (s *Service) Send(ctx context.Context, userID uuid.UUID, payload Payload) e
 	if !s.Enabled() {
 		return nil
 	}
+	payload.Person = userID.String()
 	return s.send(ctx, userID, payload)
 }
 

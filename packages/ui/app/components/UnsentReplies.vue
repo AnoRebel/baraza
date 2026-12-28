@@ -38,17 +38,20 @@ watch(
   async ([key, usable, who], _, onCleanup) => {
     let current = true;
     onCleanup(() => (current = false));
-    const found = who ? await kept.of(who, props.roomId, props.threadRoot).catch(() => []) : [];
-    if (!current) return;
+    const place = async () => {
+      const found = who ? await kept.of(who, props.roomId, props.threadRoot).catch(() => []) : [];
+      if (!current) return;
 
-    shown.value = usable ? [] : found;
-    if (!usable) return;
-    const safe = found.filter(({ token, text }) => {
-      if (placed.has(token)) return false;
-      placed.add(token);
-      return drafts.add(key, text, token);
-    });
-    if (safe.length) await kept.letGo(safe.map(({ token }) => token)).catch(() => {});
+      shown.value = usable ? [] : found;
+      if (!usable) return;
+      const safe = found.filter(({ token, text }) => {
+        if (placed.has(token)) return false;
+        placed.add(token);
+        return drafts.add(key, text, token);
+      });
+      if (safe.length) await kept.letGo(safe.map(({ token }) => token)).catch(() => {});
+    };
+    await (kept.alone ? kept.alone(place) : place()).catch(() => {});
   },
   { immediate: true },
 );

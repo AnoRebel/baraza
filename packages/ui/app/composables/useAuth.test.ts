@@ -117,6 +117,21 @@ describe("what somebody was writing", () => {
     await useAuth().signOut();
     expect(drafts(amina)).toBeNull();
   });
+
+  it("is said to be over when they sign out, and not when a session ends", async () => {
+    const heard: unknown[] = [];
+    const hear = (event: Event) => heard.push((event as CustomEvent).detail);
+    window.addEventListener("baraza:signed-out", hear);
+    answer = refused("unauthenticated", 401);
+    await useAuth().refresh();
+    expect(heard).toEqual([]);
+
+    answer = amina;
+    await useAuth().refresh();
+    await useAuth().signOut();
+    window.removeEventListener("baraza:signed-out", hear);
+    expect(heard).toEqual([amina.id]);
+  });
 });
 
 describe("what was being written before a change of username", () => {

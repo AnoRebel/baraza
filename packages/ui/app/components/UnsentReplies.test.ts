@@ -17,6 +17,9 @@ for (const name of ["ref", "watch"] as const) vi.stubGlobal(name, vue[name]);
 const user = vue.ref<{ address: string } | null>(null);
 let held: Array<UnsentReply & { who: string; key: string }> = [];
 const changed = vue.ref(0);
+/** One at a time, as between the windows of a browser. */
+let turn: Promise<unknown> = Promise.resolve();
+const alone = (work: () => Promise<void>) => (turn = turn.then(work));
 const letGo = vi.fn(async (tokens: string[]) => {
   held = held.filter(({ token }) => !tokens.includes(token));
 });
@@ -29,20 +32,23 @@ vi.stubGlobal("useUnsentReplies", () => ({
       (one) => one.who === who && one.key === (thread ? `${room}/thread/${thread}` : room),
     ),
   letGo,
+  alone,
   changed,
 }));
 
 const copy = vi.fn();
-const UnsentReplies = compileComponent(join(import.meta.dirname, "UnsentReplies.vue"), {
-  "@vueuse/core": { useClipboard: () => ({ copy, copied: vue.ref(false), text: vue.ref("") }) },
-  "#layers/ui/app/components/ui/button": {
-    Button: vue.defineComponent(
-      (_, { slots }) =>
-        () =>
-          vue.h("button", slots.default?.()),
-    ),
-  },
-});
+const compile = () =>
+  compileComponent(join(import.meta.dirname, "UnsentReplies.vue"), {
+    "@vueuse/core": { useClipboard: () => ({ copy, copied: vue.ref(false), text: vue.ref("") }) },
+    "#layers/ui/app/components/ui/button": {
+      Button: vue.defineComponent(
+        (_, { slots }) =>
+          () =>
+            vue.h("button", slots.default?.()),
+      ),
+    },
+  });
+const UnsentReplies = compile();
 
 const amina = "@amina@hapa.example";
 let count = 0;
@@ -54,8 +60,8 @@ const reply = (text: string, more = {}) => ({
   state: "failed",
   ...more,
 });
-async function show(props = {}) {
-  const { root, given, close } = showComponent(UnsentReplies, {
+async function show(props = {}, component = UnsentReplies) {
+  const { root, given, close } = showComponent(component, {
     roomId: "room",
     draftKey: "room",
     usable: true,
@@ -115,6 +121,14 @@ describe("a reply that was not sent", () => {
     changed.value++;
     await settled();
     expect(useDrafts().of("room/thread/$root")).toBe("in the thread\nand another");
+  });
+
+  it("goes in one message box, where two windows show the conversation", async () => {
+    held = [reply("on my way")];
+    // Each window has a page of its own, which knows nothing of the other's.
+    const Another = compile();
+    await Promise.all([show(), show({}, Another)]);
+    expect(useDrafts().of("room")).toBe("on my way");
   });
 
   it("is not let go of where the device has no room for it, nor added twice", async () => {

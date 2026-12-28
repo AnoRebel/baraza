@@ -1,6 +1,7 @@
 package push_test
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -171,7 +172,7 @@ func TestTheLargestPayloadFitsAPush(t *testing.T) {
 		Body:   "a" + strings.Repeat(longest, 1000) + "a",
 		Thread: id, HostedElsewhere: true,
 	})
-	payload.Room, payload.Event = uuid.New().String(), id
+	payload.Room, payload.Event, payload.Person = uuid.New().String(), id, uuid.New().String()
 
 	encoded, err := json.Marshal(payload)
 	if err != nil {
@@ -180,6 +181,22 @@ func TestTheLargestPayloadFitsAPush(t *testing.T) {
 	// What encrypting adds: a header of 86 bytes, a tag of 16 and a delimiter.
 	if size := len(encoded) + 103; size > int(webpush.MaxRecordSize) {
 		t.Errorf("the largest payload is %d bytes, over the %d a push may be", size, webpush.MaxRecordSize)
+	}
+}
+
+// A browser is shared, so what arrives says whose it is.
+func TestAPushSaysWhomItIsFor(t *testing.T) {
+	person, told := uuid.New(), push.Payload{}
+	service := push.NewService(nil, push.Keys{Public: "public", Private: "private"}, nil).
+		WithSending(func(_ context.Context, _ uuid.UUID, payload push.Payload) error {
+			told = payload
+			return nil
+		})
+	if err := service.Send(t.Context(), person, push.Payload{Title: "Amina"}); err != nil {
+		t.Fatal(err)
+	}
+	if told.Person != person.String() || told.Title != "Amina" {
+		t.Errorf("it was told %+v, want it to be for %s", told, person)
 	}
 }
 

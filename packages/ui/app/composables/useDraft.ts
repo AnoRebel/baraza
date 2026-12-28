@@ -13,6 +13,12 @@ const added = ref(0);
 const tokens = new Map<string, { text: string; token: string }>();
 
 /*
+ * How to read each message box on the page. Another window may have stored
+ * something else for the same conversation, which is not what is seen here.
+ */
+const boxes = new Map<string, () => string>();
+
+/*
  * Drafts are kept apart from the outbox on purpose: a queued message is
  * something somebody finished and meant to send, and a draft is something they
  * are still writing. Losing the first is a broken promise; losing the second
@@ -70,7 +76,7 @@ export function useDrafts() {
    * being written. The token is the one it was sent under. Says what keep does.
    */
   function add(key: string, text: string, token?: string): boolean {
-    const before = of(key);
+    const before = boxes.get(key)?.() || of(key);
     const stored = keep(key, before ? `${before}\n${text}` : text);
     if (token && !before) tokens.set(place() + key, { text, token });
     added.value++;
@@ -100,5 +106,5 @@ export function useDrafts() {
     };
   }
 
-  return { of, keep, add, added, tokenOf, take };
+  return { of, keep, add, added, tokenOf, take, boxes };
 }

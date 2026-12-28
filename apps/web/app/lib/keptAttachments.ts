@@ -5,6 +5,7 @@ import {
   forgetAttachment,
   forgetAttachments,
 } from "~/lib/attachmentCache";
+import { tellWorker } from "~/lib/tellWorker";
 
 /**
  * Whose the attachments kept for reading offline are.
@@ -16,17 +17,10 @@ import {
 
 const ownerKey = "baraza.attachments.owner";
 
-/** Tells the worker, which may have a file on its way that it would keep. */
-function tellWorker(message: { type: string; id?: string }) {
-  void navigator.serviceWorker
-    ?.getRegistration()
-    .then((registration) => registration?.active?.postMessage(message))
-    .catch(() => {});
-}
-
 /** Drops one attachment that was deleted. */
 export async function dropOne(id: string): Promise<void> {
   if (!("caches" in window)) return;
+  // It may have the file on its way, and would keep it.
   tellWorker({ type: forgetAttachment, id });
   await dropAttachment(id);
 }

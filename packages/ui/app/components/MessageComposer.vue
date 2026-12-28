@@ -82,11 +82,17 @@ const pending = new Map<string, File>();
  * What was being written here, restored — per conversation and per thread, so
  * switching between half-written messages finds each where it was left.
  */
+const written = () => draft.value;
+const leaveBox = (key: string) => drafts.boxes.get(key) === written && drafts.boxes.delete(key);
 watch(
   () => props.draftKey,
   (now, before) => {
-    if (before && before !== now) drafts.keep(before, draft.value);
+    if (before && before !== now) {
+      drafts.keep(before, draft.value);
+      leaveBox(before);
+    }
     draft.value = drafts.of(now);
+    drafts.boxes.set(now, written);
     void nextTick().then(fitComposer);
   },
   { immediate: true },
@@ -332,7 +338,10 @@ async function submit() {
 }
 
 let closed = false;
-onBeforeUnmount(() => (closed = true));
+onBeforeUnmount(() => {
+  closed = true;
+  leaveBox(props.draftKey);
+});
 
 /**
  * Takes the words out of the box to be sent, and returns how to put them back

@@ -189,11 +189,14 @@ export default defineNuxtConfig({
   ],
 
   hooks: {
-    // The window about a new version is fetched when there is one to show, not
-    // ahead of time on every visit in case there might be.
+    // The window about a new version is fetched when there is one to show, and
+    // what gives back an unsent reply when there may be one: neither ahead of
+    // time on every visit in case there might be.
     "build:manifest": (built) => {
       for (const chunk of Object.values(built)) {
-        chunk.dynamicImports = chunk.dynamicImports?.filter((at) => at !== "lib/updateNews.ts");
+        chunk.dynamicImports = chunk.dynamicImports?.filter(
+          (at) => !["lib/updateNews.ts", "lib/keptReplies.ts"].includes(at),
+        );
       }
     },
 

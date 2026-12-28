@@ -197,7 +197,12 @@ export function useAuth() {
       // Cleared even if the request fails: the session may already be gone,
       // and leaving the interface showing a signed-in state would be worse.
       // Somebody who signed out has said what they want, connection or not.
-      if (user.value) dropDrafts(draftsKey(user.value.address));
+      if (user.value) {
+        dropDrafts(draftsKey(user.value.address));
+        // For what each client keeps of theirs: `user` is null as well when a
+        // session ends by itself, which forgets nothing they wrote.
+        window.dispatchEvent(new CustomEvent("baraza:signed-out", { detail: user.value.id }));
+      }
       dropDrafts(draftsKey());
       remember(null);
       user.value = null;

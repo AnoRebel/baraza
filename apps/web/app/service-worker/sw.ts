@@ -20,6 +20,24 @@ import {
   forgetAttachments,
   formerAttachmentCaches,
 } from "../lib/attachmentCache";
+import {
+  cutShort,
+  signedIn,
+  signedOut,
+  type ToPage,
+  type ToWorker,
+  words as wordsNow,
+} from "../lib/keptReplies";
+import {
+  act,
+  actionsFor,
+  answer,
+  conversationAt,
+  type NotificationData,
+  type NotSent,
+  type OfferedAction,
+  type PushPayload,
+} from "./actions";
 
 /*
  * The service worker.
@@ -222,14 +240,35 @@ self.addEventListener("message", (event) => {
   }
 });
 
-/** What the server sends. */
-interface PushPayload {
-  title?: string;
-  body?: string;
-  room?: string;
-  event?: string;
-  /** Set when somebody is calling. */
-  call?: string;
+/*
+ * What a page says that notifications depend on: who is here and the words of
+ * their language, that they signed out, and what they have opened.
+ */
+self.addEventListener("message", (event) => {
+  const told = event.data as ToWorker | undefined;
+  if (told?.type === "SIGNED_IN") {
+    event.waitUntil(signedIn(told.person, told.words).then(sayWhatWasCutShort));
+  }
+  if (told?.type === "SIGNED_OUT") {
+    const { person } = told;
+    event.waitUntil(Promise.all([signedOut(person), takeDown((data) => data.person === person)]));
+  }
+  if (told?.type === "CONVERSATION_OPENED") {
+    event.waitUntil(
+      takeDown((data) => isIn(data, told) && Boolean(data.event || data.unsent) && !data.words),
+    );
+  }
+});
+
+/** Whether one is about a conversation, or about the same thread of it. */
+const isIn = (data: NotificationData, where: { room?: string; thread?: string }) =>
+  data.room === where.room && data.thread === where.thread;
+
+/** Closes the notifications that are showing and that this is true of. */
+async function takeDown(which: (data: NotificationData) => boolean) {
+  for (const shown of await self.registration.getNotifications()) {
+    if (which((shown.data as NotificationData | null) ?? {})) shown.close();
+  }
 }
 
 /*
@@ -275,23 +314,44 @@ self.addEventListener("push", (event) => {
     return;
   }
 
-  event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      icon: "/icon-192.png",
-      badge: "/icon-192.png",
-      /*
-       * Grouped by conversation, so ten messages in one channel replace each
-       * other rather than filling a lock screen. Without a tag, a busy
-       * conversation buries everything else a phone was showing.
-       */
-      tag: payload.room ? `room:${payload.room}` : "baraza",
-      // Where activating it should go, since a notification is only useful if
-      // it takes somebody to the thing it is about.
-      data: { room: payload.room, event: payload.event },
-    }),
-  );
+  event.waitUntil(arrived(payload, title, body).then(sayWhatWasCutShort));
 });
+
+async function arrived(payload: PushPayload, title: string, body: string) {
+  const words = await wordsNow();
+  await show(title, {
+    body,
+    /*
+     * Grouped by conversation, so ten messages in one channel replace each
+     * other rather than filling a lock screen. Without a tag, a busy
+     * conversation buries everything else a phone was showing.
+     *
+     * But not one that can be answered: somebody may be typing in it when
+     * the next message comes, and would lose what they had written. The
+     * server gathers a burst into one push, and those of a conversation go
+     * together once it is opened.
+     */
+    tag: payload.reply
+      ? `message:${payload.event}`
+      : payload.room
+        ? `room:${payload.room}`
+        : "baraza",
+    actions: actionsFor(payload, words),
+    data: dataOf(payload),
+  });
+}
+
+/** What a notification needs to be acted on once it is pressed. */
+const dataOf = ({ person, room, event, thread, hostedElsewhere }: PushPayload) =>
+  ({ person, room, event, thread, hostedElsewhere, at: Date.now() }) satisfies NotificationData;
+
+/** Shows a notification with this application's picture. */
+const show = (title: string, options: NotificationOptions & { actions?: OfferedAction[] }) =>
+  self.registration.showNotification(title, {
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
+    ...options,
+  });
 
 /*
  * Somebody calling.
@@ -304,46 +364,105 @@ self.addEventListener("push", (event) => {
 async function ringing(payload: PushPayload, title: string, body: string) {
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   if (windows.some((each) => each.visibilityState === "visible")) return;
-  await self.registration.showNotification(title, {
+  await show(title, {
     body,
-    icon: "/icon-192.png",
-    badge: "/icon-192.png",
     tag: `call:${payload.call}`,
     requireInteraction: true,
-    data: { room: payload.room },
+    actions: actionsFor(payload, await wordsNow()),
+    data: dataOf(payload),
   });
 }
 
 /*
- * Activating a notification goes to the conversation it is about.
+ * Says that a reply was not sent, and leads to its conversation, where the
+ * words are put in the message box. They are in the notification only where the
+ * device had no room for them.
+ */
+async function sayNotSent({ person, room, thread }: NotificationData, said: NotSent) {
+  const words = await wordsNow();
+  await show(words[said.title], {
+    body: [words[said.detail], said.words].filter(Boolean).join("\n"),
+    // One that holds the only copy is not replaced by the next.
+    tag: `unsent:${room}:${thread ?? ""}:${said.words ? Date.now() : ""}`,
+    data: { person, room, thread, unsent: true, words: said.words } satisfies NotificationData,
+  });
+}
+
+/** And of those the browser stopped this worker in the middle of sending. */
+async function sayWhatWasCutShort() {
+  for (const reply of await cutShort()) {
+    await sayNotSent(reply, { title: "replyMaybeNotSent", detail: "checkConversation" });
+  }
+}
+
+/*
+ * A notification pressed, one of its buttons, or a reply typed in it.
  *
- * An existing window is focused rather than a second one opened: somebody with
- * the application already open on another channel wants that window taken
- * somewhere, not a duplicate.
+ * A browser that has no box to type in brings no words with Reply, and an empty
+ * reply has none either: both open the conversation, ready to write.
  */
 self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
-
-  const data = event.notification.data as { room?: string } | undefined;
-  const target = data?.room ? `/rooms/${data.room}` : "/";
+  const { action, notification } = event;
+  const reply = (event as NotificationEvent & { reply?: string | null }).reply?.trim();
+  const data = (notification.data as NotificationData | null) ?? {};
+  // Unless it holds the only copy of a reply, to be read and copied from.
+  if (!data.words) notification.close();
 
   event.waitUntil(
-    (async () => {
-      const clients = await self.clients.matchAll({
-        type: "window",
-        includeUncontrolled: true,
-      });
-
-      for (const client of clients) {
-        if ("focus" in client) {
-          // Navigate the window that is already open, then bring it forward.
-          if ("navigate" in client) await client.navigate(target);
-          await client.focus();
-          return;
-        }
-      }
-
-      await self.clients.openWindow(target);
-    })(),
+    action === "reply" && reply
+      ? replied(data, reply)
+      : action === "read" || action === "decline"
+        ? act(data, action).then((done) => (done && action === "read" ? readUpTo(data) : undefined))
+        : open(data, action === "reply" || Boolean(data.unsent)),
   );
 });
+
+async function replied(data: NotificationData, text: string) {
+  const notSent = await answer(data, text, () => {
+    // A page that has the conversation open is to give the words back if it
+    // comes to that, so it is told to look out for them.
+    void self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((pages) => pages.forEach((page) => page.postMessage({ type: "REPLYING" } as ToPage)));
+  });
+  if (notSent) await sayNotSent(data, notSent);
+  else await readUpTo(data);
+}
+
+/** Closes what was read with a message: that conversation's until then. */
+const readUpTo = (read: NotificationData) =>
+  takeDown((data) => isIn(data, read) && Boolean(data.event) && (data.at ?? 0) <= (read.at ?? 0));
+
+/*
+ * Goes to what a notification is about, in a window that is open if there is
+ * one: somebody with the application on another channel wants that window taken
+ * there, not a second one. One that shows the conversation already comes first.
+ */
+async function open(data: NotificationData, write: boolean) {
+  const path = conversationAt(data, write);
+  const here = new URL(path, self.location.origin).pathname;
+  const at = (page: WindowClient) => new URL(page.url).pathname;
+  const pages = (await self.clients.matchAll({ type: "window", includeUncontrolled: true }))
+    // A guest's window, in a call and nowhere else.
+    .filter((page) => !at(page).startsWith("/call/"));
+  const page = pages.find((each) => at(each) === here) ?? pages[0];
+  if (!page) return void (await self.clients.openWindow(path));
+
+  await page.focus().catch(() => {});
+  if (await goesTo(page, path)) return;
+  // One this worker does not control cannot be taken anywhere.
+  await page.navigate(path).catch(() => self.clients.openWindow(path));
+}
+
+/*
+ * Asks the page to go there by itself. Loading it anew would end a call and
+ * lose the files somebody has picked, so that is only for one with no answer.
+ */
+function goesTo(page: WindowClient, path: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => resolve(true);
+    setTimeout(resolve, 2000, false);
+    page.postMessage({ type: "OPEN", path } as ToPage, [port2]);
+  });
+}

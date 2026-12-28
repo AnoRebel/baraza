@@ -255,7 +255,7 @@ function receive(event: Message) {
   }
 }
 
-defineExpose({ receive, reload: load });
+defineExpose({ receive, reload: load, focus: () => composer.value?.focus() });
 
 async function sendReply(message: { body: string; attachmentIds: string[]; clientToken: string }) {
   const sent = await roomsApi.reply(

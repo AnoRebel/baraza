@@ -177,9 +177,11 @@ const composer = ref<{
   addFiles: (files: File[]) => void;
   restore: (text: string) => void;
 } | null>(null);
-const threadPanel = ref<{ receive: (event: Message) => void; reload: () => Promise<void> } | null>(
-  null,
-);
+const threadPanel = ref<{
+  receive: (event: Message) => void;
+  reload: () => Promise<void>;
+  focus: () => void;
+} | null>(null);
 const outbox = useOutbox();
 const keepsUnsent = Boolean(useUnsentReplies());
 // Translation offered inline, with whichever provider this person chose.
@@ -883,8 +885,8 @@ useEventListener(window, "online", () => void flushWaiting());
 /** Whether the count beside this conversation is from before it was opened. */
 let countIsOld = false;
 
-/** Opens the conversation at its latest messages, or at one of them. */
-async function load(at?: string) {
+/** Opens the conversation at its latest messages, or first of all where the address leads. */
+async function load(arriving = false) {
   const move = place.start();
   loading.value = true;
   try {
@@ -959,8 +961,9 @@ async function load(at?: string) {
       // At the bottom, where a conversation is normally resumed — and from
       // there to the message a search result names, if it did.
       await scrollToLatest();
-      if (place.is(move) && at) await jumpTo(at);
-      else place.end(move);
+      const here = place.is(move);
+      place.end(move);
+      if (here && arriving) await arrive();
     }
   }
 }
@@ -996,11 +999,23 @@ async function refresh(keeping = false) {
  * jump a distinct location, so asking for the same message twice still moves.
  */
 watch(
-  () => [route.query.at, route.query.jump],
-  ([eventId]) => {
-    if (typeof eventId === "string" && eventId) void jumpTo(eventId);
-  },
+  () => [route.query.at, route.query.thread, route.query.jump],
+  () => void arrive(),
 );
+
+/**
+ * Goes where the address leads: to a message, or a thread, which need not still
+ * have the message; and into the message box, for somebody who pressed Reply.
+ */
+async function arrive() {
+  const { at, thread, write } = route.query;
+  const message = typeof at === "string" && at ? at : null;
+  if (typeof thread === "string" && thread) openThread(thread, message);
+  else if (message) await jumpTo(message);
+  if (!write) return;
+  await nextTick();
+  (thread ? threadPanel.value : composer.value)?.focus();
+}
 
 /*
  * Reads this conversation's unread count, for the tab title.
@@ -1743,9 +1758,7 @@ watch(roomId, () => {
   openThreadId.value = null;
   filesOpen.value = false;
 });
-watch(roomId, () => load(typeof route.query.at === "string" ? route.query.at : undefined), {
-  immediate: true,
-});
+watch(roomId, () => load(true), { immediate: true });
 
 defineExpose({ jumpTo });
 </script>

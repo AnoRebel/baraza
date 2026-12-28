@@ -20,6 +20,11 @@ export interface UnsentReplies {
   of: (who: string, roomId: string, threadRoot?: string) => Promise<UnsentReply[]>;
   /** Forgets those that are safe elsewhere, or not wanted. */
   letGo: (tokens: string[]) => Promise<void>;
+  /**
+   * Runs with no other window taking the same ones, where there can be another.
+   * Two showing one conversation would otherwise each put them in its box.
+   */
+  alone?: (work: () => Promise<void>) => Promise<void>;
   /** Counts the times there may be more of them. */
   changed: Ref<number>;
 }

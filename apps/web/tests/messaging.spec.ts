@@ -1,5 +1,6 @@
 import { expect, request, test } from "@playwright/test";
 
+import { keepReply, keptReplies } from "./notifications.helpers";
 import { becomes, founderAgain, sessionOf } from "./people";
 
 /*
@@ -159,6 +160,8 @@ test("the message box is a full line high however the page is reached", async ({
  * shared: it waits for its writer, and nobody else is shown it.
  */
 test("a half-written message waits for whoever wrote it", async ({ page, baseURL }) => {
+  // It waits for the service worker, which not every engine installs quickly.
+  test.slow();
   const mine = await founderAgain(baseURL!);
   const theirs = await sessionOf(baseURL!, "neighbour");
   await becomes(page.context(), baseURL!, mine);
@@ -182,6 +185,15 @@ test("a half-written message waits for whoever wrote it", async ({ page, baseURL
   await page.goto(address);
   await expect(composer).toHaveValue("between me and nobody else");
 
+  // The same of replies typed in a notification: one of each, not sent.
+  const people = await Promise.all(
+    [mine, theirs].map(async ({ headers }) => {
+      const me = await page.request.get("/api/me", { headers });
+      return ((await me.json()) as { id: string }).id;
+    }),
+  );
+  for (const person of people) await keepReply(page, { person, room: "another", text: person });
+
   // Signing out is what says that nothing should be left.
   await page.goto("/settings");
   await page.getByRole("button", { name: "Sign out", exact: true }).first().click();
@@ -191,6 +203,7 @@ test("a half-written message waits for whoever wrote it", async ({ page, baseURL
       Object.entries(localStorage).filter(([key]) => key.startsWith("baraza.drafts")),
     ),
   ).toEqual([[expect.stringContaining("neighbour"), expect.stringContaining("mine this time")]]);
+  await expect.poll(() => keptReplies(page)).toEqual([people[1]]);
 });
 
 /*

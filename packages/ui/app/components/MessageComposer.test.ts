@@ -131,6 +131,16 @@ describe("words added from outside", () => {
     expect(words()).toBe("about the hall\non my way");
   });
 
+  it("leave what is in the box, where another window has stored something else", async () => {
+    const { words, write } = box();
+    await write("in this window");
+    const [key] = Object.keys(localStorage).filter((name) => name.startsWith("baraza.drafts"));
+    localStorage.setItem(key!, JSON.stringify({ room: "in the other" }));
+    useDrafts().add("room", "on my way");
+    await settled();
+    expect(words()).toBe("in this window\non my way");
+  });
+
   it("are not shown in another conversation's", async () => {
     const { words, write } = box();
     await write("about the hall");
