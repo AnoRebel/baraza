@@ -244,3 +244,85 @@ func TestAUseAsksAboutTheMakerAgain(t *testing.T) {
 		t.Errorf("%d uses by %d people", counted, people)
 	}
 }
+
+/*
+TestAnApplicationsInvitationFollowsItsGrant: an application is judged by what it
+was approved for, in the channels it was given, and never by its account's roles.
+*/
+func TestAnApplicationsInvitationFollowsItsGrant(t *testing.T) {
+	for name, baraza := range map[string]bool{"for a channel": false, "for the baraza": true} {
+		t.Run(name, func(t *testing.T) {
+			handler := newTestAPI(t)
+			owner := completeSetup(t, handler)
+			guest := registerAndSignIn(t, handler, "juma")
+			roomID := makeRoom(t, handler, owner, "wageni", "private")
+			elsewhere := makeRoom(t, handler, owner, "wengine", "private")
+
+			permissions, path := []string{"channel.invite", "channel.post"}, "/api/rooms/"+roomID+"/invitations"
+			if baraza {
+				permissions, path = []string{"channel.post", "user.invite"}, "/api/admin/invitations"
+			}
+			app := registerApp(t, handler, owner, permissions...)
+			appID, _ := app["id"].(string)
+			credential := approveApp(t, handler, owner, appID, permissions, roomID)
+			var issued issuedInvitation
+			if err := json.Unmarshal(mustCall(t, handler, http.MethodPost, path, nil, credential,
+				http.StatusCreated).Body.Bytes(), &issued); err != nil {
+				t.Fatal(err)
+			}
+
+			check := func(when string, works bool) {
+				t.Helper()
+				want := http.StatusNotFound
+				if works {
+					want = http.StatusOK
+				}
+				if code := look(t, handler, guest, map[string]any{"token": issued.Token}).Code; code != want {
+					t.Errorf("%s: looking returned %d, want %d", when, code, want)
+				}
+				if listed := listInvitations(t, handler, path, owner); len(listed) != 1 ||
+					listed[0] != (listedInvitation{issued.ID, works, !works}) {
+					t.Errorf("%s: listed as %+v", when, listed)
+				}
+			}
+			change := func(statement string, arguments ...any) {
+				t.Helper()
+				if _, err := poolForTest.Exec(t.Context(), statement, arguments...); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			check("approved", true)
+			if !baraza {
+				channels := func(id string) {
+					mustCall(t, handler, http.MethodPut, "/api/admin/applications/"+appID+"/channels",
+						map[string]any{"channels": []string{id}}, owner, http.StatusOK)
+				}
+				channels(elsewhere)
+				check("given another channel instead", false)
+				channels(roomID)
+				check("given its channel back", true)
+			}
+
+			// What its account may do through a role is not its own.
+			change(`INSERT INTO user_roles (user_id, role_id)
+				SELECT a.account_id, r.id FROM applications a, roles r WHERE a.id = $1 AND r.name = 'Administrator'`, appID)
+			change(`UPDATE applications SET granted_permissions = '{channel.post}' WHERE id = $1`, appID)
+			check("without the right, and with an administrator's role", false)
+			change(`UPDATE applications SET granted_permissions = $2 WHERE id = $1`, appID, permissions)
+			check("with the right again", true)
+
+			change(`UPDATE applications SET state = 'registered' WHERE id = $1`, appID)
+			check("no longer approved", false)
+			change(`UPDATE applications SET state = 'approved' WHERE id = $1`, appID)
+			if code := redeem(t, handler, guest, map[string]any{"token": issued.Token}); code != http.StatusOK {
+				t.Errorf("redeeming returned %d", code)
+			}
+
+			guest = registerAndSignIn(t, handler, "amina")
+			mustCall(t, handler, http.MethodPost, "/api/admin/applications/"+appID+"/remove",
+				map[string]any{"content": "retain"}, owner, http.StatusOK)
+			check("removed", false)
+		})
+	}
+}

@@ -26,6 +26,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/AnoRebel/baraza/server/internal/applications"
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
@@ -318,7 +319,8 @@ makerStopped reports whether whoever made an invitation may no longer let people
 in: suspended, banned from its channel, or without the right to invite there, or
 to the server for one of the server's.
 
-Having left the channel is none of these, and an account that was closed has
+An application is judged by what it was approved for, and may do nothing once it
+is removed. Having left the channel is none of these, and an account that was closed has
 nothing to be judged by.
 */
 func makerStopped(ctx context.Context, queries *dbgen.Queries, invitation Invitation) (bool, error) {
@@ -336,7 +338,16 @@ func makerStopped(ctx context.Context, queries *dbgen.Queries, invitation Invita
 		return true, nil
 	}
 
-	held, err := authz.NewService(queries).PermissionsFor(ctx, maker.ID)
+	var held authz.Permissions
+	application, err := queries.GetApplicationByAccount(ctx, &maker.ID)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		held, err = authz.NewService(queries).PermissionsFor(ctx, maker.ID)
+	case err == nil && application.State != "approved":
+		return true, nil
+	case err == nil:
+		held, err = applications.PermissionsOf(ctx, queries, application)
+	}
 	if err != nil {
 		return false, fmt.Errorf("invitations: what the maker of one may do: %w", err)
 	}
