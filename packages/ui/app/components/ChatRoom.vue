@@ -910,7 +910,7 @@ async function load(at?: string) {
 
     // Suppresses notifications for this conversation while it is on screen:
     // one about a message just watched arrive is pure interruption.
-    live.viewing(roomId.value);
+    sayIfInUse();
     void refreshThreadCounts();
     refreshReactions(true);
     void pins.refresh();
@@ -1599,24 +1599,26 @@ async function togglePin(messageId: string) {
 }
 
 /*
- * Stops claiming to be watching when the window is not in front.
+ * Stops claiming to be watching when the window is not the one in use.
  *
- * A tab left open on a conversation is not somebody reading it. Without this,
- * a laptop open on one channel would silently swallow its notifications for as
- * long as it stayed open.
+ * A tab left open on a conversation is not somebody reading it, and nor is a
+ * window beside the one they are working in. Without this, a laptop open on one
+ * channel would silently swallow its notifications for as long as it stayed
+ * open.
  */
-function onVisibilityChange() {
-  live.viewing(document.hidden ? null : roomId.value);
+function sayIfInUse() {
+  live.viewing(document.hidden || !document.hasFocus() ? null : roomId.value);
 }
 
 onMounted(() => {
-  document.addEventListener("visibilitychange", onVisibilityChange);
+  document.addEventListener("visibilitychange", sayIfInUse);
   window.addEventListener("blur", () => live.viewing(null));
-  window.addEventListener("focus", onVisibilityChange);
+  window.addEventListener("focus", sayIfInUse);
 });
 
 onBeforeUnmount(() => {
-  document.removeEventListener("visibilitychange", onVisibilityChange);
+  document.removeEventListener("visibilitychange", sayIfInUse);
+  window.removeEventListener("focus", sayIfInUse);
   // Leaving the page is no longer watching anything.
   live.viewing(null);
 });

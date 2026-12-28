@@ -179,7 +179,8 @@ func (n *Notifier) keepFew() {
 	var oldest *notice
 	showing := 0
 	for _, w := range n.notices {
-		if !w.shown || w.gone {
+		// A reply that was not sent is said once, and has to be seen.
+		if !w.shown || w.gone || w.target().Unsent {
 			continue
 		}
 		showing++
@@ -283,14 +284,14 @@ func (t Target) isAbout(server, room, message string) bool {
 }
 
 /*
-End takes down everything that can be answered, as nobody will be here to hear
-it, and shows nothing more. It waits for that, but not for longer than given.
+End takes down everything that can be answered, and every call, as nobody will be
+here to hear it, and shows nothing more. It waits for that, but not for longer than given.
 */
 func (n *Notifier) End(within time.Duration) {
 	n.mu.Lock()
 	n.ended = true
 	n.forget(func(conversation) bool { return true })
-	n.dropAll(func(w *notice) bool { return w.kind != KindPlain || !w.shown })
+	n.dropAll(func(w *notice) bool { return w.kind != KindPlain || w.target().Call != "" || !w.shown })
 	finished := make(chan struct{})
 	n.finished = finished
 	n.mu.Unlock()

@@ -110,6 +110,17 @@ func TestNothingIsShownForWhatIsInFront(t *testing.T) {
 	if shown, _ := in("https://other.example", "r1", ""); shown != 1 {
 		t.Error("the same name on another baraza was not shown")
 	}
+	// The window is not in use any more, whatever the interface said last.
+	LookAway(bridge.service)
+	if shown, _ := in(server.URL, "r1", ""); shown != 1 {
+		t.Error("with the window left it was still thought to be in front")
+	}
+	if err := bridge.Send(json.RawMessage(`{"action":"viewing","room":"r1"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if shown, _ := in(server.URL, "r1", ""); shown != 0 {
+		t.Error("in use again, what is in front was shown")
+	}
 	// The interface says again what is in front once it is connected again,
 	// and says nothing if by then nothing is.
 	if err := bridge.Connect(); err != nil {

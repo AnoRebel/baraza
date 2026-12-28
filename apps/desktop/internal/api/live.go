@@ -133,7 +133,7 @@ func (b *LiveBridge) Connect() error {
 	// Any previous connection goes first, so a reconnection does not leave two.
 	b.Close()
 	// The webview says again what is in front, if something still is.
-	s.lookAway()
+	LookAway(s)
 
 	url := strings.Replace(base, "http", "ws", 1) + "/api/live"
 

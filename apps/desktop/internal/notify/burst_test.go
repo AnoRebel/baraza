@@ -422,13 +422,17 @@ func TestQuittingLeavesNothingToAnswer(t *testing.T) {
 		_ = notifier.Show("amina", "one", KindMessage, message("$1"))
 		_ = notifier.Show("amina", "two", KindMessage, message("$2"))
 		_ = notifier.Show("Your reply wasn't sent", "", KindPlain, unsent)
+		// An invitation to a call that has merged, which has no buttons.
+		merged := Target{Server: "s", Call: "c1"}
+		_ = notifier.Show("juma is calling", "", KindPlain, merged)
 		synctest.Wait()
 		notifier.End(time.Second)
 		later(time.Hour)
 		_ = notifier.Show("amina", "three", KindMessage, message("$3"))
 		later(time.Hour)
 		sent, removed := platform.so()
-		if len(sent) != 2 || !slices.Equal(removed, []string{identify(message("$1")) + ":$1"}) {
+		slices.Sort(removed)
+		if len(sent) != 3 || !slices.Equal(removed, []string{identify(merged), identify(message("$1")) + ":$1"}) {
 			t.Errorf("it showed %q and took down %q", platform.read(), removed)
 		}
 
@@ -478,12 +482,17 @@ func TestAStuckServiceHoldsNothingUp(t *testing.T) {
 func TestWhatIsShowingIsNotKeptForever(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
 	notifier := atOnce(platform)
+	// Said once, and not to be missed.
+	unsent := message("$1")
+	unsent.Unsent = true
+	_ = notifier.Show("Your reply wasn't sent", "", KindPlain, unsent)
 	for i := range 400 {
 		target := message("$1")
 		target.Room = strings.Repeat("r", i+1)
 		_ = notifier.ShowAs("amina", "one", KindMessage, target, How{Mention: true})
 	}
-	if _, removed := platform.so(); len(notifier.notices) != 200 || len(removed) != 200 {
+	if _, removed := platform.so(); len(notifier.notices) != 201 || len(removed) != 200 ||
+		slices.Contains(removed, identify(unsent)) {
 		t.Errorf("it holds %d and took down %d", len(notifier.notices), len(removed))
 	}
 	ring := Target{Server: "s", Call: "c"}

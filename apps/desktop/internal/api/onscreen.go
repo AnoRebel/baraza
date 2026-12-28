@@ -33,8 +33,13 @@ it is not bound.
 */
 func OnOpened(s *Service, do func(server, room, thread string)) { s.onScreen.opened = do }
 
-// lookAway forgets what was in front.
-func (s *Service) lookAway() {
+/*
+LookAway is that nothing is in front any more, whatever the interface said last:
+it may not have noticed that its window was left, and a conversation wrongly
+thought to be in front would be silent. It says so again when it is back. A
+function rather than a method, as OnOpened is.
+*/
+func LookAway(s *Service) {
 	s.onScreen.mu.Lock()
 	defer s.onScreen.mu.Unlock()
 	s.onScreen.room = ""

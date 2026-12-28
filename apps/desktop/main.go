@@ -509,7 +509,11 @@ func main() {
 	app.RegisterService(application.NewService(shell.NewTranslucencyService(translucency)))
 
 	closing := shell.NewClosing(app, window, shell.TrayShown)
-	closing.OnHide(func() { tray.WindowShown(false) })
+	closing.OnHide(func() {
+		tray.WindowShown(false)
+		api.LookAway(apiService)
+	})
+	shell.OnLeaving(window, func() { api.LookAway(apiService) })
 	app.Event.On(shell.EventSetCloseBehaviour, func(event *application.CustomEvent) {
 		closing.SetBehaviour(shell.BehaviourFrom(event.Data))
 	})
@@ -542,6 +546,7 @@ func main() {
 		}
 		window.Hide()
 		tray.WindowShown(false)
+		api.LookAway(apiService)
 	})
 
 	// Pressing a notification brings up the window, on what it was about. Its

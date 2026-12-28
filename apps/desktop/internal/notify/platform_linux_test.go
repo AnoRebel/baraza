@@ -2,6 +2,7 @@ package notify
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -89,8 +90,9 @@ type standIn struct {
 	caps []string
 	// Never answers while this is set.
 	hangs bool
-	// Holds back the number of what it shows until told.
-	slow chan struct{}
+	// Holds back the number of what it shows until told, and then refuses.
+	slow    chan struct{}
+	refuses bool
 
 	mu     sync.Mutex
 	last   uint32
@@ -111,6 +113,9 @@ func (s *standIn) Notify(
 ) (uint32, *dbus.Error) {
 	if s.slow != nil {
 		<-s.slow
+	}
+	if s.refuses {
+		return 0, dbus.MakeFailedError(errors.New("no room"))
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -620,5 +625,46 @@ func TestAServiceThatIsNotRunningIsStarted(t *testing.T) {
 	unsent.Unsent = true
 	if err := notifier.Show("Your reply wasn't sent", "", KindPlain, unsent); err != nil {
 		t.Error(err)
+	}
+}
+
+// What was never answered is not showing, once it is known that it will not be.
+func TestWhatIsNeverAnsweredIsForgotten(t *testing.T) {
+	for name, end := range map[string]func(*testing.T, *Notifier, *standIn){
+		"refused in the end": func(_ *testing.T, _ *Notifier, desk *standIn) { close(desk.slow) },
+		"never":              func(*testing.T, *Notifier, *standIn) {},
+		"the service replaced": func(t *testing.T, notifier *Notifier, desk *standIn) {
+			_ = desk.bus.Close()
+			serve(t, &standIn{caps: everything})
+			ring := Target{Server: "s", Room: "general", Call: "c1"}
+			show(t, notifier, KindCall, ring)
+			_ = notifier.Withdraw(ring)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ownBus(t)
+			desk := serve(t, &standIn{caps: everything, slow: make(chan struct{}), refuses: true})
+			notifier, _ := listening(t)
+			platform := notifier.service.(*desktop)
+			platform.within = 100 * time.Millisecond
+			if name == "never" {
+				platform.lateMost = 100 * time.Millisecond
+			}
+			show(t, notifier, KindMessage, about)
+			platform.mu.Lock()
+			platform.within = 5 * time.Second
+			platform.mu.Unlock()
+			end(t, notifier, desk)
+			for range 500 {
+				notifier.mu.Lock()
+				held := len(notifier.notices)
+				notifier.mu.Unlock()
+				if held == 0 {
+					return
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			t.Error("it is still held")
+		})
 	}
 }

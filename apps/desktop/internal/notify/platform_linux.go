@@ -32,9 +32,6 @@ https://invent.kde.org/plasma/plasma-workspace/-/blob/master/libnotificationmana
 */
 const actionInlineReply = "inline-reply"
 
-// How long after asking for one its number is still of use.
-const lateMost = 10 * time.Minute
-
 /*
 desktop shows notifications on Linux.
 
@@ -48,6 +45,8 @@ type desktop struct {
 	// within is how long showing one may take in all, with a service that has to
 	// be started, or that has stopped answering.
 	within time.Duration
+	// lateMost is how long after asking for one its number is still of use.
+	lateMost time.Duration
 
 	buttons sync.Mutex
 	kinds   map[string]notifications.NotificationCategory
@@ -80,7 +79,10 @@ type delivered struct {
 
 // NewPlatform is this machine's notification service.
 func NewPlatform() Platform {
-	return &desktop{within: 5 * time.Second, kinds: map[string]notifications.NotificationCategory{}}
+	return &desktop{
+		within: 5 * time.Second, lateMost: 10 * time.Minute,
+		kinds: map[string]notifications.NotificationCategory{},
+	}
 }
 
 // Services are what has to run beside it, which is nothing.
@@ -182,7 +184,7 @@ func (d *desktop) send(options notifications.NotificationOptions, kind notificat
 		select {
 		case <-call.Done:
 			answered = true
-		case <-time.After(lateMost):
+		case <-time.After(d.lateMost):
 			// Nobody is still looking for it.
 		}
 		d.mu.Lock()
@@ -192,9 +194,12 @@ func (d *desktop) send(options notifications.NotificationOptions, kind notificat
 			delete(d.late, options.ID)
 		}
 		switch {
-		case !answered || d.owner != owner:
+		case d.owner != owner:
 		case wanted:
-			_ = d.answered(call, one, replaces)
+			if !answered || d.answered(call, one, replaces) != nil {
+				d.isGone(options.ID)
+			}
+		case !answered:
 		default:
 			var id uint32
 			// It may be the number of the one that took its place.
@@ -222,6 +227,19 @@ func (d *desktop) answered(call *dbus.Call, one delivered, replaces uint32) erro
 	delete(d.showing, replaces)
 	d.showing[id] = one
 	return nil
+}
+
+// isGone says that one is not showing, unless an earlier one of the same name
+// still is. Called with the lock held.
+func (d *desktop) isGone(identifier string) {
+	for _, one := range d.showing {
+		if one.options.ID == identifier {
+			return
+		}
+	}
+	if d.closed != nil {
+		d.closed(identifier)
+	}
 }
 
 func (d *desktop) close(id uint32) {
@@ -294,13 +312,17 @@ func (d *desktop) reach(ctx context.Context, again string) error {
 	if err := d.bus.Object(owner, servicePath).CallWithContext(ctx, serviceName+".GetCapabilities", 0).Store(&can); err != nil {
 		return err
 	}
+	gone := slices.Collect(maps.Keys(d.late))
 	for _, one := range d.showing {
-		if d.closed != nil && one.options.ID != again {
-			d.closed(one.options.ID)
-		}
+		gone = append(gone, one.options.ID)
 	}
 	d.owner, d.can = owner, can
 	d.showing, d.late = map[uint32]delivered{}, map[string]*dbus.Call{}
+	for _, identifier := range gone {
+		if identifier != again {
+			d.isGone(identifier)
+		}
+	}
 	return nil
 }
 

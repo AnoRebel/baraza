@@ -347,17 +347,18 @@ seconds, and a message that names the person does not wait at all. Those of a
 conversation are taken down together when it is opened, or when one of them is
 answered or marked as read. One goes when its message is deleted, and any others
 told in the same one go with it. A message that expires is not heard of, so its
-notification stays. Nothing is shown for the conversation in front of somebody.
-One with nothing to type in, because message text is hidden, is replaced by the
-next. Windows offers no way to take one down.
+notification stays. Nothing is shown for the conversation in front of somebody,
+as long as the window is the one they are using. One with nothing to type in,
+because message text is hidden, is replaced by the next. Windows offers no way
+to take one down.
 
 On Linux the application talks to the desktop's notification service itself.
 The box is KDE's `inline-reply`, which is in no specification; Plasma,
 SwayNotificationCenter and Quickshell have it. Elsewhere Reply is a button that
 opens the conversation. What a notification is about is not sent with it, so
 one from an earlier run would do nothing. On quitting, everything that can be
-answered is taken down, and one stays only if the application was ended without
-quitting or the service did not answer within a second.
+answered is taken down, and every call. One stays only if the application was
+ended without quitting or the service did not answer within a second.
 
 ## Identity
 
