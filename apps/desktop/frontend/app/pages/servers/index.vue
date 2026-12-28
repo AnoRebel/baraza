@@ -32,7 +32,9 @@ watch(typed, () => {
 
 const { unfinished } = useUnfinished();
 let left = false;
-onBeforeUnmount(() => (left = true));
+onBeforeRouteLeave(() => {
+  left = true;
+});
 
 /*
  * Where this machine can keep a session, which somebody needs to know before
@@ -86,9 +88,12 @@ async function addServer(address = typed.value.trim(), anyway = false) {
       const other = hostOf(to);
       refusal.value = $ts("scan.leadsTo", { host, other });
       offer.value = { label: $ts("scan.add", { host: other }), address: to, anyway: false };
-    } else if (reason === "unsure" || reason === "noAnswer" || reason === "busy")
+    } else if (reason === "refused") refusal.value = failure.message;
+    else if (reason !== "stopped" && reason !== "leads")
       refusal.value = $ts(`scan.${reason}`, { host });
-    else refusal.value = failure.message;
+    // The field was shut meanwhile, and the button that was pressed may be gone.
+    await nextTick();
+    if (document.activeElement === document.body) document.getElementById("address")?.focus();
     return;
   }
 
@@ -139,7 +144,12 @@ async function useAndSignIn(url: string) {
 
       <!-- Why not: nothing answered, or what did may not be a baraza. An address
            that is not used at all is refused in the application's own words. -->
-      <p v-if="refusal" id="refusal" role="alert" class="mt-2 text-xs text-destructive">
+      <p
+        v-if="refusal"
+        id="refusal"
+        role="alert"
+        class="mt-2 text-xs wrap-anywhere text-destructive"
+      >
         {{ refusal }}
       </p>
       <Button

@@ -3839,6 +3839,8 @@
     "unsure": "{host} halikujitambulisha kama baraza. Huenda ni baraza binafsi, au anwani si sahihi.",
     "addAnyway": "Liongeze hata hivyo",
     "leadsTo": "{host} linaelekeza kwenye {other}.",
+    "unencrypted": "Ukitumia {host}, mtu yeyote aliye kwenye mtandao huo huo ataweza kusoma nenosiri na ujumbe wako. Tumia anwani inayoanza na https://.",
+    "unreadable": "Anwani hiyo haisomeki. Iangalie kisha ujaribu tena. Mfano: baraza.example.com",
     "busy": "Uko kwenye simu, au kuna mafaili ambayo bado yako njiani. Maliza hilo kwanza, kisha ujaribu tena."
   }
 }

@@ -3839,6 +3839,8 @@
     "unsure": "{host} did not say that it is a baraza. It may be a private one, or the address may be wrong.",
     "addAnyway": "Add it anyway",
     "leadsTo": "{host} leads to {other}.",
+    "unencrypted": "{host} would send your password and messages where anybody on the same network could read them. Use an address that begins with https://.",
+    "unreadable": "That address can't be read. Check it and try again. For example: baraza.example.com",
     "busy": "You are in a call, or files are still on their way. Finish that first, then try again."
   }
 }

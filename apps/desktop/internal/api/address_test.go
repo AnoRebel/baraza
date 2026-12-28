@@ -204,3 +204,17 @@ func TestSomethingThatIsNotAnAddressIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// useServers.ts tells the refusals apart by these words, and says each in the
+// reader's language.
+func TestARefusalIsKnownByItsWords(t *testing.T) {
+	for address, exposed := range map[string]bool{
+		"http://baraza.example": true, "ftp://baraza.example": false, "https://": false, "a b": false, "": false,
+	} {
+		_, err := ParseAddress(address)
+		if err == nil || !strings.HasPrefix(err.Error(), "insecure address: ") ||
+			strings.Contains(err.Error(), "unencrypted") != exposed {
+			t.Errorf("%q is refused with %v", address, err)
+		}
+	}
+}

@@ -127,6 +127,9 @@ export function useAuth() {
     try {
       const me = await api.get<User>("/api/me");
       if (overtaken()) return;
+      // Something that answers anything with anything is no baraza saying who
+      // somebody is, and has said nothing about the session either.
+      if (!me?.address) throw new TypeError("no baraza answered");
       answered.value = mine;
       user.value = me;
       remember(me);

@@ -24,16 +24,15 @@ const router = useRouter();
 const { user } = useAuth();
 const { info } = useServerInfo();
 const other = useOtherBaraza();
-const base = useMediaBase();
 const { found } = props;
 
 const hostOf = (address: string) =>
   URL.parse(address.includes("://") ? address : `https://${address}`)?.host;
 const at = found.kind === "other" ? undefined : found.host;
 /** The baraza in use, by the address it is reached at. */
-const using = hostOf(base || (other ? "" : window.location.origin));
+let using = other ? undefined : window.location.host;
 /** Whether that is where the code leads, or where the one in use says it is. */
-let here = at !== undefined && at === using;
+let here = false;
 const claimed = at !== undefined && at === hostOf(info.value?.canonicalAddress ?? "");
 
 let person: PersonHit | null = null;
@@ -47,6 +46,8 @@ async function lookUp() {
   if (found.kind === "other") return;
   const failed = () => null;
   const { url } = found;
+  if (other) using = hostOf(await other.using());
+  here = at === using;
   if (!here) known = (await other?.known(url)) ?? false;
   // On the desktop that is only what it says of itself: one on the list goes
   // before it, and an invitation goes to nobody but the address in it.
@@ -247,7 +248,9 @@ watch(heading, (shownNow) => shownNow?.focus(), { flush: "post" });
         class="break-all"
         :label="$ts('scan.says')"
       />
-      <p v-if="problem" role="alert" class="text-sm text-destructive">{{ problem }}</p>
+      <p v-if="problem" role="alert" class="text-sm wrap-anywhere text-destructive">
+        {{ problem }}
+      </p>
 
       <template v-if="shown.button">
         <Button

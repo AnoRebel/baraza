@@ -5,6 +5,8 @@
  * the one that served it, and opens another as any other link.
  */
 export interface OtherBaraza {
+  /** The address of the one in use, or empty where none is. */
+  using(): Promise<string>;
   /** Whether it is already on this person's list. */
   known(url: string): Promise<boolean>;
   /**

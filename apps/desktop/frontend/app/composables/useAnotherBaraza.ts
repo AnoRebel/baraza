@@ -5,6 +5,8 @@ import type { OtherBaraza } from "#layers/ui/app/composables/useOtherBaraza";
 /** What the scanner says of an address that was not added. */
 const outcomes = {
   refused: "noAnswer",
+  unencrypted: "noAnswer",
+  unreadable: "noAnswer",
   leads: "noAnswer",
   noAnswer: "noAnswer",
   unsure: "unsure",
@@ -40,5 +42,9 @@ export function useAnotherBaraza(): OtherBaraza {
     return "opened";
   }
 
-  return { known: async (url) => Boolean(await listed(url)), open };
+  return {
+    using: () => Api.Service.CurrentServer(),
+    known: async (url) => Boolean(await listed(url)),
+    open,
+  };
 }

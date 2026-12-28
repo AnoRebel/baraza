@@ -27,13 +27,22 @@ export interface AddFailure {
    * "unsure" where something answered and did not say that it is a baraza,
    * as a private one does not, and "noAnswer" where nothing did. "stopped"
    * and "busy" are as `held` said. "leads" is where the address leads to
-   * another, which is a baraza.
+   * another, which is a baraza. "unencrypted" and "unreadable" are what
+   * ParseAddress refuses.
    */
-  reason: "refused" | "unsure" | "noAnswer" | "leads" | "stopped" | "busy";
+  reason:
+    "refused" | "unencrypted" | "unreadable" | "unsure" | "noAnswer" | "leads" | "stopped" | "busy";
   /** What went wrong, in words somebody can act on, where it was refused. */
   message: string;
   /** The other address, where it leads to one. */
   to?: string;
+}
+
+/** As Go says it in address.go, which is all that comes from there of an error. */
+function reasonOf(message: string): AddFailure["reason"] {
+  if (message.includes("nothing answered at")) return "noAnswer";
+  if (!message.includes("insecure address")) return "refused";
+  return message.includes("unencrypted") ? "unencrypted" : "unreadable";
 }
 
 interface Adding {
@@ -84,6 +93,7 @@ export function useServers() {
 
     try {
       const server = await listed(address);
+      const before = await Api.Service.CurrentServer();
       /*
        * Reachability first, so somebody who mistyped a name is told that
        * rather than being sent to a sign-in form that fails for a reason it
@@ -93,8 +103,10 @@ export function useServers() {
        */
       const found: Api.Found =
         server || anyway ? { baraza: true } : await Api.Service.Reachable(address);
-      // It may have taken its time, and they may have begun something meanwhile.
-      const reason = held?.();
+      // It may have taken its time, and they may have begun something
+      // meanwhile, or gone to another baraza.
+      const moved = (await Api.Service.CurrentServer()) !== before;
+      const reason = held?.() ?? (moved ? "stopped" : undefined);
       if (reason) return { reason, message: "" };
       if (found.leadsTo) return { reason: "leads", message: "", to: found.leadsTo };
       if (!found.baraza) return { reason: "unsure", message: "" };
@@ -102,9 +114,7 @@ export function useServers() {
       return null;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      // As Reachable says it, which is all that comes from Go of an error.
-      const reason = message.includes("nothing answered at") ? "noAnswer" : "refused";
-      return { reason, message };
+      return { reason: reasonOf(message), message };
     } finally {
       loading.value = false;
     }

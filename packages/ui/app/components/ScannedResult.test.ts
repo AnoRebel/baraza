@@ -43,6 +43,7 @@ const get = async (path: string) => {
 };
 const push = vi.fn(async () => {});
 const other = {
+  using: vi.fn(async () => used),
   known: vi.fn(async () => false),
   open: vi.fn(
     async (
@@ -52,14 +53,15 @@ const other = {
     ): Promise<string | { leadsTo: string }> => "opened",
   ),
 };
-let base = "";
+let used = "";
 let desktop = false;
 vi.stubGlobal("useApi", () => ({ get }));
 vi.stubGlobal("useRooms", () => ({ get: (id: string) => get(`/api/rooms/${id}`) }));
 vi.stubGlobal("useAuth", () => ({ user }));
 vi.stubGlobal("useServerInfo", () => ({ info }));
 vi.stubGlobal("useRouter", () => ({ push }));
-vi.stubGlobal("useMediaBase", () => base);
+// What a picture was last loaded from, which may be the baraza before.
+vi.stubGlobal("useMediaBase", () => (desktop ? "https://before.example" : ""));
 vi.stubGlobal("useOtherBaraza", () => (desktop ? other : null));
 
 const Button = vue.defineComponent(
@@ -108,7 +110,8 @@ beforeEach(() => {
   answers = {};
   asked.length = 0;
   desktop = false;
-  base = "";
+  used = "";
+  info.value = { canonicalAddress: "chat.example.org", name: "Wajenzi wa Dar" };
   vi.clearAllMocks();
 });
 afterEach(() => {
@@ -333,9 +336,15 @@ describe("something on another baraza, on the desktop", () => {
     expect(signal.aborted).toBe(true);
   });
 
+  it("goes by the baraza in use now, and not by the one before", async () => {
+    used = THERE;
+    info.value = null;
+    expect((await scan("https://before.example/u/neema")).buttons).toEqual(["Add before.example"]);
+  });
+
   // The one in use says it is chat.example.org, and is reached somewhere else.
   describe("the address the one in use says it has", () => {
-    beforeEach(() => void (base = "https://elsewhere.example"));
+    beforeEach(() => void (used = "https://elsewhere.example"));
 
     it("is not where an invitation is taken on its word", async () => {
       expect((await scan(`${HERE}/invite/${secret}`)).buttons).toEqual(["Add chat.example.org"]);

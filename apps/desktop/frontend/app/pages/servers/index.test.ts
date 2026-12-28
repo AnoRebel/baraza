@@ -31,7 +31,7 @@ vi.mock("#bindings/api", () => ({
   },
 }));
 
-for (const name of ["ref", "watch", "onMounted", "onBeforeUnmount"] as const)
+for (const name of ["ref", "watch", "nextTick", "onMounted"] as const)
   vi.stubGlobal(name, vue[name]);
 vi.stubGlobal("useState", (_name: string, initial: () => unknown) => vue.ref(initial()));
 vi.stubGlobal("useServerInfo", () => ({ askAgain: async () => {} }));
@@ -41,6 +41,8 @@ vi.stubGlobal("useI18n", () => ({
   $ts: (key: string, values?: object) => (values ? `${key} ${JSON.stringify(values)}` : key),
   $localeRoute: (to: { name: string }) => to.name,
 }));
+let leave = () => {};
+vi.stubGlobal("onBeforeRouteLeave", (does: () => void) => (leave = does));
 const navigateTo = vi.fn();
 vi.stubGlobal("navigateTo", navigateTo);
 let unfinished: string[] = [];
@@ -58,9 +60,10 @@ const Input = vue.defineComponent({
   props: ["modelValue"],
   emits: ["update:modelValue"],
   setup:
-    (props, { emit }) =>
+    (props, { emit, attrs }) =>
     () =>
       vue.h("input", {
+        ...attrs,
         value: props.modelValue,
         onInput: (e: Event) => emit("update:modelValue", (e.target as HTMLInputElement).value),
       }),
@@ -162,14 +165,6 @@ it("says only why where nothing answers", async () => {
   expect(go.servers).toEqual([]);
 });
 
-it("says why an address was refused", async () => {
-  go.answers = async () => {
-    throw new Error("insecure address: that address names no server");
-  };
-  await add("b.example");
-  expect(said()).toBe("insecure address: that address names no server");
-});
-
 it("uses one already on the list without asking what it is", async () => {
   go.servers = ["https://B.example:443"];
   go.answers = async () => ({ baraza: false });
@@ -179,16 +174,57 @@ it("uses one already on the list without asking what it is", async () => {
   expect(navigateTo).toHaveBeenCalled();
 });
 
-it.each(["they have left the page", "a call has begun"])("adds nothing once %s", async (what) => {
+it.each(["they are leaving the page", "a call has begun"])("adds nothing once %s", async (what) => {
   let answer = (_found: { baraza: boolean }) => {};
   go.answers = () => new Promise((resolve) => (answer = resolve));
   await add("slow.example");
   if (what === "a call has begun") unfinished = ["inCall"];
-  else shown.close();
+  else leave();
   answer({ baraza: true });
   await settled();
   expect(go.servers).toEqual([]);
   expect(navigateTo).not.toHaveBeenCalled();
   if (unfinished.length) expect(said()).toMatch(/^scan\.busy/);
-  else shown = showComponent(Page, {}, { NuxtLink: Button });
+});
+
+it("does not change it again when another was chosen meanwhile", async () => {
+  go.servers = ["https://a.example", "https://c.example"];
+  go.current = "https://a.example";
+  let answer = (_found: { baraza: boolean }) => {};
+  go.answers = () => new Promise((resolve) => (answer = resolve));
+  await add("slow.example");
+  go.current = "https://c.example";
+  answer({ baraza: true });
+  await settled();
+  expect(go.servers).toEqual(["https://a.example", "https://c.example"]);
+  expect(go.current).toBe("https://c.example");
+  expect(navigateTo).not.toHaveBeenCalled();
+});
+
+it("leaves the keyboard at the address where the offer has gone", async () => {
+  go.answers = async () => ({ baraza: false });
+  await add("b.example");
+  anyway()!.focus();
+  unfinished = ["inCall"];
+  anyway()!.click();
+  await settled();
+  expect(said()).toMatch(/^scan\.busy/);
+  expect(document.activeElement).toBe(document.querySelector("#address"));
+});
+
+it.each([
+  [
+    "http://b.example",
+    "insecure address: b.example would send your password and messages unencrypted, where",
+    'scan.unencrypted {"host":"b.example"}',
+  ],
+  ["not an address", "insecure address: that is not an address this can read", "scan.unreadable"],
+  ["ftp://b.example", "insecure address: a server address begins with https://", "scan.unreadable"],
+])("says why %s is refused in the reader's language", async (typed, goSays, words) => {
+  go.answers = async () => {
+    throw new Error(goSays);
+  };
+  await add(typed);
+  expect(said()).toContain(words);
+  expect(anyway()).toBeUndefined();
 });

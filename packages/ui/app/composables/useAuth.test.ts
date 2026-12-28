@@ -13,7 +13,7 @@ import { useLastSeen } from "./useLastSeen";
  * and people who share a browser.
  */
 
-let answer: { id: string; address: string } | ApiError | TypeError;
+let answer: { id: string; address: string } | { status: string } | ApiError | TypeError;
 // What /api/me says when it takes its time.
 let late: Promise<{ id: string; address: string }> | null = null;
 const states = new Map<string, unknown>();
@@ -122,6 +122,14 @@ describe("what is kept on the device", () => {
     say(amina);
     await asking;
     expect(useAuth().user.value).toBeNull();
+  });
+
+  it("is not changed by something that answers and names nobody", async () => {
+    answer = { status: "ok" };
+    await useAuth().refresh("somebody-else@hapa.example");
+    expect(useAuth().user.value).toBeNull();
+    await useAuth().refresh(amina.address);
+    expect(useAuth().user.value).toEqual(amina);
   });
 
   it("is shown out of reach only to whoever the session was given to", async () => {
