@@ -78,6 +78,7 @@ base64 in {"image": …}. The desktop client sends through Go, whose request
 carries JSON, so both clients can use the API client they already have.
 */
 func pictureSent(c *echo.Context, most int64) (io.Reader, error) {
+	answerWhenDrawn(c)
 	if strings.HasPrefix(c.Request().Header.Get("Content-Type"), "application/json") {
 		var request struct {
 			Image string `json:"image"`

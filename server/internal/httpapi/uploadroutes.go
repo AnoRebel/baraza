@@ -252,6 +252,7 @@ func (s *Server) handleFinishFileUpload(c *echo.Context) error {
 	if err != nil {
 		return uploadError(attachments.ErrUploadNotFound)
 	}
+	answerWhenDrawn(c)
 	attachment, err := s.attachments.FinishUpload(c.Request().Context(), id, user.ID,
 		s.rooms.UserAddress(user.Username))
 	if err != nil {
