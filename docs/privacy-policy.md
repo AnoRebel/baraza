@@ -268,8 +268,13 @@ application keeps the last 100 messages of the 20 conversations you opened most
 recently, your list of conversations, up to 200 pictures and files you have
 looked at, and how your chats look, with the picture behind them. These are
 removed when you sign out, when your session ends, or when somebody else signs in
-on the same browser. Messages still waiting to be sent are kept until you sign in
-again.
+on the same browser.
+
+**Messages that have not been sent** are kept on the device with their
+conversation and the account that wrote them, also after you sign out. One that
+waits goes when you sign in again. One marked as not sent, or that may not have
+been, stays until you send it, delete it or move it back to the message box. The
+application does not show them to anybody else who signs in there.
 
 What you have started writing is kept until you send it, clear it or sign out. If
 your session ends by itself, it stays on the device for you, and the application

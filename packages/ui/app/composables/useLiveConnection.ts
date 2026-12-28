@@ -127,6 +127,8 @@ export function useLiveConnection(handlers: LiveHandlers) {
         open = true;
         attempt = 0;
         state.value = "connected";
+        // For what waits to be sent, whichever page is open.
+        window.dispatchEvent(new Event("baraza:connected"));
         // Resubscribe to everything, telling the server how far each room was
         // read so it can replay the gap.
         if (watching) {

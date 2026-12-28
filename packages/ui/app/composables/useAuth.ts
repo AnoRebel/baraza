@@ -10,6 +10,7 @@ import type {
   User,
 } from "@baraza/types";
 import { isApiError, needsSecondFactor } from "@baraza/types";
+import { moveOutbox, useOutboxQueue } from "#layers/ui/app/composables/useOutbox";
 import { draftsKey, dropDrafts, moveDrafts } from "#layers/ui/app/lib/drafts-key";
 import { forgetLastSeen } from "#layers/ui/app/lib/lastseen-store";
 import { forgetColours } from "#layers/ui/app/lib/theme";
@@ -34,6 +35,8 @@ export function useAuth() {
   const api = useApi();
 
   const user = useState<User | null>("auth.user", () => null);
+
+  const outboxQueue = useOutboxQueue();
 
   /*
    * The last identity the server confirmed.
@@ -74,6 +77,7 @@ export function useAuth() {
     } else if (before && who && before.address !== who.address) {
       // The same person, under a new username.
       moveDrafts(draftsKey(before.address), draftsKey(who.address));
+      moveOutbox(outboxQueue, before.address, who.address);
     }
 
     try {

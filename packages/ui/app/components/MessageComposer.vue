@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useElementSize } from "@vueuse/core";
 import { nameOf } from "#layers/ui/app/lib/names";
-import type { RoomMember } from "@baraza/types";
+import type { Attachment, RoomMember } from "@baraza/types";
 import { isApiError } from "@baraza/types";
 import {
   Clock,
@@ -45,7 +45,12 @@ const props = defineProps<{
    * it, which puts the text back; resolving means it was sent or is being held
    * to send, and either way the box is cleared.
    */
-  send: (message: { body: string; attachmentIds: string[]; clientToken: string }) => Promise<void>;
+  send: (message: {
+    body: string;
+    attachmentIds: string[];
+    files: Attachment[];
+    clientToken: string;
+  }) => Promise<void>;
   /** The up arrow in an empty box: edit the last thing sent. True if it did. */
   editLast?: () => boolean;
   /**
@@ -330,7 +335,8 @@ async function submit() {
   const putBack = takeWords(ready.length === 0 ? clientToken : undefined);
 
   try {
-    await props.send({ body, attachmentIds: ready.map((file) => file.id), clientToken });
+    const attachmentIds = ready.map((file) => file.id);
+    await props.send({ body, attachmentIds, files: ready, clientToken });
     uploads.clearFinished();
     pending.clear();
   } catch (cause) {
@@ -506,11 +512,11 @@ function keys(event: KeyboardEvent) {
 defineExpose({
   focus: () => composer.value?.focus(),
   addFiles,
-  /** Puts text back into an empty box — never over something half-typed. */
-  restore(text: string) {
-    if (draft.value.trim()) return;
-    draft.value = text;
-    void nextTick().then(fitComposer);
+  /** Takes back a message that did not go: after anything already being written. */
+  takeBack(text: string, files: Attachment[]) {
+    if (text) drafts.add(props.draftKey, text);
+    for (const file of files) uploads.takeBack(file);
+    void nextTick(() => composer.value?.focus());
   },
 });
 </script>

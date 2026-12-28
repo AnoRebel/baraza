@@ -251,6 +251,11 @@
     "waitingToSend": "Inasubiri kutumwa",
     "notSent": "Haijatumwa",
     "maybeNotSent": "Huenda haijatumwa",
+    "why": {
+      "tooLong": "Ujumbe huu ni mrefu mno.",
+      "words": "Baraza hili haliruhusu baadhi ya maneno haya.",
+      "fileGone": "Faili lililoambatishwa halipo tena. Hariri ujumbe, kisha uliambatishe tena."
+    },
     "doNotSend": "Usitume: {body}",
     "showingAsItWas": "Mazungumzo haya kama yalivyokuwa saa {when}",
     "offlineWillLoad": "Hauko mtandaoni. Mazungumzo haya yatafunguka mtandao utakaporudi.",

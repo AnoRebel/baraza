@@ -251,6 +251,11 @@
     "waitingToSend": "Waiting to send",
     "notSent": "Not sent",
     "maybeNotSent": "May not have been sent",
+    "why": {
+      "tooLong": "This message is too long.",
+      "words": "This baraza does not allow some of these words.",
+      "fileGone": "An attached file is no longer there. Edit the message, then attach the file again."
+    },
     "doNotSend": "Do not send: {body}",
     "showingAsItWas": "Showing this conversation as it was {when}",
     "offlineWillLoad": "You are offline. This conversation will load when the connection comes back.",

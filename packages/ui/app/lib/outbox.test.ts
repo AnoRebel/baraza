@@ -6,6 +6,7 @@ import {
   afterUnsending,
   asLeft,
   belongsTo,
+  holdsUp,
   readFailure,
   retried,
   sendOrder,
@@ -60,6 +61,8 @@ describe("what a failure means", () => {
   });
 });
 
+const answered = (status: number) => ({ status });
+
 describe("what becomes of a message that did not go", () => {
   it("waits where the server was not reached, failed, or wants time", () => {
     for (const cause of [new TypeError("Failed to fetch"), { status: 500 }, { status: 429 }]) {
@@ -68,9 +71,21 @@ describe("what becomes of a message that did not go", () => {
   });
 
   // Whoever wrote it may sign in again, and it is theirs to send.
-  it("waits where its writer has been signed out", () => {
-    expect(whatBecame({ status: 401 })).toBe("waiting");
-    expect(whatBecame({ status: 401 }, true)).toBe("waiting");
+  it("waits where its writer has been signed out, or somebody else is signed in", () => {
+    for (const status of [401, 412]) {
+      expect(whatBecame({ status })).toBe("waiting");
+      expect(whatBecame({ status }, true)).toBe("waiting");
+    }
+  });
+
+  it("holds up the rest as far as the rest would meet the same", () => {
+    // Nobody was there, or it is about whoever is asking.
+    for (const cause of [new TypeError("Failed to fetch"), ...[401, 412, 429].map(answered)]) {
+      expect(holdsUp(cause)).toBe("everything");
+    }
+    // The server was there, and had trouble with this one.
+    for (const status of [500, 503]) expect(holdsUp({ status })).toBe("conversation");
+    for (const status of [400, 403, 404, 409, 422]) expect(holdsUp({ status })).toBe("nothing");
   });
 
   it("is refused where the server said no", () => {
@@ -110,6 +125,9 @@ describe("the queue after an attempt", () => {
     const after = retried(refused, "token-1", false);
     expect(after).toEqual([{ ...queued(), remote: false }]);
     expect(stillWaiting(after, "token-1")).toBe(true);
+    // Not known now where the conversation is hosted: as it was found to be.
+    const elsewhere = [queued({ state: "unsure", remote: true })];
+    expect(retried(elsewhere, "token-1")).toEqual([queued({ remote: true })]);
   });
 
   it("does not know about one that was on its way when the application closed", () => {

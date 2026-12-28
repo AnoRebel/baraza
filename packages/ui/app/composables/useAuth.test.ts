@@ -140,6 +140,15 @@ describe("what was being written before a change of username", () => {
     await useAuth().refresh();
     expect([drafts(amina), drafts(answer)]).toEqual([null, written]);
   });
+
+  it("is found with what waited to be sent, which would otherwise be nobody's", async () => {
+    const waiting = { clientToken: "t1", roomId: "room", author: amina.address };
+    localStorage.setItem("baraza.outbox", JSON.stringify([waiting]));
+    answer = { ...amina, address: "@amina-juma@hapa.example" };
+    await useAuth().refresh();
+    const now = [{ ...waiting, author: answer.address }];
+    expect(JSON.parse(localStorage.getItem("baraza.outbox")!)).toEqual(now);
+  });
 });
 
 describe("what was being written, brought together", () => {

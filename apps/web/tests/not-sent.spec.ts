@@ -50,12 +50,38 @@ test("a refused message is marked, and sent once when tried again", async ({ pag
   await expect(kept).toBeVisible();
   expect(tokens).toHaveLength(1);
 
+  // Refused again, it is said again.
+  const told = page.getByRole("status").filter({ hasText: `Not sent: ${said}` });
+  await page.evaluate(() => {
+    const said: string[] = [];
+    Object.assign(window, { said });
+    new MutationObserver((changes) => {
+      for (const { target } of changes) said.push(target.textContent ?? "");
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  await kept.getByRole("button", { name: "Try again" }).click();
+  await expect(told).toHaveCount(1);
+  await page.evaluate(() => ((window as unknown as { said: string[] }).said.length = 0));
+  await kept.getByRole("button", { name: "Try again" }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (said) =>
+          (window as unknown as { said: string[] }).said.filter(
+            (text) => text === `Not sent: ${said}`,
+          ).length,
+        said,
+      ),
+    )
+    .toBeGreaterThan(0);
+
   refusing = false;
+  const before = tokens.length;
   await kept.getByRole("button", { name: "Try again" }).click();
   await expect(kept).toHaveCount(0);
   await expect(page.getByText(said, { exact: true })).toHaveCount(1);
-  expect(tokens).toHaveLength(2);
-  expect(tokens[1]).toBe(tokens[0]);
+  expect(tokens).toHaveLength(before + 1);
+  expect(new Set(tokens).size).toBe(1);
 
   await again(page);
   await expect(page.getByText(said, { exact: true })).toHaveCount(1);
@@ -117,4 +143,121 @@ test("one cut off on its way to another baraza is not sent again by itself", asy
   await kept.getByRole("button", { name: "Try again" }).click();
   await expect(kept).toHaveCount(0);
   expect(tries).toBe(2);
+});
+
+test("a refused message goes back to the message box to be changed", async ({ page }) => {
+  const { box, room } = await openGeneral(page);
+  const bad = `a bad word ${Date.now().toString(36)}`;
+  const sent: { body: string; attachmentIds: string[] }[] = [];
+  await page.route(`**/api/rooms/${room}/messages`, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    sent.push(route.request().postDataJSON());
+    if (!sent.at(-1)!.body.includes(bad)) return route.fallback();
+    await route.fulfill({ status: 422, json: { message: "words of the server" } });
+  });
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles({
+      name: "orodha.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("maziwa"),
+    });
+  const tray = page.locator("[data-uploads]");
+  await expect(tray.getByText("orodha.txt")).toBeVisible();
+  await expect(tray.getByText(/Full size/i)).toBeVisible();
+  await box.fill(bad);
+  await box.press("Enter");
+
+  const kept = page.getByRole("group", { name: `Not sent: ${bad}` });
+  await expect(kept).toContainText("does not allow some of these words");
+  await again(page);
+  await box.fill("already here");
+  await kept.getByRole("button", { name: "Edit" }).click();
+  await expect(kept).toHaveCount(0);
+  await expect(box).toHaveValue(`already here\n${bad}`);
+  await expect(box).toBeFocused();
+  await expect(tray.getByText("orodha.txt")).toBeVisible();
+
+  const good = `a good word ${Date.now().toString(36)}`;
+  await box.fill(good);
+  await box.press("Enter");
+  await expect(page.getByText(good, { exact: true })).toHaveCount(1);
+  expect(sent.at(-1)!.attachmentIds).toEqual(sent[0]!.attachmentIds);
+  expect(sent[0]!.attachmentIds).toHaveLength(1);
+});
+
+test("a message written behind one that waits arrives after it", async ({ page }) => {
+  const { box, room } = await openGeneral(page);
+  const bodies: string[] = [];
+  let failing = true;
+  await page.route(`**/api/rooms/${room}/messages`, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const { body } = route.request().postDataJSON();
+    if (failing) return route.fulfill({ status: 503, json: { message: "words of the server" } });
+    bodies.push(body);
+    await route.fallback();
+  });
+  const mark = Date.now().toString(36);
+  const [first, second] = [`the first of two ${mark}`, `the second of two ${mark}`];
+  await box.fill(first);
+  await box.press("Enter");
+  await expect(page.getByText("Waiting to send")).toBeVisible();
+  failing = false;
+  await box.fill(second);
+  await box.press("Enter");
+  await expect(page.getByText("Waiting to send")).toHaveCount(0);
+  await expect(page.getByText(second, { exact: true })).toHaveCount(1);
+  expect(bodies).toEqual([first, second]);
+});
+
+test("what waits goes from another page, once the connection is back", async ({ page }) => {
+  const { box, room } = await openGeneral(page);
+  let failing = true;
+  let arrived = 0;
+  await page.route(`**/api/rooms/${room}/messages`, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    if (failing) return route.abort();
+    arrived += 1;
+    await route.fallback();
+  });
+  const said = `from another page ${Date.now().toString(36)}`;
+  await box.fill(said);
+  await box.press("Enter");
+  await expect(page.getByText("Waiting to send")).toBeVisible();
+  await page.goto("/settings");
+  await expect(page.getByRole("heading").first()).toBeVisible();
+  failing = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => arrived, { timeout: 20_000 }).toBe(1);
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem("baraza.outbox")))
+    .not.toContain(said);
+});
+
+test("a message waits for its writer when somebody else has signed in", async ({ page }) => {
+  const { box, room } = await openGeneral(page);
+  const accounts: string[] = [];
+  let somebodyElse = true;
+  await page.route(`**/api/rooms/${room}/messages`, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    accounts.push(route.request().postDataJSON().from);
+    if (!somebodyElse) return route.fallback();
+    // What the server answers for an account that is not the one signed in.
+    const from = "00000000-0000-4000-8000-000000000000";
+    await route.continue({
+      postData: JSON.stringify({ ...route.request().postDataJSON(), from }),
+    });
+  });
+  const said = `for its writer ${Date.now().toString(36)}`;
+  await box.fill(said);
+  await box.press("Enter");
+  await expect(page.getByText("Waiting to send")).toBeVisible();
+  await expect(page.getByText("Not sent")).toHaveCount(0);
+  somebodyElse = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.getByText("Waiting to send")).toHaveCount(0);
+  await expect(page.getByText(said, { exact: true })).toHaveCount(1);
+  const me = await page.evaluate(async () => (await (await fetch("/api/me")).json()).id);
+  expect(new Set(accounts)).toEqual(new Set([me]));
 });

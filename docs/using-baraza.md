@@ -2134,12 +2134,17 @@ icon, no browser furniture, notifications with the browser closed.
 It tolerates being offline. A message you compose with no connection is marked
 **Waiting to send** and goes when one returns, however long that takes, and it
 is still there after the tab is closed, because a message written on a train is
-still a message somebody wrote.
+still a message somebody wrote. You need not stay in the conversation: Baraza
+tries again when the connection is back, and every so often while it is open, at
+least every ten minutes. What you write after it in the same conversation waits
+behind it, so that everything arrives in the order you wrote it. The cross beside
+a waiting message takes it back to the message box.
 
 One that this baraza refuses is marked **Not sent** and stays at the end of the
 conversation, with the reason where it is known. It is not sent again by itself,
-and does not hold up what you write after it: press **Try again** or **Delete**.
-In a conversation that another baraza hosts, one that was cut off on the way is
+and does not hold up what you write after it. **Try again** sends it as it is,
+**Edit** moves its words and files back to the message box, after anything you
+are writing there, and **Delete** removes it. In a conversation that another baraza hosts, one that was cut off on the way is
 marked **May not have been sent**. Check the conversation before you try that
 again, or it may appear twice. A reply in a thread that cannot be sent stays in
 its message box instead.
@@ -2155,7 +2160,8 @@ somebody else signs in on the same browser, the kept messages and files go. What
 you had started writing, and replies from notifications that were not sent, go
 when you sign out. If your session ends by itself, they wait for you, and Baraza
 does not show them to anybody else who signs in there. Messages still waiting to
-be sent stay, and go only when you sign in again. A message that is deleted or
+be sent stay, and go only when you sign in again. Those marked **Not sent** stay
+too, until you send or delete them. A message that is deleted or
 runs out of time loses its words here too. A picture from it can stay in the
 browser's own storage a while longer, for a month at most.
 
@@ -2183,7 +2189,8 @@ switching is picking a different one rather than signing in again. Removing a
 baraza takes its session with it.
 
 The application remembers the addresses you added and opens on the one you used
-last, where you sign in. You hear only from the baraza you have open: being on
+last, where you sign in. If that one does not answer within a few seconds, the
+sign-in page opens all the same, and leads to your other barazas. You hear only from the baraza you have open: being on
 the list does not connect you to the others.
 
 A server reached over plain HTTP must be on your own machine. Everything you
@@ -2211,9 +2218,11 @@ What the desktop client adds:
   startup** has [how see-through the window is](#the-window), starting at login
   and what closing does; **Updates** has when to look for
   [a new version](#when-there-is-a-new-version).
-- **Your session in the OS keychain**, so you are not asked for a password every
-  launch. Where there is no keychain it says so and asks each time. It never
-  falls back to storing anything in plain text.
+- **Your username filled in.** You sign in each time the application starts. With
+  **Keep me signed in on this machine** ticked, what you signed in with is kept in
+  your system's keychain, and the next time your username is there and you type
+  only the password. Where there is no keychain you type both. Nothing of it is
+  ever kept in plain text.
 - **A tray icon** carrying the unread count, with the few things you want
   without opening the window: show or hide it, mute for fifteen minutes, an
   hour, or until tomorrow, jump to a recent conversation, add a server or a

@@ -7,6 +7,7 @@
  * pretends are the same betrayal in opposite directions.
  */
 
+import type { Attachment } from "@baraza/types";
 import { readFailure, type Failure } from "./reachability";
 
 // Re-exported so that callers thinking of this as an outbox concern find it
@@ -20,6 +21,8 @@ export interface Queued {
   roomId: string;
   body: string;
   attachmentIds: string[];
+  /** What the files are, for bringing them back to the message box. */
+  files?: Attachment[];
   /** When it was composed, so the timeline can order it against what arrived. */
   composedAt: number;
   /**
@@ -48,20 +51,41 @@ export function belongsTo(queue: Queued[], author: string | undefined): Queued[]
 }
 
 /**
+ * What a server answers whoever is asking, whatever it is about: sign in, this
+ * is somebody else, not so fast.
+ */
+const aboutWhoAsks = [401, 412, 429];
+
+const statusOf = (cause: unknown) => (cause as { status?: unknown } | null)?.status;
+
+/**
  * What became of a message that could not be sent.
  *
  * It waits where nobody has said no: the server was not reached, failed, or
- * asked for time, or its writer has been signed out. Not where another baraza
+ * asked for time, or its writer is not the one signed in. Not where another baraza
  * hosts the conversation, once it may have arrived there: a second try could
  * post it twice. This server answers 409 there both when that one refused and
  * when it was not heard from in time.
  */
 export function whatBecame(cause: unknown, remote = false): "waiting" | "refused" | "unsure" {
-  const status = (cause as { status?: unknown } | null)?.status;
-  if (status === 401 || status === 429) return "waiting";
+  const status = statusOf(cause);
+  if (aboutWhoAsks.includes(status as number)) return "waiting";
   const unreachable = readFailure(cause) === "unreachable";
   if (remote) return unreachable || status === 409 ? "unsure" : "refused";
   return unreachable ? "waiting" : "refused";
+}
+
+/**
+ * How much of what waits would meet the same as a message that did not go.
+ *
+ * All of it where nobody answered, or the answer was about who is asking. The
+ * rest of its conversation where the server had trouble with this one: they go
+ * in the order they were written, and the others need not wait for that.
+ */
+export function holdsUp(cause: unknown): "everything" | "conversation" | "nothing" {
+  const status = statusOf(cause);
+  if (!status || aboutWhoAsks.includes(status as number)) return "everything";
+  return readFailure(cause) === "unreachable" ? "conversation" : "nothing";
 }
 
 /**
@@ -86,9 +110,13 @@ export function afterFailure(queue: Queued[], clientToken: string, cause: unknow
   });
 }
 
-/** The queue once somebody asked for one that did not go to be sent again. */
-export function retried(queue: Queued[], clientToken: string, remote: boolean): Queued[] {
-  return changed(queue, clientToken, { state: undefined, status: undefined, remote });
+/**
+ * The queue once somebody asked for one that did not go to be sent again. Where
+ * nobody knows now who hosts its conversation, it goes the way it was to go.
+ */
+export function retried(queue: Queued[], clientToken: string, remote?: boolean): Queued[] {
+  const way = remote === undefined ? {} : { remote };
+  return changed(queue, clientToken, { state: undefined, status: undefined, ...way });
 }
 
 /** The queue while one is on its way to another baraza. */

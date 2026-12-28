@@ -16,6 +16,7 @@ import type {
 import { isApiError } from "@baraza/types";
 import { readFailure } from "#layers/ui/app/lib/reachability";
 import type { Queued } from "#layers/ui/app/lib/outbox";
+import { whyNotSent } from "#layers/ui/app/lib/not-sent";
 import type { MenuItem } from "#layers/ui/app/components/ContextMenu.vue";
 import type { HeaderActions } from "#layers/ui/app/lib/conversationmenu";
 import {
@@ -177,7 +178,7 @@ const { atLatest, measure, show, scrollToLatest } = place;
 const composer = ref<{
   focus: () => void;
   addFiles: (files: File[]) => void;
-  restore: (text: string) => void;
+  takeBack: (text: string, files: Attachment[]) => void;
 } | null>(null);
 const threadPanel = ref<{
   receive: (event: Message) => void;
@@ -185,6 +186,7 @@ const threadPanel = ref<{
   focus: () => void;
 } | null>(null);
 const outbox = useOutbox();
+const sending = useOutboxSending();
 const keepsUnsent = Boolean(useUnsentReplies());
 // Translation offered inline, with whichever provider this person chose.
 const translation = useTranslation();
@@ -209,42 +211,37 @@ const { markOf } = marks;
 const showingLastSeen = ref<number | null>(null);
 
 /*
- * Withdraws a message that has not gone yet.
- *
- * The text goes back into the composer rather than vanishing: somebody
- * withdrawing a message usually wants to change it, and making them retype it
- * would be a strange reward for noticing a mistake in time.
+ * Takes a message that has not gone back to the message box, to be changed: its
+ * words and files, after anything being written there. Making somebody write it
+ * again would be a strange reward for noticing a mistake in time.
  */
-function unsendWaiting(clientToken: string) {
-  const message = waiting.value.find((waiting) => waiting.clientToken === clientToken);
-  if (!message) return;
-
-  outbox.unsend(clientToken);
-
-  // Only into an empty composer: overwriting something half-typed would lose
-  // the newer thought to recover the older one.
-  composer.value?.restore(message.body);
+function takeBack(message: Queued) {
+  if (!composer.value) return;
+  outbox.unsend(message.clientToken);
+  const { body, attachmentIds } = message;
+  // The files are gone where that is why it was refused.
+  const files = message.status === 404 ? [] : attachmentIds;
+  composer.value.takeBack(
+    body,
+    files.map(
+      (id) =>
+        message.files?.find((file) => file.id === id) ??
+        // From a version that kept no names.
+        ({ id, filename: $ts("storage.filesOne"), size: 0 } as Attachment),
+    ),
+  );
 }
 
 const labelOf = ({ state }: Queued) =>
   state === "unsure" ? $ts("room.maybeNotSent") : $ts("room.notSent");
 
-/** Why a message was not sent, in words of our own, or nothing where it is not known. */
-function whyNotSent({ state, status, attachmentIds }: Queued) {
-  if (state === "unsure") return $t("notification.actions.checkConversation");
-  // 404 is a conversation that is gone, or one of the files.
-  const mayNotWrite = room.value?.archived || status === 403;
-  if (mayNotWrite || (status === 404 && !attachmentIds.length)) {
-    return $t("notification.actions.cannotWriteHere");
-  }
-  return "";
-}
-
 function tryAgain(clientToken: string) {
-  outbox.again(clientToken, Boolean(room.value?.homeServer));
+  outbox.again(clientToken, room.value ? Boolean(room.value.homeServer) : undefined);
+  // Said again if it is refused again, in the same words.
+  arrivedAt.value = "";
   // The button goes with what it was about.
   timelineElement.value?.focus({ preventScroll: true });
-  void flushWaiting();
+  void sending.send();
 }
 
 function deleteNotSent(clientToken: string) {
@@ -860,65 +857,12 @@ async function refreshCall() {
 }
 watch([callable, roomId], () => void refreshCall(), { immediate: true });
 
-/*
- * Queued messages go out when the server is reachable again.
- *
- * Keyed on the live connection rather than on the browser's online event: that
- * one fires when an interface comes up, which is not the same as this server
- * answering. A flush against a network that is technically up and practically
- * useless would spend the queue's retries on nothing.
- */
-/**
- * Sends what is waiting, if anything is.
- *
- * Kept separate from what triggers it because more than one thing should:
- * a queue that only flushes on one signal is a queue that sits full when that
- * signal does not come.
- */
-async function flushWaiting() {
-  if (!outbox.queue.value.length) return;
-
-  await outbox.flush(async (message) => {
-    // What another baraza took comes back from there.
-    if (message.remote) {
-      await roomsApi.sendRemote(message.roomId, message.body, message.attachmentIds);
-      return;
-    }
-    const sent = await roomsApi.send(
-      message.roomId,
-      message.body,
-      message.clientToken,
-      message.attachmentIds,
-    );
-
-    // Only the conversation being looked at: the others reload their own
-    // timelines when somebody opens them.
-    if (message.roomId === roomId.value && timeline.receive(sent) && atLatest.value) followLatest();
-  });
-}
-
-/*
- * Queued messages go out when the server is reachable again.
- *
- * Two signals, because either alone leaves the queue stuck. The live
- * connection reconnecting is the reliable one — it means this server is
- * actually answering — but a socket that never noticed the outage never
- * reconnects, and the queue then waits for a transition that will not come.
- * The browser's own online event covers that: it says the interface is back,
- * which is a weaker claim but arrives when the stronger one does not.
- *
- * Flushing twice costs nothing. The messages carry idempotency tokens, so a
- * resend returns the original rather than posting it again. For what goes to
- * another baraza, see useOutbox.
- */
-watch(
-  () => live.state.value,
-  (now, before) => {
-    if (now === "connected" && before !== "connected") void flushWaiting();
-  },
-);
-
-useEventListener(window, "online", () => void flushWaiting());
+// Only what is for the conversation being looked at: the others load their own
+// messages when somebody opens them. What sends them is useOutboxSending.
+useEventListener(window, "baraza:sent", (event) => {
+  const { roomId: to, sent } = (event as CustomEvent<{ roomId: string; sent: Message }>).detail;
+  if (to === roomId.value && timeline.receive(sent) && atLatest.value) followLatest();
+});
 
 /** Whether the count beside this conversation is from before it was opened. */
 let countIsOld = false;
@@ -1324,15 +1268,25 @@ function applyEvent(event: Message): boolean {
 async function sendMessage(message: {
   body: string;
   attachmentIds: string[];
+  files: Attachment[];
   clientToken: string;
 }) {
   error.value = null;
-  const { body, attachmentIds, clientToken } = message;
+  const { body, attachmentIds, files, clientToken } = message;
   // The reader may be in another conversation by the time it is answered, or
   // somebody else on another server.
   const to = roomId.value;
   const author = user.value?.address;
   const remote = Boolean(room.value?.homeServer);
+  const queued = { clientToken, roomId: to, body, attachmentIds, files, author, remote };
+
+  // Behind those that wait to be sent here, so that they arrive as written.
+  if (waiting.value.length) {
+    outbox.keep(queued);
+    void sending.send();
+    showHeld();
+    return;
+  }
 
   try {
     // A room hosted elsewhere assigns the message its position and sends it
@@ -1346,15 +1300,18 @@ async function sendMessage(message: {
     // Sending is asking to be where the message is.
     if (to === roomId.value) void backToLatest();
     // The server is there, so what waited for it can go.
-    void flushWaiting();
+    void sending.send();
   } catch (cause) {
-    outbox.keep({ clientToken, roomId: to, body, attachmentIds, author, remote }, cause);
+    outbox.keep(queued, cause);
     if (to !== roomId.value) return;
-    // Shown below the latest messages, which an old page does not reach.
-    const kept = notSent.value.find((message) => message.clientToken === clientToken);
-    if (hasNewer.value) say(kept ? labelOf(kept) : $ts("room.waitingToSend"));
-    else void scrollToLatest();
+    showHeld(notSent.value.find((message) => message.clientToken === clientToken));
   }
+}
+
+/** Shows what is held below the latest messages, which an old page does not reach. */
+function showHeld(refused?: Queued) {
+  if (hasNewer.value) say(refused ? labelOf(refused) : $ts("room.waitingToSend"));
+  else void scrollToLatest();
 }
 
 /** Files dropped anywhere on the conversation go into the message being written. */
@@ -2215,12 +2172,21 @@ defineExpose({ jumpTo });
                 <CircleAlert class="size-3.5 shrink-0" aria-hidden="true" />
                 {{ labelOf(message) }}
               </p>
-              <p v-if="whyNotSent(message)" class="text-right text-xs text-muted-foreground">
-                {{ whyNotSent(message) }}
+              <p v-if="whyNotSent(message, room)" class="text-right text-xs text-muted-foreground">
+                {{ $t(whyNotSent(message, room)!) }}
               </p>
               <div class="flex gap-1.5">
                 <Button variant="outline" size="small" @click="tryAgain(message.clientToken)">
                   {{ $t("action.retry") }}
+                </Button>
+                <!-- Not where it may have arrived: that would be two messages. -->
+                <Button
+                  v-if="message.state === 'refused' && room?.member && !room.archived"
+                  variant="outline"
+                  size="small"
+                  @click="takeBack(message)"
+                >
+                  {{ $t("action.edit") }}
                 </Button>
                 <Button variant="outline" size="small" @click="deleteNotSent(message.clientToken)">
                   {{ $t("action.delete") }}
@@ -2260,9 +2226,9 @@ defineExpose({ jumpTo });
                   <Button
                     v-if="!message.state"
                     variant="ghost"
-                    class="size-7 shrink-0 p-0 opacity-0 transition-opacity group-hover/waiting:opacity-100 focus-visible:opacity-100"
+                    class="size-7 shrink-0 p-0 opacity-0 transition-opacity group-hover/waiting:opacity-100 focus-visible:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
                     :label="$ts('room.doNotSend', { body: plainText(message.body) })"
-                    @click="unsendWaiting(message.clientToken)"
+                    @click="takeBack(message)"
                   >
                     <X class="size-3.5" />
                   </Button>

@@ -18,6 +18,12 @@ import { learnNames } from "#layers/ui/app/lib/names";
 /** Reading and writing rooms and their messages. */
 export function useRooms() {
   const api = useApi();
+  const { user } = useAuth();
+  /*
+   * Which account a message is from. The browser may have signed somebody else
+   * in since, in another window, and the server then refuses it.
+   */
+  const from = () => user.value?.id;
 
   function list(): Promise<Room[]> {
     return api.get<Room[]>("/api/rooms");
@@ -71,7 +77,11 @@ export function useRooms() {
   ): Promise<{ id: string; sequence: number }> {
     // Files are uploaded here, where the person has an account, and copied
     // from here by the home server and everybody else in the room.
-    return api.post(`/api/rooms/${roomId}/remote/messages`, { body, attachmentIds });
+    return api.post(`/api/rooms/${roomId}/remote/messages`, {
+      from: from(),
+      body,
+      attachmentIds,
+    });
   }
 
   function leave(roomId: string): Promise<void> {
@@ -113,6 +123,7 @@ export function useRooms() {
     attachmentIds: string[] = [],
   ): Promise<Message> {
     return api.post<Message>(`/api/rooms/${roomId}/messages`, {
+      from: from(),
       body,
       clientToken,
       attachmentIds,
@@ -264,6 +275,7 @@ export function useRooms() {
     attachmentIds: string[] = [],
   ): Promise<Message> {
     return api.post<Message>(`/api/rooms/${roomId}/threads/${rootId}/replies`, {
+      from: from(),
       body,
       clientToken,
       attachmentIds,
