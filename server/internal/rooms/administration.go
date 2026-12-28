@@ -296,7 +296,7 @@ func (s *Service) Remove(ctx context.Context, roomID, actorID, memberID uuid.UUI
 		return dbgen.Event{}, err
 	}
 
-	if err := s.store.RemoveRoomMember(ctx, dbgen.RemoveRoomMemberParams{
+	if err := s.store.PutOutRoomMember(ctx, dbgen.PutOutRoomMemberParams{
 		RoomID: roomID, UserID: memberID,
 	}); err != nil {
 		return dbgen.Event{}, fmt.Errorf("remove member: %w", err)

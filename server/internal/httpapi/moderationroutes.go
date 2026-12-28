@@ -84,7 +84,7 @@ func (s *Server) handleBanFromChannel(c *echo.Context) error {
 
 	// Removed from the channel as well as barred from returning: a ban that
 	// left somebody sitting in the conversation would be a ban in name only.
-	if err := s.rooms.Leave(ctx, roomID, target); err != nil {
+	if err := s.rooms.PutOut(ctx, roomID, target); err != nil {
 		s.log.Warn("cannot remove a banned person from the channel",
 			"roomId", roomID, "userId", target, "error", err)
 	}

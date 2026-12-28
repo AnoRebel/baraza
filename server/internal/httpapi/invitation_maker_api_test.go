@@ -57,6 +57,14 @@ func TestAnInvitationStopsWithItsMaker(t *testing.T) {
 	suspended := func(t *testing.T, handler http.Handler, admin, _, maker string) {
 		suspend(t, handler, admin, maker)
 	}
+	backIn := func(t *testing.T, handler http.Handler, admin, roomID string) {
+		way := issueInvitation(t, handler, admin, roomID, nil)
+		if code := redeem(t, handler, signIn(t, handler, "amina", testPassword),
+			map[string]any{"token": way.Token}); code != http.StatusOK {
+			t.Fatalf("the maker came back in: %d", code)
+		}
+		mustCall(t, handler, http.MethodDelete, "/api/invitations/"+way.ID, nil, admin, http.StatusNoContent)
+	}
 	for name, one := range map[string]struct {
 		baraza        bool
 		stop, restore func(t *testing.T, handler http.Handler, admin, roomID, maker string)
@@ -71,6 +79,17 @@ func TestAnInvitationStopsWithItsMaker(t *testing.T) {
 			func(t *testing.T, handler http.Handler, admin, roomID, maker string) {
 				mustCall(t, handler, http.MethodDelete,
 					"/api/rooms/"+roomID+"/bans/"+maker, nil, admin, http.StatusNoContent)
+				backIn(t, handler, admin, roomID)
+			},
+		},
+		"removed from the channel": {
+			false,
+			func(t *testing.T, handler http.Handler, admin, roomID, maker string) {
+				mustCall(t, handler, http.MethodDelete,
+					"/api/rooms/"+roomID+"/members/"+maker, nil, admin, http.StatusNoContent)
+			},
+			func(t *testing.T, handler http.Handler, admin, roomID, _ string) {
+				backIn(t, handler, admin, roomID)
 			},
 		},
 		"may not invite to the channel": {
@@ -209,6 +228,57 @@ func TestAnInvitationOutlastsItsMakerLeaving(t *testing.T) {
 	works("their account is closed", byPromoted.Token, http.StatusOK)
 	if code := redeem(t, handler, guest, map[string]any{"token": byPromoted.Token}); code != http.StatusOK {
 		t.Errorf("redeeming one whose maker closed their account returned %d", code)
+	}
+}
+
+// Only how somebody went last counts, whoever they are to the channel, and what
+// they made for the baraza is not the channel's to stop.
+func TestAnInvitationStopsOnlyIfItsMakerWasPutOut(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "public")
+	guest := registerAndSignIn(t, handler, "juma")
+	maker := registerAndSignIn(t, handler, "amina")
+	makerID := accountID(t, handler, maker)
+	memberMay(t, handler, owner, "user.invite", "", true)
+
+	room := "/api/rooms/" + roomID
+	join := func() { mustCall(t, handler, http.MethodPost, room+"/join", nil, maker, http.StatusOK) }
+	leave := func() { mustCall(t, handler, http.MethodPost, room+"/leave", nil, maker, http.StatusNoContent) }
+	remove := func() {
+		mustCall(t, handler, http.MethodDelete, room+"/members/"+makerID, nil, owner, http.StatusNoContent)
+	}
+	lift := func() {
+		mustCall(t, handler, http.MethodDelete, room+"/bans/"+makerID, nil, owner, http.StatusNoContent)
+	}
+	join()
+	issued := issueInvitation(t, handler, maker, roomID, nil)
+	toBaraza := issueServerInvitation(t, handler, maker, nil)
+	for _, step := range []struct {
+		name  string
+		do    func()
+		works bool
+	}{
+		{"left", leave, true},
+		{"back in", join, true},
+		{"removed", remove, false},
+		{"back in after a removal", join, true},
+		{"left after a removal", leave, true},
+		{"banned once gone, and the ban lifted", func() { ban(t, handler, owner, roomID, makerID); lift() }, true},
+		{"banned, and the ban lifted", func() { join(); ban(t, handler, owner, roomID, makerID); lift() }, false},
+		{"back in after a ban", join, true},
+	} {
+		step.do()
+		for who, token := range map[string]string{"a guest": guest, "its maker": maker} {
+			// Somebody who left may use their own way back, and one put out may not.
+			got := look(t, handler, token, map[string]any{"token": issued.Token}).Code == http.StatusOK
+			if got != step.works {
+				t.Errorf("%s: works for %s: %v, want %v", step.name, who, got, step.works)
+			}
+		}
+		if code := look(t, handler, guest, map[string]any{"token": toBaraza.Token}).Code; code != http.StatusOK {
+			t.Errorf("%s: the one to the baraza answered %d", step.name, code)
+		}
 	}
 }
 

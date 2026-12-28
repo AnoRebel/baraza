@@ -68,12 +68,33 @@ UPDATE rooms SET archived_at = NULL, archived_by = NULL, updated_at = NOW()
 WHERE id = $1;
 
 -- name: AddRoomMember :exec
+-- However they went before, they are in now.
+WITH back AS (
+    DELETE FROM room_removals WHERE room_id = $1 AND user_id = $2
+)
 INSERT INTO room_members (room_id, user_id, invited_by)
 VALUES ($1, $2, $3)
 ON CONFLICT (room_id, user_id) DO NOTHING;
 
 -- name: RemoveRoomMember :exec
 DELETE FROM room_members WHERE room_id = $1 AND user_id = $2;
+
+-- name: PutOutRoomMember :exec
+-- RemoveRoomMember, by somebody else: it is kept that they did not leave.
+-- Nothing is kept of somebody who was not there to be put out.
+WITH gone AS (
+    DELETE FROM room_members WHERE room_members.room_id = $1 AND room_members.user_id = $2
+    RETURNING room_members.room_id, room_members.user_id
+)
+INSERT INTO room_removals (room_id, user_id)
+SELECT gone.room_id, gone.user_id FROM gone
+ON CONFLICT (room_id, user_id) DO UPDATE SET removed_at = now();
+
+-- name: WasPutOutOfRoom :one
+-- Whether somebody is out of a room because somebody else took them out.
+SELECT EXISTS (
+    SELECT 1 FROM room_removals WHERE room_id = $1 AND user_id = $2
+);
 
 -- name: IsRoomMember :one
 SELECT EXISTS (

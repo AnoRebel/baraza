@@ -1112,6 +1112,12 @@ type RoomPeer struct {
 	Abandoned     bool
 }
 
+type RoomRemoval struct {
+	RoomID    uuid.UUID
+	UserID    uuid.UUID
+	RemovedAt time.Time
+}
+
 type RoomSequence struct {
 	RoomID  uuid.UUID
 	NextSeq int64

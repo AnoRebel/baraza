@@ -13,6 +13,9 @@ import (
 )
 
 const addRoomMember = `-- name: AddRoomMember :exec
+WITH back AS (
+    DELETE FROM room_removals WHERE room_id = $1 AND user_id = $2
+)
 INSERT INTO room_members (room_id, user_id, invited_by)
 VALUES ($1, $2, $3)
 ON CONFLICT (room_id, user_id) DO NOTHING
@@ -24,6 +27,7 @@ type AddRoomMemberParams struct {
 	InvitedBy *uuid.UUID
 }
 
+// However they went before, they are in now.
 func (q *Queries) AddRoomMember(ctx context.Context, arg AddRoomMemberParams) error {
 	_, err := q.db.Exec(ctx, addRoomMember, arg.RoomID, arg.UserID, arg.InvitedBy)
 	return err
@@ -562,6 +566,28 @@ func (q *Queries) ListRoomsUserIsIn(ctx context.Context, userID uuid.UUID) ([]Ro
 	return items, nil
 }
 
+const putOutRoomMember = `-- name: PutOutRoomMember :exec
+WITH gone AS (
+    DELETE FROM room_members WHERE room_members.room_id = $1 AND room_members.user_id = $2
+    RETURNING room_members.room_id, room_members.user_id
+)
+INSERT INTO room_removals (room_id, user_id)
+SELECT gone.room_id, gone.user_id FROM gone
+ON CONFLICT (room_id, user_id) DO UPDATE SET removed_at = now()
+`
+
+type PutOutRoomMemberParams struct {
+	RoomID uuid.UUID
+	UserID uuid.UUID
+}
+
+// RemoveRoomMember, by somebody else: it is kept that they did not leave.
+// Nothing is kept of somebody who was not there to be put out.
+func (q *Queries) PutOutRoomMember(ctx context.Context, arg PutOutRoomMemberParams) error {
+	_, err := q.db.Exec(ctx, putOutRoomMember, arg.RoomID, arg.UserID)
+	return err
+}
+
 const removeRoomMember = `-- name: RemoveRoomMember :exec
 DELETE FROM room_members WHERE room_id = $1 AND user_id = $2
 `
@@ -673,4 +699,23 @@ func (q *Queries) SetRoomVisibility(ctx context.Context, arg SetRoomVisibilityPa
 		&i.Federated,
 	)
 	return i, err
+}
+
+const wasPutOutOfRoom = `-- name: WasPutOutOfRoom :one
+SELECT EXISTS (
+    SELECT 1 FROM room_removals WHERE room_id = $1 AND user_id = $2
+)
+`
+
+type WasPutOutOfRoomParams struct {
+	RoomID uuid.UUID
+	UserID uuid.UUID
+}
+
+// Whether somebody is out of a room because somebody else took them out.
+func (q *Queries) WasPutOutOfRoom(ctx context.Context, arg WasPutOutOfRoomParams) (bool, error) {
+	row := q.db.QueryRow(ctx, wasPutOutOfRoom, arg.RoomID, arg.UserID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

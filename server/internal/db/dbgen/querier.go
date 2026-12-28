@@ -45,6 +45,7 @@ type Querier interface {
 	// twice is being in the room once, and the role is refreshed so a promotion
 	// the home server decided takes effect here.
 	AddRemoteMember(ctx context.Context, arg AddRemoteMemberParams) error
+	// However they went before, they are in now.
 	AddRoomMember(ctx context.Context, arg AddRoomMemberParams) error
 	// Adds a peer to a room. Adding one twice is the same peer: its cursor is left
 	// alone rather than reset to zero, which would resend the room's whole history,
@@ -1308,6 +1309,9 @@ type Querier interface {
 	PublishedProjects(ctx context.Context, max int32) ([]PublishedProjectsRow, error)
 	PublishedRooms(ctx context.Context, limit int32) ([]PublishedRoomsRow, error)
 	PutIntegrationContext(ctx context.Context, arg PutIntegrationContextParams) (IntegrationContext, error)
+	// RemoveRoomMember, by somebody else: it is kept that they did not leave.
+	// Nothing is kept of somebody who was not there to be put out.
+	PutOutRoomMember(ctx context.Context, arg PutOutRoomMemberParams) error
 	QueueStorageDeletions(ctx context.Context, keys []string) error
 	RecentlyNotifiedInRoom(ctx context.Context, arg RecentlyNotifiedInRoomParams) (bool, error)
 	// The press, recorded before it is announced.
@@ -1808,6 +1812,8 @@ type Querier interface {
 	// when the viewer may see what the profile says.
 	ViewProfileSkills(ctx context.Context, arg ViewProfileSkillsParams) ([]ViewProfileSkillsRow, error)
 	WaitlistPosition(ctx context.Context, arg WaitlistPositionParams) (int64, error)
+	// Whether somebody is out of a room because somebody else took them out.
+	WasPutOutOfRoom(ctx context.Context, arg WasPutOutOfRoomParams) (bool, error)
 	// Somebody taking part in an issue's discussion hears about everything said
 	// in it, as a tracker's participants expect — unless they have said
 	// otherwise: a setting of their own for this discussion is left alone, and so

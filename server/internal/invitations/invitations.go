@@ -316,12 +316,12 @@ func (s *Service) Look(
 
 /*
 makerStopped reports whether whoever made an invitation may no longer let people
-in: suspended, banned from its channel, or without the right to invite there, or
-to the server for one of the server's.
+in: suspended, banned from its channel, put out of it by somebody else, or
+without the right to invite there, or to the server for one of the server's.
 
-An application is judged by what it was approved for, and may do nothing once it
-is removed. Having left the channel is none of these, and an account that was closed has
-nothing to be judged by.
+An application is judged by what it was approved for, wherever its account is,
+and may do nothing once it is removed. Having left the channel is none of these,
+and an account that was closed has nothing to be judged by.
 */
 func makerStopped(ctx context.Context, queries *dbgen.Queries, invitation Invitation) (bool, error) {
 	if invitation.CreatorID == nil {
@@ -340,6 +340,7 @@ func makerStopped(ctx context.Context, queries *dbgen.Queries, invitation Invita
 
 	var held authz.Permissions
 	application, err := queries.GetApplicationByAccount(ctx, &maker.ID)
+	isApplication := err == nil
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		held, err = authz.NewService(queries).PermissionsFor(ctx, maker.ID)
@@ -363,7 +364,16 @@ func makerStopped(ctx context.Context, queries *dbgen.Queries, invitation Invita
 	if err != nil {
 		return false, fmt.Errorf("invitations: whether the maker of one is banned: %w", err)
 	}
-	return banned, nil
+	if banned || isApplication {
+		return banned, nil
+	}
+	putOut, err := queries.WasPutOutOfRoom(ctx, dbgen.WasPutOutOfRoomParams{
+		RoomID: *invitation.RoomID, UserID: maker.ID,
+	})
+	if err != nil {
+		return false, fmt.Errorf("invitations: how the maker of one left: %w", err)
+	}
+	return putOut, nil
 }
 
 // Revoke stops an invitation working, immediately.
