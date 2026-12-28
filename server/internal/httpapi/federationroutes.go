@@ -1249,11 +1249,15 @@ func (s *Server) handleSendToRemoteRoom(c *echo.Context) error {
 	}
 
 	var request struct {
+		forAccount
 		Body          string   `json:"body"`
 		AttachmentIDs []string `json:"attachmentIds,omitempty"`
 	}
 	if err := c.Bind(&request); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
+	}
+	if err := request.refuse(user); err != nil {
+		return err
 	}
 	return s.postToRemoteRoom(c, roomID, user, request.Body, request.AttachmentIDs, nil)
 }

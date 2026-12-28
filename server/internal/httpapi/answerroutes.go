@@ -21,8 +21,9 @@ answer belongs is decided here, so that no two clients can disagree about it.
 */
 
 /*
-forAccount is part of a request made from a notification. It may be pressed long
-after it was shown, when somebody else is signed in on that device.
+forAccount is part of a request that may be made long after what it is about: a
+notification that is pressed, or a message that waited to be sent. Somebody else
+may be signed in on that device by then.
 */
 type forAccount struct {
 	// From is the account it was for. Without it, whoever is signed in acts.

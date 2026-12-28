@@ -84,6 +84,9 @@ func (s *Server) handleReplyInThread(c *echo.Context) error {
 	if err := c.Bind(&request); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
+	if err := request.refuse(user); err != nil {
+		return err
+	}
 
 	return s.postMessage(c, roomID, user, request, c.Param("eventId"), nil)
 }

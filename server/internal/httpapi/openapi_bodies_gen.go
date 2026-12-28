@@ -2258,6 +2258,7 @@ var routeBodies = map[string]routeBodySet{
 	},
 	"POST /api/rooms/:id/remote/messages": {
 		Request: reflect.TypeFor[struct {
+			forAccount
 			Body          string   "json:\"body\""
 			AttachmentIDs []string "json:\"attachmentIds,omitempty\""
 		}](),

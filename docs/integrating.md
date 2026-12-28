@@ -608,7 +608,11 @@ the same token returns the original message rather than posting a second one.
 Without it, a request that succeeded on the server and failed on the way back
 becomes a duplicate message every time the caller retries. A token belongs to
 the conversation it was first sent to: used again in another, it is refused with
-**409** and nothing is posted.
+**409** and nothing is posted. A conversation another server hosts is refused
+with **409** here as well: it is posted to through `/remote/messages`.
+
+A message that may have waited, on a device somebody else may be signed in on by
+then, can say [who it is from](#saying-who-it-is-from).
 
 `attachmentIds` carries files uploaded beforehand — see below. A message may be
 nothing but its files: with `attachmentIds`, `body` may be empty or absent.
@@ -630,7 +634,7 @@ curl -X POST "http://localhost:8080/api/rooms/$ROOM/threads/$MESSAGE/replies" \
 ```
 
 **A reply takes exactly what a message takes** — `body`, `clientToken`,
-`attachmentIds` and `actions` — and is refused for the same reasons, through
+`attachmentIds`, `actions` and `from` — and is refused for the same reasons, through
 the same code: a ban or posting restriction, the content filter, files that are
 not yours to attach, buttons that do not check out. It answers **201** with the
 reply, whose `threadRoot` names the thread. Replying to a reply joins the same
@@ -723,7 +727,8 @@ Nothing is posted or marked as read then. This is checked before `clientToken`,
 so a second try is refused as well.
 
 `from` is optional. Without it, the caller acts, whoever they are.
-[Declining a call](#calls) takes it too.
+[Declining a call](#calls) takes it too, and so does sending a message, a reply
+or one for a conversation another server hosts.
 
 ### Offering a choice
 

@@ -493,6 +493,7 @@ func (s *Server) messagesFor(ctx context.Context, page []dbgen.Event) ([]message
 }
 
 type sendMessageRequest struct {
+	forAccount
 	// AttachmentIDs are uploads to bind to this message. They were uploaded
 	// beforehand, so a refusal here costs only the binding, not the transfer.
 	AttachmentIDs []string `json:"attachmentIds,omitempty"`
@@ -526,6 +527,9 @@ func (s *Server) handleSendMessage(c *echo.Context) error {
 	if err := c.Bind(&request); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
+	if err := request.refuse(user); err != nil {
+		return err
+	}
 
 	return s.postMessage(c, roomID, user, request, "", nil)
 }
@@ -551,12 +555,31 @@ func (s *Server) postMessage(
 ) error {
 	ctx := c.Request().Context()
 
-	// Checked before the message is accepted, so a refusal does not leave a
-	// message posted with its files missing.
 	attachmentIDs, err := parseAttachmentIDs(request.AttachmentIDs)
 	if err != nil {
 		return err
 	}
+
+	/*
+		A retry is answered with what was sent, before anything that may have
+		changed since is asked: its files are on it by now, and no longer to be
+		had for a message. One that was cut off before that has them put on it.
+	*/
+	sent, err := s.rooms.Submitted(ctx, roomID, user.ID, request.ClientToken)
+	if err != nil {
+		return roomError(err)
+	}
+	if sent != nil {
+		if len(attachmentIDs) > 0 {
+			if _, err := s.attachments.Bind(ctx, sent.ID, roomID, user.ID, attachmentIDs); err != nil {
+				return attachmentError(err)
+			}
+		}
+		return c.JSON(http.StatusCreated, s.withAttachments(ctx, messageResponseOf(*sent), *sent))
+	}
+
+	// Checked before the message is accepted, so a refusal does not leave a
+	// message posted with its files missing.
 	var files []rooms.FileRef
 	if len(attachmentIDs) > 0 {
 		if err := s.attachments.CheckBatch(ctx, attachmentIDs); err != nil {
@@ -1094,6 +1117,8 @@ func roomError(err error) error {
 		return echo.NewHTTPError(http.StatusForbidden, "you are not a member of this room")
 	case errors.Is(err, rooms.ErrArchived):
 		return echo.NewHTTPError(http.StatusConflict, "this room is archived")
+	case errors.Is(err, rooms.ErrNotHome):
+		return echo.NewHTTPError(http.StatusConflict, "another server hosts this room")
 	case errors.Is(err, rooms.ErrTokenUsedElsewhere):
 		return echo.NewHTTPError(http.StatusConflict, err.Error())
 	case errors.Is(err, rooms.ErrNoSuchAction):
