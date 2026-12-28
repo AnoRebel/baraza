@@ -240,3 +240,8 @@ people list: away: "" | "break" | "deletion", deleteAfter, deletionBookedByAdmin
 - [ ] **Step 3: Write the browser test:** book a deletion, see the date, sign in, see the welcome; then take a break and come back.
 - [ ] **Step 4: Check both in the desktop app**: booking signs it out cleanly, and signing in again shows the welcome.
 - [ ] **Step 5: Run every check and commit.**
+
+## Added after the codes for channels (2026-12-28)
+
+- [ ] When an account is closed for good or erased, the invitations of its that are stopped at that moment are cancelled, before anything else is deleted and in the same transaction, judged by the same function that stops them. The others go on working.
+- [ ] `invitations.created_by_address` is cleared as the sender of their messages is.
