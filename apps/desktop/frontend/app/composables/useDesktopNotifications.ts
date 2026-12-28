@@ -47,6 +47,24 @@ export interface LeavingQuestion {
   losing: Array<"inCall" | "filesNotSent">;
 }
 
+/** What going to another baraza would cut short in this one. */
+export function useUnfinished() {
+  const call = useCall();
+  const inCall = () =>
+    call.joining.value ||
+    call.waitingIn.value?.outcome === "waiting" ||
+    Object.keys(call.calls.value).length > 0;
+
+  function unfinished(): LeavingQuestion["losing"] {
+    const losing: LeavingQuestion["losing"] = [];
+    if (inCall()) losing.push("inCall");
+    // The page already says so, wherever the message box is.
+    if (document.querySelector("[data-uploads]")) losing.push("filesNotSent");
+    return losing;
+  }
+  return { inCall, unfinished };
+}
+
 /**
  * Takes an activated notification to the conversation it was about.
  *
@@ -60,6 +78,7 @@ export function useNotificationOpens() {
   const { user, refresh } = useAuth();
   const { use } = useServers();
   const call = useCall();
+  const { inCall, unfinished } = useUnfinished();
 
   const question = ref<LeavingQuestion | null>(null);
   // Counts the presses, since the answer to an earlier one may come later.
@@ -120,19 +139,11 @@ export function useNotificationOpens() {
           !there.who || (target.who && there.who !== target.who)
           ? "signedOut"
           : undefined;
-    const losing: LeavingQuestion["losing"] = [];
-    if (inCall()) losing.push("inCall");
-    // The page already says so, wherever the message box is.
-    if (document.querySelector("[data-uploads]")) losing.push("filesNotSent");
+    const losing = unfinished();
 
     if (why || losing.length) question.value = { target, why, losing };
     else await go(target, press);
   }
-
-  const inCall = () =>
-    call.joining.value ||
-    call.waitingIn.value?.outcome === "waiting" ||
-    Object.keys(call.calls.value).length > 0;
 
   /*
    * Changed to on the sign-in page, as choosing one from the list is, so that

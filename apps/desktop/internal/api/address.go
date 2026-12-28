@@ -1,8 +1,10 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -175,7 +177,16 @@ func (s *Service) Reachable(address string) error {
 	}
 	defer response.Body.Close()
 
-	if response.StatusCode >= 400 {
+	/*
+		What it says, and not only that it answered: many websites give a page
+		for any address at all, and nobody should be asked for a password by one.
+	*/
+	var about struct {
+		Version string `json:"version"`
+	}
+	if response.StatusCode >= 400 ||
+		json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&about) != nil ||
+		about.Version == "" {
 		return fmt.Errorf("%s answered, but not like a baraza", checked.URL)
 	}
 

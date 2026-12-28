@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Button } from "#layers/ui/app/components/ui/button";
+import { otherBarazaKey } from "#layers/ui/app/composables/useOtherBaraza";
 
 const { $t, $ts } = useI18n();
 /*
@@ -29,6 +30,9 @@ useAppearanceSync();
  * including while looking at something else entirely.
  */
 const { question: leaving, answer: leave, asking: askingThere } = useNotificationOpens();
+
+// A code may lead to another baraza, which this application can go to itself.
+provide(otherBarazaKey, useAnotherBaraza());
 
 /*
  * The state those commands act on, shared with the application shell.

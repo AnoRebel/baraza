@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ScanQrCode } from "lucide-vue-next";
+
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Input } from "#layers/ui/app/components/ui/input";
 import * as Api from "#bindings/api";
@@ -17,6 +19,8 @@ useHead({ title: $ts("nav.servers") });
 const { servers, loading, refresh, add, use, forget } = useServers();
 
 const typed = ref("");
+// Somebody's code has the address in it, and leads further than the list.
+const scanning = ref(false);
 const refusal = ref("");
 
 /*
@@ -102,6 +106,11 @@ async function useAndSignIn(url: string) {
         </Button>
       </form>
 
+      <Button variant="outline" class="mt-3 h-11 w-full" @click="scanning = true">
+        <ScanQrCode class="size-4" aria-hidden="true" />
+        {{ $t("scan.title") }}
+      </Button>
+
       <!-- The server's own words. It refused for a reason it knows and this
            does not, and the reason is usually actionable: a certificate, a
            name that does not resolve, nothing listening. -->
@@ -163,6 +172,8 @@ async function useAndSignIn(url: string) {
 
       <p v-else class="mt-6 text-xs text-muted-foreground">{{ $t("desktop.servers.none") }}</p>
     </div>
+
+    <LazyScanDialog v-if="scanning" @close="scanning = false" />
 
     <ConfirmDialog
       v-if="removing"

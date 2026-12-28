@@ -13,6 +13,7 @@ import {
   Moon,
   Palette,
   Plus,
+  ScanQrCode,
   ScrollText,
   Settings,
   SlidersHorizontal,
@@ -56,6 +57,7 @@ export function useCommands(options: { openShortcuts: () => void; createChannel:
   const newMessage = useNewMessage();
   const scheduled = useScheduled();
   const showingStatus = useState("status.open", () => false);
+  const scanning = useState("scan.open", () => false);
 
   const commands = computed<Command[]>(() => {
     const available: Command[] = [];
@@ -79,6 +81,15 @@ export function useCommands(options: { openShortcuts: () => void; createChannel:
         icon: MessageSquarePlus,
         keywords: "direct group dm people conversation write ujumbe",
         run: () => newMessage.open(),
+      },
+      {
+        id: "scan",
+        label: $ts("scan.title"),
+        icon: ScanQrCode,
+        keywords: "qr camera picture link join invitation kamera picha mwaliko",
+        run: () => {
+          scanning.value = true;
+        },
       },
       {
         id: "status",

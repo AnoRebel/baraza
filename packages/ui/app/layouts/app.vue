@@ -221,6 +221,8 @@ const opened = reactive({
   scheduled: false,
   newChannel: false,
 });
+// Gone when it is closed, and the camera with it.
+const scanning = useState("scan.open", () => false);
 const newMessage = useNewMessage();
 const showingStatus = useState("status.open", () => false);
 const showingScheduled = useScheduled().showing;
@@ -544,6 +546,7 @@ provide("openSearch", () => {
     <LazyInterfacePreferencesDialog v-if="opened.interface" v-model="showingInterface" />
     <LazyAppearanceDialog v-if="opened.appearance" v-model="showingAppearance" />
     <LazyNewMessageDialog v-if="opened.newMessage" />
+    <LazyScanDialog v-if="scanning" @close="scanning = false" />
     <LazyStatusDialog v-if="opened.status" v-model="showingStatus" />
     <LazyScheduledList v-if="opened.scheduled" :rooms="[...joined, ...direct]" />
 

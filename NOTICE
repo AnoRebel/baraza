@@ -24,3 +24,8 @@ Bricolage Grotesque, reduced to the letters they need. Copyright 2022 The
 Bricolage Grotesque Project Authors
 (https://github.com/ateliertriay/bricolage), licensed under the SIL Open Font
 License, Version 1.1 (https://openfontlicense.org).
+
+Codes are read with ZXing-C++ (https://github.com/zxing-cpp/zxing-cpp),
+licensed under the Apache License, Version 2.0, as built and published in
+zxing-wasm (https://github.com/Sec-ant/zxing-wasm), Copyright 2023 Ze-Zheng Wu,
+licensed under the MIT License.

@@ -112,4 +112,16 @@ describe("packages that must exist once", () => {
 
     expect(versions.length, `found ${versions.join(", ")}`).toBe(1);
   });
+
+  /*
+   * The reader of codes, whose program is served by us as a file.
+   *
+   * That file is taken from one copy and run by the code of another where
+   * there are two, and no code can be read with a pair that do not match.
+   */
+  it("resolves one copy of the code reader", () => {
+    const versions = versionsOf("zxing-wasm");
+
+    expect(versions.length, `found ${versions.join(", ")}`).toBe(1);
+  });
 });

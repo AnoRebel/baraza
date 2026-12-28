@@ -88,6 +88,7 @@ async function openRowMenu(room: Room, at: { x: number; y: number } | Element) {
 }
 
 const newMessage = useNewMessage();
+const scanning = useState("scan.open", () => false);
 const scheduled = useScheduled();
 
 /*
@@ -347,7 +348,17 @@ function isCurrent(roomId: string): boolean {
         <template #action>
           <button
             type="button"
-            class="mr-1 mb-1 grid size-5 cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+            class="mb-1 grid size-5 cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:size-11"
+            :aria-label="$ts('scan.title')"
+            :title="$ts('scan.title')"
+            data-scan
+            @click="scanning = true"
+          >
+            <Icon name="lucide:scan-qr-code" class="size-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            class="mr-1 mb-1 grid size-5 cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:size-11"
             :aria-label="$ts('newMessage.title')"
             :title="$ts('newMessage.title')"
             data-new-message
