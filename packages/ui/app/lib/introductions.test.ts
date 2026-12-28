@@ -40,7 +40,7 @@ describe("what marks itself as open", () => {
     ["components/ThreadPanel.vue", "data-panel"],
     ["components/NotificationPanel.vue", "data-panel"],
     ["components/ChatRoom.vue", "data-panel"],
-    ["layouts/app.vue", "data-panel"],
+    ["components/NewChannelPanel.vue", "data-panel"],
     ["components/UploadTray.vue", "data-uploads"],
     ["components/call/CallWindow.vue", "data-call-window"],
   ])("%s", (file, mark) => {
