@@ -24,6 +24,8 @@ export interface ServerInvitation {
   expiresAt?: string;
   revokedAt?: string;
   usable: boolean;
+  /** Not working because whoever made it may no longer invite people. */
+  makerStopped?: boolean;
   createdAt: string;
 }
 

@@ -43,7 +43,8 @@ const joinUntil = (when?: string | number) =>
     : $ts("invitation.joinAlways");
 
 const made = ref<ServerInvitation[]>([]);
-const working = computed(() => made.value.some((each) => each.usable));
+/** Whether any can still be cancelled: one that stopped with its maker may work again. */
+const cancellable = computed(() => made.value.some((each) => each.usable || each.makerStopped));
 /** The one just made, while its code is shown. */
 const issued = ref<ServerInvitation | null>(null);
 const cancelling = ref<ServerInvitation | null>(null);
@@ -119,7 +120,7 @@ function askToCancel(invitation: ServerInvitation | null) {
     @update:open="emit('close')"
   >
     <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
-    <section v-if="working" class="border-t pt-3 text-start">
+    <section v-if="cancellable" class="border-t pt-3 text-start">
       <h3 class="text-sm font-semibold">{{ $t("invitation.made") }}</h3>
       <InvitationList class="mt-1" :invitations="made" @cancel="askToCancel" />
     </section>

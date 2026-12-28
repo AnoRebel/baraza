@@ -64,8 +64,11 @@ type invitationResponse struct {
 	RevokedAt string `json:"revokedAt,omitempty"`
 	// Usable says whether it would be accepted now, so a client can show a
 	// withdrawn invitation as withdrawn rather than working.
-	Usable    bool   `json:"usable"`
-	CreatedAt string `json:"createdAt"`
+	Usable bool `json:"usable"`
+	// MakerStopped says it does not work because whoever made it may no longer
+	// invite people, and would again if they may.
+	MakerStopped bool   `json:"makerStopped,omitempty"`
+	CreatedAt    string `json:"createdAt"`
 }
 
 type issueInvitationRequest struct {
@@ -565,6 +568,9 @@ func (s *Server) invitationResponseOf(invitation invitations.Invitation) invitat
 		MaxUses:   invitation.MaxUses,
 		Uses:      invitation.Uses,
 		Usable:    invitation.Usable(),
+
+		MakerStopped: invitation.MakerStopped,
+
 		CreatedAt: invitation.CreatedAt.UTC().Format(time.RFC3339),
 	}
 

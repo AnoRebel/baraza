@@ -290,6 +290,18 @@ describe("a channel's code", () => {
     for (const row of rows) expect(row).not.toMatch(/\b1 Dec/);
   });
 
+  it("says that one stopped with its maker, and lets it be cancelled", async () => {
+    held = [invitation("stopped", { usable: false, makerStopped: true })];
+    await open("public", true);
+    const row = document.querySelector("li")!;
+    expect(row.textContent).toContain("Not working: Neema Mushi can no longer invite people");
+    for (const other of ["Ended", "Cancelled", "No end"])
+      expect(row.textContent).not.toContain(other);
+    await press("Cancel invitation");
+    await press("Yes");
+    expect(asked.some((each) => each.method === "DELETE")).toBe(true);
+  });
+
   it("says when a code could not be made, or the list not shown", async () => {
     refuse = "GET";
     await open("private");

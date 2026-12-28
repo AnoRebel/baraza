@@ -22,11 +22,14 @@ const id = useId();
         <span class="block text-sm wrap-anywhere">
           {{ $t("invitation.madeBy", { name: nameAt(invitation.createdBy) }) }}
           <span
-            v-if="!invitation.usable"
+            v-if="!invitation.usable && !invitation.makerStopped"
             class="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[0.6875rem] text-muted-foreground"
           >
             {{ invitation.revokedAt ? $t("admin.withdrawn") : $t("invitation.ended") }}
           </span>
+        </span>
+        <span v-if="invitation.makerStopped" class="block text-xs wrap-anywhere">
+          {{ $t("invitation.makerStopped", { name: nameAt(invitation.createdBy) }) }}
         </span>
         <span class="block text-xs wrap-anywhere text-muted-foreground">
           <template v-if="invitation.boundTo">{{ invitation.boundTo }} · </template>
@@ -45,7 +48,7 @@ const id = useId();
         </span>
       </span>
       <Button
-        v-if="invitation.usable"
+        v-if="invitation.usable || invitation.makerStopped"
         variant="ghost"
         class="h-7 shrink-0 px-2 text-xs pointer-coarse:h-11"
         :aria-describedby="`${id}-${invitation.id}`"

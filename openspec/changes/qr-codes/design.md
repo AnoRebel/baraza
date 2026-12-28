@@ -33,6 +33,7 @@ Each is the ordinary link, drawn as a QR code, with the name in words above it a
 
 - **A private channel's code lasts 7 days** unless another time is chosen: 1 day, 7 days, 30 days, or no end. The screen says "Anyone with this code can join until 31 December".
 - **Invitations are listed with Cancel** in the channel's menu. A code is shown once, as now, because the server keeps no copy of it; to show it again, make a new one.
+- **An invitation works only while its maker may still invite people.** It stops while they are suspended, banned from its channel, or without the right to invite, and works again once they may. The list says so. It goes on working if they only left the channel, or closed their account.
 - **Direct conversations have no code,** with one person or several. They are the people in them, and adding somebody starts another.
 - Codes are always dark on white with a clear edge, in every look and in dark mode, so that cameras can read them.
 

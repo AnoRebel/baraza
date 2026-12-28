@@ -206,6 +206,7 @@
     "withCode": "Alika kwa code",
     "until": "Hadi {when}",
     "ended": "Imeisha",
+    "makerStopped": "Haifanyi kazi: {name} haruhusiwi tena kualika watu",
     "howLong": "Code ifanye kazi kwa muda gani",
     "day": "Siku 1",
     "week": "Siku 7",

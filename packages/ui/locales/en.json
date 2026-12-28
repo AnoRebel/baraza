@@ -206,6 +206,7 @@
     "withCode": "Invite with a code",
     "until": "Until {when}",
     "ended": "Ended",
+    "makerStopped": "Not working: {name} can no longer invite people",
     "howLong": "How long the code works",
     "day": "1 day",
     "week": "7 days",
