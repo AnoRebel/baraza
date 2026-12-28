@@ -1812,7 +1812,8 @@ type Querier interface {
 	// when the viewer may see what the profile says.
 	ViewProfileSkills(ctx context.Context, arg ViewProfileSkillsParams) ([]ViewProfileSkillsRow, error)
 	WaitlistPosition(ctx context.Context, arg WaitlistPositionParams) (int64, error)
-	// Whether somebody is out of a room because somebody else took them out.
+	// Whether somebody is out of a room because somebody else took them out. A row
+	// says nothing of a member: a restored backup may bring them back beside one.
 	WasPutOutOfRoom(ctx context.Context, arg WasPutOutOfRoomParams) (bool, error)
 	// Somebody taking part in an issue's discussion hears about everything said
 	// in it, as a tracker's participants expect — unless they have said

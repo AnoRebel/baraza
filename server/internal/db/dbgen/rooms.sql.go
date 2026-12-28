@@ -703,7 +703,12 @@ func (q *Queries) SetRoomVisibility(ctx context.Context, arg SetRoomVisibilityPa
 
 const wasPutOutOfRoom = `-- name: WasPutOutOfRoom :one
 SELECT EXISTS (
-    SELECT 1 FROM room_removals WHERE room_id = $1 AND user_id = $2
+    SELECT 1 FROM room_removals AS gone
+    WHERE gone.room_id = $1 AND gone.user_id = $2
+      AND NOT EXISTS (
+          SELECT 1 FROM room_members AS here
+          WHERE here.room_id = gone.room_id AND here.user_id = gone.user_id
+      )
 )
 `
 
@@ -712,7 +717,8 @@ type WasPutOutOfRoomParams struct {
 	UserID uuid.UUID
 }
 
-// Whether somebody is out of a room because somebody else took them out.
+// Whether somebody is out of a room because somebody else took them out. A row
+// says nothing of a member: a restored backup may bring them back beside one.
 func (q *Queries) WasPutOutOfRoom(ctx context.Context, arg WasPutOutOfRoomParams) (bool, error) {
 	row := q.db.QueryRow(ctx, wasPutOutOfRoom, arg.RoomID, arg.UserID)
 	var exists bool

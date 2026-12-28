@@ -396,3 +396,22 @@ func TestAnApplicationsInvitationFollowsItsGrant(t *testing.T) {
 		})
 	}
 }
+
+// Somebody who is a member may be one whatever is kept of an earlier removal: a
+// restored backup, or another version of the server beside this one, may bring
+// them back without taking it away.
+func TestAnOldRemovalStopsNothingOfAMember(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+	issued := issueInvitation(t, handler, owner, roomID, nil)
+	if _, err := poolForTest.Exec(t.Context(),
+		"INSERT INTO room_removals (room_id, user_id) SELECT room_id, user_id FROM room_members WHERE room_id = $1",
+		roomID); err != nil {
+		t.Fatal(err)
+	}
+	amina := registerAndSignIn(t, handler, "amina")
+	if code := look(t, handler, amina, map[string]any{"token": issued.Token}).Code; code != http.StatusOK {
+		t.Errorf("answered %d", code)
+	}
+}
