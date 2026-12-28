@@ -118,6 +118,10 @@ type Service struct {
 	*/
 	order []string
 
+	// Where that list and the current one are written down, or empty where they
+	// last as long as the application runs. See servers.go.
+	serversPath string
+
 	// Who the webview signed in as, so a message this person sent does not
 	// raise a banner on their own machine. See whoami.go.
 	who identity
@@ -319,6 +323,7 @@ func (s *Service) UseServer(address string) (Address, error) {
 	}
 	s.current = checked.URL
 	delete(s.removed, checked.URL)
+	s.keepServers()
 
 	return checked, nil
 }
@@ -376,8 +381,11 @@ func (s *Service) ForgetServer(address string) error {
 		s.current = ""
 		if len(s.order) > 0 {
 			s.current = s.order[0]
+			// It may be on the list from an earlier run, and not used in this.
+			s.clientFor(s.current)
 		}
 	}
+	s.keepServers()
 
 	return nil
 }

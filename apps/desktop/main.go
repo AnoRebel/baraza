@@ -123,6 +123,15 @@ func unsentRepliesPath() string {
 	return filepath.Join(config, "baraza", "unsent-replies.json")
 }
 
+// serversPath is where the barazas somebody added are kept.
+func serversPath() string {
+	config, err := os.UserConfigDir()
+	if err != nil || config == "" {
+		return ""
+	}
+	return filepath.Join(config, "baraza", "servers.json")
+}
+
 /*
 bannerAdapter lets the live bridge raise a system notification.
 
@@ -247,6 +256,10 @@ func main() {
 	apiService := api.New()
 	if path := unsentRepliesPath(); path != "" {
 		api.KeepUnsentIn(apiService, path)
+	}
+	// Before there is a window, which opens on the one last used.
+	if path := serversPath(); path != "" {
+		api.KeepServersIn(apiService, path)
 	}
 	api.OnForgotten(apiService, notifier.TakeDown)
 	api.OnOpened(apiService, notifier.Read)

@@ -2174,6 +2174,10 @@ and the application cannot know which baraza is yours. You can add more than one
 switching is picking a different one rather than signing in again. Removing a
 baraza takes its session with it.
 
+The application remembers the addresses you added and opens on the one you used
+last, where you sign in. You hear only from the baraza you have open: being on
+the list does not connect you to the others.
+
 A server reached over plain HTTP must be on your own machine. Everything you
 send travels over that connection, and on a network somebody else can see, plain
 HTTP hands all of it to anybody on the same wire. Typing a bare hostname gets

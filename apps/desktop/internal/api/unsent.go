@@ -62,24 +62,9 @@ func KeepUnsentIn(s *Service, path string) {
 	u := &s.unsent
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.path = path
-
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return
-	}
 	var held []UnsentReply
-	if err == nil {
-		err = json.Unmarshal(raw, &held)
-	}
-	if err != nil {
-		log.Printf("baraza: the unsent replies could not be read: %v", err)
-		// Somebody may still get something out of it, and the next answer needs
-		// the place. Where it cannot be moved, nothing is written over it.
-		if err := os.Rename(path, fmt.Sprintf("%s.unreadable-%d", path, time.Now().Unix())); err != nil {
-			log.Printf("baraza: nor moved aside, so new ones last only while the application runs: %v", err)
-			u.path = ""
-		}
+	var read bool
+	if u.path, read = readPrivately(path, &held); !read {
 		return
 	}
 	for i := range held {
@@ -146,6 +131,34 @@ func (s *Service) UnsentReplies(who, room, thread string) []UnsentReply {
 // writer does not want.
 func (s *Service) LetGoOfReplies(tokens []string) {
 	s.unsent.drop(func(reply UnsentReply) bool { return slices.Contains(tokens, reply.Token) })
+}
+
+/*
+readPrivately reads what writePrivately wrote, and says whether there was
+anything to read and where to write from now on.
+
+A file that cannot be read is moved aside: somebody may still get something out
+of it, and what comes next needs the place. Where it cannot be moved, nothing is
+written over it, and there is nowhere to write.
+*/
+func readPrivately(path string, into any) (writeTo string, read bool) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return path, false
+	}
+	if err == nil {
+		err = json.Unmarshal(raw, into)
+	}
+	if err == nil {
+		return path, true
+	}
+	name := filepath.Base(path)
+	log.Printf("baraza: %s could not be read: %v", name, err)
+	if err := os.Rename(path, fmt.Sprintf("%s.unreadable-%d", path, time.Now().Unix())); err != nil {
+		log.Printf("baraza: nor moved aside, so what belongs in %s lasts only while the application runs: %v", name, err)
+		return "", false
+	}
+	return path, false
 }
 
 /*

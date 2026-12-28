@@ -284,6 +284,10 @@ you sign out. If your session ends by itself, it stays for you until you sign in
 again. The desktop application keeps these in a file in your own user folder; a
 browser keeps them in its storage for this site.
 
+**The barazas you added** to the desktop application are kept in a file beside
+it: their addresses and which one you used last, and nothing about you. An
+address goes when you remove that baraza.
+
 After you sign out, a browser also keeps the identifier of your account, so that
 a reply typed in an old notification is neither sent nor kept. That goes when you
 sign in there again.

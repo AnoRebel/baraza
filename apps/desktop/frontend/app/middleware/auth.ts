@@ -32,7 +32,11 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   // On a full load the session has not been resolved yet; without this a signed
   // in person opening a conversation directly would be bounced to sign in.
-  if (!ready.value) {
+  //
+  // Not asked where there can be none, which is when the application has just
+  // started. Whoever was here last would be shown as signed in if the baraza
+  // cannot be reached, and nothing would work once it could.
+  if (!ready.value && (await Api.Service.HasSession())) {
     await refresh();
   }
 
