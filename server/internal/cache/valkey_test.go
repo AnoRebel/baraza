@@ -287,3 +287,25 @@ func TestDeletingAPrefixTakesOnlyThatPrefix(t *testing.T) {
 		t.Error("a neighbouring prefix was deleted too")
 	}
 }
+
+// Checking a shared limit answers as checking one in this process does.
+func TestASharedLimitIsCheckedWithoutCounting(t *testing.T) {
+	limiter := cache.NewSharedLimiter(valkeyForTest(t))
+	limit := cache.RateLimit{Attempts: 2, Window: time.Minute, LockoutAfter: time.Hour}
+	ctx, key := t.Context(), unique(t)
+
+	for attempt := range 2 {
+		for range 10 {
+			if decision, err := limiter.Check(ctx, key, limit); err != nil || !decision.Allowed {
+				t.Fatalf("checking after %d attempts answered %+v, %v", attempt, decision, err)
+			}
+		}
+		if decision, err := limiter.Allow(ctx, key, limit); err != nil || !decision.Allowed {
+			t.Fatalf("attempt %d answered %+v, %v", attempt+1, decision, err)
+		}
+	}
+	decision, err := limiter.Check(ctx, key, limit)
+	if err != nil || decision.Allowed || decision.RetryAfter != time.Hour {
+		t.Errorf("checking with nothing left answered %+v, %v", decision, err)
+	}
+}

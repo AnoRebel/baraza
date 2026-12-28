@@ -614,6 +614,13 @@ Switching `invitations` off also stops the invitations already given out,
 including for somebody signing up with one. With `registration.policy` set to
 `invitation`, that means nobody new can join until it is switched on again.
 
+One internet address can make five accounts an hour. Signing up with an
+invitation that works does not count towards those five, so everybody at a
+meeting can join over the same connection: how many may come is then the
+invitation's own number of uses, up to 200 an hour from one address. Invitations
+that do not work are limited whichever way they are tried, five codes or thirty
+links an hour from one address.
+
 ![Server settings: what the server holds against its limits, then each capability it offers with a switch, those changed from the default marked changed](images/hosting/server-settings.webp)
 
 #### Changing usernames

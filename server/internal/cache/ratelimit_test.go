@@ -171,3 +171,26 @@ func TestZeroLimitAllowsEverything(t *testing.T) {
 		}
 	}
 }
+
+// Checking answers as an attempt would, and counts for nothing until there is
+// nothing left, when it locks out as an attempt does.
+func TestCheckingCountsNothingUntilTheLimitIsReached(t *testing.T) {
+	limiter := NewLimiter(NewMemory())
+	limit := RateLimit{Attempts: 2, Window: time.Minute, LockoutAfter: time.Hour}
+	ctx := t.Context()
+
+	for attempt := range 2 {
+		for range 10 {
+			if decision, err := limiter.Check(ctx, "key", limit); err != nil || !decision.Allowed {
+				t.Fatalf("checking after %d attempts answered %+v, %v", attempt, decision, err)
+			}
+		}
+		if decision, err := limiter.Allow(ctx, "key", limit); err != nil || !decision.Allowed {
+			t.Fatalf("attempt %d answered %+v, %v", attempt+1, decision, err)
+		}
+	}
+	decision, err := limiter.Check(ctx, "key", limit)
+	if err != nil || decision.Allowed || decision.RetryAfter != time.Hour {
+		t.Errorf("checking with nothing left answered %+v, %v", decision, err)
+	}
+}

@@ -20,7 +20,9 @@ import (
 )
 
 /*
-Rate limits for looking at an invitation and redeeming it, together.
+Rate limits on trying invitations that do not work, by looking at one, redeeming
+it or signing up with it, together. One that works counts for nothing: a room
+full of people opening the same one shares an address, and is guessing at none.
 
 Two, because the two secrets are not comparable. A link token is 256 bits:
 guessing is not a strategy, and the limit exists only to stop somebody hammering
@@ -290,20 +292,11 @@ func (s *Server) lookAtInvitation(
 	return seen, nil
 }
 
-// acceptInvitation uses an invitation and lets its person into the channel it
-// is for. Accepting one they have used already changes nothing.
+// acceptInvitation uses an invitation somebody has looked at, and lets them into
+// the channel it is for. Accepting one they have used already changes nothing.
 func (s *Server) acceptInvitation(
-	ctx context.Context,
-	secret string,
-	byCode bool,
-	userID uuid.UUID,
-	email string,
+	ctx context.Context, seen seenInvitation, userID uuid.UUID,
 ) (seenInvitation, error) {
-	seen, err := s.lookAtInvitation(ctx, secret, byCode, userID, email)
-	if err != nil {
-		return seenInvitation{}, err
-	}
-
 	joined, err := s.redeemOn(ctx, s.db, seen.invitation, userID)
 	switch {
 	case errors.Is(err, invitations.ErrAlreadyUsed):
@@ -364,34 +357,48 @@ func (s *Server) viewOf(ctx context.Context, seen seenInvitation) invitationView
 	return view
 }
 
-// readInvitationSecret reads the secret somebody sent, within what their
-// address may ask. Looking and redeeming share the allowance, or one would be a
-// way round the other's.
-func (s *Server) readInvitationSecret(c *echo.Context) (secret string, byCode bool, err error) {
+/*
+tryInvitation looks at an invitation for somebody, within what their address may
+guess, and counts it against that if the invitation does not work.
+
+Every way of trying one shares the allowance, or one would be a way round the
+other's. The limit is asked again before one that works is answered: of many
+tried at the same moment, no more get an answer than if they had been tried one
+after the other. With nothing left, one that works is refused like any other.
+*/
+func (s *Server) tryInvitation(
+	c *echo.Context, secret string, byCode bool, userID uuid.UUID, email string,
+) (seenInvitation, error) {
+	// A code is short enough to guess at; a link is not. The limits differ by
+	// an order of magnitude for that reason.
+	bucket, limit := "redeem-link:", redeemLinkPerAddress
+	if byCode {
+		bucket, limit = "redeem-code:", redeemCodePerAddress
+	}
+	if err := withinRate(c, s.limiter.Check, bucket, limit); err != nil {
+		return seenInvitation{}, err
+	}
+	seen, err := s.lookAtInvitation(c.Request().Context(), secret, byCode, userID, email)
+	settle := s.limiter.Check
+	switch {
+	case errors.Is(err, invitations.ErrNotUsable):
+		settle = s.limiter.Allow
+	case err != nil:
+		return seenInvitation{}, err
+	}
+	if limited := withinRate(c, settle, bucket, limit); limited != nil {
+		return seenInvitation{}, limited
+	}
+	return seen, err
+}
+
+// readInvitationSecret reads the secret somebody sent.
+func readInvitationSecret(c *echo.Context) (secret string, byCode bool, err error) {
 	var request redeemInvitationRequest
 	if err := c.Bind(&request); err != nil {
 		return "", false, echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
 	secret, byCode = request.secret()
-
-	// A code is short enough to guess at; a link is not. The limits differ by
-	// an order of magnitude for that reason.
-	if address := requestIP(c); address.IsValid() {
-		limit := redeemLinkPerAddress
-		bucket := "redeem-link:"
-		if byCode {
-			limit = redeemCodePerAddress
-			bucket = "redeem-code:"
-		}
-
-		decision, err := s.limiter.Allow(c.Request().Context(), bucket+address.String(), limit)
-		if err != nil {
-			return "", false, err
-		}
-		if !decision.Allowed {
-			return "", false, retryAfter(c, decision.RetryAfter)
-		}
-	}
 	return secret, byCode, nil
 }
 
@@ -416,11 +423,11 @@ func (s *Server) handleLookAtInvitation(c *echo.Context) error {
 	user, _ := currentUser(c)
 	ctx := c.Request().Context()
 
-	secret, byCode, err := s.readInvitationSecret(c)
+	secret, byCode, err := readInvitationSecret(c)
 	if err != nil {
 		return err
 	}
-	seen, err := s.lookAtInvitation(ctx, secret, byCode, user.ID, emailOf(user))
+	seen, err := s.tryInvitation(c, secret, byCode, user.ID, emailOf(user))
 	if err != nil {
 		return invitationRefusal(err)
 	}
@@ -442,11 +449,14 @@ func (s *Server) handleRedeemInvitation(c *echo.Context) error {
 	user, _ := currentUser(c)
 	ctx := c.Request().Context()
 
-	secret, byCode, err := s.readInvitationSecret(c)
+	secret, byCode, err := readInvitationSecret(c)
 	if err != nil {
 		return err
 	}
-	seen, err := s.acceptInvitation(ctx, secret, byCode, user.ID, emailOf(user))
+	seen, err := s.tryInvitation(c, secret, byCode, user.ID, emailOf(user))
+	if err == nil {
+		seen, err = s.acceptInvitation(ctx, seen, user.ID)
+	}
 	switch {
 	case errors.Is(err, invitations.ErrAlreadyUsed):
 		// Not a refusal: they are in already, which is what they wanted.

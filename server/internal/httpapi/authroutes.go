@@ -35,8 +35,16 @@ var (
 		Window:       15 * time.Minute,
 		LockoutAfter: 5 * time.Minute,
 	}
+	// Without an invitation that works. With one, the invitation's own limits
+	// decide: people at a meeting share an address.
 	registrationPerAddress = cache.RateLimit{
 		Attempts: 5,
+		Window:   time.Hour,
+	}
+	// Whatever they hold, or one invitation without an end would let one
+	// address fill the account table.
+	anyRegistrationPerAddress = cache.RateLimit{
+		Attempts: 200,
 		Window:   time.Hour,
 	}
 )
@@ -112,34 +120,38 @@ func (s *Server) serverName() string {
 
 func (s *Server) handleRegister(c *echo.Context) error {
 	ctx := c.Request().Context()
-	address := requestIP(c)
-
 	// Registration is rate limited per address so the account table cannot be
 	// filled by one caller.
-	if address.IsValid() {
-		decision, err := s.limiter.Allow(ctx, "register:"+address.String(), registrationPerAddress)
-		if err != nil {
-			return err
-		}
-		if !decision.Allowed {
-			return retryAfter(c, decision.RetryAfter)
-		}
+	uninvited := func() error {
+		return withinRate(c, s.limiter.Allow, "register:", registrationPerAddress)
 	}
 
 	var request registerRequest
 	if err := c.Bind(&request); err != nil {
+		if limited := uninvited(); limited != nil {
+			return limited
+		}
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
 
 	// The operator's policy, checked before anything is created. Existing
 	// accounts are untouched by a policy change; this governs making one.
-	needsInvitation, err := s.mayRegister(ctx, request.Email)
-	if err != nil {
-		return policyRefusal(c, err)
+	needsInvitation, refused := s.mayRegister(ctx, request.Email)
+	var invited *seenInvitation
+	if refused == nil {
+		invited, refused = s.invitationFor(c, request.Invitation, request.Email, needsInvitation)
 	}
-	invited, err := s.invitationFor(ctx, request.Invitation, request.Email, needsInvitation)
-	if err != nil {
-		return policyRefusal(c, err)
+	// Before any refusal, so that one at the limit says nothing else.
+	if invited == nil {
+		if err := uninvited(); err != nil {
+			return err
+		}
+	}
+	if refused != nil {
+		return policyRefusal(c, refused)
+	}
+	if err := withinRate(c, s.limiter.Allow, "register-any:", anyRegistrationPerAddress); err != nil {
+		return err
 	}
 
 	// A server at its limit refuses cleanly rather than part way through.
@@ -152,7 +164,7 @@ func (s *Server) handleRegister(c *echo.Context) error {
 		Email:       request.Email,
 		Password:    request.Password,
 		DisplayName: request.DisplayName,
-	}, invited, needsInvitation, nil)
+	}, invited, needsInvitation, nil, uninvited)
 	if err != nil {
 		return policyRefusal(c, err)
 	}
@@ -165,7 +177,7 @@ func (s *Server) handleRegister(c *echo.Context) error {
 		Action:     audit.ActionUserCreated,
 		TargetKind: "user",
 		TargetID:   user.ID.String(),
-		SourceIP:   address,
+		SourceIP:   requestIP(c),
 		UserAgent:  c.Request().UserAgent(),
 	}); err != nil {
 		return err
@@ -349,6 +361,28 @@ func (s *Server) recordRateLimited(ctx context.Context, c *echo.Context, usernam
 	}); err != nil {
 		s.log.Error("rate limit event not recorded", "error", err)
 	}
+}
+
+// withinRate asks a limit about the address a request came from: Allow, which
+// counts it, or Check, which does not. One with no address is not limited.
+func withinRate(
+	c *echo.Context,
+	ask func(ctx context.Context, key string, limit cache.RateLimit) (cache.Decision, error),
+	bucket string,
+	limit cache.RateLimit,
+) error {
+	address := requestIP(c)
+	if !address.IsValid() {
+		return nil
+	}
+	decision, err := ask(c.Request().Context(), bucket+address.String(), limit)
+	if err != nil {
+		return err
+	}
+	if !decision.Allowed {
+		return retryAfter(c, decision.RetryAfter)
+	}
+	return nil
 }
 
 // retryAfter refuses a request and says when to try again.

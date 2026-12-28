@@ -248,6 +248,9 @@ func newTestAPIWithWebRoot(t *testing.T, root string) http.Handler {
 	return newTestAPIConfigured(t, nil)
 }
 
+// limiterForTest wraps the limiter of the handler built next, or is nil.
+var limiterForTest func(cache.Rates) cache.Rates
+
 func newTestAPIConfigured(
 	t *testing.T,
 	origins []string,
@@ -341,6 +344,11 @@ func newTestAPIConfigured(
 		t.Fatalf("NewKeyPair: %v", err)
 	}
 
+	var limiter cache.Rates = cache.NewLimiter(memory)
+	if limiterForTest != nil {
+		limiter = limiterForTest(limiter)
+	}
+
 	server := httpapi.New(httpapi.Config{
 		// Described from the same loader the real server uses, so the
 		// inspection endpoint is exercised against real shapes — sources,
@@ -371,7 +379,7 @@ func newTestAPIConfigured(
 		Identity:  peopleForTest,
 		Authz:     authz.NewService(queries),
 		Audit:     audit.NewRecorder(queries, logger),
-		Limiter:   cache.NewLimiter(memory),
+		Limiter:   limiter,
 		APITokens: apitokens.NewService(queries),
 		Rooms:     rooms.NewService(pool, events.NewKeyring(signingKey), "baraza.test", logger),
 		// The local store, in a directory the test framework removes: the

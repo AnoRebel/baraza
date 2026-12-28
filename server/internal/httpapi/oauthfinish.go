@@ -446,7 +446,7 @@ func (s *Server) createAccountFromIdentity(
 
 	// Somebody who came from an invitation's link is on their way back to it,
 	// which is how this knows they hold one.
-	invited, err := s.invitationFor(ctx, invitationFrom(detail.RedirectTo), email, needsInvitation)
+	invited, err := s.invitationFor(c, invitationFrom(detail.RedirectTo), email, needsInvitation)
 	if err != nil {
 		return policyRefusal(c, err)
 	}
@@ -477,7 +477,7 @@ func (s *Server) createAccountFromIdentity(
 	}, invited, needsInvitation, func(ctx context.Context, queries *dbgen.Queries, user dbgen.User) error {
 		_, err := s.oauth.Attach(ctx, queries, user.ID, identityFrom(detail))
 		return err
-	})
+	}, nil)
 	if err != nil {
 		return policyRefusal(c, err)
 	}
