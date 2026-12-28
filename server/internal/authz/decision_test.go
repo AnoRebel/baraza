@@ -303,3 +303,37 @@ func TestChannelsAgreesWithAskingAboutEach(t *testing.T) {
 		}
 	}
 }
+
+// TestWithinIsNeverMoreThanWhatIsHeld: narrowing to a scope keeps every entry
+// for what is in it, for one channel or project and for the server, and denies
+// the rest everywhere.
+func TestWithinIsNeverMoreThanWhatIsHeld(t *testing.T) {
+	here, elsewhere := uuid.New(), uuid.New()
+	held := authz.Resolve([]authz.Grant{
+		{Permission: authz.PermServerAdminister, Granted: true},
+		{Permission: authz.PermChannelPost, ChannelID: &here, Granted: false},
+		{Permission: authz.PermChannelInvite, ChannelID: &here, Granted: true},
+		{Permission: authz.PermIssueCreate, Granted: false},
+	})
+	scope := []authz.Permission{authz.PermChannelPost, authz.PermIssueCreate}
+	narrowed := held.Within(scope)
+
+	for _, channel := range []uuid.UUID{here, elsewhere} {
+		for _, permission := range scope {
+			if got, want := narrowed.AllowsChannel(permission, channel).Allowed,
+				held.AllowsChannel(permission, channel).Allowed; got != want {
+				t.Errorf("%s: %v, and the account %v", permission, got, want)
+			}
+		}
+		if narrowed.AllowsChannel(authz.PermChannelInvite, channel).Allowed {
+			t.Error("allowed something outside the scope")
+		}
+	}
+	// A denial stays one, which being in a project yields to.
+	if !narrowed.DeniedInProject(authz.PermIssueCreate, here) {
+		t.Error("a denial at the server was lost")
+	}
+	if narrowed.AllowsServer(authz.PermServerAdminister).Allowed {
+		t.Error("still an administrator")
+	}
+}

@@ -2,6 +2,7 @@ package authz
 
 import (
 	"fmt"
+	"slices"
 	"uuid"
 )
 
@@ -220,4 +221,40 @@ func IsExplicitlyDenied(p Permissions, permission Permission, channelID *uuid.UU
 	}
 	granted, present := p.serverScope[permission]
 	return present && !granted
+}
+
+/*
+Within returns these permissions narrowed to a scope.
+
+Whatever is in the scope answers as it does here, in every channel and project
+and at the server. Everything else is explicitly denied, and what one channel
+says of it is left out, so that nothing in it is allowed anywhere.
+*/
+func (p Permissions) Within(scope []Permission) Permissions {
+	within := Permissions{
+		serverScope:  make(map[Permission]bool, len(catalogue)),
+		channelScope: make(map[uuid.UUID]map[Permission]bool, len(p.channelScope)),
+	}
+	for permission := range catalogue {
+		if !slices.Contains(scope, permission) {
+			within.serverScope[permission] = false
+			continue
+		}
+		if p.AllowsServer(permission).Allowed {
+			within.serverScope[permission] = true
+		} else if IsExplicitlyDenied(p, permission, nil) {
+			within.serverScope[permission] = false
+		}
+		for channelID, entries := range p.channelScope {
+			granted, present := entries[permission]
+			if !present {
+				continue
+			}
+			if within.channelScope[channelID] == nil {
+				within.channelScope[channelID] = make(map[Permission]bool)
+			}
+			within.channelScope[channelID][permission] = granted
+		}
+	}
+	return within
 }
