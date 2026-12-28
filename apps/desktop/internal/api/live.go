@@ -37,16 +37,30 @@ subscriptions — stays in the webview. This is only the socket it was missing.
 // a desktop session behind it: showing a banner needs a notification daemon,
 // and a test that required one would not run anywhere useful.
 type Notifier interface {
-	Show(title, body string, target Target) error
+	Show(title, body string, kind Kind, target Target) error
 	// Withdraw takes down the banner about a target, if one is showing.
 	Withdraw(target Target) error
 }
 
-// Target is where a notification takes somebody when it is pressed.
+// Kind is what a banner is about, which decides the buttons it has.
+type Kind string
+
+const (
+	KindMessage Kind = "message"
+	KindCall    Kind = "call"
+	KindPlain   Kind = "plain"
+)
+
+// Target is where a notification takes somebody when it is pressed, and what
+// acting on it without opening anything needs. See notify.Target.
 type Target struct {
-	Server  string `json:"server"`
-	Room    string `json:"room"`
-	Message string `json:"message,omitempty"`
+	Server          string `json:"server"`
+	Room            string `json:"room"`
+	Message         string `json:"message,omitempty"`
+	Thread          string `json:"thread,omitempty"`
+	Call            string `json:"call,omitempty"`
+	Who             string `json:"who,omitempty"`
+	HostedElsewhere bool   `json:"hostedElsewhere,omitempty"`
 }
 
 type LiveBridge struct {
@@ -145,12 +159,12 @@ func (b *LiveBridge) Connect() error {
 	b.mu.Unlock()
 
 	b.emit(LiveOpenEvent)
-	go b.pump(pumpCtx, conn)
+	go b.pump(pumpCtx, conn, base)
 	return nil
 }
 
 // pump reads frames until the connection closes, forwarding each to the webview.
-func (b *LiveBridge) pump(ctx context.Context, conn *websocket.Conn) {
+func (b *LiveBridge) pump(ctx context.Context, conn *websocket.Conn, server string) {
 	for {
 		_, data, err := conn.Read(ctx)
 		if err != nil {
@@ -175,7 +189,7 @@ func (b *LiveBridge) pump(ctx context.Context, conn *websocket.Conn) {
 			return
 		}
 		b.emit(LiveFrameEvent, string(data))
-		b.notify(data)
+		b.notify(server, data)
 	}
 }
 
@@ -229,7 +243,9 @@ about a person saying something or is already visible to somebody looking at
 the conversation.
 */
 type liveFrame struct {
-	Type    string `json:"type"`
+	Type string `json:"type"`
+	// Room is the conversation's address, which ends in the server hosting it.
+	Room    string `json:"room"`
 	RoomID  string `json:"roomId"`
 	Payload struct {
 		ID     string `json:"id"`
@@ -241,7 +257,8 @@ type liveFrame struct {
 		Content    struct {
 			Body string `json:"body"`
 		} `json:"content"`
-		Redacted bool `json:"redacted"`
+		Redacted   bool   `json:"redacted"`
+		ThreadRoot string `json:"threadRoot"`
 	} `json:"payload"`
 }
 
@@ -257,8 +274,11 @@ Whether the conversation is on screen is the server's decision, not this one —
 it knows which room each socket is watching and does not send an event the
 person is looking at arrive. What is decided here is narrower: that this is a
 message, that it has words in it, and that somebody else wrote it.
+
+The server is the one this socket is open to, which is not always the current
+one: another may have been chosen a moment ago.
 */
-func (b *LiveBridge) notify(data []byte) {
+func (b *LiveBridge) notify(server string, data []byte) {
 	if b.notifier == nil {
 		return
 	}
@@ -269,7 +289,7 @@ func (b *LiveBridge) notify(data []byte) {
 	}
 
 	if frame.Type == "call.ring" {
-		b.announceRing(data)
+		b.announceRing(server, data)
 		return
 	}
 	if frame.Type == "call.ring_ended" {
@@ -277,7 +297,7 @@ func (b *LiveBridge) notify(data []byte) {
 		return
 	}
 	if frame.Type == "event.reminder" {
-		b.announceReminder(data)
+		b.announceReminder(server, data)
 		return
 	}
 
@@ -294,13 +314,9 @@ func (b *LiveBridge) notify(data []byte) {
 	}
 	// A banner for something this person just typed is the interruption that
 	// teaches people to switch notifications off.
-	if b.service.isMe(frame.Payload.Sender) {
+	if b.service.isMe(server, frame.Payload.Sender) {
 		return
 	}
-
-	b.service.mu.RLock()
-	server := b.service.current
-	b.service.mu.RUnlock()
 
 	// Who wrote it is the title: the room's name is not in the frame, and a
 	// person's name says more about whether to look than a channel identifier
@@ -312,11 +328,35 @@ func (b *LiveBridge) notify(data []byte) {
 	if title == "" {
 		title = frame.Payload.Sender
 	}
-	_ = b.notifier.Show(title, b.service.bannerBody(plainText(frame.Payload.Content.Body)), Target{
-		Server:  server,
-		Room:    frame.RoomID,
-		Message: frame.Payload.ID,
+	body, hidden := b.service.bannerBody(plainText(frame.Payload.Content.Body))
+	me := b.service.signedInTo(server)
+
+	// With its words hidden, somebody would be answering or marking as read
+	// what they cannot see. And there is nobody to do either as before the
+	// interface has said who is signed in.
+	kind := KindMessage
+	if hidden || me == "" {
+		kind = KindPlain
+	}
+	_ = b.notifier.Show(title, body, kind, Target{
+		Server:          server,
+		Room:            frame.RoomID,
+		Message:         frame.Payload.ID,
+		Thread:          frame.Payload.ThreadRoot,
+		Who:             me,
+		HostedElsewhere: !sameServer(frame.Room, me),
 	})
+}
+
+/*
+sameServer reports whether two addresses are on one server, as a conversation
+hosted by the server somebody is signed in to is. Not knowing is no, which costs
+a second try and never posts twice.
+*/
+func sameServer(one, other string) bool {
+	_, first, found := strings.Cut(one, "@")
+	_, second, _ := strings.Cut(other, "@")
+	return found && strings.EqualFold(first, second)
 }
 
 /*
@@ -326,7 +366,7 @@ The call itself rings in the window, which may be hidden behind others or
 closed to the tray; the banner is what reaches somebody then, and pressing it
 brings them to the conversation, where the call can be answered.
 */
-func (b *LiveBridge) announceRing(data []byte) {
+func (b *LiveBridge) announceRing(server string, data []byte) {
 	var ring struct {
 		RoomID  string `json:"roomId"`
 		Payload struct {
@@ -354,16 +394,14 @@ func (b *LiveBridge) announceRing(data []byte) {
 			map[string]string{"room": ring.Payload.RoomName})
 	}
 
-	b.service.mu.RLock()
-	server := b.service.current
-	b.service.mu.RUnlock()
-
 	// Called by their display name, or their username without one.
 	from := ring.Payload.From.DisplayName
 	if strings.TrimSpace(from) == "" {
 		from = ring.Payload.From.Username
 	}
-	target := Target{Server: server, Room: ring.RoomID}
+	target := Target{
+		Server: server, Room: ring.RoomID, Call: ring.Payload.Call, Who: b.service.signedInTo(server),
+	}
 	if ring.Payload.Call != "" {
 		b.ringsMu.Lock()
 		if b.rings == nil {
@@ -372,8 +410,14 @@ func (b *LiveBridge) announceRing(data []byte) {
 		b.rings[ring.Payload.Call] = target
 		b.ringsMu.Unlock()
 	}
+	// Declining names the conversation, which an invitation to a merged call
+	// has none of: it is simply not taken, as in the window.
+	kind := KindCall
+	if target.Room == "" || target.Who == "" {
+		kind = KindPlain
+	}
 	_ = b.notifier.Show(b.service.banner(func(w BannerWords) string { return w.Calling },
-		map[string]string{"name": from}), where, target)
+		map[string]string{"name": from}), where, kind, target)
 }
 
 /*
@@ -406,7 +450,7 @@ about to start. The server sends the frame only to people taking part who have
 not muted the event; pressing the banner opens the event's conversation, which
 the shared interface turns into the event's page.
 */
-func (b *LiveBridge) announceReminder(data []byte) {
+func (b *LiveBridge) announceReminder(server string, data []byte) {
 	var reminder struct {
 		RoomID  string `json:"roomId"`
 		Payload struct {
@@ -419,9 +463,5 @@ func (b *LiveBridge) announceReminder(data []byte) {
 	}
 	body := b.service.startsIn(reminder.Payload.Minutes)
 
-	b.service.mu.RLock()
-	server := b.service.current
-	b.service.mu.RUnlock()
-
-	_ = b.notifier.Show(reminder.Payload.Title, body, Target{Server: server, Room: reminder.RoomID})
+	_ = b.notifier.Show(reminder.Payload.Title, body, KindPlain, Target{Server: server, Room: reminder.RoomID})
 }

@@ -30,12 +30,36 @@ type fakePlatform struct {
 	grants    bool
 	responder func(notifications.NotificationResult)
 	removed   []string
+
+	// What was sent with buttons, by identifier, and the buttons on offer.
+	withActions map[string]bool
+	categories  map[string]notifications.NotificationCategory
 }
 
 func (f *fakePlatform) SendNotification(options notifications.NotificationOptions) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.sent = append(f.sent, options)
+	return nil
+}
+
+func (f *fakePlatform) SendNotificationWithActions(options notifications.NotificationOptions) error {
+	f.mu.Lock()
+	if f.withActions == nil {
+		f.withActions = map[string]bool{}
+	}
+	f.withActions[options.ID] = true
+	f.mu.Unlock()
+	return f.SendNotification(options)
+}
+
+func (f *fakePlatform) RegisterNotificationCategory(category notifications.NotificationCategory) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.categories == nil {
+		f.categories = map[string]notifications.NotificationCategory{}
+	}
+	f.categories[category.ID] = category
 	return nil
 }
 
@@ -54,7 +78,7 @@ func (f *fakePlatform) OnNotificationResponse(callback func(notifications.Notifi
 	f.responder = callback
 }
 
-func (f *fakePlatform) RemoveNotification(identifier string) error {
+func (f *fakePlatform) RemoveDeliveredNotification(identifier string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.removed = append(f.removed, identifier)
@@ -72,7 +96,7 @@ func TestANotificationIsShownWhenAllowed(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
 	notifier := New(platform)
 
-	err := notifier.Show("amina", "Karibu", Target{
+	err := notifier.Show("amina", "Karibu", KindMessage, Target{
 		Server: "https://tdc.or.tz", Room: "general", Message: "m1",
 	})
 	if err != nil {
@@ -97,7 +121,7 @@ func TestNothingIsShownWithoutPermission(t *testing.T) {
 	platform := &fakePlatform{allowed: false}
 	notifier := New(platform)
 
-	if err := notifier.Show("amina", "Karibu", Target{Room: "general"}); err != nil {
+	if err := notifier.Show("amina", "Karibu", KindMessage, Target{Room: "general"}); err != nil {
 		t.Errorf("a refused notification reported an error: %v", err)
 	}
 	if len(platform.sent) != 0 {
@@ -115,7 +139,7 @@ func TestAnUnansweredPermissionCheckMeansNo(t *testing.T) {
 	platform := &fakePlatform{allowed: true, checkErr: errors.New("no session bus")}
 	notifier := New(platform)
 
-	_ = notifier.Show("amina", "Karibu", Target{Room: "general"})
+	_ = notifier.Show("amina", "Karibu", KindMessage, Target{Room: "general"})
 
 	if len(platform.sent) != 0 {
 		t.Error("a notification was shown though permission could not be checked")
@@ -132,10 +156,10 @@ func TestPermissionIsCheckedEachTime(t *testing.T) {
 	platform := &fakePlatform{allowed: false}
 	notifier := New(platform)
 
-	_ = notifier.Show("amina", "one", Target{Room: "general"})
+	_ = notifier.Show("amina", "one", KindMessage, Target{Room: "general"})
 
 	platform.allowed = true
-	_ = notifier.Show("amina", "two", Target{Room: "general"})
+	_ = notifier.Show("amina", "two", KindMessage, Target{Room: "general"})
 
 	if len(platform.sent) != 1 {
 		t.Errorf("%d were sent; permission granted mid-run did not take effect", len(platform.sent))
@@ -173,7 +197,7 @@ func TestPressingANotificationOpensTheConversation(t *testing.T) {
 	notifier := New(platform)
 
 	var opened Target
-	notifier.OnOpen(func(target Target) { opened = target })
+	notifier.OnAction(func(action Action) { opened = action.Target })
 
 	platform.activate(map[string]any{
 		"server": "https://tdc.or.tz", "room": "general", "message": "m1",
@@ -196,7 +220,7 @@ func TestAnActivationWithNoRoomOpensNothing(t *testing.T) {
 	notifier := New(platform)
 
 	opened := false
-	notifier.OnOpen(func(Target) { opened = true })
+	notifier.OnAction(func(Action) { opened = true })
 
 	platform.activate(map[string]any{"server": "https://tdc.or.tz"})
 
@@ -214,12 +238,12 @@ func TestPressingTheUpdateNotificationSaysSo(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
 	notifier := New(platform)
 	var opened []Target
-	notifier.OnOpen(func(target Target) { opened = append(opened, target) })
+	notifier.OnAction(func(action Action) { opened = append(opened, action.Target) })
 
-	if err := notifier.Show("Baraza 0.3 is ready", "", Target{Update: true}); err != nil {
+	if err := notifier.Show("Baraza 0.3 is ready", "", KindPlain, Target{Update: true}); err != nil {
 		t.Fatal(err)
 	}
-	if err := notifier.Show("amina", "Karibu", Target{Server: "s", Room: "general"}); err != nil {
+	if err := notifier.Show("amina", "Karibu", KindMessage, Target{Server: "s", Room: "general"}); err != nil {
 		t.Fatal(err)
 	}
 	if platform.sent[0].ID == platform.sent[1].ID || platform.sent[0].ID == "" {
@@ -260,7 +284,7 @@ func TestTheTargetTravelsWithTheNotification(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
 	notifier := New(platform)
 
-	_ = notifier.Show("amina", "Karibu", Target{
+	_ = notifier.Show("amina", "Karibu", KindMessage, Target{
 		Server: "https://tdc.or.tz", Room: "general", Message: "m1",
 	})
 
@@ -281,8 +305,8 @@ func TestNotificationsForOneConversationShareAnIdentity(t *testing.T) {
 	notifier := New(platform)
 
 	target := Target{Server: "https://tdc.or.tz", Room: "general"}
-	_ = notifier.Show("amina", "one", target)
-	_ = notifier.Show("juma", "two", target)
+	_ = notifier.Show("amina", "one", KindMessage, target)
+	_ = notifier.Show("juma", "two", KindMessage, target)
 
 	if platform.sent[0].ID != platform.sent[1].ID {
 		t.Errorf("two notifications for one conversation have ids %q and %q",
@@ -294,8 +318,8 @@ func TestDifferentConversationsDoNotReplaceEachOther(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
 	notifier := New(platform)
 
-	_ = notifier.Show("amina", "one", Target{Server: "s", Room: "general"})
-	_ = notifier.Show("juma", "two", Target{Server: "s", Room: "random"})
+	_ = notifier.Show("amina", "one", KindMessage, Target{Server: "s", Room: "general"})
+	_ = notifier.Show("juma", "two", KindMessage, Target{Server: "s", Room: "random"})
 
 	if platform.sent[0].ID == platform.sent[1].ID {
 		t.Error("notifications for different conversations replace each other")
@@ -312,7 +336,7 @@ func TestNotificationsDoNotOverrideQuietHours(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
 	notifier := New(platform)
 
-	_ = notifier.Show("amina", "Karibu", Target{Room: "general"})
+	_ = notifier.Show("amina", "Karibu", KindMessage, Target{Room: "general"})
 
 	if level := platform.sent[0].InterruptionLevel; level != "active" {
 		t.Errorf("notifications are sent at %q, which bypasses quiet hours", level)
@@ -325,7 +349,7 @@ func TestANotificationNeedsATitle(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
 	notifier := New(platform)
 
-	if err := notifier.Show("  ", "Karibu", Target{Room: "general"}); err == nil {
+	if err := notifier.Show("  ", "Karibu", KindMessage, Target{Room: "general"}); err == nil {
 		t.Error("a notification with no title was sent")
 	}
 }
@@ -336,7 +360,7 @@ func TestAWithdrawnNotificationIsTheOneShown(t *testing.T) {
 	notifier := New(platform)
 	target := Target{Server: "https://tdc.or.tz", Room: "standup"}
 
-	if err := notifier.Show("amina is calling", "In #standup", target); err != nil {
+	if err := notifier.Show("amina is calling", "In #standup", KindMessage, target); err != nil {
 		t.Fatalf("showing: %v", err)
 	}
 	if err := notifier.Withdraw(target); err != nil {

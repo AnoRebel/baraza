@@ -127,15 +127,25 @@ func bannersFor(notifier *notify.Notifier) api.Notifier {
 type bannerAdapter struct{ notifier *notify.Notifier }
 
 func (b bannerAdapter) Withdraw(target api.Target) error {
-	return b.notifier.Withdraw(notify.Target{Server: target.Server, Room: target.Room})
+	return b.notifier.Withdraw(asShown(target))
 }
 
-func (b bannerAdapter) Show(title, body string, target api.Target) error {
-	return b.notifier.Show(title, body, notify.Target{
-		Server:  target.Server,
-		Room:    target.Room,
-		Message: target.Message,
-	})
+func (b bannerAdapter) Show(title, body string, kind api.Kind, target api.Target) error {
+	return b.notifier.Show(title, body, notify.Kind(kind), asShown(target))
+}
+
+func asShown(target api.Target) notify.Target {
+	return notify.Target{
+		Server: target.Server, Room: target.Room, Message: target.Message, Thread: target.Thread,
+		Call: target.Call, Who: target.Who, HostedElsewhere: target.HostedElsewhere,
+	}
+}
+
+func asReceived(target notify.Target) api.Target {
+	return api.Target{
+		Server: target.Server, Room: target.Room, Message: target.Message, Thread: target.Thread,
+		Call: target.Call, Who: target.Who, HostedElsewhere: target.HostedElsewhere,
+	}
 }
 
 /*
@@ -155,7 +165,50 @@ func opened(target notify.Target, show func(), emit func(string, ...any) bool) {
 		"server":  target.Server,
 		"room":    target.Room,
 		"message": target.Message,
+		"thread":  target.Thread,
+		"who":     target.Who,
+		"text":    target.Text,
 	})
+}
+
+/*
+acted does what a notification's button asked for, with the window left alone.
+
+A reply that was not sent is said so in a notification of its own, which holds
+the words until somebody presses it. If not even that can be shown, the
+conversation is opened with them instead: nothing typed is lost without a word.
+The other two are not worth interrupting anybody for.
+*/
+func acted(
+	action notify.Action,
+	service *api.Service,
+	say func(title, body string, target notify.Target) error,
+	open func(notify.Target),
+) {
+	target := asReceived(action.Target)
+	switch action.Kind {
+	case notify.ActionReply:
+		err := service.Answer(context.Background(), target, action.Text)
+		if err == nil {
+			return
+		}
+		log.Printf("baraza: a reply from a notification was not sent: %v", err)
+		unsent := action.Target
+		unsent.Text = action.Text
+		title, body := api.NotSent(service, err)
+		if err := say(title, body, unsent); err != nil {
+			log.Printf("baraza: and could not be said so: %v", err)
+			open(unsent)
+		}
+	case notify.ActionRead:
+		if err := service.Seen(context.Background(), target); err != nil {
+			log.Printf("baraza: a message was not marked as read from its notification: %v", err)
+		}
+	case notify.ActionDecline:
+		if err := service.Decline(context.Background(), target); err != nil {
+			log.Printf("baraza: a call was not declined from its notification: %v", err)
+		}
+	}
 }
 
 func main() {
@@ -169,7 +222,7 @@ func main() {
 		System notifications, built before the application so the response
 		handler is attached before any could arrive.
 	*/
-	notifier := notify.New(notifications.New())
+	notifier := notify.New(notify.NewPlatform())
 
 	// Updates, which verify or refuse.
 	/*
@@ -477,13 +530,23 @@ func main() {
 		tray.WindowShown(false)
 	})
 
-	// Pressing a notification brings up the window, on what it was about.
-	notifier.OnOpen(func(target notify.Target) {
+	// Pressing a notification brings up the window, on what it was about. Its
+	// buttons do not, and wait for a server, so not on the caller's time.
+	open := func(target notify.Target) {
 		opened(target, func() {
 			window.Show()
 			window.Focus()
 			tray.WindowShown(true)
 		}, app.Event.Emit)
+	}
+	notifier.OnAction(func(action notify.Action) {
+		if action.Kind == notify.ActionOpen {
+			open(action.Target)
+			return
+		}
+		go acted(action, apiService, func(title, body string, target notify.Target) error {
+			return notifier.Show(title, body, notify.KindPlain, target)
+		}, open)
 	})
 
 	/*
@@ -506,7 +569,7 @@ func main() {
 	updates.Offered = func(version string) {
 		app.Event.Emit(shell.EventUpdateOffered)
 		if !window.IsVisible() {
-			_ = notifier.Show(api.UpdateReady(apiService, version), "", notify.Target{Update: true})
+			_ = notifier.Show(api.UpdateReady(apiService, version), "", notify.KindPlain, notify.Target{Update: true})
 		}
 	}
 	updateContext, stopUpdates := context.WithCancel(context.Background())

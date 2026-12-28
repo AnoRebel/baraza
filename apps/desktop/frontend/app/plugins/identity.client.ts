@@ -1,4 +1,5 @@
 import * as Api from "#bindings/api";
+import * as Notify from "#bindings/notify";
 
 /**
  * Keeps Go told who is signed in.
@@ -42,6 +43,17 @@ export default defineNuxtPlugin({
         startsInMinute: word("startsInMinute"),
         startsInMinutes: word("startsInMinutes"),
         updateReady: $ts("update.newsTitle", { version: "{version}" }),
+        replyNotSent: $ts("notification.actions.replyNotSent"),
+        openToTryAgain: $ts("notification.actions.openToTryAgain"),
+        replyMaybeNotSent: $ts("notification.actions.replyMaybeNotSent"),
+        checkConversation: $ts("notification.actions.checkConversation"),
+      }).catch(() => {});
+      // And on their buttons.
+      void Notify.Service.UseWords({
+        reply: $ts("action.reply"),
+        writeReply: $ts("notification.actions.writeReply"),
+        markRead: $ts("notification.actions.markRead"),
+        decline: $ts("calls.decline"),
       }).catch(() => {});
     }
     watch(() => $getLocale(), sendBannerWords, { immediate: true });
@@ -58,7 +70,11 @@ export default defineNuxtPlugin({
           // Whether their banners show what was written: an account setting,
           // so read once they are somebody.
           void privacy.refresh().catch(() => {});
-        } else void Api.Service.SignedOut().catch(() => {});
+        } else {
+          void Api.Service.SignedOut().catch(() => {});
+          // Replies they typed and could not send go with them.
+          if (previous) void Notify.Service.ForgetUnsent(previous).catch(() => {});
+        }
       },
       { immediate: true },
     );

@@ -84,11 +84,11 @@ func (s *Service) Decline(ctx context.Context, target Target) error
 add(key: string, text: string): void
 ```
 
-- [ ] **Step 1: Write the failing tests** with the fake `Platform`: a message offers Reply and Mark as read, a call Decline, a reminder neither, and a message with its content hidden neither; each response becomes the right `Action`, with the typed text; an empty reply is an open. With a test server: `Answer` goes to the notification's baraza when another is current; retries once with the same token after a dropped connection, and not after a refusal; does not send when that baraza was signed out of, or signed in as somebody else since. And `useDrafts().add` with and without existing text.
-- [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement.** `Target` records who was signed in when the notification was shown. A failed answer shows "Your reply wasn't sent" as a plain notification whose target carries the text; opening it emits `notification:open` with `text`, and the interface calls `add` with the composer's key (`roomId`, or `roomId/thread/rootId`) before going there. A failed Mark as read or Decline is logged only.
-- [ ] **Step 4: Run the desktop and interface checks,** and `GOOS=windows go vet ./...`. Expected: PASS.
-- [ ] **Step 5: Commit** "Reply to a message from its notification on the desktop".
+- [x] **Step 1: Write the failing tests** with the fake `Platform`: a message offers Reply and Mark as read, a call Decline, a reminder neither, and a message with its content hidden neither; each response becomes the right `Action`, with the typed text; an empty reply is an open. With a test server: `Answer` goes to the notification's baraza when another is current; retries once with the same token after a dropped connection, and not after a refusal; does not send when that baraza was signed out of, or signed in as somebody else since. And `useDrafts().add` with and without existing text.
+- [x] **Step 2: Run them.** Expected: FAIL.
+- [x] **Step 3: Implement.** `Target` records who was signed in when the notification was shown. A failed answer shows "Your reply wasn't sent" as a plain notification whose target carries the text; opening it emits `notification:open` with `text`, and the interface calls `add` with the composer's key (`roomId`, or `roomId/thread/rootId`) before going there. A failed Mark as read or Decline is logged only.
+- [x] **Step 4: Run the desktop and interface checks,** and `GOOS=windows go vet ./...`. Expected: PASS.
+- [x] **Step 5: Commit** "Reply to a message from its notification on the desktop".
 
 ### Task 3: Typed replies on Linux
 

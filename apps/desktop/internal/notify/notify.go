@@ -14,6 +14,7 @@ it, and a count that failed to include it would be lying.
 package notify
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -43,8 +44,19 @@ type Platform interface {
 	CheckNotificationAuthorization() (bool, error)
 	RequestNotificationAuthorization() (bool, error)
 	OnNotificationResponse(callback func(result notifications.NotificationResult))
-	RemoveNotification(identifier string) error
+	/*
+		Taking one down. Wails' RemoveNotification does nothing on macOS, where
+		this does; on Linux the two are the same, and on Windows neither can.
+	*/
+	RemoveDeliveredNotification(identifier string) error
+
+	// The same with buttons, which are registered first, in a category that
+	// the notification names.
+	SendNotificationWithActions(options notifications.NotificationOptions) error
+	RegisterNotificationCategory(category notifications.NotificationCategory) error
 }
+
+var errNotAllowed = errors.New("this application may not show notifications here")
 
 type Notifier struct {
 	service Platform
@@ -61,12 +73,23 @@ type Notifier struct {
 	asked bool
 
 	/*
-		Where an activated notification should take somebody.
+		What to do when somebody answers a notification.
 
 		Set by the application, called from whichever goroutine the platform
 		delivers the response on.
 	*/
-	open func(Target)
+	do func(Action)
+
+	/*
+		Whose words each notification about an unsent reply carries, by its
+		identifier. Empty once they have signed out.
+	*/
+	unsent map[string]string
+
+	// Held while buttons are registered, and apart from mu because macOS may
+	// take seconds over it.
+	buttons    sync.Mutex
+	registered bool
 }
 
 /*
@@ -84,6 +107,20 @@ type Target struct {
 	Room string `json:"room"`
 	// Message to scroll to, where the notification was about one.
 	Message string `json:"message,omitempty"`
+	// Thread the message is in, by its first message, where it is in one.
+	Thread string `json:"thread,omitempty"`
+	// Call that is ringing, where the notification is about one.
+	Call string `json:"call,omitempty"`
+	/*
+		Who was signed in to the server when this was shown. Acting on it as
+		anybody else would be answering for them.
+	*/
+	Who string `json:"who,omitempty"`
+	// HostedElsewhere is a conversation another server holds, where sending
+	// twice posts twice.
+	HostedElsewhere bool `json:"hostedElsewhere,omitempty"`
+	// Text is a reply that could not be sent, to put back in the message box.
+	Text string `json:"text,omitempty"`
 	// Update is set, and the rest empty, on the one saying that a new version
 	// is ready.
 	Update bool `json:"update,omitempty"`
@@ -118,9 +155,16 @@ they have no opinion on yet, and the usual answer to that is no.
 */
 func (s *Service) AskToNotify() (bool, error) { return s.notifier.Ask() }
 
+// UseWords takes the buttons' words in the interface's language.
+func (s *Service) UseWords(words Words) { s.notifier.UseWords(words) }
+
+// ForgetUnsent forgets the replies somebody could not send. Called when they
+// sign out.
+func (s *Service) ForgetUnsent(who string) { s.notifier.ForgetUnsent(who) }
+
 // New builds a notifier over the platform's own service.
 func New(service Platform) *Notifier {
-	notifier := &Notifier{service: service}
+	notifier := &Notifier{service: service, unsent: map[string]string{}}
 
 	/*
 		Registered once, at construction. A response may arrive at any time
@@ -134,16 +178,19 @@ func New(service Platform) *Notifier {
 }
 
 /*
-OnOpen says where an activated notification should lead.
+OnAction says what to do when a notification is answered.
 
 Called by the application once. Pressing a notification is somebody saying
 "show me this", and an application that merely came to the front without going
 there would have understood half of it.
+
+What is given must not wait for a server: macOS calls it on the thread that
+draws, and Linux before it reads the next answer.
 */
-func (n *Notifier) OnOpen(open func(Target)) {
+func (n *Notifier) OnAction(do func(Action)) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.open = open
+	n.do = do
 }
 
 /*
@@ -202,9 +249,14 @@ Show displays one notification.
 Silently does nothing where permission was refused. That is not an error to
 report: somebody who turned notifications off has said what they want, and an
 application complaining about it every time would be arguing with them.
+
+Except about a reply that was not sent, whose words have to go somewhere.
 */
-func (n *Notifier) Show(title, body string, target Target) error {
+func (n *Notifier) Show(title, body string, kind Kind, target Target) error {
 	if !n.Allowed() {
+		if target.Text != "" {
+			return errNotAllowed
+		}
 		return nil
 	}
 
@@ -212,7 +264,7 @@ func (n *Notifier) Show(title, body string, target Target) error {
 		return fmt.Errorf("a notification with no title would show as an empty banner")
 	}
 
-	return n.service.SendNotification(notifications.NotificationOptions{
+	options := notifications.NotificationOptions{
 		/*
 			Identified by what it is about, so a second notification for the
 			same conversation replaces the first rather than stacking. Somebody
@@ -220,7 +272,7 @@ func (n *Notifier) Show(title, body string, target Target) error {
 		*/
 		ID:    identify(target),
 		Title: title,
-		Body:  body,
+		Body:  cut(body),
 
 		/*
 			Grouped by conversation, so a desktop environment that stacks
@@ -233,12 +285,7 @@ func (n *Notifier) Show(title, body string, target Target) error {
 			activation. A notification pressed an hour later still knows where
 			it was going.
 		*/
-		Data: map[string]any{
-			"server":  target.Server,
-			"room":    target.Room,
-			"message": target.Message,
-			"update":  target.Update,
-		},
+		Data: target.data(),
 
 		/*
 			Ordinary priority. A message is worth interrupting for and is not
@@ -247,7 +294,19 @@ func (n *Notifier) Show(title, body string, target Target) error {
 			make — which is what quiet hours exist to express.
 		*/
 		InterruptionLevel: "active",
-	})
+	}
+
+	if target.Text != "" {
+		n.mu.Lock()
+		n.unsent[options.ID] = target.Who
+		n.mu.Unlock()
+	}
+	if kind == KindPlain {
+		return n.service.SendNotification(options)
+	}
+	n.needButtons()
+	options.CategoryID = string(kind)
+	return n.service.SendNotificationWithActions(options)
 }
 
 /*
@@ -258,11 +317,11 @@ device, or that the caller gave up on, should not go on saying somebody is
 calling. Nothing showing is not an error.
 */
 func (n *Notifier) Withdraw(target Target) error {
-	return n.service.RemoveNotification(identify(target))
+	return n.service.RemoveDeliveredNotification(identify(target))
 }
 
 /*
-handle takes an activated notification back to what it was about.
+handle takes an answered notification back to what it was about.
 
 Runs on whatever goroutine the platform delivers on, which is why the callback
 is read under the lock rather than captured.
@@ -272,20 +331,21 @@ func (n *Notifier) handle(result notifications.NotificationResult) {
 		return
 	}
 
-	n.mu.RLock()
-	open := n.open
-	n.mu.RUnlock()
+	target := targetFrom(result.Response.UserInfo)
 
-	if open == nil {
-		return
+	n.mu.Lock()
+	do := n.do
+	if target.Text != "" {
+		// Unknown is one from before the application was last started, which
+		// still says whose words they are.
+		if whose, known := n.unsent[identify(target)]; known && whose == "" {
+			target.Text = ""
+		}
 	}
+	n.mu.Unlock()
 
-	info := result.Response.UserInfo
-	target := Target{
-		Server:  text(info["server"]),
-		Room:    text(info["room"]),
-		Message: text(info["message"]),
-		Update:  info["update"] == true,
+	if do == nil {
+		return
 	}
 
 	// Nothing to open. A notification with no room is one this did not send,
@@ -294,23 +354,24 @@ func (n *Notifier) handle(result notifications.NotificationResult) {
 		return
 	}
 
-	open(target)
+	do(actionFrom(result.Response, target))
 }
 
-// identify names a notification by what it is about, so a later one for the
-// same conversation replaces it.
+/*
+identify names a notification by what it is about, so a later one for the same
+conversation replaces it.
+
+Except a call, which is declined rather than answered and is taken down when it
+stops ringing, and a reply that was not sent, whose words would go with it.
+*/
 func identify(target Target) string {
-	if target.Update {
+	switch {
+	case target.Update:
 		return "baraza:update"
+	case target.Text != "":
+		return "baraza:unsent:" + target.Server + ":" + target.Room + ":" + target.Message
+	case target.Call != "":
+		return "baraza:call:" + target.Server + ":" + target.Call
 	}
 	return "baraza:" + target.Server + ":" + target.Room
-}
-
-// text reads a value the platform round-tripped through JSON, where a string
-// may arrive as any type.
-func text(value any) string {
-	if s, ok := value.(string); ok {
-		return s
-	}
-	return ""
 }

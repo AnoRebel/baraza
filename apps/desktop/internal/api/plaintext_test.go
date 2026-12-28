@@ -34,7 +34,7 @@ func TestPlainTextAgreesWithTheServer(t *testing.T) {
 // A banner shows the words of a message, not its Markdown.
 func TestABannerShowsTheWordsNotTheMarkdown(t *testing.T) {
 	bridge, spy := bridgeWith(t, "me@example.test")
-	bridge.notify(messageFrame("someone@example.test", "**Build** passed: `go test`", nil))
+	bridge.notify("", messageFrame("someone@example.test", "**Build** passed: `go test`", nil))
 
 	if spy.count() != 1 {
 		t.Fatalf("expected one banner, got %d", spy.count())

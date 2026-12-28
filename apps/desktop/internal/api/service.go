@@ -333,6 +333,7 @@ func (s *Service) ForgetServer(address string) error {
 	// a server silently signed somebody back in would be a surprise, and on a
 	// shared machine the wrong kind.
 	_ = s.store.Forget(checked.URL)
+	s.who.forget(checked.URL)
 
 	// Switching away from the one being removed rather than leaving requests
 	// pointed at a server this no longer holds a session for.
@@ -366,7 +367,11 @@ func (s *Service) Send(ctx context.Context, request Request) (Response, error) {
 	if base == "" || client == nil {
 		return Response{}, ErrNoServer
 	}
+	return send(ctx, client, base, request)
+}
 
+// send makes one request to a server, with the session its client holds.
+func send(ctx context.Context, client *http.Client, base string, request Request) (Response, error) {
 	var body io.Reader
 	if len(request.Body) > 0 {
 		body = bytes.NewReader(request.Body)

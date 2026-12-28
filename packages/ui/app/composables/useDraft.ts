@@ -1,3 +1,9 @@
+import { ref } from "vue";
+
+// Counts the times text was added from outside a message box, for the one that
+// may be on the page already.
+const added = ref(0);
+
 /*
  * storageKey holds unsent text, per conversation.
  *
@@ -61,6 +67,17 @@ export function useDrafts() {
     }
   }
 
+  /**
+   * Adds text that was written somewhere else, such as a reply in a
+   * notification that could not be sent: on a new line, after anything already
+   * being written.
+   */
+  function add(key: string, text: string) {
+    const before = of(key);
+    keep(key, before ? `${before}\n${text}` : text);
+    added.value++;
+  }
+
   /** Forgets every draft, for signing out. */
   function forget() {
     if (import.meta.server) return;
@@ -72,5 +89,5 @@ export function useDrafts() {
     }
   }
 
-  return { of, keep, forget };
+  return { of, keep, add, added, forget };
 }

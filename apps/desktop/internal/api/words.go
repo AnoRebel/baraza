@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +28,13 @@ type BannerWords struct {
 	StartsInMinute  string `json:"startsInMinute"`
 	StartsInMinutes string `json:"startsInMinutes"`
 	UpdateReady     string `json:"updateReady,omitempty"`
+
+	// A reply from a banner that was not sent, and one that may not have been,
+	// each with what to do about it.
+	ReplyNotSent      string `json:"replyNotSent"`
+	OpenToTryAgain    string `json:"openToTryAgain"`
+	ReplyMaybeNotSent string `json:"replyMaybeNotSent"`
+	CheckConversation string `json:"checkConversation"`
 }
 
 var englishBanners = BannerWords{
@@ -41,6 +49,11 @@ var englishBanners = BannerWords{
 	StartsInMinute:  "Starts in a minute",
 	StartsInMinutes: "Starts in {count} minutes",
 	UpdateReady:     "Baraza {version} is ready",
+
+	ReplyNotSent:      "Your reply wasn't sent",
+	OpenToTryAgain:    "Open the conversation to try again",
+	ReplyMaybeNotSent: "Your reply may not have been sent",
+	CheckConversation: "Check the conversation",
 }
 
 type bannerWords struct {
@@ -101,4 +114,16 @@ func UpdateReady(s *Service, version string) string {
 	}
 	return s.banner(func(w BannerWords) string { return w.UpdateReady },
 		map[string]string{"version": version})
+}
+
+// NotSent is what the banner about an answer that failed says: a title, and
+// what to do. A function for the reason UpdateReady is.
+func NotSent(s *Service, err error) (string, string) {
+	title, body := func(w BannerWords) string { return w.ReplyNotSent },
+		func(w BannerWords) string { return w.OpenToTryAgain }
+	if errors.Is(err, ErrMaybeSent) {
+		title, body = func(w BannerWords) string { return w.ReplyMaybeNotSent },
+			func(w BannerWords) string { return w.CheckConversation }
+	}
+	return s.banner(title, nil), s.banner(body, nil)
 }

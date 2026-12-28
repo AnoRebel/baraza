@@ -635,6 +635,14 @@
     "unreadCount": "{count} hazijasomwa",
     "upToDate": "Umepata yote mapya.",
     "couldNotSaveSetting": "Mpangilio huo haukuweza kuhifadhiwa.",
+    "actions": {
+      "writeReply": "Andika jibu",
+      "markRead": "Weka kuwa imesomwa",
+      "replyNotSent": "Jibu lako halijatumwa",
+      "openToTryAgain": "Fungua mazungumzo ujaribu tena",
+      "replyMaybeNotSent": "Jibu lako huenda halijatumwa",
+      "checkConversation": "Angalia mazungumzo"
+    },
     "reasons": {
       "andOther": "{who} na mwingine {count}",
       "andOthers": "{who} na wengine {count}",
