@@ -77,10 +77,10 @@ async function addServer(anyway = false) {
     held: () => (left ? "stopped" : unfinished().length ? "busy" : undefined),
   });
   if (failure) {
-    if (failure.reason === "unsure") {
-      unsure.value = address;
+    if (failure.reason === "unsure") unsure.value = address;
+    if (failure.reason === "unsure" || failure.reason === "noAnswer") {
       const at = URL.parse(address.includes("://") ? address : `https://${address}`);
-      refusal.value = $ts("scan.unsure", { host: at?.host ?? address });
+      refusal.value = $ts(`scan.${failure.reason}`, { host: at?.host ?? address });
     } else refusal.value = failure.reason === "busy" ? $ts("scan.busy") : failure.message;
     return;
   }
@@ -130,9 +130,8 @@ async function useAndSignIn(url: string) {
         {{ $t("scan.title") }}
       </Button>
 
-      <!-- The server's own words. It refused for a reason it knows and this
-           does not, and the reason is usually actionable: a certificate, a
-           name that does not resolve, nothing listening. -->
+      <!-- Why not: nothing answered, or what did may not be a baraza. An address
+           that is not used at all is refused in the application's own words. -->
       <p v-if="refusal" id="refusal" role="alert" class="mt-2 text-xs text-destructive">
         {{ refusal }}
       </p>

@@ -178,6 +178,7 @@ func (s *Service) Reachable(address string) (bool, error) {
 
 	response, err := probe.Get(checked.URL + "/api/server")
 	if err != nil {
+		// useServers.ts knows this by its words, and says it in the reader's language.
 		return false, fmt.Errorf("nothing answered at %s", checked.URL)
 	}
 	defer response.Body.Close()

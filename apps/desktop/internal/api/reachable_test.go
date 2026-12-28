@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -45,8 +46,10 @@ func TestNothingThatAnswersIsNotTheSameAsNoBaraza(t *testing.T) {
 	server := httptest.NewServer(http.NotFoundHandler())
 	server.Close()
 
-	for _, address := range []string{server.URL, "http://baraza.example.org"} {
-		if is, err := (&Service{}).Reachable(address); is || err == nil {
+	for address, silent := range map[string]bool{server.URL: true, "http://baraza.example.org": false} {
+		is, err := (&Service{}).Reachable(address)
+		// The interface tells the two apart by these words.
+		if is || err == nil || strings.Contains(err.Error(), "nothing answered at") != silent {
 			t.Errorf("Reachable said %v, %v of %s", is, err, address)
 		}
 	}

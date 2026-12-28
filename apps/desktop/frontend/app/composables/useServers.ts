@@ -25,9 +25,10 @@ export interface KnownServer {
 export interface AddFailure {
   /**
    * "unsure" where something answered and did not say that it is a baraza,
-   * as a private one does not. The other two are as `held` said.
+   * as a private one does not, and "noAnswer" where nothing did. "stopped"
+   * and "busy" are as `held` said.
    */
-  reason: "refused" | "unsure" | "stopped" | "busy";
+  reason: "refused" | "unsure" | "noAnswer" | "stopped" | "busy";
   /** What went wrong, in words somebody can act on, where it was refused. */
   message: string;
 }
@@ -94,10 +95,10 @@ export function useServers() {
       await use(server?.url ?? address);
       return null;
     } catch (error) {
-      return {
-        reason: "refused",
-        message: error instanceof Error ? error.message : String(error),
-      };
+      const message = error instanceof Error ? error.message : String(error);
+      // As Reachable says it, which is all that comes from Go of an error.
+      const reason = message.includes("nothing answered at") ? "noAnswer" : "refused";
+      return { reason, message };
     } finally {
       loading.value = false;
     }

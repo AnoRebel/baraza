@@ -138,9 +138,17 @@ it("says only why where nothing answers", async () => {
     throw new Error("nothing answered at https://b.example");
   };
   await add("b.example");
-  expect(said()).toBe("nothing answered at https://b.example");
+  expect(said()).toBe('scan.noAnswer {"host":"b.example"}');
   expect(anyway()).toBeUndefined();
   expect(go.servers).toEqual([]);
+});
+
+it("says why an address was refused", async () => {
+  go.answers = async () => {
+    throw new Error("insecure address: that address names no server");
+  };
+  await add("b.example");
+  expect(said()).toBe("insecure address: that address names no server");
 });
 
 it("uses one already on the list without asking what it is", async () => {
