@@ -142,19 +142,19 @@ A reply is offered to what can be read: somebody shown only that something
 arrived would be answering what they have not seen.
 */
 func TestAPayloadOffersAReplyOnlyWithItsWords(t *testing.T) {
-	about := push.Describing{Sender: "Amina", Room: "general", Body: "Unakuja?", Thread: "$root"}
-	if payload := push.Describe(about); !payload.Reply || payload.Thread != "$root" {
+	about := push.Describing{Sender: "Amina", Room: "general", Body: "Unakuja?", Thread: "$root", HostedElsewhere: true}
+	if payload := push.Describe(about); !payload.Reply || !payload.HostedElsewhere || payload.Thread != "$root" {
 		t.Errorf("a message shown is pushed as %+v, want its thread and a reply offered", payload)
 	}
 	for _, private := range []bool{false, true} {
 		hidden := about
 		hidden.HideContent, hidden.Private = true, private
-		if payload := push.Describe(hidden); payload.Reply || payload.Thread != "" {
+		if payload := push.Describe(hidden); payload.Reply || payload.HostedElsewhere || payload.Thread != "" {
 			t.Errorf("a hidden message is pushed as %+v, want no thread and no reply", payload)
 		}
 	}
 	about.Body = "  "
-	if payload := push.Describe(about); payload.Reply {
+	if payload := push.Describe(about); payload.Reply || payload.HostedElsewhere {
 		t.Errorf("a push with no words offers a reply: %+v", payload)
 	}
 }
@@ -169,7 +169,7 @@ func TestTheLargestPayloadFitsAPush(t *testing.T) {
 		Sender: strings.Repeat(longest, identity.MaxDisplayNameLength),
 		Room:   strings.Repeat(longest, rooms.MaxRoomNameLength),
 		Body:   "a" + strings.Repeat(longest, 1000) + "a",
-		Thread: id,
+		Thread: id, HostedElsewhere: true,
 	})
 	payload.Room, payload.Event = uuid.New().String(), id
 

@@ -92,6 +92,10 @@ type Payload struct {
 	// there is for the answer to find out, since asking here would be more
 	// queries for everybody a message reaches.
 	Reply bool `json:"reply,omitempty"`
+	// HostedElsewhere, beside Reply, is that another server hosts the
+	// conversation. An answer there has no token, so one sent twice is posted
+	// twice.
+	HostedElsewhere bool `json:"hostedElsewhere,omitempty"`
 	// Call marks a ring, which a device already showing the application
 	// rings for itself, and which ends when the call stops ringing.
 	Call string `json:"call,omitempty"`

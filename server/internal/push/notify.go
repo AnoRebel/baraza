@@ -66,12 +66,13 @@ func (d *Delivering) Deliver(ctx context.Context, userID uuid.UUID, about notify
 	}
 
 	payload := Describe(Describing{
-		Sender:      about.Sender,
-		Room:        about.Room,
-		Body:        about.Body,
-		Thread:      about.ThreadRoot,
-		Private:     about.Private,
-		HideContent: hide,
+		Sender:          about.Sender,
+		Room:            about.Room,
+		Body:            about.Body,
+		Thread:          about.ThreadRoot,
+		HostedElsewhere: about.HostedElsewhere,
+		Private:         about.Private,
+		HideContent:     hide,
 	})
 	payload.Room = about.RoomID.String()
 	payload.Event = about.EventID

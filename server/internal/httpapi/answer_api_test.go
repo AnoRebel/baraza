@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -347,30 +348,129 @@ func TestSeenMarksReadUpToThatMessage(t *testing.T) {
 	}
 }
 
-// Reply is offered where the words are shown, and nowhere else.
-func TestAPushOffersAReplyOnlyWithItsWords(t *testing.T) {
-	pushed := make(chan push.Payload, 10)
-	pushForTest = func(_ context.Context, _ uuid.UUID, payload push.Payload) error {
-		pushed <- payload
+// watchPushes has the handler built next push to a test, and returns the next
+// push to somebody.
+func watchPushes(t *testing.T) func(userID string) push.Payload {
+	t.Helper()
+	type sent struct {
+		to      string
+		payload push.Payload
+	}
+	pushed := make(chan sent, 20)
+	pushForTest = func(_ context.Context, userID uuid.UUID, payload push.Payload) error {
+		pushed <- sent{userID.String(), payload}
 		return nil
 	}
 	t.Cleanup(func() { pushForTest = nil })
-	next := func() push.Payload {
+	return func(userID string) push.Payload {
 		t.Helper()
-		select {
-		case payload := <-pushed:
-			return payload
-		case <-time.After(5 * time.Second):
-			t.Fatal("nothing was pushed")
-			return push.Payload{}
+		for {
+			select {
+			case next := <-pushed:
+				if next.to == userID {
+					return next.payload
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("nothing was pushed")
+			}
 		}
 	}
+}
 
+// Within the window that gathers a burst into one push, answering or marking as
+// seen ends the burst: what is said next is news again.
+func TestAnAnswerLetsTheNextMessageBePushed(t *testing.T) {
+	pushedTo := watchPushes(t)
+	handler := newTestAPI(t)
+	completeSetup(t, handler)
+	asha, juma := registerAndSignIn(t, handler, "asha"), registerAndSignIn(t, handler, "juma")
+	ashaID := accountID(t, handler, asha)
+	direct := openDirectWith(t, handler, juma, "asha")
+
+	coming := sendMessage(t, handler, juma, direct, "are you coming?")
+	pushedTo(ashaID)
+	answered(t, handler, asha, direct, coming, "yes")
+	when := sendMessage(t, handler, juma, direct, "when?")
+	if got := pushedTo(ashaID); got.Event != when {
+		t.Errorf("after an answer %+v was pushed, want what was said next", got)
+	}
+	if got := seenUpTo(t, handler, asha, direct, when); got.Code != http.StatusNoContent {
+		t.Fatalf("marking as seen returned %d: %s", got.Code, got.Body)
+	}
+	where := sendMessage(t, handler, juma, direct, "and where?")
+	if got := pushedTo(ashaID); got.Event != where {
+		t.Errorf("after marking as seen %+v was pushed, want what was said next", got)
+	}
+}
+
+func TestAnAnswerReadsItsNotificationsAndNoOthers(t *testing.T) {
+	b := newBlockingChannel(t)
+	hers := sendMessage(t, b.handler, b.asha, b.roomID, "I am asha")
+	other := makeRoom(t, b.handler, b.admin, "random", "public")
+	joinRoom(t, b.handler, b.asha, other)
+	elsewhere := sendMessage(t, b.handler, b.admin, other, "@asha here too")
+
+	first := sendMessage(t, b.handler, b.juma, b.roomID, "@asha @neema one")
+	second := sendMessage(t, b.handler, b.juma, b.roomID, "@asha two")
+	third := sendMessage(t, b.handler, b.juma, b.roomID, "@asha three")
+	replyID(t, b.handler, b.asha, b.roomID, first, "I follow this")
+	early := replyID(t, b.handler, b.juma, b.roomID, first, "early")
+	late := replyID(t, b.handler, b.juma, b.roomID, first, "late")
+	// About a message before the one answered, and later than it.
+	mustCall(t, b.handler, http.MethodPut, "/api/rooms/"+b.roomID+"/messages/"+hers+"/reactions",
+		map[string]any{"emoji": "👍"}, b.juma, http.StatusNoContent)
+
+	waiting := func(token string, want ...string) {
+		t.Helper()
+		var got []string
+		for _, hit := range decodeList(t, mustCall(t, b.handler, http.MethodGet,
+			"/api/me/notifications?grouped=false", nil, token, http.StatusOK)) {
+			id, _ := hit.(map[string]any)["eventId"].(string)
+			got = append(got, id)
+		}
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%d notifications wait: %v, want %v", len(got), got, want)
+		}
+	}
+	waiting(b.asha, elsewhere, first, second, third, early, late, hers)
+
+	answered(t, b.handler, b.asha, b.roomID, second, "yes")
+	waiting(b.asha, elsewhere, third, early, late, hers)
+	waiting(b.neema, first)
+
+	if got := seenUpTo(t, b.handler, b.asha, b.roomID, early); got.Code != http.StatusNoContent {
+		t.Fatalf("marking a reply as seen returned %d: %s", got.Code, got.Body)
+	}
+	waiting(b.asha, elsewhere, third, late, hers)
+}
+
+// A push says where an answer sent twice would be posted twice.
+func TestAPushSaysTheConversationIsHostedElsewhere(t *testing.T) {
+	pushedTo := watchPushes(t)
+	handler := newTestAPIWithAddress(t, thisServer)
+	peer := newFakePeer(t, "home-key")
+	room, founder := replicaOf(t, handler, peer)
+	mustCall(t, handler, http.MethodPut, "/api/me/preferences/notifications",
+		map[string]any{"level": "all"}, founder, http.StatusNoContent)
+	message := messageFrom(t, peer, 7)
+	deliver(t, handler, peer, message)
+	if got := pushedTo(accountID(t, handler, founder)); got.Room != room || !got.Reply || !got.HostedElsewhere {
+		t.Errorf("a message from the hosting baraza was pushed as %+v", got)
+	}
+}
+
+// Reply is offered where the words are shown, and nowhere else.
+func TestAPushOffersAReplyOnlyWithItsWords(t *testing.T) {
+	pushedTo := watchPushes(t)
 	handler, admin, _, amina, baraka := withCalls(t)
 	setSetting(t, handler, admin, "notifications.batch_seconds", "0")
+	barakaID := accountID(t, handler, baraka)
+	next := func() push.Payload { t.Helper(); return pushedTo(barakaID) }
 	direct := directCallBetween(t, handler, amina, baraka)
 	root := sendMessage(t, handler, amina, direct, "are you coming?")
-	if got := next(); !got.Reply || got.Thread != "" || got.Event != root {
+	if got := next(); !got.Reply || got.HostedElsewhere || got.Thread != "" || got.Event != root {
 		t.Errorf("a message was pushed as %+v, want a reply offered", got)
 	}
 	inThread := replyID(t, handler, amina, direct, root, "and your sister?")

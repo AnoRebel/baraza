@@ -1200,7 +1200,8 @@ func (s *Server) notifyRecipients(
 		// A private channel is one whose contents are not already public on
 		// this server. Direct conversations are added to this by the notifier,
 		// which is told about them separately.
-		Private: room.Visibility != "public",
+		Private:         room.Visibility != "public",
+		HostedElsewhere: !s.rooms.HostedHere(room),
 	}
 	if event.SenderID != nil {
 		if sender, err := s.queries.GetUserByID(ctx, *event.SenderID); err == nil {

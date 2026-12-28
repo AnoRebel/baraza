@@ -28,6 +28,8 @@ type Describing struct {
 	Body string
 	// Thread is the root of the thread it was said in, if it was in one.
 	Thread string
+	// HostedElsewhere marks a conversation another server hosts.
+	HostedElsewhere bool
 	// Private marks a direct conversation or a private channel — somewhere
 	// whose contents are not already visible to everybody on the server.
 	Private bool
@@ -59,7 +61,11 @@ func Describe(about Describing) Payload {
 		// The body is Markdown source, and a lock screen shows text: the
 		// markers come off before the cut, so they cannot use up its length.
 		words := truncate(markup.PlainText(about.Body), maxBodyLength)
-		return Payload{Title: titleFor(about), Body: words, Thread: about.Thread, Reply: words != ""}
+		reply := words != ""
+		return Payload{
+			Title: titleFor(about), Body: words, Thread: about.Thread,
+			Reply: reply, HostedElsewhere: reply && about.HostedElsewhere,
+		}
 	}
 
 	/*

@@ -1207,6 +1207,11 @@ type Querier interface {
 	MarkAttachmentSensitive(ctx context.Context, arg MarkAttachmentSensitiveParams) (int64, error)
 	MarkIssueDeleted(ctx context.Context, arg MarkIssueDeletedParams) (Issue, error)
 	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) error
+	// Dismisses what one message of a conversation, or of one thread in it, leaves
+	// nothing more to say about: the messages up to it, and whatever else had
+	// happened by the time it was sent. A reaction to an earlier message may be
+	// newer than this one, and then it is still news.
+	MarkNotificationsReadUpTo(ctx context.Context, arg MarkNotificationsReadUpToParams) error
 	// Only once: the second server to try finds the row already marked, and
 	// appends nothing.
 	MarkProjectStreamComplete(ctx context.Context, id uuid.UUID) (int64, error)

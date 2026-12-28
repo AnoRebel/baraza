@@ -82,9 +82,9 @@ func (s *Server) handleAnswer(c *echo.Context) error {
 }
 
 /*
-handleSeen moves the reader's mark up to a message, in its thread if it is in
-one. The mark and nothing more: the message was in a notification, not on a
-screen, which is what one that goes after being seen waits for.
+handleSeen marks what is up to a message as read, in its thread if it is in one.
+It is not recorded as shown: the message was in a notification, not on a screen,
+which is what one that goes after being seen waits for.
 */
 func (s *Server) handleSeen(c *echo.Context) error {
 	user, _ := currentUser(c)
@@ -103,17 +103,28 @@ func (s *Server) handleSeen(c *echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
-// markReadUpTo moves a member's mark to a message: the thread's if it is a
-// reply, and otherwise the conversation's. Never backwards.
+/*
+markReadUpTo moves a member's mark to a message, the thread's if it is a reply
+and otherwise the conversation's, and withdraws their notifications as far. Never
+backwards.
+*/
 func (s *Server) markReadUpTo(ctx context.Context, userID uuid.UUID, message dbgen.Event) error {
 	if message.ThreadRootID != nil {
-		_, err := s.rooms.MarkThreadRead(ctx, message.RoomID, userID, message.ID, message.Sequence)
-		return err
+		if _, err := s.rooms.MarkThreadRead(ctx, message.RoomID, userID, message.ID, message.Sequence); err != nil {
+			return err
+		}
+	} else {
+		if _, err := s.rooms.RequireMembership(ctx, message.RoomID, userID); err != nil {
+			return err
+		}
+		if err := s.rooms.MarkRead(ctx, message.RoomID, userID, message.Sequence); err != nil {
+			return err
+		}
 	}
-	if _, err := s.rooms.RequireMembership(ctx, message.RoomID, userID); err != nil {
-		return err
+	if s.notify == nil {
+		return nil
 	}
-	return s.rooms.MarkRead(ctx, message.RoomID, userID, message.Sequence)
+	return s.notify.MarkReadUpTo(ctx, userID, message.ID)
 }
 
 /*

@@ -199,6 +199,8 @@ type Delivery struct {
 	EventID string
 	// ThreadRoot is the root of the thread the message is in, if it is in one.
 	ThreadRoot string
+	// HostedElsewhere marks a conversation another server hosts.
+	HostedElsewhere bool
 	// Private marks a conversation whose contents are not already visible to
 	// everybody on the server.
 	Private bool
@@ -671,6 +673,23 @@ func (s *Service) DismissRoom(ctx context.Context, userID, roomID uuid.UUID) err
 		dbgen.MarkRoomNotificationsReadForUserParams{UserID: userID, RoomID: roomID})
 	if err != nil {
 		return fmt.Errorf("notify: dismissing a conversation's notifications: %w", err)
+	}
+	return nil
+}
+
+/*
+MarkReadUpTo withdraws somebody's notifications about a conversation as far as
+one message, or about a thread if the message is in one.
+
+For somebody who has read that far without opening it. What came later stays,
+and what is said next reaches their devices rather than counting as more of a
+burst they have not looked at.
+*/
+func (s *Service) MarkReadUpTo(ctx context.Context, userID uuid.UUID, eventID string) error {
+	err := s.queries.MarkNotificationsReadUpTo(ctx,
+		dbgen.MarkNotificationsReadUpToParams{UserID: userID, EventID: eventID})
+	if err != nil {
+		return fmt.Errorf("notify: marking read up to a message: %w", err)
 	}
 	return nil
 }

@@ -103,6 +103,20 @@ ORDER BY n.room_id, n.created_at DESC;
 UPDATE notifications SET read_at = now()
 WHERE user_id = $1 AND room_id = $2 AND read_at IS NULL;
 
+-- name: MarkNotificationsReadUpTo :exec
+-- Dismisses what one message of a conversation, or of one thread in it, leaves
+-- nothing more to say about: the messages up to it, and whatever else had
+-- happened by the time it was sent. A reaction to an earlier message may be
+-- newer than this one, and then it is still news.
+UPDATE notifications n SET read_at = now()
+FROM events e, events upto
+WHERE e.id = n.event_id AND upto.id = @event_id
+  AND n.user_id = @user_id AND n.room_id = upto.room_id AND n.read_at IS NULL
+  AND e.thread_root_id IS NOT DISTINCT FROM upto.thread_root_id
+  AND e.sequence <= upto.sequence
+  AND (n.reason IN ('mention', 'direct', 'thread', 'reply')
+       OR n.created_at <= to_timestamp(upto.created_at / 1000.0));
+
 -- name: WithdrawNotificationsFrom :exec
 -- Dismisses what somebody has not read yet about one person's messages in
 -- channels, which they have just blocked: each one quotes the message.
