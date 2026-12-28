@@ -367,10 +367,10 @@ without OpenAPI.
 
 ## Errors
 
-Every error is the same shape — one key:
+Every error has a `message`:
 
 ```json
-{ "message": "authentication is required" }
+{ "message": "no such room" }
 ```
 
 The status code carries the category and the message carries the detail. A
@@ -381,7 +381,14 @@ a caller can ask for the right thing rather than guess:
 { "message": "permission channel.create is required" }
 ```
 
-Nothing else is in the body. A development server with
+Some have a `code` as well, where a program has to tell one refusal from another
+with the same status. The one every program meets is a 401 for want of a session:
+
+```json
+{ "code": "unauthenticated", "message": "authentication is required" }
+```
+
+Nothing else is in the body of most. A development server with
 `server.expose_internal_errors` on adds an `error` key with internal detail, and
 that setting exists for local debugging only — it can disclose internals to an
 unauthenticated caller, and the server warns about it at startup.

@@ -335,6 +335,10 @@ func (s *Service) Send(ctx context.Context, request Request) (Response, error) {
 	case err != nil:
 	case guest || strings.HasPrefix(path, "api/auth/"):
 		signedIn(jar, had, &response, guest)
+		// The window says who is there when that changes, and here it has not.
+		if now := s.signedInTo(base); now != "" && now == jar.whose() {
+			s.keepSignedIn(base, now)
+		}
 	case path == "api/me" && request.Method == http.MethodGet:
 		if response.saysOver() {
 			s.sessionOver(base, session)

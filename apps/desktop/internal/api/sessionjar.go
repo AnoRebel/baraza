@@ -25,7 +25,10 @@ alone: what one address gave goes to no other, wherever a request is sent on to.
 It also knows when the session ends, which a jar does not say, and whose it is.
 */
 type sessionJar struct {
-	home string
+	// The server's address, as it is asked and as originOf spells it. An
+	// ordinary jar tells an address in numbers with its port from one without.
+	server *url.URL
+	home   string
 
 	mu      sync.Mutex
 	jars    map[string]*cookiejar.Jar
@@ -39,11 +42,11 @@ type sessionJar struct {
 }
 
 func newSessionJar(server string) *sessionJar {
-	home := server
+	jar := &sessionJar{home: server, jars: map[string]*cookiejar.Jar{}}
 	if address, err := url.Parse(server); err == nil {
-		home = originOf(address)
+		jar.server, jar.home = address, originOf(address)
 	}
-	return &sessionJar{home: home, jars: map[string]*cookiejar.Jar{}}
+	return jar
 }
 
 // originOf spells an address in one way. A live connection is asked for as any
@@ -177,15 +180,11 @@ func (j *sessionJar) drop(value string) {
 
 // set changes the session, if it is what it is taken to be.
 func (j *sessionJar) set(from string, session credentials.Session, who string, cookie *http.Cookie) {
-	address, err := url.Parse(j.home)
-	if err != nil {
-		return
-	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if j.session.Value != from {
+	if j.server == nil || j.session.Value != from {
 		return
 	}
-	j.at(address).SetCookies(address, []*http.Cookie{cookie})
+	j.at(j.server).SetCookies(j.server, []*http.Cookie{cookie})
 	j.session, j.owner, j.ended, j.passing = session, who, "", false
 }

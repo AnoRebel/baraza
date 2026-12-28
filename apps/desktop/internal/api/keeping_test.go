@@ -786,8 +786,14 @@ func TestTheUsernameIsThereAfterTheCleanUp(t *testing.T) {
 }
 
 func TestAnAddressInNumbers(t *testing.T) {
-	jar := newSessionJar("https://[2001:db8::1]:8443")
-	address := &url.URL{Scheme: "https", Host: "[2001:db8::1]:8443", Path: "/"}
+	for _, host := range []string{"[2001:db8::1]:8443", "[2001:db8::1]"} {
+		t.Run(host, func(t *testing.T) { sendsAndDrops(t, host) })
+	}
+}
+
+func sendsAndDrops(t *testing.T, host string) {
+	jar := newSessionJar("https://" + host)
+	address := &url.URL{Scheme: "https", Host: host, Path: "/"}
 	jar.put("", credentials.Session{Value: "kept", Secure: true}, "asha@one.test")
 	cookies := jar.Cookies(address)
 	if len(cookies) != 1 {
@@ -799,5 +805,47 @@ func TestAnAddressInNumbers(t *testing.T) {
 	jar.drop("kept")
 	if len(jar.Cookies(address)) != 0 || jar.holds().Value != "" {
 		t.Error("the session is still there")
+	}
+}
+
+// Signing in again as the same person changes nothing the window would say.
+func TestTheSamePersonSigningInAgainIsKept(t *testing.T) {
+	baraza, keychain, _, s := aKeptMachine(t)
+	baraza.change(func() { baraza.who["second"], baraza.gives = "asha@one.test", "second" })
+	mustSend(t, s, "/api/auth/some-way")
+	done(t, s)
+	holdsFor(t, keychain, baraza.URL, "asha", "second")
+}
+
+func TestASignInAnsweredByAnotherAddressGivesNoSession(t *testing.T) {
+	other := newBaraza(t)
+	other.who["other's"], other.gives, other.noCookie = "asha@one.test", "other's", true
+	baraza, keychain, _, s := aKeptMachine(t)
+	baraza.change(func() {
+		baraza.instead = func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, other.URL+r.URL.Path, http.StatusTemporaryRedirect)
+		}
+	})
+	mustSend(t, s, "/api/auth/some-way")
+	if len(other.asked) != 1 {
+		t.Fatalf("the other address was asked %q", other.asked)
+	}
+	baraza.change(func() { baraza.instead = nil })
+	mustSend(t, s, "/api/rooms")
+	if last := baraza.asked[len(baraza.asked)-1]; last != "/api/rooms first" {
+		t.Errorf("it asked %q", last)
+	}
+	done(t, s)
+	holdsFor(t, keychain, baraza.URL, "asha", "first")
+}
+
+func TestASessionInAnAnswerIsOnlySentEncryptedWhereItCameSo(t *testing.T) {
+	for server, secure := range map[string]bool{"https://one.example": true, "http://localhost:8080": false} {
+		jar := newSessionJar(server)
+		signedIn(jar, "", &Response{OK: true, own: true, Body: json.RawMessage(
+			`{"token":"given","user":{"address":"asha@one.test"}}`)}, false)
+		if held := jar.holds(); held.Value != "given" || held.Secure != secure {
+			t.Errorf("%s: a session is held as %+v", server, held)
+		}
 	}
 }
