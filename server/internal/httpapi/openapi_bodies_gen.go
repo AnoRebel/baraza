@@ -2151,6 +2151,7 @@ var routeBodies = map[string]routeBodySet{
 	},
 	"POST /api/rooms/:id/call/decline": {
 		Request: reflect.TypeFor[struct {
+			forAccount
 			Message string "json:\"message\""
 		}](),
 		Responses: []responseBody{
@@ -2228,6 +2229,7 @@ var routeBodies = map[string]routeBodySet{
 		},
 	},
 	"POST /api/rooms/:id/messages/:eventId/seen": {
+		Request: reflect.TypeFor[forAccount](),
 		Responses: []responseBody{
 			{Status: 204, Type: nil},
 		},
