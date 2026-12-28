@@ -62,6 +62,11 @@ const summary = computed(() =>
 const selectable = computed(
   () => context.selecting.value && !props.message.removed && !props.inThread,
 );
+const isEdited = computed(() => context.editing.value === props.message.id);
+/** Whether there is a bubble: for words, or to write some in beside a file. */
+const inBubble = computed(
+  () => Boolean(props.message.body) || props.message.removed || isEdited.value,
+);
 /** Its files, which stand where the bubble would when there are no words. */
 const files = computed(() => {
   const { attachments, removedFiles: removed } = props.message;
@@ -164,7 +169,7 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
              appear only on the row being pointed at. The pixel under them centres
              them on a message of one line. -->
         <div
-          v-if="!message.removed && context.editing.value !== message.id"
+          v-if="!message.removed && !isEdited"
           class="mb-px flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/row:opacity-100 max-md:opacity-100"
           :class="mine ? 'order-first' : 'order-last'"
           data-on-ground
@@ -240,16 +245,13 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
         </label>
 
         <Bubble
-          v-if="message.body || message.removed"
+          v-if="inBubble"
           :variant="message.removed ? 'redacted' : mine ? 'mine' : 'default'"
           :align="mine ? 'end' : 'start'"
           :continued="position > 0"
           class="min-w-0"
         >
-          <form
-            v-if="context.editing.value === message.id"
-            @submit.prevent="context.saveEdit(message.id)"
-          >
+          <form v-if="isEdited" @submit.prevent="context.saveEdit(message.id)">
             <!-- Named, because there is no visible label to point at — the box
                  replaces the message in place. Several lines, because a message
                  may have them. Enter saves, Shift-Enter starts a line, as in the
@@ -345,7 +347,7 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
         <AttachmentList v-else-if="files" v-bind="files" class="min-w-0" @remove="removeFile" />
       </div>
 
-      <AttachmentList v-if="files && message.body" v-bind="files" @remove="removeFile" />
+      <AttachmentList v-if="files && inBubble" v-bind="files" @remove="removeFile" />
 
       <ReactionBar
         v-if="!message.removed"

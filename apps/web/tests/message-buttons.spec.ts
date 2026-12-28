@@ -53,6 +53,11 @@ test.beforeAll(async ({ playwright, baseURL }) => {
     multipart: { file: { name: "a.png", mimeType: "image/png", buffer: png([90, 40, 20]) } },
   });
   await say("picture", other, { body: "", attachmentIds: [(await uploaded.json()).id] });
+  const ours = await outside.post(`/api/rooms/${room}/attachments`, {
+    headers: me,
+    multipart: { file: { name: "mine.png", mimeType: "image/png", buffer: png([20, 90, 40]) } },
+  });
+  await say("own picture", me, { body: "", attachmentIds: [(await ours.json()).id] });
   await outside.dispose();
 });
 
@@ -149,3 +154,31 @@ for (const width of [1280, 360]) {
     });
   });
 }
+
+test("words can be put with a file that was sent without any", async ({ page }) => {
+  await page.goto(`/rooms/${room}`);
+  const message = messageOf(page, "own picture");
+  const picture = message.getByRole("button", { name: "mine.png" });
+  const field = message.getByRole("textbox", { name: "Edit this message" });
+  const edit = async () => {
+    await message.hover();
+    await message.getByRole("button", { name: "Edit", exact: true }).click();
+    await expect(field).toHaveValue("");
+    await expect(picture).toBeVisible();
+  };
+
+  // Saving nothing leaves it as it was.
+  await edit();
+  await field.press("Enter");
+  await expect(field).toBeHidden();
+  await expect(picture).toBeVisible();
+  await expect(message.locator('[data-slot="bubble"]')).toHaveCount(0);
+
+  await edit();
+  await field.fill("Kijiji chetu");
+  await field.press("Enter");
+  await expect(field).toBeHidden();
+  await page.reload();
+  await expect(message.locator('[data-slot="bubble"]')).toContainText("Kijiji chetu");
+  await expect(picture).toBeVisible();
+});

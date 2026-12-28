@@ -1358,14 +1358,21 @@ const { isOverDropZone } = useDropZone(section, {
   },
 });
 
+/** Whether the message being edited has words, or is only a file. */
+let hadWords = true;
 function startEditing(message: { id: string; body: string }) {
+  hadWords = Boolean(message.body);
   editing.value = message.id;
   editDraft.value = message.body;
 }
 
 async function saveEdit(messageId: string) {
   const body = editDraft.value.trim();
-  if (!body) return;
+  if (!body) {
+    // A file sent without words goes on as it was.
+    if (!hadWords) editing.value = null;
+    return;
+  }
 
   try {
     const edit = await roomsApi.edit(roomId.value, messageId, body);
