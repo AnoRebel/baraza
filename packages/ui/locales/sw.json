@@ -759,7 +759,7 @@
     "gettingAround": "Kujua mahali",
     "gettingAroundHint": "Utangulizi mfupi wa mazungumzo yako na wa mafaili, ikiwa ungependa kuuona tena. Ule wa mafaili utauona ukifungua mazungumzo.",
     "showMeAround": "Nionyeshe",
-    "privacy": "Faragha",
+    "privacy": "Usiri",
     "privacyHint": "Nani anaweza kuanzisha mazungumzo nawe. Mazungumzo yaliyopo hayaathiriwi na kubana huku.",
     "anyone": "Yeyote",
     "anyoneHint": "Mtu yeyote kwenye baraza hili anaweza kuanzisha mazungumzo nawe.",
@@ -850,7 +850,7 @@
     },
     "starting": {
       "title": "Kuanzisha kijiwe",
-      "body": "Kijiwe ni mahali mada moja inapojadiliwa. Mtu yeyote kwenye baraza hili anaweza kuwemo, isipokuwa ukikifanya cha faragha."
+      "body": "Kijiwe ni mahali mada moja inapojadiliwa. Mtu yeyote kwenye baraza hili anaweza kuwemo, isipokuwa ukikifanya kuwa binafsi."
     },
     "missed": {
       "title": "Uliyoyakosa",
@@ -1092,7 +1092,7 @@
       "room_renamed": "Kijiwe kimebadilishwa jina",
       "room_archived": "Kijiwe kimehifadhiwa kumbukumbu",
       "room_restored": "Kijiwe kimerejeshwa",
-      "room_visibility_changed": "Kijiwe kimefanywa cha wazi au cha faragha",
+      "room_visibility_changed": "Kijiwe kimefanywa cha wazi au binafsi",
       "call_started": "Simu imeanza",
       "call_ended": "Simu imeisha",
       "engagement_changed": "Kazi ya makubaliano imesonga mbele",
@@ -1665,9 +1665,9 @@
     "keyHint": "Herufi au tarakimu mbili hadi kumi. Huanzisha kitambulisho cha kila suala na haibadiliki kamwe.",
     "keyRule": "Ufunguo ni herufi au tarakimu mbili hadi kumi, ukianza na herufi.",
     "visibility": "Nani anaweza kuuona",
-    "visibilityHint": "Mradi wa wazi unaonekana kwa kila mtu kwenye baraza hili. Mradi wa faragha upo kwa wanachama wake tu.",
+    "visibilityHint": "Mradi wa wazi unaonekana kwa kila mtu kwenye baraza hili. Mradi binafsi upo kwa wanachama wake tu.",
     "public": "Wazi",
-    "private": "Faragha",
+    "private": "Binafsi",
     "noneYet": "Bado hakuna miradi",
     "noneYetHint": "Anzisha mmoja kufuatilia kilichokubaliwa kwenye mazungumzo, nani anakifanya, na kama kimekamilika.",
     "roleAdmin": "Msimamizi",
@@ -1759,7 +1759,7 @@
       "renamed": "{actor} alibadilisha jina la mradi kutoka “{from}” kuwa “{to}”",
       "described": "{actor} alibadilisha maelezo ya mradi",
       "madePublic": "{actor} aliufanya mradi kuwa wa umma",
-      "madePrivate": "{actor} aliufanya mradi kuwa wa faragha",
+      "madePrivate": "{actor} aliufanya mradi kuwa binafsi",
       "zoned": "{actor} aliweka kalenda ya mradi kuwa {to}",
       "policy": "{actor} aliamua kwamba mzunguko ukiisha, {to}",
       "memberAdded": "{actor} alimwongeza {who} kama {role}",
@@ -2274,7 +2274,7 @@
         "description": "Jinsi mabadiliko yanavyoufikia mradi."
       },
       "privacyPolicy": {
-        "title": "Kiolezo cha sera ya faragha",
+        "title": "Kiolezo cha sera ya usiri",
         "description": "Kile programu inachohifadhi na kinachotoka nje ya seva."
       },
       "termsOfUse": {
@@ -2304,9 +2304,9 @@
     "templateNote": "Hiki ni kiolezo ambacho waendeshaji hukirekebisha. Si sera ya baraza hili.",
     "policies": {
       "title": "Sera za baraza hili",
-      "privacy": "Sera ya faragha",
+      "privacy": "Sera ya usiri",
       "terms": "Masharti ya matumizi",
-      "none": "Wanaoendesha baraza hili hawajachapisha sera ya faragha wala masharti ya matumizi hapa."
+      "none": "Wanaoendesha baraza hili hawajachapisha sera ya usiri wala masharti ya matumizi hapa."
     },
     "learnMore": "Jifunze zaidi",
     "api": {
@@ -2340,9 +2340,9 @@
     "save": "Hifadhi",
     "visibility": "Nani anaweza kuiona",
     "isPublic": "Cha wazi: yeyote kwenye baraza hili anaweza kukiona, kukisoma na kujiunga.",
-    "isPrivate": "Ya faragha: walio ndani yake tu ndio wanaoiona, na wengine wanahitaji mwaliko.",
+    "isPrivate": "Binafsi: walio ndani yake tu ndio wanaoiona, na wengine wanahitaji mwaliko.",
     "federatedHint": "Kijiwe hiki kinashirikiwa na mabaraza mengine, kwa hiyo kinabaki kilivyo. Acha kukishiriki ili kubadilisha nani anaweza kukiona.",
-    "makePrivate": "Ifanye ya faragha",
+    "makePrivate": "Ifanye binafsi",
     "makePublic": "Ifanye ya wazi",
     "makePublicNeedsServer": "Kukifanya kijiwe kuwa cha wazi kunahitaji ruhusa kwenye baraza zima, nawe unayo kwa kijiwe hiki tu.",
     "makePublicTitle": "Kifanye kijiwe hiki kuwa cha wazi?",
@@ -2352,7 +2352,7 @@
     "archivedHint": "Kijiwe hiki kimehifadhiwa: historia yake imetunzwa na hakipokei ujumbe mpya. Ukikirejesha watu wataweza kuandika tena.",
     "archive": "Hifadhi kijiwe",
     "members": "Walio ndani yake",
-    "removeHint": "Kumwondoa mtu si kumpiga marufuku: anaweza kujiunga tena na kijiwe cha wazi, na cha faragha akialikwa.",
+    "removeHint": "Kumwondoa mtu si kumpiga marufuku: anaweza kujiunga tena na kijiwe cha wazi, na kijiwe binafsi akialikwa.",
     "loadingMembers": "Inasoma walio hapa",
     "nobodyElse": "Hakuna mtu mwingine katika kijiwe hiki.",
     "removeWhom": "Mwondoe {name}",
@@ -2691,7 +2691,7 @@
         "wayland": "Kompyuta ya {name} inatumia eneo-kazi la Wayland, ambalo halimruhusu programu moja kusogeza kiashiria au kuandika kwenye nyingine. Udhibiti wa mbali hufanya kazi huko kwenye kipindi cha X11 tu.",
         "no-display": "Kompyuta ya {name} haina skrini ambayo Baraza linaweza kuifikia.",
         "no-xtest": "Seva ya X ya {name} haitoi XTEST, ambayo udhibiti wa mbali unahitaji.",
-        "accessibility": "{name} hajaliruhusu Baraza kudhibiti Mac yake. Anaweza kuliruhusu katika Mipangilio ya Mfumo, Faragha na Usalama, Ufikivu.",
+        "accessibility": "{name} hajaliruhusu Baraza kudhibiti Mac yake. Anaweza kuliruhusu katika System Settings, Privacy & Security, Accessibility.",
         "platform": "Kompyuta ya {name} haiwezi kudhibitiwa kwa mbali.",
         "forwarded": "Simu hii inapitia kipitishi cha seva, na udhibiti wa mbali unahitaji muunganisho wa moja kwa moja kati yako na {name}. Unafanya kazi katika simu ndogo za kutosha kubebwa moja kwa moja."
       }
@@ -2917,7 +2917,7 @@
       "channel_member_remove": "Kuondoa watu kwenye kijiwe",
       "channel_post": "Kutuma ujumbe kwenye kijiwe",
       "channel_read": "Kusoma ujumbe wa kijiwe",
-      "channel_rename": "Kubadilisha jina la kijiwe, mada yake, na kukifanya cha faragha — kukifanya cha wazi kunahitaji hii kwenye baraza zima",
+      "channel_rename": "Kubadilisha jina la kijiwe, mada yake, na kukifanya binafsi — kukifanya cha wazi kunahitaji hii kwenye baraza zima",
       "channel_webhooks_manage": "Kuongeza na kuondoa webhooks zinazoingia za kijiwe, ambazo mifumo ya nje hutuma kupitia hizo",
       "directory_profile_manage": "Kubadilisha au kufuta wasifu wa saraka wa mtu mwingine, na kuona ule alioficha",
       "directory_skills_manage": "Kupitisha au kukataa ujuzi uliopendekezwa kwa msamiati wa saraka",
