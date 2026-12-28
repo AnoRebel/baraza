@@ -59,16 +59,10 @@ func (s *Service) ReplyInThreadWithFiles(
 		return dbgen.Event{}, fmt.Errorf("%w: limit is %d characters", ErrMessageTooLong, MaxMessageLength)
 	}
 
-	if clientToken != "" {
-		existing, err := s.store.FindIdempotentSubmission(ctx, dbgen.FindIdempotentSubmissionParams{
-			SenderID: senderID, ClientToken: clientToken,
-		})
-		if err == nil {
-			return s.store.GetEventByID(ctx, existing)
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return dbgen.Event{}, fmt.Errorf("check submission: %w", err)
-		}
+	if sent, err := s.Submitted(ctx, roomID, senderID, clientToken); err != nil {
+		return dbgen.Event{}, err
+	} else if sent != nil {
+		return *sent, nil
 	}
 
 	room, err := s.RequireMembership(ctx, roomID, senderID)

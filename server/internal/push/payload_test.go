@@ -8,7 +8,6 @@ import (
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 
-	"github.com/AnoRebel/baraza/server/internal/identity"
 	"github.com/AnoRebel/baraza/server/internal/push"
 	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
@@ -161,12 +160,13 @@ func TestAPayloadOffersAReplyOnlyWithItsWords(t *testing.T) {
 
 // A push service refuses what is over its size, and the message is then never
 // announced. The longest names and words there can be, each character at its
-// longest once encoded, are well inside it.
+// longest once encoded, are well inside it. A name from elsewhere may be of any
+// length.
 func TestTheLargestPayloadFitsAPush(t *testing.T) {
 	const longest = "\u2028" // six bytes in JSON, where it is escaped
 	id := "$" + strings.Repeat("x", 43)
 	payload := push.Describe(push.Describing{
-		Sender: strings.Repeat(longest, identity.MaxDisplayNameLength),
+		Sender: strings.Repeat(longest, 1000) + "a",
 		Room:   strings.Repeat(longest, rooms.MaxRoomNameLength),
 		Body:   "a" + strings.Repeat(longest, 1000) + "a",
 		Thread: id, HostedElsewhere: true,

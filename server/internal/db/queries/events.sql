@@ -88,6 +88,12 @@ INSERT INTO event_idempotency (sender_id, client_token, event_id)
 VALUES ($1, $2, $3)
 ON CONFLICT (sender_id, client_token) DO NOTHING;
 
+-- Holds one sender's client token until this transaction ends, so that the same
+-- one sent twice at once is looked up by the second when the first is stored.
+-- name: LockSubmission :exec
+SELECT pg_advisory_xact_lock(hashtextextended(
+    'submission:' || @sender_id::uuid || ':' || @client_token::text, 0));
+
 -- name: FindIdempotentSubmission :one
 SELECT event_id FROM event_idempotency
 WHERE sender_id = $1 AND client_token = $2;

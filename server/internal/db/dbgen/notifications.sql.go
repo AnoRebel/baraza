@@ -338,7 +338,7 @@ func (q *Queries) MarkNotificationRead(ctx context.Context, arg MarkNotification
 const markNotificationsReadUpTo = `-- name: MarkNotificationsReadUpTo :exec
 UPDATE notifications n SET read_at = now()
 FROM events e, events upto
-WHERE e.id = n.event_id AND upto.id = $1
+WHERE e.id = n.event_id AND upto.id = $1 AND e.room_id = upto.room_id
   AND n.user_id = $2 AND n.room_id = upto.room_id AND n.read_at IS NULL
   AND e.thread_root_id IS NOT DISTINCT FROM upto.thread_root_id
   AND e.sequence <= upto.sequence

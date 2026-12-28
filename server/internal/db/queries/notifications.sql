@@ -110,7 +110,7 @@ WHERE user_id = $1 AND room_id = $2 AND read_at IS NULL;
 -- newer than this one, and then it is still news.
 UPDATE notifications n SET read_at = now()
 FROM events e, events upto
-WHERE e.id = n.event_id AND upto.id = @event_id
+WHERE e.id = n.event_id AND upto.id = @event_id AND e.room_id = upto.room_id
   AND n.user_id = @user_id AND n.room_id = upto.room_id AND n.read_at IS NULL
   AND e.thread_root_id IS NOT DISTINCT FROM upto.thread_root_id
   AND e.sequence <= upto.sequence

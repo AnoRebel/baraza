@@ -606,7 +606,9 @@ Notifications, push and search see the same message with its marks removed.
 Generate it before the first attempt and reuse it on every retry: a repeat with
 the same token returns the original message rather than posting a second one.
 Without it, a request that succeeded on the server and failed on the way back
-becomes a duplicate message every time the caller retries.
+becomes a duplicate message every time the caller retries. A token belongs to
+the conversation it was first sent to: used again in another, it is refused with
+**409** and nothing is posted.
 
 `attachmentIds` carries files uploaded beforehand — see below. A message may be
 nothing but its files: with `attachmentIds`, `body` may be empty or absent.

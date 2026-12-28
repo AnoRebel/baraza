@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 	"uuid"
 
@@ -1088,6 +1089,8 @@ func roomError(err error) error {
 		return echo.NewHTTPError(http.StatusForbidden, "you are not a member of this room")
 	case errors.Is(err, rooms.ErrArchived):
 		return echo.NewHTTPError(http.StatusConflict, "this room is archived")
+	case errors.Is(err, rooms.ErrTokenUsedElsewhere):
+		return echo.NewHTTPError(http.StatusConflict, err.Error())
 	case errors.Is(err, rooms.ErrNoSuchAction):
 		// Missing rather than a bad request: a press naming something the
 		// message does not offer is a press of a button that is not there.
@@ -1207,6 +1210,8 @@ func (s *Server) notifyRecipients(
 		if sender, err := s.queries.GetUserByID(ctx, *event.SenderID); err == nil {
 			about.Sender = identity.NameOf(sender.Username, sender.DisplayName)
 		}
+	} else {
+		about.Sender = nameWithoutAccount(event)
 	}
 
 	// A direct conversation notifies whoever is in it regardless of their
@@ -1223,6 +1228,20 @@ func (s *Server) notifyRecipients(
 		s.log.Error("cannot read a thread's followers", "eventId", event.ID, "error", err)
 	}
 	s.notify.ForReplyIn(ctx, event, body, members, direct, about, followers)
+}
+
+// nameWithoutAccount is what to call a sender who has no account here, as the
+// interface does: the name a program posts under, or else the first part of an
+// address elsewhere.
+func nameWithoutAccount(event dbgen.Event) string {
+	var content struct {
+		Via rooms.Via `json:"via"`
+	}
+	if err := events.ReadContent(event.Content, &content); err == nil && content.Via.Name != "" {
+		return content.Via.Name
+	}
+	name, _, _ := strings.Cut(event.SenderAddress, "@")
+	return name
 }
 
 /*

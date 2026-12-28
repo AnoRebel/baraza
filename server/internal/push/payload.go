@@ -47,6 +47,10 @@ wherever the bytes ran out.
 */
 const maxBodyLength = 140
 
+// maxNameLength bounds the sender's name. No name given here is longer than
+// this, but one that came from another server may be.
+const maxNameLength = 80
+
 /*
 Describe turns a message into what may be said about it.
 
@@ -88,12 +92,13 @@ func Describe(about Describing) Payload {
 }
 
 func titleFor(about Describing) string {
+	sender := truncate(about.Sender, maxNameLength)
 	if about.Private || about.Room == "" {
-		return about.Sender
+		return sender
 	}
 	// "Amina in general", which says both things somebody needs to decide
 	// whether to look now.
-	return about.Sender + " in " + about.Room
+	return sender + " in " + about.Room
 }
 
 func truncate(text string, limit int) string {

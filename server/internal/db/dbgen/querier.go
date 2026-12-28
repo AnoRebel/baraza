@@ -1194,6 +1194,9 @@ type Querier interface {
 	// while a record that points at it is made, and against such a record being
 	// made while it is removed.
 	LockStoredObject(ctx context.Context, key string) error
+	// Holds one sender's client token until this transaction ends, so that the same
+	// one sent twice at once is looked up by the second when the first is stored.
+	LockSubmission(ctx context.Context, arg LockSubmissionParams) error
 	// Serialises everything that hands out or gives up one name, for the length
 	// of a transaction: a rename away from a name and somebody else claiming it
 	// would otherwise each see the other's state from before.

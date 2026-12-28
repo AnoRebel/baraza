@@ -2,13 +2,11 @@ package httpapi
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
 	"uuid"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
@@ -47,19 +45,24 @@ func (s *Server) handleAnswer(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
 
-	// Finished even if the connection drops: posting an answer without
-	// recording its token would have the retry post it again.
-	ctx := context.WithoutCancel(c.Request().Context())
+	/*
+		Finished even if the connection drops: a notification is answered and put
+		away, with nobody waiting to try again. The limit is that of any work
+		detached from a request, and leaves time for the one call to a slow
+		hosting server, which is given up after ten seconds.
+	*/
+	ctx, cancel := detached(c.Request().Context(), backgroundLimit)
+	defer cancel()
 	c.SetRequest(c.Request().WithContext(ctx))
 
 	/*
 		A retry is answered with what was sent, before asking whether the message
-		can still be answered. It may have gone since, and one that goes once it
-		has been read may have gone because of the answer.
+		can still be answered. It may have gone since, and one that goes once
+		everyone has read it may have gone because of the answer.
 	*/
-	sent, err := s.alreadySent(ctx, roomID, user.ID, request.ClientToken)
+	sent, err := s.rooms.Submitted(ctx, roomID, user.ID, request.ClientToken)
 	if err != nil {
-		return err
+		return roomError(err)
 	}
 	if sent != nil {
 		return c.JSON(http.StatusCreated, s.withAttachments(ctx, messageResponseOf(*sent), *sent))
@@ -83,8 +86,11 @@ func (s *Server) handleAnswer(c *echo.Context) error {
 
 /*
 handleSeen marks what is up to a message as read, in its thread if it is in one.
-It is not recorded as shown: the message was in a notification, not on a screen,
-which is what one that goes after being seen waits for.
+
+A message that goes once everyone has read it goes by this mark, as it does when
+a conversation is opened, so this may let it go. It is not recorded as shown,
+though: it was in a notification and not on a screen, which is what the time of
+one that goes some time after being seen is counted from.
 */
 func (s *Server) handleSeen(c *echo.Context) error {
 	user, _ := currentUser(c)
@@ -187,29 +193,4 @@ func (s *Server) messageShownTo(
 		}
 	}
 	return room, message, nil
-}
-
-// alreadySent is the message somebody has sent into a conversation with a
-// token, or nil if there is none.
-func (s *Server) alreadySent(ctx context.Context, roomID, senderID uuid.UUID, clientToken string) (*dbgen.Event, error) {
-	if clientToken == "" {
-		return nil, nil
-	}
-	id, err := s.queries.FindIdempotentSubmission(ctx, dbgen.FindIdempotentSubmissionParams{
-		SenderID: senderID, ClientToken: clientToken,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("check submission: %w", err)
-	}
-	sent, err := s.rooms.EventInRoom(ctx, roomID, id)
-	if errors.Is(err, rooms.ErrRoomNotFound) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &sent, nil
 }
