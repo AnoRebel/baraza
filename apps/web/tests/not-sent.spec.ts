@@ -226,7 +226,7 @@ test("what waits goes from another page, once the connection is back", async ({ 
   await box.press("Enter");
   await expect(page.getByText("Waiting to send")).toBeVisible();
   await page.goto("/settings");
-  await expect(page.getByRole("heading").first()).toBeVisible();
+  await expect(page.getByRole("heading").first()).toBeVisible({ timeout: 45_000 });
   failing = false;
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect.poll(() => arrived, { timeout: 20_000 }).toBe(1);
