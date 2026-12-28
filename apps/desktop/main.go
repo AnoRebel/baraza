@@ -225,6 +225,19 @@ func acted(
 	}
 }
 
+// newAPIService is what the webview's requests go through, with what it kept the
+// last time: read before there is a window, which opens on the baraza last used.
+func newAPIService() *api.Service {
+	service := api.New()
+	if path := unsentRepliesPath(); path != "" {
+		api.KeepUnsentIn(service, path)
+	}
+	if path := serversPath(); path != "" {
+		api.KeepServersIn(service, path)
+	}
+	return service
+}
+
 func main() {
 	/*
 		Declared before the options because the second-instance callback
@@ -253,14 +266,7 @@ func main() {
 	// Held by name because the live bridge, registered once the application
 	// exists, needs the same instance the webview's requests go through — the
 	// one whose cookie jar holds the session the live socket must carry.
-	apiService := api.New()
-	if path := unsentRepliesPath(); path != "" {
-		api.KeepUnsentIn(apiService, path)
-	}
-	// Before there is a window, which opens on the one last used.
-	if path := serversPath(); path != "" {
-		api.KeepServersIn(apiService, path)
-	}
+	apiService := newAPIService()
 	api.OnForgotten(apiService, notifier.TakeDown)
 	api.OnOpened(apiService, notifier.Read)
 	// At once rather than in turn: what is waiting its turn is to be hidden.

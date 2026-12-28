@@ -195,21 +195,6 @@ onMounted(async () => {
     }
     server.value = current;
 
-    /*
-     * A server with no accounts yet cannot be signed in to, so its first
-     * visitor sets it up instead — as on the web. Unknown is not an error
-     * here: the form is shown, and signing in reports the problem against
-     * something the person actually did.
-     */
-    try {
-      if ((await setupStatus()).setupRequired) {
-        await router.replace(localeRoute({ name: "setup" }));
-        return;
-      }
-    } catch {
-      // Unreachable or unanswerable; the form stays.
-    }
-
     try {
       keychain.value = (await Api.Service.CredentialStorage()) !== "none";
     } catch {
@@ -226,6 +211,21 @@ onMounted(async () => {
       }
     } catch {
       // Nothing remembered, or no keychain. The empty form is correct.
+    }
+
+    /*
+     * A server with no accounts yet cannot be signed in to, so its first
+     * visitor sets it up instead — as on the web. Unknown is not an error
+     * here: the form is shown, and signing in reports the problem against
+     * something the person actually did. Asked last, as it may take its time.
+     */
+    try {
+      if ((await setupStatus()).setupRequired) {
+        await router.replace(localeRoute({ name: "setup" }));
+        return;
+      }
+    } catch {
+      // Unreachable or unanswerable; the form stays.
     }
   } catch (cause) {
     error.value = $ts("desktop.signin.startupError", {

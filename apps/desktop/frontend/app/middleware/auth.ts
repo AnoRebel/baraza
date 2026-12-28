@@ -45,11 +45,16 @@ export default defineNuxtRouteMiddleware(async (to) => {
   /*
    * A server nobody has set up yet has no account to sign in to, so its first
    * visitor goes to setup — the web does the same. Guarded because the server
-   * may be unreachable, and then signing in is the page that explains it.
+   * may be unreachable, and then signing in is the page that explains it, and
+   * leads to the other servers. One that gives no answer is the same: nothing
+   * is on the screen until this is over.
    */
   try {
-    const status = await setupStatus();
-    if (status.setupRequired) return navigateTo(localeRoute({ name: "setup" }));
+    const status = await Promise.race([
+      setupStatus(),
+      new Promise<null>((resolve) => setTimeout(resolve, 5000, null)),
+    ]);
+    if (status?.setupRequired) return navigateTo(localeRoute({ name: "setup" }));
   } catch {
     // Unknown, so on to signing in.
   }

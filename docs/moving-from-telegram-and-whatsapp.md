@@ -544,8 +544,7 @@ screenshots, because "add to home screen" is buried in a browser menu and the
 people who most need the reminder are the ones least likely to find it.
 
 **The desktop client, optionally.** It is the same interface in a native window,
-and it adds operating-system notifications, the session held in the OS keychain
-rather than asked for every launch, a tray icon carrying the unread count, and
+and it adds operating-system notifications, a tray icon carrying the unread count, and
 launching at login. It is installed once and pointed at your server, because the
 application cannot know which server is yours. Building it is documented in
 `apps/desktop/README.md`; on a phone or tablet the installed web app is the one
