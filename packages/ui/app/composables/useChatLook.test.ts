@@ -251,6 +251,28 @@ describe("two devices open at once", () => {
     expect(look.value).toEqual(account);
   });
 
+  it("hears of a look changed elsewhere when asked, without losing a choice waiting here", async () => {
+    const { here, elsewhere } = await two();
+    elsewhere.set({ mine: "#14213d", others: "#ffe4b5" });
+    await settled();
+    expect(here.look.value.mine).not.toBe("#14213d");
+    here.refresh();
+    await settled();
+    expect(here.look.value).toMatchObject({ mine: "#14213d", others: "#ffe4b5" });
+
+    // Chosen here while the account could not be reached.
+    const there = account!;
+    account = undefined;
+    here.set({ mine: "#3a0ca3" });
+    await settled();
+    account = { ...there, others: "#e0527a" };
+    here.refresh();
+    expect(here.look.value.mine).toBe("#3a0ca3");
+    await settled();
+    expect(here.look.value).toMatchObject({ mine: "#3a0ca3", others: "#e0527a" });
+    expect(account).toMatchObject({ mine: "#3a0ca3", others: "#e0527a" });
+  });
+
   it("deletes a picture that was put there elsewhere", async () => {
     const { here, elsewhere } = await two();
     await elsewhere.setPicture(new Blob(["one"]));

@@ -3691,7 +3691,11 @@
     "notAPicture": "Choose a JPEG, PNG or WebP picture that does not move.",
     "noRoom": "There is no room for this picture. Delete some of your files, then try again.",
     "notSent": "Your picture was not sent. Check your connection, then try again.",
+    "notSentYet": "Your picture was not sent. Try again in a while.",
+    "tooLarge": "This picture is too large for this baraza. Choose a smaller one.",
+    "noPictures": "This baraza cannot keep pictures.",
     "notRemoved": "The picture was not removed. Check your connection, then try again.",
+    "notRemovedYet": "The picture was not removed. Try again in a while.",
     "reset": "Back to the normal look",
     "sample": {
       "label": "An example of how your chats will look",

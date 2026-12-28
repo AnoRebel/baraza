@@ -109,8 +109,15 @@
     --cover: color-mix(in srgb, var(--background) var(--chat-cover), transparent);
     background-image: linear-gradient(var(--cover), var(--cover)), var(--chat-picture);
     background-position: center;
-    background-repeat: no-repeat;
-    background-size: cover;
+    /*
+     * The cover goes over and over, in tiles. Drawn once, it ends partway into
+     * the last line of a box whose size is not whole, and the picture shows
+     * through there at its full strength.
+     */
+    background-repeat: repeat, no-repeat;
+    background-size:
+      64px 64px,
+      cover;
   }
 
   :root:not([data-contrast]) [data-chat-ground="dots"] {

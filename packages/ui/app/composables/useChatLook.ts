@@ -148,6 +148,20 @@ export function useChatLook() {
   /** In turn with changes of picture, so that neither reads what the other is about to change. */
   const send = () => void inTurn(save);
 
+  /**
+   * Asks the account again, for a screen that opens on what was read some time
+   * ago. A choice still waiting here is laid over the answer, and then sent.
+   */
+  function refresh() {
+    // Not read yet, which sending does first.
+    if (!chats.value.known) return send();
+    void inTurn(async (mine) => {
+      if (!mine.who || !isHere(mine)) return;
+      await read(mine);
+      await save(mine);
+    });
+  }
+
   /** Changes some of it, shown at once. Where the picture is comes from the server alone. */
   function set(change: Partial<Omit<ChatLook, "picture">>) {
     choose(chats.value, change);
@@ -262,7 +276,7 @@ export function useChatLook() {
     void load();
   });
 
-  return { look, drawn, picture, set, setPicture, removePicture, reset };
+  return { look, drawn, picture, refresh, set, setPicture, removePicture, reset };
 }
 
 function base64(file: Blob): Promise<string> {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { MyFile, MyFilePage } from "@baraza/types";
 import { isApiError } from "@baraza/types";
+import { useElementSize } from "@vueuse/core";
 import { CalendarClock, CalendarDays, CornerUpLeft, Folder } from "lucide-vue-next";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Checkbox } from "#layers/ui/app/components/ui/checkbox";
@@ -33,7 +34,7 @@ const orders = [
   { value: "newest" as const, label: $ts("files.mine.newest") },
 ];
 const list = useFiles<MyFilePage>(ref("/api/me/files"), sort);
-const { look } = useChatLook();
+const { look, refresh } = useChatLook();
 // Removed or changed elsewhere on this page, it takes up something else.
 watch(
   () => look.value.picture,
@@ -214,6 +215,12 @@ async function remove() {
 }
 
 const page = ref<HTMLElement | null>(null);
+// Changed on another device, perhaps, each time these are opened.
+const { height } = useElementSize(page);
+watch(
+  () => height.value > 0,
+  (shown) => shown && refresh(),
+);
 // The button that asked goes with the last of what was selected.
 watch(asking, async (now) => {
   if (now) return;

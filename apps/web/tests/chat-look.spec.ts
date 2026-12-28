@@ -574,6 +574,15 @@ async function sideways(page: Page): Promise<Buffer> {
   return Buffer.concat([plain.subarray(0, 2), note, plain.subarray(2)]);
 }
 
+/** The colour behind something, as the screen has it, in whatever way it was written. */
+const inRgb = (where: Locator) =>
+  where.evaluate((it) => {
+    const draw = document.createElement("canvas").getContext("2d")!;
+    draw.fillStyle = getComputedStyle(it).backgroundColor;
+    draw.fillRect(0, 0, 1, 1);
+    return `rgb(${[...draw.getImageData(0, 0, 1, 1).data].slice(0, 3).join(", ")})`;
+  });
+
 const pick = async (page: Page, button: string, file: { mimeType: string; buffer: Buffer }) => {
   const opened = page.waitForEvent("filechooser");
   await chats(page).getByRole("button", { name: button }).click();
@@ -626,6 +635,29 @@ test("a colour is chosen for each side, seen at once and kept on the account", a
     });
     await expect(bubbleOf(page, "default")).toHaveCSS("background-color", "rgb(18, 52, 86)");
     expect((await held()).others).toBe("");
+    // Closed without choosing, it goes back.
+    await any.evaluate((it: HTMLInputElement) => {
+      it.focus();
+      it.value = "#123456";
+      it.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await expect(bubbleOf(page, "default")).toHaveCSS("background-color", "rgb(18, 52, 86)");
+    await any.blur();
+    await expect(bubbleOf(page, "default")).toHaveCSS("background-color", usual);
+    // It opens on the colour in use, so that accepting that changes nothing.
+    const violet = mine.getByLabel("Any other colour");
+    await violet.focus();
+    await expect(violet).toHaveValue("#6d28d9");
+    await any.focus();
+    await expect
+      .poll(() =>
+        any.evaluate((it: HTMLInputElement) => {
+          const [r, g, b] = [1, 3, 5].map((at) => parseInt(it.value.slice(at, at + 2), 16));
+          return `rgb(${r}, ${g}, ${b})`;
+        }),
+      )
+      .toBe(await inRgb(bubbleOf(page, "default")));
+
     await any.fill("#654321");
     await expect(bubbleOf(page, "default")).toHaveCSS("background-color", "rgb(101, 67, 33)");
     await expect.poll(held).toMatchObject({ mine: "#6d28d9", others: "#654321" });
@@ -735,6 +767,17 @@ test("a background is chosen, a picture made smaller and upright, and all of it 
       "Your picture was not sent. Check your connection, then try again.",
     );
     await page.unroute(`**${PICTURE}`);
+    for (const [status, words] of [
+      [413, "This picture is too large for this baraza. Choose a smaller one."],
+      [503, "This baraza cannot keep pictures."],
+      [429, "Your picture was not sent. Try again in a while."],
+      [500, "Your picture was not sent. Try again in a while."],
+    ] as const) {
+      await page.route(`**${PICTURE}`, (route) => route.fulfill({ status, json: {} }));
+      await pick(page, "Choose a picture", { mimeType: "image/png", buffer: png([9, 9, 9]) });
+      await expect(refused, `${status}`).toHaveText(words);
+      await page.unroute(`**${PICTURE}`);
+    }
     await expect(sample(page)).toHaveAttribute("data-chat-ground", "picture");
     expect(await held()).toMatchObject({ picture: url, background: "picture" });
 
@@ -761,6 +804,110 @@ test("a background is chosen, a picture made smaller and upright, and all of it 
     await expect(chats(page).getByRole("button", { name: "Remove the picture" })).toHaveCount(0);
     await page.getByRole("tab", { name: "Files" }).click();
     await expect(page.getByText("The picture behind your chats is counted too.")).toHaveCount(0);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("removing the picture leaves a plain background, and the page where it was", async ({
+  browser,
+  baseURL,
+}) => {
+  await keepPicture([40, 90, 60]);
+  await wear({ mine: shades.dark, background: "picture" });
+  const page = await pageOf(browser, baseURL!, "neighbour");
+  try {
+    await chooser(page);
+    await expect(sample(page)).toHaveAttribute("data-chat-ground", "picture");
+    const remove = chats(page).getByRole("button", { name: "Remove the picture" });
+    const plainOne = chats(page).getByRole("button", { name: "Plain", exact: true });
+    const top = async () => (await plainOne.boundingBox())!.y;
+
+    // Not removed, which is said in the words for why.
+    for (const [answer, words] of [
+      [500, "The picture was not removed. Try again in a while."],
+      [0, "The picture was not removed. Check your connection, then try again."],
+    ] as const) {
+      await page.route(`**${PICTURE}`, (route) =>
+        answer ? route.fulfill({ status: answer, json: {} }) : route.abort(),
+      );
+      await remove.click();
+      await expect(chats(page).getByRole("alert")).toHaveText(words);
+      await page.unroute(`**${PICTURE}`);
+    }
+
+    const before = await top();
+    await remove.press("Enter");
+    await expect(remove).toHaveCount(0);
+    await expect(plainOne).toHaveAttribute("aria-pressed", "true");
+    await expect(plainOne).toBeFocused();
+    expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+    await expect(sample(page)).not.toHaveAttribute("data-chat-ground");
+    await expect.poll(held).toMatchObject({ mine: shades.dark, background: "", picture: "" });
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("a look changed on another device is there when the settings open on it", async ({
+  browser,
+  baseURL,
+}) => {
+  await send("delete", PICTURE, undefined, reader.headers);
+  await wear({});
+  const page = await pageOf(browser, baseURL!, "neighbour");
+  try {
+    await chooser(page);
+    const tab = (name: string) => page.getByRole("tab", { name }).click();
+    const counted = page.getByText("The picture behind your chats is counted too.");
+    await tab("Files");
+    await expect(page.locator("[data-space-used]")).toBeVisible();
+    await expect(counted).toHaveCount(0);
+
+    await wear({ mine: "#6d28d9" });
+    await tab("Appearance");
+    await expect(bubbleOf(page, "mine")).toHaveCSS("background-color", "rgb(109, 40, 217)");
+    await keepPicture([40, 90, 60]);
+    await tab("Files");
+    await expect(counted).toBeVisible();
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("no line of the picture shows through at its full strength", async ({ browser, baseURL }) => {
+  await keepPicture([255, 255, 255]);
+  await wear({ background: "picture", strength: 10 });
+  const page = await pageOf(browser, baseURL!, "neighbour");
+  try {
+    await chooser(page, "dark");
+    await expect(sample(page)).toHaveAttribute("data-chat-ground", "picture");
+    // An empty box drawn as the sample is, on black, at sizes that are not whole.
+    for (const height of [150.2, 150.4, 150.5, 150.6]) {
+      await sample(page).evaluate((it, height) => {
+        document.getElementById("alone")?.remove();
+        const box = it.cloneNode() as HTMLElement;
+        const black = document.createElement("div");
+        black.id = "alone";
+        black.style.cssText = "position:fixed;inset:0;z-index:999;background:black";
+        box.style.cssText += `;position:absolute;left:20px;top:20px;padding:0;width:200.5px;height:${height}px`;
+        black.append(box);
+        document.body.append(black);
+      }, height);
+      const clip = { x: 0, y: 0, width: 240, height: 200 };
+      const shot = (await page.screenshot({ clip })).toString("base64");
+      const brightest = await page.evaluate(async (shot) => {
+        const picture = await createImageBitmap(
+          await (await fetch(`data:image/png;base64,${shot}`)).blob(),
+        );
+        const draw = new OffscreenCanvas(picture.width, picture.height).getContext("2d")!;
+        draw.drawImage(picture, 0, 0);
+        return draw
+          .getImageData(0, 0, picture.width, picture.height)
+          .data.reduce((most, value, at) => (at % 4 < 3 ? Math.max(most, value) : most), 0);
+      }, shot);
+      expect(brightest, `${height} high`).toBeLessThan(100);
+    }
   } finally {
     await page.context().close();
   }

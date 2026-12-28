@@ -19,8 +19,8 @@ const props = defineProps<{
   /** How the colour it has when none is chosen is drawn. Without it, one is always chosen. */
   usual?: string;
 }>();
-/** A colour being looked at while the picker is still open. */
-const emit = defineEmits<{ trying: [colour: string] }>();
+/** A colour being looked at while the picker is still open, and nothing once it is not. */
+const emit = defineEmits<{ trying: [colour?: string] }>();
 
 const { $ts } = useI18n();
 
@@ -48,13 +48,32 @@ const other = computed(() => {
   return shades ? { value: shades.light.ground, style: drawn(chosen.value) } : undefined;
 });
 
+/*
+ * The picker opens on the colour in use, so that accepting it as it is, which a
+ * browser says nothing about, changes nothing.
+ */
+const row = useTemplateRef<HTMLElement>("row");
+const start = ref("#808080");
+function begin() {
+  emit("trying");
+  const swatch = row.value?.querySelector("[aria-pressed='true'] > span");
+  const draw = document.createElement("canvas").getContext("2d");
+  if (chosen.value) start.value = chosen.value;
+  else if (swatch && draw) {
+    draw.fillStyle = getComputedStyle(swatch).backgroundColor;
+    draw.fillRect(0, 0, 1, 1);
+    const [r, g, b] = draw.getImageData(0, 0, 1, 1).data;
+    start.value = `#${[r, g, b].map((part) => part!.toString(16).padStart(2, "0")).join("")}`;
+  }
+}
+
 const place =
   "relative grid size-11 cursor-pointer place-items-center rounded-lg transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none has-focus-visible:ring-2 has-focus-visible:ring-ring";
 const dot = "dot grid size-7 place-items-center rounded-full border";
 </script>
 
 <template>
-  <div class="flex flex-wrap" role="group" :aria-labelledby="labelledby">
+  <div ref="row" class="flex flex-wrap" role="group" :aria-labelledby="labelledby">
     <button
       v-if="usual"
       type="button"
@@ -92,7 +111,10 @@ const dot = "dot grid size-7 place-items-center rounded-full border";
         class="absolute inset-0 size-full cursor-pointer opacity-0"
         :aria-label="$ts('chatLook.anyColour')"
         :title="$ts('chatLook.anyColour')"
-        :value="other?.value ?? '#808080'"
+        :value="other?.value ?? start"
+        @pointerdown="begin"
+        @focus="begin"
+        @blur="emit('trying')"
         @input="emit('trying', ($event.target as HTMLInputElement).value)"
         @change="chosen = ($event.target as HTMLInputElement).value"
       />

@@ -3668,7 +3668,7 @@
   "chatLook": {
     "title": "Mazungumzo",
     "onlyYou": "Wewe tu ndiye unayeona hili.",
-    "highContrast": "Utofautishaji mkubwa umewashwa, kwa hiyo mazungumzo yako hayatumii chaguo hizi mpaka uuzime.",
+    "highContrast": "Utofautishaji mkubwa umewashwa, kwa hiyo mazungumzo yako hayatumii machaguo haya mpaka uuzime.",
     "mine": "Ujumbe wako",
     "others": "Ujumbe wa wengine",
     "background": "Mandhari",
@@ -3691,7 +3691,11 @@
     "notAPicture": "Chagua picha ya JPEG, PNG au WebP ambayo haisogei.",
     "noRoom": "Hakuna nafasi ya picha hii. Futa baadhi ya mafaili yako kisha ujaribu tena.",
     "notSent": "Tumeshindwa kutuma picha yako. Angalia muunganisho wako kisha ujaribu tena.",
+    "notSentYet": "Tumeshindwa kutuma picha yako. Jaribu tena baadaye kidogo.",
+    "tooLarge": "Picha hii ni kubwa mno kwa baraza hili. Chagua iliyo ndogo zaidi.",
+    "noPictures": "Baraza hili haliwezi kuhifadhi picha.",
     "notRemoved": "Tumeshindwa kuondoa picha hii. Angalia muunganisho wako kisha ujaribu tena.",
+    "notRemovedYet": "Tumeshindwa kuondoa picha hii. Jaribu tena baadaye kidogo.",
     "reset": "Rudisha mwonekano wa kawaida",
     "sample": {
       "label": "Mfano wa jinsi mazungumzo yako yatakavyoonekana",

@@ -747,6 +747,9 @@ Some files in the list need a word:
 If you sent the same file twice, it takes space once. That space comes back when
 you have deleted every copy.
 
+The picture behind your chats, if you chose one, is counted but not in the list.
+You remove it under **Chats** in **Settings → Appearance**.
+
 ### Files from other barazas
 
 In a channel shared with another baraza, files work as they do anywhere else: what

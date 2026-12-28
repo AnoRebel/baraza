@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { isApiError, type ChatLook } from "@baraza/types";
+import { useElementSize } from "@vueuse/core";
 import { ImageUp, RotateCcw, Trash2 } from "lucide-vue-next";
 
 import { Bubble } from "#layers/ui/app/components/ui/bubble";
@@ -26,7 +27,15 @@ import type { MessageRun } from "#layers/ui/app/lib/timeline";
 const { $t, $ts } = useI18n();
 const { user } = useAuth();
 const { highContrast } = useInterfacePreferences();
-const { look, picture, set, setPicture, removePicture, reset } = useChatLook();
+const { look, picture, refresh, set, setPicture, removePicture, reset } = useChatLook();
+
+// Changed on another device, perhaps, each time these are opened.
+const section = useTemplateRef<HTMLElement>("section");
+const { height } = useElementSize(section);
+watch(
+  () => height.value > 0,
+  (shown) => shown && refresh(),
+);
 
 const id = useId();
 
@@ -106,6 +115,9 @@ async function chosen(event: Event) {
   }
 }
 
+/** What the server answered, or nothing where it was never reached. */
+const statusOf = (cause: unknown) => (isApiError(cause) ? cause.status : 0);
+
 /** Why there is no new picture, and what to do about it. */
 function whyNot(cause: unknown, picked: File): string {
   if (cause instanceof PictureRefused && cause.why === "kind") return $ts("chatLook.notAPicture");
@@ -115,11 +127,21 @@ function whyNot(cause: unknown, picked: File): string {
       limit: LARGEST_PICTURE,
     });
   }
-  const status = isApiError(cause) ? cause.status : 0;
-  if (cause instanceof PictureRefused || [413, 415].includes(status)) {
-    return $ts("avatar.unreadable");
+  if (cause instanceof PictureRefused) return $ts("avatar.unreadable");
+  switch (statusOf(cause)) {
+    case 0:
+      return $ts("chatLook.notSent");
+    case 413:
+      return $ts("chatLook.tooLarge");
+    case 415:
+      return $ts("avatar.unreadable");
+    case 503:
+      return $ts("chatLook.noPictures");
+    case 507:
+      return $ts("chatLook.noRoom");
+    default:
+      return $ts("chatLook.notSentYet");
   }
-  return $ts(status === 507 ? "chatLook.noRoom" : "chatLook.notSent");
 }
 
 const background = useTemplateRef<HTMLElement>("background");
@@ -128,8 +150,8 @@ async function remove(how: () => Promise<void>) {
   problem.value = "";
   try {
     await how();
-  } catch {
-    problem.value = $ts("chatLook.notRemoved");
+  } catch (cause) {
+    problem.value = $ts(statusOf(cause) ? "chatLook.notRemovedYet" : "chatLook.notRemoved");
   }
   // The button that was pressed goes with the picture.
   await nextTick();
@@ -142,7 +164,7 @@ async function remove(how: () => Promise<void>) {
 </script>
 
 <template>
-  <section :aria-labelledby="`${id}-title`" class="scroll-mt-4 space-y-4">
+  <section ref="section" :aria-labelledby="`${id}-title`" class="scroll-mt-4 space-y-4">
     <div>
       <h3 :id="`${id}-title`" class="text-xs font-semibold">{{ $t("chatLook.title") }}</h3>
       <p class="mt-1 text-xs text-muted-foreground">{{ $t("chatLook.onlyYou") }}</p>
@@ -184,7 +206,7 @@ async function remove(how: () => Promise<void>) {
           :usual="usual"
           :model-value="look[side]"
           @update:model-value="choose({ [side]: $event })"
-          @trying="trying = { [side]: $event }"
+          @trying="trying = $event ? { [side]: $event } : {}"
         />
       </div>
 
@@ -211,7 +233,7 @@ async function remove(how: () => Promise<void>) {
           :labelledby="`${id}-ground-colour`"
           :model-value="look.colour"
           @update:model-value="choose({ colour: $event })"
-          @trying="trying = { colour: $event }"
+          @trying="trying = $event ? { colour: $event } : {}"
         />
 
         <div
