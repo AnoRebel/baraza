@@ -271,7 +271,8 @@
     "why": {
       "tooLong": "Ujumbe huu ni mrefu mno.",
       "words": "Baraza hili haliruhusu baadhi ya maneno haya.",
-      "fileGone": "Faili lililoambatishwa halipo tena. Hariri ujumbe, kisha uliambatishe tena."
+      "fileGone": "Faili lililoambatishwa halipo tena. Hariri ujumbe, kisha uliambatishe tena.",
+      "onlyFileGone": "Faili lililoambatishwa halipo tena: {files}"
     },
     "doNotSend": "Usitume: {body}",
     "showingAsItWas": "Mazungumzo haya kama yalivyokuwa saa {when}",

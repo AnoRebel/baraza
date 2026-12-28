@@ -1256,9 +1256,6 @@ func (s *Server) handleSendToRemoteRoom(c *echo.Context) error {
 	if err := c.Bind(&request); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
-	if err := request.refuse(user); err != nil {
-		return err
-	}
 	return s.postToRemoteRoom(c, roomID, user, request.Body, request.AttachmentIDs, nil)
 }
 
@@ -1287,6 +1284,9 @@ func (s *Server) postToRemoteRoom(
 	// Files alone are a message, here as anywhere.
 	if strings.TrimSpace(body) == "" && len(attachmentIDs) == 0 {
 		return echo.NewHTTPError(http.StatusBadRequest, rooms.ErrEmptyMessage.Error())
+	}
+	if err := rooms.CheckBody(strings.TrimSpace(body)); err != nil {
+		return roomError(err)
 	}
 
 	ctx := c.Request().Context()

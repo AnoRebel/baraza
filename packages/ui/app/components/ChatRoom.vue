@@ -188,7 +188,8 @@ const { atLatest, measure, show, scrollToLatest } = place;
 const composer = ref<{
   focus: () => void;
   addFiles: (files: File[]) => void;
-  takeBack: (text: string, files: Attachment[]) => void;
+  isEmpty: () => boolean;
+  takeBack: (text: string, files: Attachment[], token?: string) => void;
 } | null>(null);
 const threadPanel = ref<{
   receive: (event: Message) => void;
@@ -220,15 +221,30 @@ const { markOf } = marks;
  */
 const showingLastSeen = ref<number | null>(null);
 
+/** Those that are to come back once it is known that they did not go. */
+const takingBack = ref(new Set<string>());
+
 /*
  * Takes a message that has not gone back to the message box, to be changed: its
  * words and files, after anything being written there. Making somebody write it
  * again would be a strange reward for noticing a mistake in time.
+ *
+ * Words alone, in an empty box, go again under the token they had: if they
+ * arrive after all, sending them unchanged is answered with that message. That
+ * cannot be said of anything else, so one being sent now is waited for, and left
+ * alone if it went.
  */
-function takeBack(message: Queued) {
+async function takeBack(message: Queued) {
+  const { clientToken, body, attachmentIds } = message;
+  const wordsOnly = attachmentIds.length === 0;
+  if (!(wordsOnly && composer.value?.isEmpty())) {
+    takingBack.value.add(clientToken);
+    const here = await outbox.settled(clientToken);
+    takingBack.value.delete(clientToken);
+    if (!here || message.roomId !== roomId.value) return;
+  }
   if (!composer.value) return;
-  outbox.unsend(message.clientToken);
-  const { body, attachmentIds } = message;
+  outbox.unsend(clientToken);
   // The files are gone where that is why it was refused.
   const files = message.status === 404 ? [] : attachmentIds;
   composer.value.takeBack(
@@ -239,8 +255,17 @@ function takeBack(message: Queued) {
         // From a version that kept no names.
         ({ id, filename: $ts("storage.filesOne"), size: 0 } as Attachment),
     ),
+    wordsOnly ? clientToken : undefined,
   );
 }
+
+/** Whether there is a message box here to take a message back to. */
+const canWrite = computed(() => Boolean(room.value?.member && !room.value.archived));
+
+const filesOf = ({ files }: Queued) =>
+  files?.map(({ filename }) => filename).join(", ") || $ts("storage.filesOne");
+/** A message in short: its words, or the names of its files. */
+const inShort = (message: Queued) => plainText(message.body) || filesOf(message);
 
 const labelOf = ({ state }: Queued) =>
   state === "unsure" ? $ts("room.maybeNotSent") : $ts("room.notSent");
@@ -1153,7 +1178,7 @@ watch([roomId, notSent], ([here, now], [was, before]) => {
   if (here !== was) return;
   const known = new Set(before.map(({ clientToken }) => clientToken));
   const message = now.findLast(({ clientToken }) => !known.has(clientToken));
-  if (message) arrivedAt.value = `${labelOf(message)}: ${plainText(message.body)}`;
+  if (message) arrivedAt.value = `${labelOf(message)}: ${inShort(message)}`;
 });
 
 function announce(message: { sender: string; senderName?: string; body: string } | undefined) {
@@ -1286,9 +1311,9 @@ async function sendMessage(message: {
   // The reader may be in another conversation by the time it is answered, or
   // somebody else on another server.
   const to = roomId.value;
-  const author = user.value?.address;
+  const { address: author, id: account } = user.value ?? {};
   const remote = Boolean(room.value?.homeServer);
-  const queued = { clientToken, roomId: to, body, attachmentIds, files, author, remote };
+  const queued = { clientToken, roomId: to, body, attachmentIds, files, author, account, remote };
 
   // Behind those that wait to be sent here, so that they arrive as written.
   if (waiting.value.length) {
@@ -2164,7 +2189,7 @@ defineExpose({ jumpTo });
               :key="message.clientToken"
               class="flex max-w-full flex-col items-end gap-1"
               role="group"
-              :aria-label="`${labelOf(message)}: ${plainText(message.body)}`"
+              :aria-label="`${labelOf(message)}: ${inShort(message)}`"
               data-not-sent
               data-on-ground
             >
@@ -2184,15 +2209,25 @@ defineExpose({ jumpTo });
                 {{ labelOf(message) }}
               </p>
               <p v-if="whyNotSent(message, room)" class="text-right text-xs text-muted-foreground">
-                {{ $t(whyNotSent(message, room)!) }}
+                {{ $t(whyNotSent(message, room)!, { files: filesOf(message) }) }}
               </p>
               <div class="flex gap-1.5">
-                <Button variant="outline" size="small" @click="tryAgain(message.clientToken)">
+                <!-- Neither where nothing is left of it but a file that is gone. -->
+                <Button
+                  v-if="whyNotSent(message, room) !== 'room.why.onlyFileGone'"
+                  variant="outline"
+                  size="small"
+                  @click="tryAgain(message.clientToken)"
+                >
                   {{ $t("action.retry") }}
                 </Button>
                 <!-- Not where it may have arrived: that would be two messages. -->
                 <Button
-                  v-if="message.state === 'refused' && room?.member && !room.archived"
+                  v-if="
+                    message.state === 'refused' &&
+                    canWrite &&
+                    whyNotSent(message, room) !== 'room.why.onlyFileGone'
+                  "
                   variant="outline"
                   size="small"
                   @click="takeBack(message)"
@@ -2235,13 +2270,25 @@ defineExpose({ jumpTo });
                    it back is a deletion other people may already have seen. -->
                 <div class="group/waiting flex items-center gap-1.5">
                   <Button
-                    v-if="!message.state"
+                    v-if="!message.state && canWrite"
                     variant="ghost"
                     class="size-7 shrink-0 p-0 opacity-0 transition-opacity group-hover/waiting:opacity-100 focus-visible:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
-                    :label="$ts('room.doNotSend', { body: plainText(message.body) })"
+                    :label="$ts('room.doNotSend', { body: inShort(message) })"
+                    :aria-busy="takingBack.has(message.clientToken)"
                     @click="takeBack(message)"
                   >
-                    <X class="size-3.5" />
+                    <Spinner v-if="takingBack.has(message.clientToken)" class="size-3.5" />
+                    <X v-else class="size-3.5" />
+                  </Button>
+                  <!-- With no message box to take it back to. -->
+                  <Button
+                    v-else-if="!message.state"
+                    variant="outline"
+                    size="small"
+                    class="pointer-coarse:min-h-11"
+                    @click="deleteNotSent(message.clientToken)"
+                  >
+                    {{ $t("action.delete") }}
                   </Button>
 
                   <div class="flex w-fit max-w-full flex-col items-end gap-1" data-on-ground>

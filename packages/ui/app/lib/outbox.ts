@@ -31,6 +31,8 @@ export interface Queued {
    * baraza. None of these is sent by itself.
    */
   state?: "refused" | "unsure" | "sending";
+  /** Being sent at this moment, by whichever window: it may arrive yet. */
+  trying?: true;
   /** What the server answered when it said no, for saying why. */
   status?: number;
   /** For a conversation another baraza hosts, which knows no second try by its token. */
@@ -43,11 +45,21 @@ export interface Queued {
    * was recorded, which go as they always did.
    */
   author?: string;
+  /**
+   * The identifier of their account, which stays theirs where an address may
+   * come to be another person's. Absent on messages queued before it was kept.
+   */
+  account?: string;
 }
 
-/** What in the queue is the given author's to send. */
-export function belongsTo(queue: Queued[], author: string | undefined): Queued[] {
-  return queue.filter((message) => !message.author || message.author === author);
+/** What in the queue is the given person's to send: by their account, or else by their address. */
+export function belongsTo(
+  queue: Queued[],
+  person: { id: string; address: string } | null | undefined,
+): Queued[] {
+  return queue.filter(({ account, author }) =>
+    account ? account === person?.id : !author || author === person?.address,
+  );
 }
 
 /**
@@ -107,6 +119,7 @@ export function afterFailure(queue: Queued[], clientToken: string, cause: unknow
   return changed(queue, clientToken, {
     state: became === "waiting" ? undefined : became,
     status: became === "refused" ? (cause as { status: number }).status : undefined,
+    trying: undefined,
   });
 }
 
@@ -119,9 +132,15 @@ export function retried(queue: Queued[], clientToken: string, remote?: boolean):
   return changed(queue, clientToken, { state: undefined, status: undefined, ...way });
 }
 
-/** The queue while one is on its way to another baraza. */
+/**
+ * The queue while one is being sent. Only one to another baraza is shown as
+ * something other than waiting: this server knows a second try.
+ */
 export function onItsWay(queue: Queued[], clientToken: string): Queued[] {
-  return changed(queue, clientToken, { state: "sending" });
+  return queue.map((message) => {
+    if (message.clientToken !== clientToken) return message;
+    return message.remote ? { ...message, state: "sending" } : { ...message, trying: true };
+  });
 }
 
 /**
@@ -129,7 +148,7 @@ export function onItsWay(queue: Queued[], clientToken: string): Queued[] {
  * arrived.
  */
 export function asLeft(queue: Queued[]): Queued[] {
-  return queue.map((message) =>
+  return queue.map(({ trying: _, ...message }) =>
     message.state === "sending" ? { ...message, state: "unsure" } : message,
   );
 }

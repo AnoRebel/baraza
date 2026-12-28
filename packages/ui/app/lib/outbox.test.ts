@@ -256,10 +256,11 @@ describe("whose queue it is", () => {
   const amina = queued({ clientToken: "a", author: "amina@one.example" });
   const baraka = queued({ clientToken: "b", author: "baraka@two.example" });
   const older = queued({ clientToken: "c" });
+  const person = (address: string, id = "somebody") => ({ id, address });
 
   it("sends a message only as the person, on the server, it was written for", () => {
-    expect(belongsTo([amina, baraka], "amina@one.example")).toEqual([amina]);
-    expect(belongsTo([amina, baraka], "amina@two.example")).toEqual([]);
+    expect(belongsTo([amina, baraka], person("amina@one.example"))).toEqual([amina]);
+    expect(belongsTo([amina, baraka], person("amina@two.example"))).toEqual([]);
   });
 
   it("keeps the rest waiting rather than dropping it", () => {
@@ -267,6 +268,13 @@ describe("whose queue it is", () => {
   });
 
   it("still sends what was queued before authors were recorded", () => {
-    expect(belongsTo([older, baraka], "amina@one.example")).toEqual([older]);
+    expect(belongsTo([older, baraka], person("amina@one.example"))).toEqual([older]);
+  });
+
+  it("goes by the account where it was kept, whoever has the address now", () => {
+    const hers = queued({ author: "amina@one.example", account: "amina" });
+    expect(belongsTo([hers], person("mama.amina@one.example", "amina"))).toEqual([hers]);
+    expect(belongsTo([hers], person("amina@one.example", "another"))).toEqual([]);
+    expect(belongsTo([hers], null)).toEqual([]);
   });
 });

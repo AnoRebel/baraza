@@ -66,9 +66,6 @@ func (s *Server) handleAnswer(c *echo.Context) error {
 	if err := c.Bind(&request); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
-	if err := request.refuse(user); err != nil {
-		return err
-	}
 
 	/*
 		Finished even if the connection drops: a notification is answered and put

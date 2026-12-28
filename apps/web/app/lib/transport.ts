@@ -47,6 +47,10 @@ export function createHttpTransport(fetcher: Fetcher, apiBase: string) {
         credentials: "include",
         // What was read is told as the page is left, and must outlive it.
         keepalive: request.path.endsWith("/read"),
+        // A message is tried again, so one that hangs must not hold up the rest.
+        // Its files are on the server before it is sent.
+        timeout:
+          request.method === "POST" && request.path.endsWith("/messages") ? 60_000 : undefined,
       });
 
       return { ok: true, status: 200, body };

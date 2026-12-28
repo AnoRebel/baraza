@@ -65,6 +65,9 @@ func (s *Service) Schedule(
 	if strings.TrimSpace(body) == "" && len(attachmentIDs) == 0 {
 		return ScheduledMessage{}, ErrEmptyMessage
 	}
+	if err := CheckBody(strings.TrimSpace(body)); err != nil {
+		return ScheduledMessage{}, err
+	}
 	if _, err := s.RequireMembership(ctx, roomID, senderID); err != nil {
 		return ScheduledMessage{}, err
 	}

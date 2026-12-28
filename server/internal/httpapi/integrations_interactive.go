@@ -285,8 +285,8 @@ func (s *Server) handlePrivateReply(c *echo.Context) error {
 	if len(request.Body) == 0 {
 		return echo.NewHTTPError(http.StatusBadRequest, rooms.ErrEmptyMessage.Error())
 	}
-	if len(request.Body) > rooms.MaxMessageLength {
-		return echo.NewHTTPError(http.StatusBadRequest, rooms.ErrMessageTooLong.Error())
+	if err := rooms.CheckBody(request.Body); err != nil {
+		return roomError(err)
 	}
 
 	invocation, err := s.rooms.PrivateReplyTarget(ctx, roomID, user.ID, c.Param("eventId"))

@@ -55,8 +55,8 @@ func (s *Service) ReplyInThreadWithFiles(
 	if err := actions.Check(offered); err != nil {
 		return dbgen.Event{}, err
 	}
-	if len(trimmed) > MaxMessageLength {
-		return dbgen.Event{}, fmt.Errorf("%w: limit is %d characters", ErrMessageTooLong, MaxMessageLength)
+	if err := CheckBody(trimmed); err != nil {
+		return dbgen.Event{}, err
 	}
 
 	if sent, err := s.Submitted(ctx, roomID, senderID, clientToken); err != nil {

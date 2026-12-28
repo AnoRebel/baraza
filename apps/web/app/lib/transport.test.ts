@@ -307,3 +307,20 @@ describe("what is told as a page is left", () => {
     expect(kept).toEqual({ "/api/rooms/1/read": true, "/api/rooms/1/messages": false });
   });
 });
+
+describe("a message that hangs", () => {
+  it("is given up after a minute, and nothing else is", async () => {
+    const limits: unknown[] = [];
+    const client = createApiClient(
+      createHttpTransport(
+        async (_, { timeout }) => void limits.push(timeout),
+        "http://server.test",
+      ),
+    );
+    await client.post("/api/rooms/1/messages", { body: "x" });
+    await client.post("/api/rooms/1/remote/messages", { body: "x" });
+    await client.get("/api/rooms/1/messages");
+    await client.post("/api/rooms", {});
+    expect(limits).toEqual([60_000, 60_000, undefined, undefined]);
+  });
+});

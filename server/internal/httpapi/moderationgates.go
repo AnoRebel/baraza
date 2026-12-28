@@ -1,7 +1,10 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"uuid"
 
@@ -49,22 +52,65 @@ channel.post and mayPost together, on every route that does it — sending,
 replying, editing, scheduling — rather than in each handler. The handler that
 forgets is the way round a restriction: a reply in a thread is as audible as a
 message, and an edit can replace a word with a paragraph.
+
+A message kept to be sent later may meet somebody else signed in, or its writer
+banned since. The first is asked before the ban, which would be that other
+person's and not its writer's. The second is still told of a message that had
+arrived: it is the answer they never got, and posts nothing.
 */
 func (s *Server) requirePosting() echo.MiddlewareFunc {
 	permission := requireChannelPermission(authz.PermChannelPost)
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return permission(func(c *echo.Context) error {
-			user, _ := currentUser(c)
-			roomID, err := uuid.Parse(c.Param("id"))
-			if err != nil {
+		return func(c *echo.Context) error {
+			user, signedIn := currentUser(c)
+			var message postedMessage
+			if signedIn {
+				var err error
+				if message, err = peekPosted(c); err != nil {
+					return err
+				}
+				if err := message.refuse(user); err != nil {
+					return err
+				}
+			}
+
+			return permission(func(c *echo.Context) error {
+				ctx := c.Request().Context()
+				roomID, err := uuid.Parse(c.Param("id"))
+				if err != nil {
+					return next(c)
+				}
+				if refused := s.mayPost(ctx, roomID, user.ID); refused != nil {
+					sent, err := s.rooms.Submitted(ctx, roomID, user.ID, message.ClientToken)
+					if err != nil || sent == nil {
+						return refused
+					}
+					return c.JSON(http.StatusCreated, s.withAttachments(ctx, messageResponseOf(*sent), *sent))
+				}
 				return next(c)
-			}
-			if err := s.mayPost(c.Request().Context(), roomID, user.ID); err != nil {
-				return err
-			}
-			return next(c)
-		})
+			})(c)
+		}
 	}
+}
+
+// postedMessage is what requirePosting has to know of what is posted.
+type postedMessage struct {
+	forAccount
+	ClientToken string `json:"clientToken"`
+}
+
+// peekPosted reads it from the request, and leaves the request to be read again.
+func peekPosted(c *echo.Context) (postedMessage, error) {
+	var message postedMessage
+	request := c.Request()
+	body, err := io.ReadAll(request.Body)
+	if err != nil {
+		return message, echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
+	}
+	request.Body = io.NopCloser(bytes.NewReader(body))
+	// What cannot be read is refused by the handler, in its own words.
+	_ = json.Unmarshal(body, &message)
+	return message, nil
 }
 
 /*

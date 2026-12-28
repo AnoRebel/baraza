@@ -271,3 +271,49 @@ it("sends nothing as whoever has signed in meanwhile", async () => {
   });
   expect(sent).toEqual(["t1"]);
 });
+
+/* Taking back one that is being sent would leave it in two places. */
+it("says whether one being sent went, once that is known", async () => {
+  const outbox = useOutbox();
+  outbox.keep(written("t1"), unreachable);
+  outbox.keep(written("t2", { roomId: "other" }), unreachable);
+  expect(await outbox.settled("t1")).toBe(true);
+
+  let answer: () => void;
+  const sending = outbox.flush(async ({ clientToken }) => {
+    await new Promise<void>((resolve) => (answer = resolve));
+    if (clientToken === "t2") throw { status: 500 };
+  });
+  await vi.waitFor(() => expect(outbox.queue.value[0]!.trying).toBe(true));
+  // Another window waits for it too.
+  const other = useOutbox();
+  other.refresh();
+  const heard = vi.fn();
+  void outbox.settled("t1").then(heard);
+  void other.settled("t1").then(heard);
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(heard).not.toHaveBeenCalled();
+
+  answer!();
+  await vi.waitFor(() =>
+    expect(outbox.queue.value).toMatchObject([{ clientToken: "t2", trying: true }]),
+  );
+  other.refresh();
+  await vi.waitFor(() => expect(heard.mock.calls).toEqual([[false], [false]]));
+
+  const failed = outbox.settled("t2");
+  answer!();
+  await sending;
+  expect(await failed).toBe(true);
+});
+
+it("does not take one for being sent after the window that sent it has gone", async () => {
+  locks();
+  const before = useOutbox();
+  before.keep(written("t1"), unreachable);
+  localStorage.setItem(outboxKey, JSON.stringify([{ ...before.queue.value[0], trying: true }]));
+  const outbox = useOutbox();
+  outbox.restore();
+  await vi.waitFor(() => expect(outbox.queue.value[0]!.trying).toBeUndefined());
+  expect(outbox.waitingIn("room")).toHaveLength(1);
+});

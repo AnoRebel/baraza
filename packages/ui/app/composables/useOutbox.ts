@@ -1,4 +1,4 @@
-import type { Ref } from "vue";
+import { watch, type Ref } from "vue";
 
 import {
   afterFailure,
@@ -76,7 +76,7 @@ export function useOutbox() {
   const queue = useOutboxQueue();
   const { user } = useAuth();
   /** The signed-in person's part of the queue: the rest waits for them. */
-  const mine = () => belongsTo(queue.value, user.value?.address);
+  const mine = () => belongsTo(queue.value, user.value);
 
   /** Whether anything of theirs is to be sent as soon as it can be. */
   const waits = computed(() => Boolean(user.value) && mine().some(({ state }) => !state));
@@ -109,6 +109,10 @@ export function useOutbox() {
    * same message at once. A server knows it by its token; another baraza does
    * not, and there two windows could still post it twice if both began within
    * the moment one takes to tell the other.
+   *
+   * With locks, too, a message for a conversation hosted elsewhere can now and
+   * then be shown as one that may not have been sent, when it was: a window hears
+   * a little later what another has done, and may find it still on its way there.
    */
   async function alone<T>(work: () => T | Promise<T>): Promise<T> {
     if (!navigator.locks) return work();
@@ -120,7 +124,9 @@ export function useOutbox() {
    * The cause is why it did not go, for one that was tried.
    */
   function keep(message: Omit<Queued, "composedAt" | "state" | "status">, cause?: unknown) {
-    const added = { author: user.value?.address, ...message, composedAt: Date.now() };
+    const { address: author, id: account } = user.value ?? {};
+    const writer = message.author ? {} : { author, account };
+    const added = { ...writer, ...message, composedAt: Date.now() };
     change((queue) => {
       const now = [...queue, added];
       return cause === undefined ? now : afterFailure(now, message.clientToken, cause);
@@ -136,6 +142,20 @@ export function useOutbox() {
    */
   function unsend(clientToken: string) {
     change((queue) => afterUnsending(queue, clientToken));
+  }
+
+  /**
+   * Waits until a message is not being sent, and says whether it is still here:
+   * one that went is not.
+   */
+  async function settled(clientToken: string): Promise<boolean> {
+    const now = () => queue.value.find((message) => message.clientToken === clientToken);
+    while (now()?.trying) {
+      await new Promise<void>((resolve) => {
+        watch(queue, () => resolve(), { once: true });
+      });
+    }
+    return Boolean(now());
   }
 
   /** Lets one that did not go be sent again, with the token it had. */
@@ -177,7 +197,7 @@ export function useOutbox() {
       const message = queue.value.find((message) => message.clientToken === clientToken)!;
 
       // Written down first: closed in the middle, it may have arrived.
-      if (message.remote) change((queue) => onItsWay(queue, clientToken));
+      change((queue) => onItsWay(queue, clientToken));
 
       try {
         await send(message);
@@ -193,5 +213,5 @@ export function useOutbox() {
     return went;
   }
 
-  return { queue, waits, restore, refresh, keep, unsend, again, waitingIn, flush };
+  return { queue, waits, restore, refresh, keep, unsend, settled, again, waitingIn, flush };
 }

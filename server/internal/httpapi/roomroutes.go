@@ -527,15 +527,12 @@ func (s *Server) handleSendMessage(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "no such room")
 	}
 
-	// A ban or a posting restriction has already stopped this, in
-	// requirePosting, as it has every other way of posting.
+	// A ban or a posting restriction, or somebody else being signed in, has
+	// already stopped this in requirePosting, as every other way of posting.
 
 	var request sendMessageRequest
 	if err := c.Bind(&request); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
-	}
-	if err := request.refuse(user); err != nil {
-		return err
 	}
 
 	return s.postMessage(c, roomID, user, request, "", nil)
@@ -570,15 +567,20 @@ func (s *Server) postMessage(
 	/*
 		A retry is answered with what was sent, before anything that may have
 		changed since is asked: its files are on it by now, and no longer to be
-		had for a message. One that was cut off before that has them put on it.
+		had for a message. One that was cut off before that has them put on it:
+		those it names, and none if it has been deleted.
 	*/
 	sent, err := s.rooms.Submitted(ctx, roomID, user.ID, request.ClientToken)
 	if err != nil {
 		return roomError(err)
 	}
 	if sent != nil {
-		if len(attachmentIDs) > 0 {
-			if _, err := s.attachments.Bind(ctx, sent.ID, roomID, user.ID, attachmentIDs); err != nil {
+		named := rooms.FilesIn(sent.Content)
+		own := slices.DeleteFunc(attachmentIDs, func(id uuid.UUID) bool {
+			return !slices.ContainsFunc(named, func(file rooms.FileRef) bool { return file.ID == id.String() })
+		})
+		if len(own) > 0 && sent.RedactedAt == nil {
+			if _, err := s.attachments.Bind(ctx, sent.ID, roomID, user.ID, own); err != nil {
 				return attachmentError(err)
 			}
 		}
@@ -1146,6 +1148,7 @@ func roomError(err error) error {
 	case errors.Is(err, rooms.ErrInvalidSlug),
 		errors.Is(err, rooms.ErrEmptyMessage),
 		errors.Is(err, rooms.ErrMessageTooLong),
+		errors.Is(err, rooms.ErrNotText),
 		/*
 			A message whose buttons are not acceptable.
 

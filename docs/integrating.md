@@ -608,7 +608,8 @@ the same token returns the original message rather than posting a second one.
 Without it, a request that succeeded on the server and failed on the way back
 becomes a duplicate message every time the caller retries. A token belongs to
 the conversation it was first sent to: used again in another, it is refused with
-**409** and nothing is posted. A conversation another server hosts is refused
+**409** and nothing is posted. The first message is the answer even if its
+author may no longer post there. A conversation another server hosts is refused
 with **409** here as well: it is posted to through `/remote/messages`.
 
 A message that may have waited, on a device somebody else may be signed in on by
@@ -617,6 +618,8 @@ then, can say [who it is from](#saying-who-it-is-from).
 `attachmentIds` carries files uploaded beforehand — see below. A message may be
 nothing but its files: with `attachmentIds`, `body` may be empty or absent.
 With neither, it is refused as empty.
+A body that contains a NUL character (U+0000) is refused with **400**, here and
+wherever else a message's words are taken.
 
 Editing and deleting are `PATCH` and `DELETE` on
 `/api/rooms/:id/messages/:eventId`, and both also answer **201** with the

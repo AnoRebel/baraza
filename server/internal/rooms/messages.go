@@ -24,6 +24,20 @@ const MaxMessageLength = 8000
 // ErrMessageTooLong reports a message beyond the limit.
 var ErrMessageTooLong = errors.New("message is too long")
 
+// ErrNotText reports a message that cannot be stored as text, now or later.
+var ErrNotText = errors.New("message contains a character that text cannot hold")
+
+// CheckBody refuses the words of a message that could never be stored.
+func CheckBody(body string) error {
+	if len(body) > MaxMessageLength {
+		return fmt.Errorf("%w: limit is %d characters", ErrMessageTooLong, MaxMessageLength)
+	}
+	if strings.ContainsRune(body, 0) {
+		return ErrNotText
+	}
+	return nil
+}
+
 // ErrEmptyMessage reports a message with no content.
 var ErrEmptyMessage = errors.New("message is empty")
 
@@ -278,8 +292,8 @@ func (s *Service) SendMessageWithFiles(
 	if err := actions.Check(offered); err != nil {
 		return dbgen.Event{}, err
 	}
-	if len(trimmed) > MaxMessageLength {
-		return dbgen.Event{}, fmt.Errorf("%w: limit is %d characters", ErrMessageTooLong, MaxMessageLength)
+	if err := CheckBody(trimmed); err != nil {
+		return dbgen.Event{}, err
 	}
 
 	// Checked before any work, so a retry costs nothing and cannot produce a
@@ -356,8 +370,8 @@ func (s *Service) EditMessageAs(
 	if trimmed == "" {
 		return dbgen.Event{}, ErrEmptyMessage
 	}
-	if len(trimmed) > MaxMessageLength {
-		return dbgen.Event{}, fmt.Errorf("%w: limit is %d characters", ErrMessageTooLong, MaxMessageLength)
+	if err := CheckBody(trimmed); err != nil {
+		return dbgen.Event{}, err
 	}
 
 	room, err := s.RequireMembership(ctx, roomID, senderID)

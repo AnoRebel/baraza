@@ -271,7 +271,8 @@
     "why": {
       "tooLong": "This message is too long.",
       "words": "This baraza does not allow some of these words.",
-      "fileGone": "An attached file is no longer there. Edit the message, then attach the file again."
+      "fileGone": "An attached file is no longer there. Edit the message, then attach the file again.",
+      "onlyFileGone": "An attached file is no longer there: {files}"
     },
     "doNotSend": "Do not send: {body}",
     "showingAsItWas": "Showing this conversation as it was {when}",

@@ -22,6 +22,9 @@ it("says why a message was not sent, where that is known", () => {
   expect(whyNotSent(refused(409), { archived: true })).toBe("notification.actions.cannotWriteHere");
   expect(whyNotSent(refused(404), undefined)).toBe("notification.actions.cannotWriteHere");
   expect(whyNotSent(refused(404, { attachmentIds: ["f"] }), open)).toBe("room.why.fileGone");
+  expect(whyNotSent(refused(404, { attachmentIds: ["f"], body: "" }), open)).toBe(
+    "room.why.onlyFileGone",
+  );
   expect(whyNotSent(refused(409, { state: "unsure" }), open)).toBe(
     "notification.actions.checkConversation",
   );

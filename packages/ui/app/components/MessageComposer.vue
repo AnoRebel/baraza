@@ -512,9 +512,14 @@ function keys(event: KeyboardEvent) {
 defineExpose({
   focus: () => composer.value?.focus(),
   addFiles,
-  /** Takes back a message that did not go: after anything already being written. */
-  takeBack(text: string, files: Attachment[]) {
-    if (text) drafts.add(props.draftKey, text);
+  /** Whether there is nothing in it, neither words nor files. */
+  isEmpty: () => !draft.value.trim() && uploads.uploads.value.length === 0,
+  /**
+   * Takes back a message that did not go: after anything already being written.
+   * The token is the one it was sent under, for one that was only words.
+   */
+  takeBack(text: string, files: Attachment[], token?: string) {
+    if (text) drafts.add(props.draftKey, text, token);
     for (const file of files) uploads.takeBack(file);
     void nextTick(() => composer.value?.focus());
   },
