@@ -22,6 +22,17 @@ const typed = ref("");
 // Somebody's code has the address in it, and leads further than the list.
 const scanning = ref(false);
 const refusal = ref("");
+/** What was typed, where something answered there and did not say what it is. */
+const unsure = ref("");
+// The offer to add it is for that address, and not for the next one typed.
+watch(typed, () => {
+  refusal.value = "";
+  unsure.value = "";
+});
+
+const { unfinished } = useUnfinished();
+let left = false;
+onBeforeUnmount(() => (left = true));
 
 /*
  * Where this machine can keep a session, which somebody needs to know before
@@ -56,20 +67,28 @@ async function confirmRemoval() {
   await forget(server.url);
 }
 
-async function addServer() {
+async function addServer(anyway = false) {
+  const address = typed.value.trim();
   refusal.value = "";
+  unsure.value = "";
 
-  const failure = await add(typed.value);
+  const failure = await add(address, {
+    anyway,
+    held: () => (left ? "stopped" : unfinished().length ? "busy" : undefined),
+  });
   if (failure) {
-    refusal.value = failure.message;
+    if (failure.reason === "unsure") {
+      unsure.value = address;
+      const at = URL.parse(address.includes("://") ? address : `https://${address}`);
+      refusal.value = $ts("scan.unsure", { host: at?.host ?? address });
+    } else refusal.value = failure.reason === "busy" ? $ts("scan.busy") : failure.message;
     return;
   }
 
   typed.value = "";
 
-  // A server was chosen, so the next thing is signing in to it. The reachable
-  // check inside add() has already passed, so this does not send anybody to a
-  // form that cannot work.
+  // A server was chosen, so the next thing is signing in to it. Something
+  // answered there, and whoever chose one that did not say what it is was told.
   await navigateTo(localeRoute({ name: "signin" }));
 }
 
@@ -88,7 +107,7 @@ async function useAndSignIn(url: string) {
         {{ $t("desktop.servers.hint") }}
       </p>
 
-      <form class="mt-6 flex gap-2" @submit.prevent="addServer">
+      <form class="mt-6 flex gap-2" @submit.prevent="addServer()">
         <label class="sr-only" for="address">{{ $t("desktop.servers.address") }}</label>
         <Input
           id="address"
@@ -117,6 +136,15 @@ async function useAndSignIn(url: string) {
       <p v-if="refusal" id="refusal" role="alert" class="mt-2 text-xs text-destructive">
         {{ refusal }}
       </p>
+      <Button
+        v-if="unsure"
+        variant="outline"
+        class="mt-3 h-11 w-full"
+        :disabled="loading"
+        @click="addServer(true)"
+      >
+        {{ $t("scan.addAnyway") }}
+      </Button>
 
       <!-- Said before signing in, not after. Somebody who is not going to be
            remembered should know that while choosing, and be told what would

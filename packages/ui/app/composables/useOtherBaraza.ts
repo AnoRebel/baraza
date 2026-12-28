@@ -10,11 +10,17 @@ export interface OtherBaraza {
   /**
    * Opens a page of it, adding it to the list first where it is not there.
    *
-   * Nothing is changed unless it says "opened": it may not answer as a baraza,
-   * there may be something here that leaving would cut short, and the signal
-   * says that nobody is waiting for it any more.
+   * Nothing is changed unless it says "opened": nothing may answer, there may
+   * be something here that leaving would cut short, and the signal says that
+   * nobody is waiting for it any more. "unsure" is where something answered and
+   * did not say that it is a baraza, as a private one does not. Whoever wants it
+   * all the same asks with `anyway`.
    */
-  open(url: string, signal: AbortSignal): Promise<"opened" | "noAnswer" | "busy" | "stopped">;
+  open(
+    url: string,
+    signal: AbortSignal,
+    anyway?: boolean,
+  ): Promise<"opened" | "unsure" | "noAnswer" | "busy" | "stopped">;
 }
 
 export const otherBarazaKey = Symbol("baraza.other") as InjectionKey<OtherBaraza>;

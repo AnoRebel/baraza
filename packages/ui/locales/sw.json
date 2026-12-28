@@ -3834,6 +3834,8 @@
     "addHint": "Kama ni baraza, litaongezwa kwenye orodha yako.",
     "add": "Ongeza {host}",
     "noAnswer": "{host} halikujibu kama baraza. Angalia anwani na mtandao wako.",
+    "unsure": "{host} halikujitambulisha kama baraza. Huenda ni baraza binafsi, au anwani si sahihi.",
+    "addAnyway": "Liongeze hata hivyo",
     "busy": "Uko kwenye simu, au kuna mafaili ambayo bado yako njiani. Maliza hilo kwanza, kisha ujaribu tena."
   }
 }

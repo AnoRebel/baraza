@@ -11,7 +11,7 @@ import { compileComponent, settled, showComponent } from "#layers/ui/app/lib/tes
 const go = vi.hoisted(() => ({
   servers: [] as string[],
   current: "",
-  answers: async () => {},
+  answers: async (): Promise<boolean> => true,
   steps: [] as string[],
   here: { held: false, who: "" },
 }));
@@ -21,7 +21,7 @@ vi.mock("#bindings/api", () => ({
     CurrentServer: async () => go.current,
     async Reachable(url: string) {
       go.steps.push(`ask ${url}`);
-      await go.answers();
+      return go.answers();
     },
     async UseServer(url: string) {
       go.steps.push(`use ${url}`);
@@ -81,7 +81,7 @@ const open = (url: string, signal = waiting()) => useAnotherBaraza().open(url, s
 beforeEach(() => {
   go.servers = ["https://a.example"];
   go.current = "https://a.example";
-  go.answers = async () => {};
+  go.answers = async () => true;
   go.steps = [];
   go.here = { held: false, who: "" };
   user.value = { address: "before@a.example" };
@@ -117,13 +117,40 @@ it("does not go on as whoever was at the one before, where it cannot be asked", 
   expect(go.steps.at(-1)).toBe("go signin /u/neema");
 });
 
-it("changes nothing where it does not answer as a baraza", async () => {
+it("changes nothing where nothing answers", async () => {
   go.answers = async () => {
-    throw new Error("it answered, but not like a baraza");
+    throw new Error("nothing answered at https://b.example");
   };
   expect(await open("https://b.example/")).toBe("noAnswer");
   expect(go.steps).toEqual(["ask https://b.example"]);
   expect(go.current).toBe("https://a.example");
+});
+
+describe("one that answers, but does not say that it is a baraza", () => {
+  beforeEach(() => void (go.answers = async () => false));
+
+  it("is not added, until somebody asks for that", async () => {
+    const page = `https://b.example/invite/${secret}`;
+    expect(await open(page)).toBe("unsure");
+    expect(go.steps).toEqual(["ask https://b.example"]);
+    expect(go.servers).toEqual(["https://a.example"]);
+
+    go.steps = [];
+    expect(await useAnotherBaraza().open(page, waiting(), true)).toBe("opened");
+    expect(go.steps).toEqual([
+      "use https://b.example",
+      `go signin /invite/${secret}`,
+      `go /invite/${secret}`,
+    ]);
+  });
+
+  it("is not added then either during a call, or once the scanner is closed", async () => {
+    const closed = AbortSignal.abort();
+    expect(await useAnotherBaraza().open("https://b.example/", closed, true)).toBe("stopped");
+    calls.value = { r1: {} };
+    expect(await useAnotherBaraza().open("https://b.example/", waiting(), true)).toBe("busy");
+    expect(go.steps).toEqual([]);
+  });
 });
 
 describe("one on the list", () => {
@@ -132,9 +159,7 @@ describe("one on the list", () => {
     async (written) => {
       go.servers.push(written);
       // It is private, and says nothing to a stranger.
-      go.answers = async () => {
-        throw new Error("404");
-      };
+      go.answers = async () => false;
       expect(await useAnotherBaraza().known("https://b.example/u/neema")).toBe(true);
       expect(await open("https://b.example/u/neema")).toBe("opened");
       expect(go.steps[0]).toBe(`use ${written}`);
@@ -151,13 +176,13 @@ describe("one on the list", () => {
 
 describe("what was begun while it was being asked", () => {
   /** Opens one that is slow to answer, and answers once something has happened. */
-  async function during(happens: () => void, signal?: AbortSignal) {
-    let answer = () => {};
+  async function during(happens: () => void, signal?: AbortSignal, is = true) {
+    let answer = (_is: boolean) => {};
     go.answers = () => new Promise((resolve) => (answer = resolve));
     const opening = open("https://slow.example/u/neema", signal);
     await vi.waitFor(() => expect(go.steps).toEqual(["ask https://slow.example"]));
     happens();
-    answer();
+    answer(is);
     const outcome = await opening;
     expect(go.steps).toEqual(["ask https://slow.example"]);
     expect(go.servers).toEqual(["https://a.example"]);

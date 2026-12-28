@@ -3834,6 +3834,8 @@
     "addHint": "If it is a baraza, it will be added to your list.",
     "add": "Add {host}",
     "noAnswer": "{host} did not answer as a baraza. Check the address and your connection.",
+    "unsure": "{host} did not say that it is a baraza. It may be a private one, or the address may be wrong.",
+    "addAnyway": "Add it anyway",
     "busy": "You are in a call, or files are still on their way. Finish that first, then try again."
   }
 }

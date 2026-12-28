@@ -44,7 +44,7 @@ const get = async (path: string) => {
 const push = vi.fn(async () => {});
 const other = {
   known: vi.fn(async () => false),
-  open: vi.fn(async (_url: string, _signal: AbortSignal) => "opened"),
+  open: vi.fn(async (_url: string, _signal: AbortSignal, _anyway?: boolean) => "opened"),
 };
 let base = "";
 let desktop = false;
@@ -249,6 +249,7 @@ describe("something on another baraza, on the desktop", () => {
     expect(other.open).toHaveBeenCalledExactlyOnceWith(
       `${THERE}/invite/${secret}`,
       expect.any(AbortSignal),
+      false,
     );
     expect(closed).toHaveBeenCalled();
   });
@@ -258,6 +259,39 @@ describe("something on another baraza, on the desktop", () => {
       said: ["A channel on mybaraza.org", "If it is a baraza, it will be added to your list."],
       buttons: ["Add mybaraza.org"],
     });
+  });
+
+  it("offers to add one that does not say what it is, after every other choice", async () => {
+    other.open.mockResolvedValueOnce("unsure");
+    await scan(`${THERE}/invite/${secret}`);
+    await press();
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe(
+      "mybaraza.org did not say that it is a baraza. It may be a private one, or the address may be wrong.",
+    );
+    const buttons = [...document.querySelectorAll("button")];
+    expect(buttons.map((each) => each.textContent!.trim())).toEqual([
+      "Add mybaraza.org",
+      "Scan again",
+      "Add it anyway",
+    ]);
+    expect(document.activeElement).not.toBe(buttons[2]);
+    expect(other.open).toHaveBeenCalledTimes(1);
+
+    buttons[2]!.click();
+    await settled();
+    expect(other.open).toHaveBeenLastCalledWith(
+      `${THERE}/invite/${secret}`,
+      expect.any(AbortSignal),
+      true,
+    );
+    expect(closed).toHaveBeenCalled();
+  });
+
+  it("does not offer that where nothing answered", async () => {
+    other.open.mockResolvedValueOnce("noAnswer");
+    await scan(THERE);
+    await press();
+    expect(document.body.textContent).not.toContain("Add it anyway");
   });
 
   it("stops waiting for an answer once the scanner is closed", async () => {

@@ -21,9 +21,22 @@ export interface KnownServer {
   current: boolean;
 }
 
-/** What went wrong when adding one, in words somebody can act on. */
+/** Why one was not added. */
 export interface AddFailure {
+  /**
+   * "unsure" where something answered and did not say that it is a baraza,
+   * as a private one does not. The other two are as `held` said.
+   */
+  reason: "refused" | "unsure" | "stopped" | "busy";
+  /** What went wrong, in words somebody can act on, where it was refused. */
   message: string;
+}
+
+interface Adding {
+  /** Somebody was told that it may not be a baraza, and wants it all the same. */
+  anyway?: boolean;
+  /** What keeps them here after all, once it has answered. */
+  held?: () => "stopped" | "busy" | undefined;
 }
 
 export function useServers() {
@@ -44,6 +57,14 @@ export function useServers() {
     servers.value = (known ?? []).map((url) => ({ url, current: url === current }));
   }
 
+  /** The one on the list at this address, which may be written there in another way. */
+  async function listed(address: string) {
+    await refresh();
+    const text = address.trim();
+    const origin = URL.parse(text.includes("://") ? text : `https://${text}`)?.origin;
+    return servers.value.find((server) => new URL(server.url).origin === origin);
+  }
+
   /**
    * Adds a server, or explains why not.
    *
@@ -54,23 +75,29 @@ export function useServers() {
    * Returns the failure rather than throwing, because an address somebody
    * mistyped is something they can correct — not an error in the application.
    */
-  async function add(address: string): Promise<AddFailure | null> {
+  async function add(address: string, { anyway, held }: Adding = {}): Promise<AddFailure | null> {
     loading.value = true;
 
     try {
+      const server = await listed(address);
       /*
        * Reachability first, so somebody who mistyped a name is told that
        * rather than being sent to a sign-in form that fails for a reason it
        * cannot explain. A refused address never gets this far: Reachable
-       * checks it before trying to connect.
+       * checks it before trying to connect. One on the list has been through
+       * this, and may not say what it is to a stranger.
        */
-      await Api.Service.Reachable(address);
-      await Api.Service.UseServer(address);
-      void askAgain();
-      await refresh();
+      const sure = server || anyway || (await Api.Service.Reachable(address));
+      // It may have taken its time, and they may have begun something meanwhile.
+      const reason = held?.() ?? (sure ? undefined : "unsure");
+      if (reason) return { reason, message: "" };
+      await use(server?.url ?? address);
       return null;
     } catch (error) {
-      return { message: error instanceof Error ? error.message : String(error) };
+      return {
+        reason: "refused",
+        message: error instanceof Error ? error.message : String(error),
+      };
     } finally {
       loading.value = false;
     }
@@ -91,5 +118,5 @@ export function useServers() {
     await refresh();
   }
 
-  return { servers, loading, refresh, add, use, forget };
+  return { servers, loading, refresh, listed, add, use, forget };
 }

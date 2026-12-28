@@ -9,7 +9,7 @@ vi.mock("#bindings/api", () => ({
   Service: {
     Servers: async () => go.servers,
     CurrentServer: async () => go.current,
-    Reachable: async () => {},
+    Reachable: async () => true,
     async UseServer(url: string) {
       if (!go.servers.includes(url)) go.servers.push(url);
       go.current = url;

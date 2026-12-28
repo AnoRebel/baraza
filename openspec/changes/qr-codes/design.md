@@ -73,6 +73,7 @@ Each is the ordinary link, drawn as a QR code, with the name in words above it a
 3. **Show codes, and leave scanning to the phone's camera.** Much less work, and enough on phones. It leaves computers out, and opens the browser instead of the app somebody is already in.
 
 For reading codes, one library is used everywhere, loaded only when the scanner opens. Browsers' own readers are missing from some of them.
+- **A baraza that does not say what it is, in the desktop app:** a private or limited one tells a stranger nothing about itself, and so answers like any website. The app says so and offers to add it anyway, for a code, a pasted link and a typed address alike. Nothing is added before that is pressed. Where nothing answers at all, it is not offered.
 
 ## Words
 
@@ -83,6 +84,8 @@ For reading codes, one library is used everywhere, loaded only when the scanner 
 | Choose a picture | Chagua picha |
 | Paste a link | Bandika link |
 | This isn't a Baraza code | Hii si code ya Baraza |
+| {host} did not say that it is a baraza. It may be a private one, or the address may be wrong. | {host} halikujitambulisha kama baraza. Huenda ni baraza binafsi, au anwani si sahihi. |
+| Add it anyway | Liongeze hata hivyo |
 | This invitation can't be used. Ask for a new one. | Mwaliko huu hauwezi kutumika. Omba mwingine. |
 
 ## Calls made here

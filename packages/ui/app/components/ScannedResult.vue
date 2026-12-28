@@ -176,7 +176,9 @@ const waiting = new AbortController();
 onBeforeUnmount(() => waiting.abort());
 const working = ref(false);
 const problem = ref("");
-async function go() {
+/** Whether to offer to add one that did not say what it is. */
+const unsure = ref(false);
+async function go(anyway = false) {
   const page = shown.value?.page;
   if (page) {
     emit("close");
@@ -186,8 +188,12 @@ async function go() {
   if (!other || working.value || found.kind === "other") return;
   working.value = true;
   problem.value = "";
-  const outcome = await other.open(found.url, waiting.signal).catch(() => "noAnswer" as const);
+  unsure.value = false;
+  const outcome = await other
+    .open(found.url, waiting.signal, anyway)
+    .catch(() => "noAnswer" as const);
   working.value = false;
+  unsure.value = outcome === "unsure";
   if (outcome === "opened") emit("close");
   else if (outcome !== "stopped") problem.value = $ts(`scan.${outcome}`, { host: found.host });
 }
@@ -238,7 +244,7 @@ watch(heading, (shownNow) => shownNow?.focus(), { flush: "post" });
           v-if="shown.page || other"
           class="h-auto min-h-11 w-full py-2 whitespace-normal wrap-anywhere"
           :aria-disabled="working || undefined"
-          @click="go"
+          @click="go()"
         >
           <Spinner v-if="working" size="sm" />
           {{ shown.button }}
@@ -256,6 +262,9 @@ watch(heading, (shownNow) => shownNow?.focus(), { flush: "post" });
       </template>
       <Button variant="outline" class="h-11 w-full" @click="emit('again')">
         {{ $ts("scan.again") }}
+      </Button>
+      <Button v-if="unsure" variant="outline" class="h-11 w-full" @click="go(true)">
+        {{ $ts("scan.addAnyway") }}
       </Button>
     </template>
   </div>

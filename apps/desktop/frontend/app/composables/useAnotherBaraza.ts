@@ -4,35 +4,19 @@ import type { OtherBaraza } from "#layers/ui/app/composables/useOtherBaraza";
 
 /** Goes to a page of another baraza, which this application keeps a list of. */
 export function useAnotherBaraza(): OtherBaraza {
-  const { servers, refresh, use } = useServers();
+  const { listed, add } = useServers();
   const { user, refresh: refreshUser } = useAuth();
   const { unfinished } = useUnfinished();
   const router = useRouter();
   const { $localeRoute: localeRoute } = useI18n();
 
-  /** The one on the list, which may be written there in another way. */
-  async function listed(url: string) {
-    await refresh();
-    const { origin } = new URL(url);
-    return servers.value.find((server) => new URL(server.url).origin === origin);
-  }
-
-  async function open(url: string, signal: AbortSignal) {
+  async function open(url: string, signal: AbortSignal, anyway = false) {
     const { origin, pathname } = new URL(url);
-    if (unfinished().length) return "busy";
-    const server = await listed(url);
-    // One on the list is known to be a baraza, and may not say so to a stranger.
-    if (!server) {
-      try {
-        await Api.Service.Reachable(origin);
-      } catch {
-        return "noAnswer";
-      }
-    }
-    // It may have taken its time, and they may have begun something meanwhile.
-    if (signal.aborted) return "stopped";
-    if (unfinished().length) return "busy";
-    await use(server?.url ?? origin);
+    const held = () => (signal.aborted ? "stopped" : unfinished().length ? "busy" : undefined);
+    const now = held();
+    if (now) return now;
+    const failure = await add(origin, { anyway, held });
+    if (failure) return failure.reason === "refused" ? "noAnswer" : failure.reason;
 
     // By the sign-in page, as from the list, so that nothing of this one stays
     // on screen. It goes straight on where somebody is still signed in.

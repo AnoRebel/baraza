@@ -149,17 +149,22 @@ func isLoopback(host string) bool {
 }
 
 /*
-Reachable reports whether anything is listening, without signing in.
+Reachable reports whether what answers there is a baraza, without signing in.
 
 Somebody who has mistyped an address should be told that rather than being sent
 to a sign-in form that will fail for a reason it cannot explain. This asks the
 server what it is, which is the one route a baraza answers without a
 session.
+
+Nothing answering is an error. Something that answers without saying that it is
+a baraza is not one and not the other: a private baraza tells a stranger only
+that there is nothing there, as any website might, so whoever typed the address
+is the one who knows.
 */
-func (s *Service) Reachable(address string) error {
+func (s *Service) Reachable(address string) (bool, error) {
 	checked, err := ParseAddress(address)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	/*
@@ -173,7 +178,7 @@ func (s *Service) Reachable(address string) error {
 
 	response, err := probe.Get(checked.URL + "/api/server")
 	if err != nil {
-		return fmt.Errorf("nothing answered at %s", checked.URL)
+		return false, fmt.Errorf("nothing answered at %s", checked.URL)
 	}
 	defer response.Body.Close()
 
@@ -184,11 +189,7 @@ func (s *Service) Reachable(address string) error {
 	var about struct {
 		Version string `json:"version"`
 	}
-	if response.StatusCode >= 400 ||
-		json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&about) != nil ||
-		about.Version == "" {
-		return fmt.Errorf("%s answered, but not like a baraza", checked.URL)
-	}
-
-	return nil
+	return response.StatusCode < 400 &&
+		json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&about) == nil &&
+		about.Version != "", nil
 }
