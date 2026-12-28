@@ -384,7 +384,8 @@ pick when:
 - **Once everyone has read it.** It goes as soon as everybody else has read the
   conversation as far as that message. Opening the conversation counts as
   reading all of it, so the message can go before somebody with many new
-  messages has scrolled up to it. If everybody has to see it first, choose the
+  messages has scrolled up to it. So does replying to it, or pressing **Mark as
+  read**, in a notification. If everybody has to see it first, choose the
   next one.
 - **A set time after each person reads it.** Everybody gets the same time from
   when they first see it. The message goes when the last person's time is up.
@@ -1011,20 +1012,78 @@ it mentions. Never your own actions.
 Some things happen without being asked for, because they are what make
 notifications bearable:
 
-- Nothing is raised for the conversation you are currently looking at.
-- A notification is withdrawn when you read the thing elsewhere.
-- A burst of messages arrives as one batched notification rather than one each.
-  Your notification list shows one entry per conversation with a count, and
-  your devices are told about the first message of a burst and not again until
-  you have read the conversation or a minute has passed. Your operator chooses
-  that window, and can turn it off.
+- Nothing is raised for the conversation you are looking at, as long as its
+  window is the one you are using. A conversation left open behind or beside
+  another window still notifies you.
+- A notification leaves your list when you read the thing elsewhere. One that
+  another device is already showing stays there until you open the conversation
+  on it or dismiss it.
+- Several messages arriving quickly are gathered rather than shown one by one.
+  Your notification list has one entry per conversation, with a count. A browser
+  is told about the first message, and not again until you have read the
+  conversation or a minute has passed, even if a later one mentions you. Your
+  operator chooses that time, and can turn it off. The desktop application
+  gathers for itself: see [Notifications on the
+  desktop](#notifications-on-the-desktop).
 - A status that suppresses notifications suppresses them.
 
 Notifications also reach you with the browser closed, where your operator has
 configured that. **You can choose to hide the content** in those, so a push for
 a private conversation says that something arrived without saying what. That
 switch is in your settings, and it fails closed — a push it cannot be sure about
-conceals the sender rather than guessing.
+conceals the sender rather than guessing. The desktop application follows the
+same switch, which you set in a browser: it hides the words, and still names who
+wrote.
+
+#### Replying from a notification
+
+A notification about a message can have two buttons:
+
+- **Reply** answers without leaving what you are doing. Your reply goes to the
+  same conversation, or to the same thread if the message was in one.
+- **Mark as read** is for a message that needs no answer.
+
+Both mark the conversation, or the thread, as read up to that message, and its
+notification goes away.
+
+**Where you can type.** That depends on your browser or, in the desktop
+application, on your system. Where there is a box, write in it and send. Where
+there is none, **Reply** opens the conversation so that you can write there. Some
+browsers, Safari among them, show no buttons. Pressing the notification itself
+opens the conversation everywhere.
+
+**When a reply is not sent.** A new notification says so, and your words are
+kept on that device. Press it, or open the conversation yourself, and they are
+in the message box, after anything you had already started writing there. A
+reply to a thread waits in the thread. Baraza does not send it later by itself:
+read it, then send it. If you can no longer write in that conversation, your
+words are shown above the place for the message box, with **Copy** and
+**Delete**. In a browser with no room left to keep them, the notification itself
+shows them.
+
+- **Your reply wasn't sent** means that it did not arrive. There may have been no
+  connection, or you may not be allowed to post there.
+- **Your reply may not have been sent** means that Baraza cannot tell. The
+  connection was lost, or no clear answer came back, after the reply had left.
+  Look in the conversation first. If your reply is there, clear the message box
+  so that you do not send it twice.
+
+If your session has ended, the reply is not sent. It waits on that device until
+you sign in there again. If you signed out yourself, it is not sent either, and
+replies that were waiting on that device are forgotten.
+
+If **Mark as read** does not reach your baraza, nothing tells you: the
+conversation simply stays unread.
+
+**If you hide message text**, there is no **Reply** and no **Mark as read**, since
+you would be acting on something you cannot see. Pressing the notification still
+opens the conversation.
+
+**Anybody holding your unlocked device can reply as you.** Your system decides
+whether the buttons also show while the screen is locked.
+
+A call's notification has a button of its own. See
+[Ringing people, and being rung](#ringing-people-and-being-rung).
 
 #### A summary instead of interruptions
 
@@ -1410,6 +1469,15 @@ you take the new one — or **End & answer**, with a choice of a few words for
 the people you are leaving. When the browser is in the background or closed, a
 ring arrives as a notification, where you have allowed notifications; the
 desktop application shows a banner, even when closed to the tray.
+
+**Declining from the notification.** Where your browser or system shows buttons,
+a call's notification has **Decline**. It stops the ringing on all your devices
+without opening Baraza, and the caller sees that you declined. If it does not
+reach your baraza, the call goes on ringing until it ends by itself. To answer,
+press the notification and answer in Baraza. **Decline** is there even if you hide
+message text, because a call's notification names the caller either way. In the
+desktop application, an invitation to a merged call has no **Decline** in its
+notification.
 
 **Declining with a message.** The speech-bubble button beside **Decline**
 offers quick replies — "Can't talk right now", "I'll call you back soon" and
@@ -2068,11 +2136,13 @@ that this is how it looked when it was last loaded. Anything older, or a
 conversation you have not opened on this device, needs a connection.
 
 What is kept belongs to you alone. When you sign out, or your session ends, or
-somebody else signs in on the same browser, the kept messages and files go, and
-so does anything you had started writing. Messages still waiting to be sent stay,
-and go only when you sign in again. A message that is deleted or runs out of
-time loses its words here too. A picture from it can stay in the browser's own
-storage a while longer, for a month at most.
+somebody else signs in on the same browser, the kept messages and files go. What
+you had started writing, and replies from notifications that were not sent, go
+when you sign out. If your session ends by itself, they wait for you, and Baraza
+does not show them to anybody else who signs in there. Messages still waiting to
+be sent stay, and go only when you sign in again. A message that is deleted or
+runs out of time loses its words here too. A picture from it can stay in the
+browser's own storage a while longer, for a month at most.
 
 Swiping does the obvious things: swipe a message to reply, swipe between
 channels, pull to refresh. Every one of those is reachable another way, because
@@ -2157,10 +2227,34 @@ What works differently, because the window is not a browser:
 - **Notifications come from the operating system, not from push.** The web
   client's **Push notifications** setting is not here; calls ringing and event
   reminders raise a system notification as well as appearing in the window,
-  even while the window is closed to the tray.
+  even while the window is closed to the tray. More is under
+  [Notifications on the desktop](#notifications-on-the-desktop).
 - **Translating on this device** depends on the browser engine, and the one the
   desktop window uses usually does not have it. **Settings → More → Translation** says
   so where it is missing; choose another provider there.
+
+### Notifications on the desktop
+
+You can [reply from a notification](#replying-from-a-notification) here too. If
+you have more than one baraza, the reply goes to the one the notification came
+from, even if another is on screen.
+
+**Several messages at once.** The first message in a conversation is shown at
+once. The ones that follow are gathered into one more notification about ten
+seconds later. If a channel stays busy, the wait grows, up to a minute. In a
+direct conversation it stays at ten seconds. A message that mentions you does
+not wait, and has a notification of its own.
+
+A new message does not replace the notification you may be typing in. If you
+answer one, or mark it as read, the others from that conversation go too, and so
+they do when you open it. On Windows they stay until you dismiss them.
+
+**In a conversation you are using**, nothing is shown. A reply in one of its
+threads is, unless you have that thread open.
+
+**When you quit**, notifications you could have answered are taken down where the
+system allows it. Answer before you quit: a reply typed in one that is left over
+may not reach Baraza.
 
 ### The window
 

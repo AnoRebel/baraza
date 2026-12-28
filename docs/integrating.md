@@ -657,6 +657,61 @@ list names the thread for anybody writing in one.
 
 A channel's unread count leaves replies out; each thread keeps its own.
 
+### Answering a message by naming it
+
+Two routes are for a program that knows which message it is about and nothing of
+the conversation around it, as a notification does. The server works out where
+the answer belongs.
+
+```sh
+curl -X POST "http://localhost:8080/api/rooms/$ROOM/messages/$MESSAGE/answer" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"body":"On my way.","clientToken":"3f9a2c7e-3"}'
+
+curl -X POST "http://localhost:8080/api/rooms/$ROOM/messages/$MESSAGE/seen" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+A message's id begins with `$`. Encode it in the path (`%24`).
+
+**`answer`** posts `body` in the message's thread if it is in one, and otherwise
+in the room. It takes `body` and `clientToken` only, with no files and no buttons.
+It also marks the room, or the thread, as read up to the message answered, and
+withdraws the caller's notifications as far. It needs `channel.read` and
+`channel.post`.
+
+It answers **201** with the created message, as sending does, with `threadRoot`
+when it went into a thread. In a room another server hosts, it passes the answer
+on to that server and gives `{"id","sequence","sender"}`, as
+[posting there](#posting-takes-a-different-endpoint) does.
+
+**`seen`** marks the same as read and posts nothing. It has no body, needs
+`channel.read`, and answers **204**. Neither route ever moves a read mark
+backwards. Neither counts as having shown the message, so `shown` is still
+[yours to send](#saying-what-has-been-read).
+
+| Status | Route    | What happened                                                                                                                                                                                                                     |
+| ------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | `answer` | The body could not be read, or the answer is empty or too long.                                                                                                                                                                   |
+| `401`  | both     | Not signed in.                                                                                                                                                                                                                    |
+| `403`  | both     | A permission is missing, or the caller is not a member of a public room. For `answer`, a room hosted here.                                                                                                                        |
+| `403`  | `answer` | The caller is banned, or may not post there now.                                                                                                                                                                                  |
+| `404`  | both     | `no such room`: the room or the message is not there for the caller. The message may be deleted, expired, in another room, not a message at all, or kept from them because they blocked its sender or whoever started its thread. |
+| `409`  | `answer` | The room is archived, or `clientToken` was used in another room.                                                                                                                                                                  |
+| `409`  | `answer` | Another server hosts the room, and it refused or could not be reached. That includes not being a member of a public room there.                                                                                                   |
+| `422`  | `answer` | The operator's content filter refused it. Rooms hosted here only.                                                                                                                                                                 |
+
+A server from before these routes answers **404** with `Not Found` as its
+message.
+
+**Trying again.** Send the same `clientToken`, as when sending: the first answer
+comes back with **201**, even if the message answered has gone since. An answer
+that was received is finished even if your connection drops. **In a room another
+server hosts, `clientToken` has no effect, and a second try may post twice.** A
+**409** there can mean that the hosting server took too long, and may still have
+it. Look at the room before you try again.
+
 ### Offering a choice
 
 A message may carry buttons:
@@ -1840,6 +1895,9 @@ message appears in the room when the home server replicates it back, which is
 moments later and is the same copy everybody else sees. A program that posts
 and then immediately reads its own message from the timeline should retry
 rather than conclude the post failed.
+
+[Answering a message by naming it](#answering-a-message-by-naming-it) needs no
+branch: the same route serves both kinds of room.
 
 Joining follows the same shape: `/api/rooms/{id}/remote/join` rather than
 `/api/rooms/{id}/join`.

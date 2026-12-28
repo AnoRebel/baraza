@@ -147,8 +147,11 @@ written to the audit log each time.
 ### Notifications
 
 What you have been notified about, why, and whether you have read it — kept on
-the server so that reading something on your phone stops it showing on your
+the server so that reading something on your phone takes it off the list on your
 laptop.
+
+A reply you type in a notification is kept on your own device until this server
+has it. See [what is kept on your device](#cookies).
 
 ### The audit log
 
@@ -262,11 +265,28 @@ because there is no analytics and no advertising.
 
 **Kept on your own device.** So that you can read without a connection, the
 application keeps the last 100 messages of the 20 conversations you opened most
-recently, your list of conversations, what you have started writing, up to 200
-pictures and files you have looked at, and how your chats look, with the picture
-behind them. These are removed when you sign out, when your session ends, or when
-somebody else signs in on the same browser. Messages still waiting to be sent are
-kept until you sign in again.
+recently, your list of conversations, up to 200 pictures and files you have
+looked at, and how your chats look, with the picture behind them. These are
+removed when you sign out, when your session ends, or when somebody else signs in
+on the same browser. Messages still waiting to be sent are kept until you sign in
+again.
+
+What you have started writing is kept until you send it, clear it or sign out. If
+your session ends by itself, it stays on the device for you, and the application
+does not show it to anybody else who signs in there.
+
+**Replies typed in a notification** are kept on the device from the moment you
+send them until this server has them. One that was not sent, or may not have been,
+is kept with the conversation and thread it was for and the account that wrote
+it. There is no time limit. It goes when it is put in your message box, where it
+is kept like anything else you have started writing, when you delete it, or when
+you sign out. If your session ends by itself, it stays for you until you sign in
+again. The desktop application keeps these in a file in your own user folder; a
+browser keeps them in its storage for this site.
+
+After you sign out, a browser also keeps the identifier of your account, so that
+a reply typed in an old notification is neither sent nor kept. That goes when you
+sign in there again.
 
 ## What leaves this server
 
@@ -318,8 +338,24 @@ your browser. This server cannot read a notification it sent, and neither can
 the push service — but the push service does see that a notification was sent to
 your device, and when.
 
+A notification about a message carries the sender's name, the channel's name if
+it is in a public one, and up to 140 characters of the text. So that you can
+open the message and reply to it, it also carries the identifiers of the
+conversation, the message, the thread if there is one, and your account; whether
+a reply can be offered; and whether another server hosts the conversation. One
+about a call says who is calling and where, with the identifiers of the
+conversation, the call and your account. One about an event has its text and the
+identifiers of the event and your account.
+
+A reply you type in a notification goes from your device to this server. It does
+not pass through the push service.
+
 You can choose to keep message text out of notifications entirely, in your
-settings. Then a notification says only that something arrived.
+settings. Then a notification says only that something arrived, and in which
+channel if that channel is public. It still carries the identifiers of the
+conversation, the message and your account, but not the thread, and it offers no
+reply. A call still names the caller. The desktop application, which does not
+use push, hides the text too but names the sender.
 
 `[This server has push notifications ON / OFF.]`
 
