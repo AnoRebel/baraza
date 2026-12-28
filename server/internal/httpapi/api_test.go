@@ -901,3 +901,14 @@ func markEmailVerified(t *testing.T, _ http.Handler, email string) {
 		t.Fatalf("marking %s verified: %v", email, err)
 	}
 }
+
+// A program can tell this server's own word that a session is over from that of
+// something on the way to it.
+func TestNobodySignedInIsSaidWithACode(t *testing.T) {
+	handler := newTestAPI(t)
+	refused := call(t, handler, http.MethodGet, "/api/me", nil, "")
+	body := decode(t, refused)
+	if refused.Code != http.StatusUnauthorized || body["code"] != "unauthenticated" || body["message"] != "authentication is required" {
+		t.Errorf("it is answered with %d: %v", refused.Code, body)
+	}
+}

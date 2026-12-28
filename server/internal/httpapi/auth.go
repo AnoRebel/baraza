@@ -151,10 +151,15 @@ func sessionToken(c *echo.Context) string {
 }
 
 // requireAuthentication refuses a request that carries no valid session.
+//
+// With a code, so that a program that keeps a session can tell this from a 401
+// of something between it and the server, and knows that the session is over.
 func requireAuthentication(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		if _, ok := currentUser(c); !ok {
-			return echo.NewHTTPError(http.StatusUnauthorized, "authentication is required")
+			return c.JSON(http.StatusUnauthorized, map[string]string{
+				"code": "unauthenticated", "message": "authentication is required",
+			})
 		}
 		return next(c)
 	}

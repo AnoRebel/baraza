@@ -91,6 +91,15 @@ export function useAuth() {
   const permissions = useState<string[]>("auth.permissions", () => []);
   const ready = useState<boolean>("auth.ready", () => false);
 
+  /*
+   * Which question about who is signed in was asked last, and which is
+   * answered. An answer can be overtaken: by a later one, or by somebody
+   * signing in or out meanwhile, whose session it is then not about.
+   */
+  const asked = useState<number>("auth.asked", () => 0);
+  const answered = useState<number>("auth.answered", () => 0);
+  const settle = () => (answered.value = ++asked.value);
+
   const signedIn = computed(() => user.value !== null);
 
   /**
@@ -113,12 +122,20 @@ export function useAuth() {
     // Drafts were once kept without a name, and only for the person here last.
     const last = remembered();
     if (last) moveDrafts(draftsKey(), draftsKey(last.address));
+    const mine = ++asked.value;
+    const overtaken = () => mine < answered.value;
     try {
-      user.value = await api.get<User>("/api/me");
-      remember(user.value);
+      const me = await api.get<User>("/api/me");
+      if (overtaken()) return;
+      answered.value = mine;
+      user.value = me;
+      remember(me);
       const held = await api.get<CurrentPermissions>("/api/me/permissions");
+      if (overtaken()) return;
       permissions.value = held.permissions;
     } catch (cause) {
+      if (overtaken()) return;
+      answered.value = mine;
       /*
        * A server that could not be reached, that failed, or that asked to be
        * left alone for a while has not said anything about the session, so
@@ -187,6 +204,7 @@ export function useAuth() {
 
   /** Taking on a session the server has just issued. */
   async function adopt(result: SignInResult) {
+    settle();
     user.value = result.user;
     remember(result.user);
     const held = await api.get<CurrentPermissions>("/api/me/permissions");
@@ -204,6 +222,7 @@ export function useAuth() {
     try {
       await api.post("/api/auth/signout");
     } finally {
+      settle();
       // Cleared even if the request fails: the session may already be gone,
       // and leaving the interface showing a signed-in state would be worse.
       // Somebody who signed out has said what they want, connection or not.

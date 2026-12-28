@@ -411,8 +411,10 @@ one that may be used, and that is written before the keychain is touched: a
 session somebody signed out of is not used again, even if the keychain refused
 to let go of it.
 
-The webview never sees it. `Recall` returns the username and whether the box was
-ticked, and `SessionHere` whether there is a session and whose.
+The webview never sees it. The server puts the session in its answer to a sign-in
+too, for programs that keep it themselves; Go takes it out before it hands the
+answer on. `Recall` returns the username and whether the box was ticked, and
+`SessionHere` whether there is a session and whose.
 
 A keychain that is locked may ask for its password, for as long as somebody
 takes. Nothing waits for that but what needs it: after a few seconds the

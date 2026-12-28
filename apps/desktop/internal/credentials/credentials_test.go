@@ -324,11 +324,14 @@ func TestEncryptedFileWrongPassphrase(t *testing.T) {
 	}
 }
 
+// notLocked is for go-keyring's own stand-in, which is never locked.
+func notLocked() (func(), error) { return func() {}, nil }
+
 func TestKeyringRoundTrip(t *testing.T) {
 	keyring.MockInit()
 	t.Cleanup(keyring.MockRestore)
 
-	store, err := Open()
+	store, err := open(notLocked)
 	if err != nil {
 		t.Fatalf("opening: %v", err)
 	}
@@ -372,7 +375,7 @@ func TestKeyringUnavailableIsReported(t *testing.T) {
 	keyring.MockInitWithError(locked)
 	t.Cleanup(keyring.MockRestore)
 
-	store := &Store{backend: keyringBackend{}, kind: KindKeychain}
+	store := &Store{backend: keyringBackend{notLocked}, kind: KindKeychain}
 
 	if _, found, err := store.Load("https://one.example"); !errors.Is(err, locked) || found {
 		t.Errorf("Load gave found=%v err=%v", found, err)
@@ -385,7 +388,7 @@ func TestKeyringUnavailableIsReported(t *testing.T) {
 	}
 
 	// And opening one reports there is none, rather than choosing a file.
-	if _, err := Open(); !errors.Is(err, ErrNoStore) {
+	if _, err := open(notLocked); !errors.Is(err, ErrNoStore) {
 		t.Errorf("Open gave %v", err)
 	}
 }

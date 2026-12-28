@@ -94,11 +94,15 @@ const button = vue.defineComponent({
 });
 const nothing = vue.defineComponent({ setup: () => () => null });
 const passkey = vue.defineComponent({
-  emits: ["done"],
+  emits: ["done", "update:busy"],
   setup:
     (_, { emit }) =>
     () =>
-      vue.h("i", { id: "passkey", onClick: () => emit("done") }),
+      vue.h("i", {
+        id: "passkey",
+        onClick: () => emit("done"),
+        onFocus: () => emit("update:busy", true),
+      }),
 });
 const ui = "#layers/ui/app/components/ui";
 
@@ -134,6 +138,7 @@ async function open() {
 }
 type Page = Awaited<ReturnType<typeof open>>;
 const box = (page: Page) => page.find<HTMLInputElement>("input[type=checkbox]");
+const password = (page: Page) => page.find("input[autocomplete=current-password]");
 const username = (page: Page) =>
   page.find<HTMLInputElement>("input[autocomplete=username]").element.value;
 
@@ -165,7 +170,7 @@ it("asks again where the server says that it is over", async () => {
   expect(box(page).element.checked).toBe(true);
 });
 
-it("goes on once the keychain is unlocked, and lets somebody sign in meanwhile", async () => {
+it("goes on once the keychain is unlocked", async () => {
   let unlock = (_: typeof last) => {};
   go.unlocked = new Promise((resolve) => (unlock = resolve));
   const page = await open();
@@ -173,21 +178,49 @@ it("goes on once the keychain is unlocked, and lets somebody sign in meanwhile",
   unlock({ held: true, who: "asha@a.example" });
   await flushPromises();
   expect(push).toHaveBeenCalledTimes(1);
+});
 
-  // Not over the head of somebody who is signing in.
-  push.mockClear();
-  signedIn.value = false;
+it.each<[string, (page: Page) => Promise<unknown>]>([
+  ["typed a password", (page) => password(page).setValue("a password")],
+  [
+    "sent the form",
+    async (page) => {
+      signIn.mockReturnValue(new Promise(() => {}));
+      await page.find("input[autocomplete=username]").setValue("juma");
+      await password(page).setValue("a password");
+      await page.find("form").trigger("submit");
+    },
+  ],
+  ["been asked for a passkey", (page) => page.find("#passkey").trigger("focus")],
+])("does not go in over the head of somebody who has %s", async (_, begins) => {
+  let unlock = (_: typeof last) => {};
   go.unlocked = new Promise((resolve) => (unlock = resolve));
-  signIn.mockReturnValue(new Promise(() => {}));
-  const other = await open();
-  await other.find("input[autocomplete=username]").setValue("juma");
-  await other.find("input[autocomplete=current-password]").setValue("a password");
-  await other.find("form").trigger("submit");
+  const page = await open();
+  await begins(page);
   await flushPromises();
-  expect(signIn).toHaveBeenCalledTimes(1);
   unlock({ held: true, who: "asha@a.example" });
   await flushPromises();
+  expect(refresh).not.toHaveBeenCalled();
   expect(push).not.toHaveBeenCalled();
+  expect(page.find("form").exists()).toBe(true);
+});
+
+it("has no form to send while it goes in, and has it back if it could not", async () => {
+  let unlock = (_: typeof last) => {};
+  let answer = () => {};
+  go.unlocked = new Promise((resolve) => (unlock = resolve));
+  refresh.mockImplementationOnce(
+    () => new Promise<undefined>((resolve) => (answer = () => resolve(undefined))),
+  );
+  const page = await open();
+  await page.find("input[autocomplete=username]").setValue("asha");
+  unlock({ held: true, who: "asha@a.example" });
+  await flushPromises();
+  expect(page.find("form").exists()).toBe(false);
+  answer();
+  await flushPromises();
+  expect(push).not.toHaveBeenCalled();
+  expect(username(page)).toBe("asha");
 });
 
 it("says what is chosen as it is chosen, so that it holds for every way in", async () => {

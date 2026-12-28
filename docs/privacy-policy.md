@@ -291,7 +291,9 @@ browser keeps them in its storage for this site.
 
 **The barazas you added** to the desktop application are kept in a file beside
 it: their addresses, which one you used last and whether you chose to stay signed
-in there, and not who you are. An address goes when you remove that baraza.
+in there, and not who you are. An address goes when you remove that baraza, or, if your
+keychain is locked then, once it has been opened and what it holds for that
+baraza is gone.
 
 **Staying signed in to the desktop application** is your choice. If you tick
 "Keep me signed in on this machine", your username, your address and your session

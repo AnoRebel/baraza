@@ -14,6 +14,8 @@ import { useLastSeen } from "./useLastSeen";
  */
 
 let answer: { id: string; address: string } | ApiError | TypeError;
+// What /api/me says when it takes its time.
+let late: Promise<{ id: string; address: string }> | null = null;
 const states = new Map<string, unknown>();
 
 vi.stubGlobal("computed", computed);
@@ -25,6 +27,7 @@ vi.stubGlobal("useState", (key: string, init: () => unknown) => {
 vi.stubGlobal("useApi", () => ({
   async get(path: string) {
     if (path !== "/api/me") return { permissions: [] };
+    if (late) return late;
     if (answer instanceof Error) throw answer;
     return answer;
   },
@@ -91,6 +94,34 @@ describe("what is kept on the device", () => {
   it("stays when the same person comes back", async () => {
     await useAuth().refresh();
     expect(kept()).toEqual([true, true]);
+  });
+
+  it("is not what somebody else is given, whose session was asked about before", async () => {
+    for (const come of ["answer", "refusal"] as const) {
+      let say = (_: typeof amina) => {};
+      let refuse = (_: ApiError) => {};
+      late = new Promise((resolve, reject) => ((say = resolve), (refuse = reject)));
+      const asking = useAuth().refresh();
+      late = null;
+      answer = juma;
+      await useAuth().signIn({ username: "juma", password: "a" });
+      if (come === "answer") say(amina);
+      else refuse(refused("unauthenticated", 401));
+      await asking;
+      expect(useAuth().user.value).toEqual(juma);
+      expect(useAuth().ready.value).toBe(true);
+    }
+  });
+
+  it("stays gone when an answer comes after signing out", async () => {
+    let say = (_: typeof amina) => {};
+    late = new Promise((resolve) => (say = resolve));
+    const asking = useAuth().refresh();
+    late = null;
+    await useAuth().signOut();
+    say(amina);
+    await asking;
+    expect(useAuth().user.value).toBeNull();
   });
 
   it("is shown out of reach only to whoever the session was given to", async () => {

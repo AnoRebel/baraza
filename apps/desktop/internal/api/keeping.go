@@ -166,6 +166,10 @@ func (s *Service) opened() keeper {
 /*
 tidy goes through what earlier versions left: a password for every baraza, which
 goes, and a username, which stays. A session no note speaks for goes too.
+
+Every entry is written again until all have been, whatever has happened there
+since: somebody may have made a choice while the keychain was locked. Only what
+is to go anyway is left to settle, which has its turn after this.
 */
 func (s *Service) tidy(store keeper) {
 	servers, err := store.Servers()
@@ -178,16 +182,18 @@ func (s *Service) tidy(store keeper) {
 	done := true
 	for _, server := range servers {
 		s.mu.RLock()
-		_, known := s.keeping.notes[server]
+		entry := s.keeping.notes[server].Entry
 		s.mu.RUnlock()
-		if checked, err := ParseAddress(server); known || err != nil || checked.URL != server {
+		if checked, err := ParseAddress(server); entry == entryStale || err != nil || checked.URL != server {
 			continue
 		}
 		held, _, err := store.Load(server)
 		if errors.Is(err, credentials.ErrUnreadable) {
 			err = store.Forget(server)
 		} else if err == nil {
-			held.Session = nil
+			if entry != entryKept {
+				held.Session = nil
+			}
 			err = store.Save(server, held)
 		}
 		if err != nil {
@@ -196,8 +202,10 @@ func (s *Service) tidy(store keeper) {
 			continue
 		}
 		s.mu.Lock()
-		// Unless somebody has signed in there meanwhile.
-		if _, known := s.keeping.notes[server]; !known && held.Username != "" {
+		// Unless somebody has signed in there, or taken the tick away, which
+		// says what is to become of the entry. Otherwise it is there because the
+		// box was ticked, if only in a version that did not note it.
+		if s.keeping.notes[server].Entry == entryNone && held.Username != "" {
 			s.keeping.notes[server] = note{Keep: true, Entry: entryKept}
 			s.keeping.wanted[server] = held
 		}
@@ -239,7 +247,7 @@ func (s *Service) look(server string) {
 		default:
 			s.keeping.wanted[server] = held
 			if jar := s.jarOf(server); jar != nil && held.Session != nil {
-				jar.put(*held.Session)
+				jar.put("", *held.Session, held.Address)
 			}
 		}
 	})
@@ -317,7 +325,9 @@ func (s *Service) letGo(server string, keep bool) {
 	delete(s.keeping.wanted, server)
 	now := s.keeping.notes[server]
 	now.Keep = keep
-	if now.Entry != entryNone {
+	// Until what earlier versions left has been gone through, there may be an
+	// entry nothing is known of.
+	if now.Entry != entryNone || !s.keeping.tidied {
 		now.Entry = entryStale
 		s.settle(server)
 	}
@@ -347,7 +357,7 @@ func (s *Service) keepSignedIn(server, address string) {
 	if jar == nil {
 		return
 	}
-	session := jar.toKeep()
+	session := jar.toKeep(address)
 	if session.Value == "" {
 		return
 	}
@@ -358,14 +368,6 @@ func (s *Service) keepSignedIn(server, address string) {
 	held := s.keeping.wanted[server]
 	if held.Session == nil || held.Session.Value != session.Value || held.Address != address {
 		s.want(server, address, &session)
-	}
-}
-
-// sessionChanged keeps the session a server gave somebody in place of the one
-// they had. Whoever is only now signing in is not known yet.
-func (s *Service) sessionChanged(server string) {
-	if who := s.signedInTo(server); who != "" {
-		s.keepSignedIn(server, who)
 	}
 }
 

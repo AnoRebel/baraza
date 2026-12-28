@@ -92,10 +92,22 @@ type secrets interface {
 // errNotFound is what a backend says for an entry that is not there.
 var errNotFound = errors.New("not found")
 
-// keyringBackend is the operating system's keychain, through go-keyring.
-type keyringBackend struct{}
+/*
+keyringBackend is the operating system's keychain, through go-keyring.
 
-func (keyringBackend) get(key string) (string, error) {
+It is unlocked first, by us where that is needed: see unlock. What that returns
+is called when the keychain has been used.
+*/
+type keyringBackend struct {
+	unlock func() (func(), error)
+}
+
+func (k keyringBackend) get(key string) (string, error) {
+	lock, err := k.unlock()
+	if err != nil {
+		return "", err
+	}
+	defer lock()
 	value, err := keyring.Get(service, key)
 	if errors.Is(err, keyring.ErrNotFound) {
 		return "", errNotFound
@@ -103,17 +115,36 @@ func (keyringBackend) get(key string) (string, error) {
 	return value, err
 }
 
-func (keyringBackend) set(key, value string) error { return keyring.Set(service, key, value) }
+func (k keyringBackend) set(key, value string) error {
+	lock, err := k.unlock()
+	if err != nil {
+		return err
+	}
+	defer lock()
+	return keyring.Set(service, key, value)
+}
 
-func (keyringBackend) remove(key string) error {
-	err := keyring.Delete(service, key)
+func (k keyringBackend) remove(key string) error {
+	lock, err := k.unlock()
+	if err != nil {
+		return err
+	}
+	defer lock()
+	err = keyring.Delete(service, key)
 	if errors.Is(err, keyring.ErrNotFound) {
 		return errNotFound
 	}
 	return err
 }
 
-func (keyringBackend) keys() ([]string, error) { return keyring.ListUsers(service) }
+func (k keyringBackend) keys() ([]string, error) {
+	lock, err := k.unlock()
+	if err != nil {
+		return nil, err
+	}
+	defer lock()
+	return keyring.ListUsers(service)
+}
 
 // Kind is where credentials are being kept.
 type Kind string
@@ -144,14 +175,16 @@ secret service running, most often. That is not a failure to hide: the caller
 says so and offers the alternatives, because somebody who thinks they are being
 remembered and is not will assume the application is broken.
 */
-func Open() (*Store, error) {
+func Open() (*Store, error) { return open(unlock) }
+
+func open(unlock func() (func(), error)) (*Store, error) {
 	/*
 		go-keyring has no open step, so ask it something. An absent entry is
 		the healthy answer; anything else means there is no usable keychain,
 		and there is no quiet fall back to a file here — that is
 		OpenEncryptedFile, which somebody has to ask for.
 	*/
-	backend := keyringBackend{}
+	backend := keyringBackend{unlock}
 	if _, err := backend.get("keychain-probe"); err != nil && !errors.Is(err, errNotFound) {
 		return nil, fmt.Errorf("%w: %v", ErrNoStore, err)
 	}

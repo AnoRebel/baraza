@@ -88,7 +88,21 @@ could not send is theirs under the new one.
 */
 func (s *Service) SignedInAs(address, before string) {
 	server := s.CurrentServer()
+	s.mu.RLock()
+	jar := s.jarOf(server)
+	s.mu.RUnlock()
 	_, session := s.frozen(server)
+	if jar != nil {
+		switch owner := jar.whose(); owner {
+		case "", address:
+		case before:
+			jar.belongs(session, address)
+		default:
+			// Asked before the session there is now was given. Who has that one
+			// is said next.
+			return
+		}
+	}
 	s.who.know(server, person{address, session}, before)
 	s.keepSignedIn(server, address)
 	if before == "" {
@@ -239,11 +253,13 @@ func (s *Service) frozen(server string) (*http.Client, string) {
 		return nil, ""
 	}
 	cookies := client.Jar.Cookies(address)
-	jar := newSessionJar(server, nil)
+	jar := newSessionJar(server)
 	jar.SetCookies(address, cookies)
 	session := ""
 	for _, cookie := range cookies {
-		session += cookie.String() + ";"
+		if cookie.Name == sessionCookie {
+			session = cookie.Value
+		}
 	}
 	return &http.Client{Jar: jar, Transport: client.Transport, Timeout: client.Timeout}, session
 }

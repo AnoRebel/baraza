@@ -1,6 +1,7 @@
 package api
 
 import (
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -21,28 +22,28 @@ other cookie.
 An address is a scheme, a host and a port here, where a cookie's is the host
 alone: what one address gave goes to no other, wherever a request is sent on to.
 
-It also knows when the session ends, which a jar does not say, and tells whoever
-keeps it that the server gave another.
+It also knows when the session ends, which a jar does not say, and whose it is.
 */
 type sessionJar struct {
-	home    string
-	changed func()
+	home string
 
 	mu      sync.Mutex
 	jars    map[string]*cookiejar.Jar
 	session credentials.Session
+	// Who the server said has that session, or empty until it has.
+	owner string
 	// The one the server took back.
 	ended string
 	// Whether it is for one call, and nobody's to keep.
 	passing bool
 }
 
-func newSessionJar(server string, changed func()) *sessionJar {
+func newSessionJar(server string) *sessionJar {
 	home := server
 	if address, err := url.Parse(server); err == nil {
 		home = originOf(address)
 	}
-	return &sessionJar{home: home, changed: changed, jars: map[string]*cookiejar.Jar{}}
+	return &sessionJar{home: home, jars: map[string]*cookiejar.Jar{}}
 }
 
 // originOf spells an address in one way. A live connection is asked for as any
@@ -53,7 +54,7 @@ func originOf(address *url.URL) string {
 	if port == "" {
 		port = map[string]string{"http": "80", "https": "443"}[scheme]
 	}
-	return scheme + "://" + strings.ToLower(address.Hostname()) + ":" + port
+	return scheme + "://" + net.JoinHostPort(strings.ToLower(address.Hostname()), port)
 }
 
 // at is the jar of one address. Called with the lock held.
@@ -73,9 +74,21 @@ func (j *sessionJar) Cookies(address *url.URL) []*http.Cookie {
 }
 
 func (j *sessionJar) SetCookies(address *url.URL, cookies []*http.Cookie) {
+	j.give(address, cookies, false)
+}
+
+// guestJar is the same jar for the request that makes somebody a guest of one
+// call: what the server gives in answer to that is for the call.
+type guestJar struct{ *sessionJar }
+
+func (j guestJar) SetCookies(address *url.URL, cookies []*http.Cookie) {
+	j.give(address, cookies, true)
+}
+
+func (j *sessionJar) give(address *url.URL, cookies []*http.Cookie, passing bool) {
 	j.mu.Lock()
+	defer j.mu.Unlock()
 	j.at(address).SetCookies(address, cookies)
-	given := false
 	for _, cookie := range cookies {
 		if cookie.Name != sessionCookie || originOf(address) != j.home {
 			continue
@@ -85,15 +98,13 @@ func (j *sessionJar) SetCookies(address *url.URL, cookies []*http.Cookie) {
 			session.Ends = time.Now().Add(time.Duration(cookie.MaxAge) * time.Second)
 		}
 		if cookie.Value == "" || cookie.MaxAge < 0 || over(session) {
-			j.ended, j.session = j.session.Value, credentials.Session{}
+			j.ended, j.session, j.owner = j.session.Value, credentials.Session{}, ""
 			continue
 		}
-		given = session.Value != j.session.Value
-		j.session, j.passing = session, false
-	}
-	j.mu.Unlock()
-	if given && j.changed != nil {
-		j.changed()
+		if session.Value != j.session.Value {
+			j.owner, j.passing = "", passing
+		}
+		j.session = session
 	}
 }
 
@@ -111,15 +122,31 @@ func (j *sessionJar) holds() credentials.Session {
 	return j.session
 }
 
-// toKeep is the session there is, unless it is only passing.
-func (j *sessionJar) toKeep() credentials.Session {
-	session := j.holds()
+// toKeep is the session there is, if it is that person's and not only passing.
+func (j *sessionJar) toKeep(who string) credentials.Session {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	if j.passing {
+	if j.passing || j.owner == "" || j.owner != who || over(j.session) {
 		return credentials.Session{}
 	}
-	return session
+	return j.session
+}
+
+// whose is who has the session there is, or empty where the server has not said.
+func (j *sessionJar) whose() string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.owner
+}
+
+// belongs is the server saying whose a session is. Of no matter if there is
+// another by now.
+func (j *sessionJar) belongs(value, who string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if value != "" && j.session.Value == value {
+		j.owner = who
+	}
 }
 
 // justHeld is the session there is, or else the one the server took back.
@@ -132,16 +159,10 @@ func (j *sessionJar) justHeld() string {
 	return j.ended
 }
 
-// pass says that the session there is, is for one call.
-func (j *sessionJar) pass() {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	j.passing = true
-}
-
-// put gives it a session that was kept, unless the server has given it one since.
-func (j *sessionJar) put(session credentials.Session) {
-	j.set("", session, &http.Cookie{
+// put gives it somebody's session that was not given as a cookie, in place of
+// the one it is taken to have: if it has another, the server gave that since.
+func (j *sessionJar) put(from string, session credentials.Session, who string) {
+	j.set(from, session, who, &http.Cookie{
 		Name: sessionCookie, Value: session.Value, Path: "/",
 		Secure: session.Secure, HttpOnly: true, SameSite: http.SameSiteLaxMode, Expires: session.Ends,
 	})
@@ -150,12 +171,12 @@ func (j *sessionJar) put(session credentials.Session) {
 // drop takes a session out, if it is still the one there is.
 func (j *sessionJar) drop(value string) {
 	if value != "" {
-		j.set(value, credentials.Session{}, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1})
+		j.set(value, credentials.Session{}, "", &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1})
 	}
 }
 
 // set changes the session, if it is what it is taken to be.
-func (j *sessionJar) set(from string, session credentials.Session, cookie *http.Cookie) {
+func (j *sessionJar) set(from string, session credentials.Session, who string, cookie *http.Cookie) {
 	address, err := url.Parse(j.home)
 	if err != nil {
 		return
@@ -166,5 +187,5 @@ func (j *sessionJar) set(from string, session credentials.Session, cookie *http.
 		return
 	}
 	j.at(address).SetCookies(address, []*http.Cookie{cookie})
-	j.session, j.ended, j.passing = session, "", false
+	j.session, j.owner, j.ended, j.passing = session, who, "", false
 }

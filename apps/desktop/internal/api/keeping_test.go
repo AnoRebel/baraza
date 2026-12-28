@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +28,7 @@ nothing reads or writes that of whoever runs this.
 type fakeKeychain struct {
 	mu      sync.Mutex
 	held    map[string]credentials.Credential
+	written []string
 	refuses error
 	// Closed when somebody unlocks it.
 	locked chan struct{}
@@ -51,7 +53,7 @@ func (f *fakeKeychain) use(do func()) error {
 func (f *fakeKeychain) Kind() credentials.Kind { return credentials.KindKeychain }
 
 func (f *fakeKeychain) Save(server string, credential credentials.Credential) error {
-	return f.use(func() { f.held[server] = credential })
+	return f.use(func() { f.held[server], f.written = credential, append(f.written, server) })
 }
 
 func (f *fakeKeychain) Load(server string) (held credentials.Credential, found bool, err error) {
@@ -101,6 +103,8 @@ type aBaraza struct {
 	// Answers in place of the server, as something on the way to it does.
 	instead http.HandlerFunc
 	gives   string
+	// Gives it in its answer alone, as after signing in through a provider.
+	noCookie bool
 }
 
 func newBaraza(t *testing.T) *aBaraza {
@@ -119,7 +123,15 @@ func newBaraza(t *testing.T) *aBaraza {
 			return
 		}
 		if b.gives != "" {
-			http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: b.gives, Path: "/", HttpOnly: true, MaxAge: 3600})
+			if !b.noCookie {
+				http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: b.gives, Path: "/", HttpOnly: true, MaxAge: 3600})
+			}
+			if strings.HasPrefix(r.URL.Path, "/api/auth/") || strings.HasSuffix(r.URL.Path, "/guest") {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"user": map[string]string{"address": b.who[b.gives]}, "token": b.gives,
+					"expiresAt": time.Now().Add(time.Hour),
+				})
+			}
 			b.gives = ""
 			return
 		}
@@ -343,6 +355,7 @@ func TestOnlyTheServerSaysThatASessionIsOver(t *testing.T) {
 	for name, instead := range map[string]http.HandlerFunc{
 		"a page on the way to it":  page(http.StatusUnauthorized, "<h1>Sign in to the network</h1>"),
 		"a server that has failed": page(http.StatusBadGateway, `{"message":"no"}`),
+		"another 401":              page(http.StatusUnauthorized, `{"message":"sign in to the network"}`),
 		"a refusal":                page(http.StatusForbidden, `{"message":"no"}`),
 		"another address":          func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, elsewhere.URL, http.StatusFound) },
 		"no answer":                func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
@@ -362,6 +375,17 @@ func TestOnlyTheServerSaysThatASessionIsOver(t *testing.T) {
 	mustSend(t, s, "/api/rooms")
 	done(t, s)
 	holdsFor(t, keychain, baraza.URL, "asha", "first")
+
+	// In the words of an older server, or by its code in any.
+	for _, says := range []string{
+		`{"message":"authentication is required"}`, `{"code":"unauthenticated","message":"other words"}`,
+	} {
+		other, itsKeychain, _, there := aKeptMachine(t)
+		other.change(func() { other.instead = page(http.StatusUnauthorized, says) })
+		mustSend(t, there, "/api/me")
+		done(t, there)
+		holdsFor(t, itsKeychain, other.URL, "asha", "")
+	}
 
 	mustSend(t, s, "/api/me")
 	done(t, s)
@@ -392,7 +416,7 @@ func TestTheSessionOfAGuestIsNotKept(t *testing.T) {
 	baraza, keychain, _, s := aKeptMachine(t)
 	mustSend(t, s, "/api/auth/signout")
 	s.SignedOut()
-	baraza.change(func() { baraza.gives = "for one call" })
+	baraza.change(func() { baraza.who["for one call"], baraza.gives = "guest-1@one.test", "for one call" })
 	mustSend(t, s, "/api/call-links/secret/guest")
 	s.SignedInAs("guest-1@one.test", "")
 	done(t, s)
@@ -496,8 +520,8 @@ func TestAKeychainThatDoesNotOpen(t *testing.T) {
 
 // A cookie belongs to a host whatever the port and the scheme. This one does not.
 func TestASessionGoesOnlyToTheAddressItIsFrom(t *testing.T) {
-	jar := newSessionJar("https://One.example", nil)
-	jar.put(credentials.Session{Value: "kept"})
+	jar := newSessionJar("https://One.example")
+	jar.put("", credentials.Session{Value: "kept"}, "")
 	for address, goes := range map[string]bool{
 		"https://one.example/api/me":      true,
 		"https://one.example:443/api/me":  true,
@@ -574,5 +598,206 @@ func TestASessionIsNeverShown(t *testing.T) {
 	}
 	if all := string(shown) + string(given) + logged.String(); strings.Contains(all, "first") {
 		t.Errorf("the session is shown: %s", all)
+	}
+}
+
+// Signing out is over here at once, whatever happens while the server is asked.
+func TestAReloadWhileSigningOutDoesNotKeepIt(t *testing.T) {
+	baraza, keychain, path, s := aKeptMachine(t)
+	asked, answer := make(chan string, 1), make(chan struct{})
+	baraza.change(func() {
+		baraza.instead = func(_ http.ResponseWriter, r *http.Request) {
+			session := ""
+			if cookie, _ := r.Cookie(sessionCookie); cookie != nil {
+				session = cookie.Value
+			}
+			asked <- session
+			<-answer
+		}
+	})
+	ended := make(chan struct{})
+	go func() {
+		_, _ = s.Send(t.Context(), Request{Method: http.MethodPost, Path: "/api/auth/signout"})
+		close(ended)
+	}()
+	if session := <-asked; session != "first" {
+		t.Errorf("the server is asked to end %q", session)
+	}
+	if s.SessionHere(t.Context(), false).Held {
+		t.Error("the session is still there")
+	}
+	s.SignedInAs("asha@one.test", "")
+	close(answer)
+	<-ended
+	done(t, s)
+	holdsFor(t, keychain, baraza.URL, "", "")
+	if start(t, path, keychain).SessionHere(t.Context(), false).Held {
+		t.Error("after a restart, somebody who signed out is signed in")
+	}
+}
+
+// Who is signed in, asked with one session, is not who has the next.
+func TestAnAnswerAboutOneSessionIsNotTakenForAnother(t *testing.T) {
+	baraza, keychain, _, s := aKeptMachine(t)
+	baraza.change(func() { baraza.who["juma's"], baraza.gives = "juma@one.test", "juma's" })
+	mustSend(t, s, "/api/auth/some-way")
+	// The window says only now what it asked before that.
+	s.SignedInAs("asha@one.test", "")
+	if _, err := s.sessionOf(t.Context(), baraza.URL, "asha@one.test"); !errors.Is(err, ErrNotSignedIn) {
+		t.Errorf("one person is given the other's session (%v)", err)
+	}
+	done(t, s)
+	holdsFor(t, keychain, baraza.URL, "asha", "first")
+	s.SignedInAs("juma@one.test", "")
+	done(t, s)
+	holdsFor(t, keychain, baraza.URL, "juma", "juma's")
+	if who := s.signedInTo(baraza.URL); who != "juma@one.test" {
+		t.Errorf("signed in as %q", who)
+	}
+}
+
+func TestTheWindowIsNotGivenTheSession(t *testing.T) {
+	for _, path := range []string{"/api/auth/signin", "/api/auth/second-factor", "/api/auth/oauth/finish", "/api/call-links/secret/guest"} {
+		baraza, _, _, s := aKeptMachine(t)
+		baraza.change(func() { baraza.who["second"], baraza.gives = "asha@one.test", "second" })
+		answer, err := s.Send(t.Context(), Request{Method: http.MethodPost, Path: path})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := string(answer.Body)
+		if strings.Contains(body, "second") || strings.Contains(body, "token") {
+			t.Errorf("%s: the window is given %s", path, body)
+		}
+		if !strings.Contains(body, "asha@one.test") || !strings.Contains(body, "expiresAt") {
+			t.Errorf("%s: the rest is missing from %s", path, body)
+		}
+	}
+
+	// What is not a session is for the window: an API token is shown once.
+	baraza, _, _, s := aKeptMachine(t)
+	baraza.change(func() {
+		baraza.instead = func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"token":"to be copied"}`)) }
+	})
+	answer, err := s.Send(t.Context(), Request{Method: http.MethodPost, Path: "/api/me/tokens"})
+	if err != nil || !strings.Contains(string(answer.Body), "to be copied") {
+		t.Errorf("an API token is answered with %s (%v)", answer.Body, err)
+	}
+}
+
+// The browser a provider was signed in with has the cookie, and not this.
+func TestASessionFromAProviderIsKept(t *testing.T) {
+	baraza, keychain, _, s := aKeptMachine(t)
+	mustSend(t, s, "/api/auth/signout")
+	s.SignedOut()
+	baraza.change(func() { baraza.noCookie = true })
+	baraza.signIn(t, s, "provider's", "asha@one.test")
+	done(t, s)
+	holdsFor(t, keychain, baraza.URL, "asha", "provider's")
+	mustSend(t, s, "/api/me")
+	if last := baraza.asked[len(baraza.asked)-1]; last != "/api/me provider's" {
+		t.Errorf("it asked %q", last)
+	}
+}
+
+func TestAMemberWhoOpensACallLinkKeepsTheirs(t *testing.T) {
+	baraza, keychain, _, s := aKeptMachine(t)
+	mustSend(t, s, "/api/call-links/secret")
+	mustSend(t, s, "/api/call-links/secret/join")
+	baraza.change(func() { baraza.who["second"], baraza.gives = "asha@one.test", "second" })
+	mustSend(t, s, "/api/me/password")
+	done(t, s)
+	holdsFor(t, keychain, baraza.URL, "asha", "second")
+
+	// Even as a guest, for the time that call lasts.
+	baraza.change(func() { baraza.who["for one call"], baraza.gives = "guest-1@one.test", "for one call" })
+	mustSend(t, s, "/api/call-links/secret/guest")
+	s.SignedInAs("guest-1@one.test", "")
+	done(t, s)
+	holdsFor(t, keychain, baraza.URL, "asha", "second")
+}
+
+func TestAnotherCookieIsNoSession(t *testing.T) {
+	baraza := newBaraza(t)
+	s := New()
+	mustUse(t, s, baraza.URL)
+	baraza.change(func() {
+		baraza.instead = func(w http.ResponseWriter, _ *http.Request) {
+			http.SetCookie(w, &http.Cookie{Name: "route", Value: "node-2", Path: "/"})
+		}
+	})
+	mustSend(t, s, "/api/server")
+	if here := s.SessionHere(t.Context(), false); here.Held {
+		t.Errorf("signed in with %+v", here)
+	}
+}
+
+// Choices made while the keychain was locked, and the start after that.
+func TestTheCleanUpIsFinishedAtALaterStart(t *testing.T) {
+	const one, two, three = "https://one.example", "https://two.example", "https://three.example"
+	keychain := &fakeKeychain{held: map[string]credentials.Credential{
+		one: {Username: "asha"}, two: {Username: "juma"}, three: {Username: "neema"},
+	}, refuses: errors.New("locked")}
+	path := writeServers(t, `{"servers": ["`+one+`", "`+two+`", "`+three+`"], "current": "`+one+`"}`)
+	s := start(t, path, keychain)
+	s.KeepSignedIn(false)
+	if err := s.ForgetServer(two); err != nil {
+		t.Fatal(err)
+	}
+	mustUse(t, s, three)
+	s.KeepSignedIn(true)
+	done(t, s)
+
+	keychain.set(nil, nil)
+	again := start(t, path, keychain)
+	done(t, again)
+	holdsFor(t, keychain, one, "", "")
+	holdsFor(t, keychain, two, "", "")
+	holdsFor(t, keychain, three, "neema", "")
+	if note := again.keeping.notes[one]; note.Keep {
+		t.Error("somebody who took the tick away is kept signed in")
+	}
+	if _, there := again.keeping.notes[two]; there {
+		t.Error("a baraza that was removed is there again")
+	}
+	if !slices.Contains(keychain.written, three) {
+		t.Error("an entry was not written again without its password")
+	}
+}
+
+// The entry is looked at after the clean-up, by whoever is already waiting.
+func TestTheUsernameIsThereAfterTheCleanUp(t *testing.T) {
+	const one = "https://one.example"
+	locked := make(chan struct{})
+	keychain := &fakeKeychain{held: map[string]credentials.Credential{
+		one: {Username: "asha", Address: "asha@one.example", Session: &credentials.Session{Value: "kept", Secure: true}},
+	}, locked: locked}
+	// Kept by this version, in a run whose clean-up was not finished.
+	path := writeServers(t, `{"servers": ["`+one+`"], "current": "`+one+`", "notes": {"`+one+`": {"keep": true, "entry": "kept"}}}`)
+	s := start(t, path, keychain)
+	there := make(chan Here)
+	go func() { there <- s.SessionHere(t.Context(), true) }()
+	time.Sleep(20 * time.Millisecond)
+	close(locked)
+	if here := <-there; here != (Here{Held: true, Who: "asha@one.example"}) {
+		t.Errorf("signed in with %+v", here)
+	}
+	done(t, s)
+	holdsFor(t, keychain, one, "asha", "kept")
+}
+
+func TestAnAddressInNumbers(t *testing.T) {
+	jar := newSessionJar("https://[2001:db8::1]:8443")
+	address := &url.URL{Scheme: "https", Host: "[2001:db8::1]:8443", Path: "/"}
+	jar.put("", credentials.Session{Value: "kept", Secure: true}, "asha@one.test")
+	cookies := jar.Cookies(address)
+	if len(cookies) != 1 {
+		t.Fatalf("it is sent %v", cookies)
+	}
+	if plain := jar.jars[jar.home].Cookies(&url.URL{Scheme: "http", Host: address.Host, Path: "/"}); len(plain) != 0 {
+		t.Error("a session for encrypted connections is sent without")
+	}
+	jar.drop("kept")
+	if len(jar.Cookies(address)) != 0 || jar.holds().Value != "" {
+		t.Error("the session is still there")
 	}
 }

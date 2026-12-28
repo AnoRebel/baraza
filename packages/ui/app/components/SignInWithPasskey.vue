@@ -26,7 +26,8 @@ const emit = defineEmits<{
 
 const { available, signIn } = usePasskeys();
 
-const busy = ref(false);
+/** Whether the device is asking somebody, for a page that has to know. */
+const busy = defineModel<boolean>("busy", { default: false });
 const error = ref<string | null>(null);
 
 async function attempt() {

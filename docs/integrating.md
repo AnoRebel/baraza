@@ -125,6 +125,11 @@ that identifiers stay unambiguous once servers do exchange messages. An operator
 who has not set a canonical address gets `localhost` in that position, which is
 one of several reasons to set it.
 
+Without a session, or with one that is over, a route that needs one answers 401
+with `{"code":"unauthenticated","message":"authentication is required"}`. A
+program that keeps a session can go by `code`: a 401 without it may come from
+something between the program and the server.
+
 A failed sign-in answers 401 with `{"message":"the username or password is
 incorrect"}` — the same message whether or not the account exists.
 

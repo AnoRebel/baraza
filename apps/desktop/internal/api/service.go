@@ -51,9 +51,11 @@ type Response struct {
 	// Seconds the server asked us to wait, when it said so.
 	RetryAfterSeconds int `json:"retryAfterSeconds,omitempty"`
 
-	// Whether the server itself said that nobody is signed in, and not something
-	// on the way to it, or an address it sent the request on to.
-	saysOver bool
+	// Whether it is the server's own, and not that of an address it sent the
+	// request on to.
+	own bool
+	// The session it gave, or empty where it gave none.
+	gave string
 }
 
 /*
@@ -190,7 +192,7 @@ func (s *Service) clientFor(origin string) *http.Client {
 		return existing
 	}
 
-	jar := newSessionJar(origin, func() { s.sessionChanged(origin) })
+	jar := newSessionJar(origin)
 	client := &http.Client{Jar: jar, Timeout: 2 * time.Minute}
 	s.clients[origin] = client
 	return client
@@ -312,24 +314,99 @@ func (s *Service) Send(ctx context.Context, request Request) (Response, error) {
 		return Response{}, ErrNoServer
 	}
 	jar, _ := client.Jar.(*sessionJar)
-	session := jar.justHeld()
-	path := strings.Trim(request.Path, "/")
-	if path == "api/auth/signout" {
+	session, had, who := jar.justHeld(), jar.holds().Value, jar.whose()
+	path, _, _ := strings.Cut(strings.Trim(request.Path, "/"), "?")
+	guest := strings.HasPrefix(path, "api/call-links/") && strings.HasSuffix(path, "/guest")
+	switch {
+	case path == "api/auth/signout":
+		// The request takes the session with it. It is gone here from now on,
+		// whatever the server says, or if it says nothing.
+		client, _ = s.frozen(base)
+		jar.drop(session)
 		s.signingOut(base)
-		// Whatever the server says, or if it says nothing.
-		defer jar.drop(session)
+	case guest:
+		asGuest := *client
+		asGuest.Jar = guestJar{jar}
+		client = &asGuest
 	}
 	s.readThread(base, request)
 	response, err := send(ctx, client, base, request)
 	switch {
 	case err != nil:
-	case strings.HasPrefix(path, "api/call-links/"):
-		// A guest of one call has a session for that call.
-		jar.pass()
-	case path == "api/me" && request.Method == http.MethodGet && response.saysOver:
-		s.sessionOver(base, session)
+	case guest || strings.HasPrefix(path, "api/auth/"):
+		signedIn(jar, had, &response, guest)
+	case path == "api/me" && request.Method == http.MethodGet:
+		if response.saysOver() {
+			s.sessionOver(base, session)
+			break
+		}
+		var me struct {
+			Address string `json:"address"`
+		}
+		if response.OK && response.own && json.Unmarshal(response.Body, &me) == nil {
+			jar.belongs(session, me.Address)
+		}
+	case who != "" && who == s.signedInTo(base):
+		// Given another while signed in, by a request of theirs.
+		if now := jar.holds().Value; response.gave != "" && now == response.gave && now != session {
+			jar.belongs(now, who)
+			s.keepSignedIn(base, who)
+		}
 	}
 	return response, err
+}
+
+/*
+signedIn takes the session out of the answer to a sign-in: the server puts it
+there for programs that keep it themselves, and the window has no use for it.
+
+It is normally given as a cookie too. Not to somebody who signed in through a
+provider, whose cookie went to the browser they did it in.
+*/
+func signedIn(jar *sessionJar, before string, response *Response, guest bool) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(response.Body, &fields) != nil || fields["token"] == nil {
+		return
+	}
+	var token string
+	var ends time.Time
+	var user struct {
+		Address string `json:"address"`
+	}
+	_ = json.Unmarshal(fields["token"], &token)
+	_ = json.Unmarshal(fields["expiresAt"], &ends)
+	_ = json.Unmarshal(fields["user"], &user)
+	delete(fields, "token")
+	// What was read as JSON is written as JSON.
+	response.Body, _ = json.Marshal(fields)
+
+	if token == "" || !response.OK || !response.own {
+		return
+	}
+	if response.gave == "" && !guest {
+		jar.put(before, credentials.Session{
+			Value: token, Secure: strings.HasPrefix(jar.home, "https:"), Ends: ends,
+		}, user.Address)
+		return
+	}
+	jar.belongs(token, user.Address)
+}
+
+/*
+saysOver is whether the server itself says that nobody is signed in, and not
+something on the way to it.
+*/
+func (r Response) saysOver() bool {
+	var refusal struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+	if r.Status != http.StatusUnauthorized || !r.own || json.Unmarshal(r.Body, &refusal) != nil {
+		return false
+	}
+	// A server from before there was a code says it in these words.
+	return refusal.Code == "unauthenticated" ||
+		refusal.Code == "" && refusal.Message == "authentication is required"
 }
 
 // send makes one request to a server, with the session its client holds.
@@ -381,12 +458,12 @@ func send(ctx context.Context, client *http.Client, base string, request Request
 	if json.Valid(raw) && len(raw) > 0 {
 		response.Body = raw
 	}
-	var refusal struct {
-		Message string `json:"message"`
+	response.own = originOf(incoming.Request.URL) == originOf(outgoing.URL)
+	for _, cookie := range incoming.Cookies() {
+		if response.own && cookie.Name == sessionCookie && cookie.MaxAge >= 0 {
+			response.gave = cookie.Value
+		}
 	}
-	response.saysOver = incoming.StatusCode == http.StatusUnauthorized &&
-		originOf(incoming.Request.URL) == originOf(outgoing.URL) &&
-		json.Unmarshal(raw, &refusal) == nil && refusal.Message != ""
 
 	// Seconds only. The HTTP date form is allowed by the specification and
 	// this API does not send it; a value that is not a count of seconds is

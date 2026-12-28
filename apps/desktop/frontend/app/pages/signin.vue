@@ -39,8 +39,10 @@ const server = ref("");
 const remember = ref(false);
 const error = ref<string | null>(null);
 const submitting = ref(false);
-// Whether somebody is still signed in here is being looked at.
+// Whether somebody is still signed in here is being looked at. There is no form
+// to send meanwhile.
 const looking = ref(true);
+const askingPasskey = ref(false);
 
 const { begin, finish } = useOAuth();
 const { available: recoveryAvailable } = useRecovery();
@@ -213,16 +215,35 @@ async function recall() {
   }
 }
 
+/** Whether somebody has begun to sign in, in any of the ways there are. */
+function signingIn(): boolean {
+  return Boolean(
+    submitting.value ||
+    askingPasskey.value ||
+    openingProvider.value ||
+    waitingForProvider.value ||
+    returned.value ||
+    awaitingSecondFactor.value ||
+    askingForRecovery.value ||
+    form.getFieldValue("password"),
+  );
+}
+
 /*
  * A keychain that is locked asks for its password, which may take somebody a
- * while. They can sign in here meanwhile; if they unlock it first, they are
- * signed in without it.
+ * while. They can sign in here meanwhile; if they unlock it before they have
+ * begun, they are signed in without it.
  */
 async function waitForKeychain() {
   const here = await Api.Service.SessionHere(true);
-  if (left || submitting.value || awaitingSecondFactor.value || waitingForProvider.value) return;
-  if (!here.held) await recall();
-  else await goIn(here.who);
+  if (left || signingIn()) return;
+  if (!here.held) return recall();
+  looking.value = true;
+  try {
+    await goIn(here.who);
+  } finally {
+    looking.value = false;
+  }
 }
 
 onMounted(async () => {
@@ -339,7 +360,7 @@ const form = useForm({
       <!-- Draws nothing where either side cannot do it. On the desktop the
            authenticator prompt is the operating system's, which is the one
            place this client does not have to be a browser to be trusted. -->
-      <SignInWithPasskey @done="signedInWithPasskey" />
+      <SignInWithPasskey v-model:busy="askingPasskey" @done="signedInWithPasskey" />
 
       <div class="mb-6 text-center">
         <h2 class="text-base font-semibold">{{ $t("auth.signIn") }}</h2>
