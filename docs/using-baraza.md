@@ -1904,6 +1904,20 @@ the command palette (`Ctrl K`).
 
 ![The appearance dialog over the application, with the six materials shown as small previews](images/using-baraza/appearance-dialog.webp)
 
+**Chats**, below the rest, is how your own conversations look. Only you see it.
+
+- **Your messages** and **Everyone else's** each take a colour: one of eight, or
+  any other. The words on it are written in black or white, whichever reads
+  better, and a pale colour is drawn darker in dark mode.
+- **Background** is plain, a colour, a pattern, or a picture of yours: a JPEG,
+  PNG or WebP that does not move. It is turned the right way up and made smaller
+  before it is sent. **How clearly the picture shows** fades it, so that it does
+  not get in the way of the words. It counts towards the space your files use.
+- **Back to the normal look** undoes all of it, and deletes the picture.
+
+A small chat above the choices shows what each one does. With high contrast on,
+none of it is used.
+
 **Your choice is stored on your account**, so it follows you to another browser
 or to the desktop client rather than living in one browser's storage. Your
 operator sets the server's default, and clearing your own choice returns you to

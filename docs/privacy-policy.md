@@ -67,6 +67,10 @@ send typing indication, whether links you post are fetched for previews, whether
 push notifications may carry message text, who may open a direct conversation
 with you, and which introductions you have already been shown.
 
+How your own chats look, if you change it: the colours, the background, and the
+picture behind your chats if you add one. The picture is drawn again when it
+arrives, which removes what the file said besides, such as where it was taken.
+
 ### How you sign in
 
 One record per way you can prove who you are. A password is stored only as an
@@ -258,10 +262,11 @@ because there is no analytics and no advertising.
 
 **Kept on your own device.** So that you can read without a connection, the
 application keeps the last 100 messages of the 20 conversations you opened most
-recently, your list of conversations, what you have started writing, and up to 200
-pictures and files you have looked at. These are removed when you sign out, when
-your session ends, or when somebody else signs in on the same browser. Messages
-still waiting to be sent are kept until you sign in again.
+recently, your list of conversations, what you have started writing, up to 200
+pictures and files you have looked at, and how your chats look, with the picture
+behind them. These are removed when you sign out, when your session ends, or when
+somebody else signs in on the same browser. Messages still waiting to be sent are
+kept until you sign in again.
 
 ## What leaves this server
 
@@ -377,6 +382,11 @@ type, size and caption, and a fingerprint of its contents, until the message is
 deleted too. The application does not show these. A file uploaded but never sent
 is reclaimed.
 
+**The picture behind your chats** is deleted when you replace it, remove it, or
+go back to the normal look, and with your account if that is erased. A backup
+made before then still has it, until that backup is deleted. The colours go when
+you go back to the normal look.
+
 **Sessions** expire at their stated time, or when you revoke them.
 
 **Audit entries** are kept `[indefinitely / for N days]`.
@@ -425,9 +435,10 @@ command runs it yet: the operator needs a developer to run it. This is exactly
 what it does — worth reading before anybody promises more than it delivers.
 
 Removed: your account and everything attached to it (credentials, sessions, push
-subscriptions, notifications, memberships, reactions, blocks, preferences); the
-content of every message you sent; the search index's copies of them; the copies
-any moderation report kept of your words; and your name from the audit log.
+subscriptions, notifications, memberships, reactions, blocks, preferences, the
+picture behind your chats); the content of every message you sent; the search
+index's copies of them; the copies any moderation report kept of your words; and
+your name from the audit log.
 
 Kept, and why:
 
@@ -465,6 +476,11 @@ imply it.]`
 
 **Other members** see what you post in the channels you share, your username and
 display name, your presence and status, and your reactions.
+
+**Only you** see how your chats look and the picture behind them. Nobody else on
+the server is shown either, and neither is sent to other servers. Whoever runs
+this server has the picture in its storage and backups, as with everything else
+it holds.
 
 **Moderators and administrators** see reports, the moderation queue, the audit
 log, account details including email addresses, and session metadata.

@@ -559,6 +559,8 @@
       "title": "Mafaili yako",
       "hint": "Kila ulichotuma kinachochukua nafasi yako. Ukifuta faili, ujumbe wake unabaki.",
       "used": "Mafaili yako yanatumia {used}",
+      "chatPicture": "Picha iliyo nyuma ya mazungumzo yako imehesabiwa pia.",
+      "chatPictureLink": "Ibadilishe au uiondoe",
       "uploadingOne": "Faili 1 bado linapakiwa, {size}",
       "uploadingMany": "Mafaili {count} bado yanapakiwa, {size}",
       "empty": "Bado hujatuma faili lolote",
@@ -3661,6 +3663,41 @@
         "name": "Hybrid",
         "description": "Kioo cha Refraction na vidhibiti vya wino vya Tactile"
       }
+    }
+  },
+  "chatLook": {
+    "title": "Mazungumzo",
+    "onlyYou": "Wewe tu ndiye unayeona hili.",
+    "highContrast": "Utofautishaji mkubwa umewashwa, kwa hiyo mazungumzo yako hayatumii chaguo hizi mpaka uuzime.",
+    "mine": "Ujumbe wako",
+    "others": "Ujumbe wa wengine",
+    "background": "Mandhari",
+    "plain": "Kawaida",
+    "colour": "Rangi",
+    "pattern": "Michoro",
+    "picture": "Picha yako",
+    "usual": "Rangi ya kawaida",
+    "anyColour": "Rangi nyingine yoyote",
+    "patterns": {
+      "dots": "Nukta",
+      "lines": "Mistari",
+      "waves": "Mawimbi",
+      "weave": "Mkeka"
+    },
+    "choose": "Chagua picha",
+    "strength": "Picha ionekane kiasi gani",
+    "remove": "Ondoa picha",
+    "sending": "Picha yako inatumwa…",
+    "notAPicture": "Chagua picha ya JPEG, PNG au WebP ambayo haisogei.",
+    "noRoom": "Hakuna nafasi ya picha hii. Futa baadhi ya mafaili yako kisha ujaribu tena.",
+    "notSent": "Tumeshindwa kutuma picha yako. Angalia muunganisho wako kisha ujaribu tena.",
+    "notRemoved": "Tumeshindwa kuondoa picha hii. Angalia muunganisho wako kisha ujaribu tena.",
+    "reset": "Rudisha mwonekano wa kawaida",
+    "sample": {
+      "label": "Mfano wa jinsi mazungumzo yako yatakavyoonekana",
+      "name": "Neema",
+      "theirs": "Habari! Unakuja Jumamosi?",
+      "yours": "Ndiyo, tutaonana huko!"
     }
   },
   "avatar": {

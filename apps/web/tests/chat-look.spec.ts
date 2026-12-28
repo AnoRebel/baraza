@@ -7,8 +7,9 @@ import {
   test,
 } from "@playwright/test";
 
+import { violations } from "./axe.helpers";
 import { SEEN } from "./introductions";
-import { png } from "./media.helpers";
+import { gif, png } from "./media.helpers";
 import { becomes, pageOf, type Session, sessionOf } from "./people";
 import { asFounder } from "./stored-session";
 
@@ -44,7 +45,7 @@ let full: string;
 let thread: string;
 
 async function send(
-  method: "post" | "put" | "patch" | "delete",
+  method: "get" | "post" | "put" | "patch" | "delete",
   path: string,
   data?: unknown,
   headers = founder,
@@ -534,3 +535,271 @@ test("the picture is kept for offline, one at a time, and dropped at sign-out", 
     await page.context().close();
   }
 });
+
+/* ----------------------------------------------------------- choosing it */
+
+const chats = (page: Page) => page.getByRole("region", { name: "Chats", exact: true });
+const sample = (page: Page) =>
+  chats(page).getByRole("img", { name: "An example of how your chats will look" });
+const bubbleOf = (page: Page, side: "mine" | "default") =>
+  sample(page).locator(`[data-slot="bubble"][data-variant="${side}"]`);
+const held = () => send("get", LOOK, undefined, reader.headers);
+
+async function chooser(page: Page, mode: "light" | "dark" = "light") {
+  await page.addInitScript((chosen) => localStorage.setItem("baraza-theme", chosen), mode);
+  await page.goto("/settings?tab=appearance");
+  await sample(page).waitFor();
+}
+
+/** A photograph as a phone keeps it: on its side, with a note to turn it. */
+async function sideways(page: Page): Promise<Buffer> {
+  const base64 = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 3600;
+    canvas.height = 2400;
+    const draw = canvas.getContext("2d")!;
+    draw.fillStyle = "#0000ff";
+    draw.fillRect(0, 0, 3600, 2400);
+    // The left of the file, which is the top of the picture.
+    draw.fillStyle = "#ff0000";
+    draw.fillRect(0, 0, 1800, 2400);
+    return canvas.toDataURL("image/jpeg", 0.95).split(",")[1]!;
+  });
+  const plain = Buffer.from(base64, "base64");
+  // One entry, 0x0112 (orientation), which is 6: turned a quarter clockwise.
+  const note = Buffer.from(
+    "ffe10022457869660000" + "49492a0008000000" + "0100" + "120103000100000006000000" + "00000000",
+    "hex",
+  );
+  return Buffer.concat([plain.subarray(0, 2), note, plain.subarray(2)]);
+}
+
+const pick = async (page: Page, button: string, file: { mimeType: string; buffer: Buffer }) => {
+  const opened = page.waitForEvent("filechooser");
+  await chats(page).getByRole("button", { name: button }).click();
+  await (await opened).setFiles({ name: "chosen", ...file });
+};
+
+test("a colour is chosen for each side, seen at once and kept on the account", async ({
+  browser,
+  baseURL,
+}) => {
+  await wear({});
+  const page = await pageOf(browser, baseURL!, "neighbour");
+  try {
+    await chooser(page);
+    await expect(chats(page).getByText("Only you see this.")).toBeVisible();
+    for (const part of ["Today", "Neema", "You", "9:12", "Are you coming", "see you there"])
+      await expect(sample(page)).toContainText(part);
+    await expect(bubbleOf(page, "mine")).toHaveCount(1);
+    await expect(bubbleOf(page, "default")).toHaveCount(1);
+    // A picture to somebody who does not see it, with nothing in it to press.
+    await expect(sample(page).locator("a, button, input, [tabindex]")).toHaveCount(0);
+
+    const names = ["Blue", "Teal", "Green", "Yellow", "Orange", "Pink", "Violet", "Grey"];
+    for (const side of ["Your messages", "Everyone else's"]) {
+      const group = chats(page).getByRole("group", { name: side });
+      for (const name of ["The usual colour", ...names])
+        await expect(group.getByRole("button", { name, exact: true })).toBeVisible();
+      await expect(group.getByRole("button")).toHaveCount(9);
+      await expect(group.getByLabel("Any other colour")).toBeVisible();
+    }
+
+    const mine = chats(page).getByRole("group", { name: "Your messages" });
+    const theirs = chats(page).getByRole("group", { name: "Everyone else's" });
+    const usual = await bubbleOf(page, "default").evaluate(
+      (it) => getComputedStyle(it).backgroundColor,
+    );
+    await mine.getByRole("button", { name: "Violet" }).click();
+    await expect(mine.getByRole("button", { name: "Violet" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(bubbleOf(page, "mine")).toHaveCSS("background-color", "rgb(109, 40, 217)");
+    await expect(bubbleOf(page, "default")).toHaveCSS("background-color", usual);
+
+    // Seen while the picker is open, and kept once it is closed.
+    const any = theirs.getByLabel("Any other colour");
+    await any.evaluate((it: HTMLInputElement) => {
+      it.value = "#123456";
+      it.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await expect(bubbleOf(page, "default")).toHaveCSS("background-color", "rgb(18, 52, 86)");
+    expect((await held()).others).toBe("");
+    await any.fill("#654321");
+    await expect(bubbleOf(page, "default")).toHaveCSS("background-color", "rgb(101, 67, 33)");
+    await expect.poll(held).toMatchObject({ mine: "#6d28d9", others: "#654321" });
+
+    await mine.getByRole("button", { name: "The usual colour" }).click();
+    await expect.poll(held).toMatchObject({ mine: "", others: "#654321" });
+  } finally {
+    await page.context().close();
+  }
+
+  // Signed in somewhere else.
+  const elsewhere = await pageOf(browser, baseURL!, "neighbour");
+  try {
+    await chooser(elsewhere);
+    await expect(bubbleOf(elsewhere, "default")).toHaveCSS("background-color", "rgb(101, 67, 33)");
+  } finally {
+    await elsewhere.context().close();
+  }
+});
+
+test("a background is chosen, a picture made smaller and upright, and all of it undone", async ({
+  browser,
+  baseURL,
+}) => {
+  await send("delete", PICTURE, undefined, reader.headers);
+  await wear({});
+  const page = await pageOf(browser, baseURL!, "neighbour");
+  try {
+    await chooser(page);
+    const press = (name: string) => chats(page).getByRole("button", { name, exact: true }).click();
+    await press("A colour");
+    await expect(sample(page)).toHaveCSS("background-color", "rgb(219, 234, 254)");
+    await chats(page)
+      .getByRole("group", { name: "A colour" })
+      .getByRole("button", { name: "Pink" })
+      .click();
+    await expect(sample(page)).toHaveCSS("background-color", "rgb(252, 231, 243)");
+    await press("A pattern");
+    await expect(sample(page)).toHaveAttribute("data-chat-ground", "dots");
+    for (const [name, pattern] of [
+      ["Lines", "lines"],
+      ["Waves", "waves"],
+      ["Weave", "weave"],
+    ] as const) {
+      await press(name);
+      await expect(sample(page)).toHaveAttribute("data-chat-ground", pattern);
+    }
+
+    // None there yet, so it asks for one. Slowly sent, which is said.
+    let sent = "";
+    await page.route(`**${PICTURE}`, async (route) => {
+      sent = (route.request().postDataJSON() as { image: string } | null)?.image ?? "";
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await route.continue();
+    });
+    await pick(page, "Your picture", { mimeType: "image/jpeg", buffer: await sideways(page) });
+    await expect(chats(page).getByText("Sending your picture…")).toBeVisible();
+    await expect(sample(page)).toHaveAttribute("data-chat-ground", "picture");
+    await expect(chats(page).getByText("Sending your picture…")).toHaveCount(0);
+    await page.unroute(`**${PICTURE}`);
+    const url = (await held()).picture as string;
+    const seen = await page.evaluate(
+      async ({ sent, url }) => {
+        const measure = async (from: string) => {
+          const blob = await (await fetch(from)).blob();
+          const picture = await createImageBitmap(blob, { imageOrientation: "none" });
+          const draw = new OffscreenCanvas(picture.width, picture.height).getContext("2d")!;
+          draw.drawImage(picture, 0, 0);
+          const at = (y: number) => [...draw.getImageData(picture.width / 2, y, 1, 1).data];
+          return {
+            size: [picture.width, picture.height],
+            top: at(20)[0]! > 200,
+            bottom: at(picture.height - 20)[2]! > 200,
+            bytes: blob.size,
+          };
+        };
+        return [await measure(`data:image/jpeg;base64,${sent}`), await measure(url)];
+      },
+      { sent, url },
+    );
+    for (const one of seen)
+      expect(one).toMatchObject({ size: [1707, 2560], top: true, bottom: true });
+    expect(seen[0]!.bytes).toBeLessThan(1_000_000);
+
+    // By keyboard alone.
+    const slider = chats(page).getByRole("slider", { name: "How clearly the picture shows" });
+    await expect(slider).toHaveValue("40");
+    await slider.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await expect(slider).toHaveAttribute("aria-valuetext", "50%");
+    await expect
+      .poll(() => sample(page).evaluate((it) => it.style.getPropertyValue("--chat-cover")))
+      .toBe("50%");
+    await expect.poll(held).toMatchObject({ strength: 50, background: "picture" });
+
+    // What cannot be used is said, and the one before stays.
+    const refused = chats(page).getByRole("alert");
+    const garbage = { mimeType: "image/jpeg", buffer: Buffer.from("not a picture at all") };
+    await pick(page, "Choose a picture", garbage);
+    await expect(refused).toHaveText("That picture could not be opened. Try another.");
+    await pick(page, "Choose a picture", { mimeType: "image/gif", buffer: gif() });
+    await expect(refused).toHaveText("Choose a JPEG, PNG or WebP picture that does not move.");
+    await page.route(`**${PICTURE}`, (route) => route.abort());
+    await pick(page, "Choose a picture", { mimeType: "image/png", buffer: png([9, 9, 9]) });
+    await expect(refused).toHaveText(
+      "Your picture was not sent. Check your connection, then try again.",
+    );
+    await page.unroute(`**${PICTURE}`);
+    await expect(sample(page)).toHaveAttribute("data-chat-ground", "picture");
+    expect(await held()).toMatchObject({ picture: url, background: "picture" });
+
+    // Counted among their files, with the way back here to remove it.
+    await page.getByRole("tab", { name: "Files" }).click();
+    await expect(page.locator("[data-space-used]")).toContainText(
+      "The picture behind your chats is counted too.",
+    );
+    await page.getByRole("link", { name: "Change or remove it" }).click();
+    await expect(sample(page)).toBeInViewport();
+
+    // At once, with nothing asked.
+    await press("Back to the normal look");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect
+      .poll(() =>
+        sample(page).evaluate((it) =>
+          it.getAttributeNames().filter((name) => /^data-chat-(mine|others|ground)/.test(name)),
+        ),
+      )
+      .toEqual([]);
+    await expect.poll(held).toEqual({ ...plain, picture: "" });
+    expect((await outside.get(url, { headers: reader.headers })).status()).toBe(404);
+    await expect(chats(page).getByRole("button", { name: "Remove the picture" })).toHaveCount(0);
+    await page.getByRole("tab", { name: "Files" }).click();
+    await expect(page.getByText("The picture behind your chats is counted too.")).toHaveCount(0);
+  } finally {
+    await page.context().close();
+  }
+});
+
+for (const mode of ["light", "dark", "contrast"] as const) {
+  test(`choosing it can be used by everybody, ${mode}`, async ({ browser, baseURL }) => {
+    await keepPicture([40, 90, 60]);
+    const page = await pageOf(browser, baseURL!, "neighbour", {
+      viewport: { width: 360, height: 800 },
+    });
+    try {
+      if (mode === "contrast")
+        await page.addInitScript(() => localStorage.setItem("baraza-contrast", "more"));
+      for (const look of [
+        { mine: shades.pale, others: shades.dark, background: "picture", strength: 100 },
+        { mine: "#f9a8d4", background: "colour", colour: "#fef9c3" },
+        { background: "pattern", pattern: "waves" },
+      ]) {
+        await wear(look);
+        await chooser(page, mode === "light" ? "light" : "dark");
+        await expect(sample(page)).toHaveAttribute(
+          "data-chat-ground",
+          look.pattern ?? look.background,
+        );
+        await expect(chats(page).getByText(/High contrast is on/)).toHaveCount(
+          mode === "contrast" ? 1 : 0,
+        );
+        if (mode === "contrast") await expect(sample(page)).toHaveCSS("background-image", "none");
+        await reads(sample(page), `the sample, ${mode}`);
+        await chats(page).evaluate((it) => it.setAttribute("data-part", ""));
+        expect(await violations(page, "[data-part]")).toEqual([]);
+        const past = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        expect(past, "nothing reaches past a phone's edge").toBeLessThanOrEqual(0);
+      }
+    } finally {
+      await page.context().close();
+    }
+  });
+}

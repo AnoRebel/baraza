@@ -72,6 +72,7 @@ onKeyStroke("Escape", (event) => {
             {{ $t("settings.appearance") }}
           </h2>
           <AppearanceChooser />
+          <ChatLookChooser class="mt-5" />
           <div class="mt-5 flex justify-end">
             <Button variant="outline" @click="open = false">
               {{ $t("action.close") }}

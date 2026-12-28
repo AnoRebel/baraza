@@ -33,6 +33,12 @@ const orders = [
   { value: "newest" as const, label: $ts("files.mine.newest") },
 ];
 const list = useFiles<MyFilePage>(ref("/api/me/files"), sort);
+const { look } = useChatLook();
+// Removed or changed elsewhere on this page, it takes up something else.
+watch(
+  () => look.value.picture,
+  () => void list.reread(),
+);
 const { files, latest, group, loading, failure, done } = list;
 const empty = computed(() => done.value && !loading.value && !failure.value && !files.value.length);
 
@@ -251,6 +257,15 @@ watch(asking, async (now) => {
                 size: readableSize(latest.uploading.bytes),
               })
         }}
+      </p>
+      <!-- Not in the list, which is of what was shared. -->
+      <p v-if="look.picture" class="text-xs text-muted-foreground" data-chat-picture-counted>
+        {{ $t("files.mine.chatPicture") }}
+        <NuxtLink
+          :to="localeRoute({ name: 'settings', hash: '#chats' })"
+          class="rounded-sm text-foreground underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >{{ $t("files.mine.chatPictureLink") }}</NuxtLink
+        >
       </p>
     </div>
 

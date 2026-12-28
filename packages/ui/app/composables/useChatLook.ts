@@ -172,11 +172,17 @@ export function useChatLook() {
    * Keeps a picture and puts it behind their chats, unless another background
    * was chosen while it was on its way. Rejects with why it was refused, and
    * then nothing has changed.
+   *
+   * Taken while it is still being drawn, so that its place among what else is
+   * chosen is where it was asked for.
    */
-  function setPicture(picture: Blob): Promise<void> {
+  function setPicture(picture: Blob | Promise<Blob>): Promise<void> {
     const { turns } = chats.value;
+    const read = Promise.resolve(picture).then(base64);
+    // Said below, once its turn comes.
+    read.catch(() => {});
     return inTurn(async (mine) => {
-      const image = await base64(picture);
+      const image = await read;
       if (!isHere(mine)) return;
       const { url } = await api.put<{ url: string }>(PICTURE, { image });
       if (!isHere(mine)) return;
@@ -213,7 +219,9 @@ export function useChatLook() {
   const wanted = computed(() =>
     look.value.background === "picture" ? mediaUrl(look.value.picture) : "",
   );
-  const drawn = computed(() => drawLook(look.value, wanted.value && loaded.value?.address));
+  /** The picture's address once it can be drawn, where it is what is chosen. */
+  const picture = computed(() => (wanted.value && loaded.value?.address) || "");
+  const drawn = computed(() => drawLook(look.value, picture.value));
 
   // Signing in and out does not load the page again.
   watch(
@@ -254,7 +262,7 @@ export function useChatLook() {
     void load();
   });
 
-  return { look, drawn, set, setPicture, removePicture, reset };
+  return { look, drawn, picture, set, setPicture, removePicture, reset };
 }
 
 function base64(file: Blob): Promise<string> {

@@ -388,6 +388,35 @@ describe("the picture", () => {
     expect(look.value).toMatchObject({ background: "picture", picture: "/before" });
   });
 
+  it("takes a picture's place among the choices from when it was asked for", async () => {
+    const { setPicture, set, reset, look } = useChatLook();
+    let drawn!: (made: Blob) => void;
+    const sending = setPicture(new Promise<Blob>((resolve) => (drawn = resolve)));
+    set({ background: "pattern", pattern: "dots" });
+    drawn(picture("one"));
+    await sending;
+    await settled();
+    expect(look.value).toMatchObject({
+      background: "pattern",
+      picture: expect.stringMatching(/1$/),
+    });
+
+    const again = setPicture(new Promise<Blob>((resolve) => (drawn = resolve)));
+    const undone = reset();
+    drawn(picture("two"));
+    await Promise.all([again, undone]);
+    await settled();
+    expect(look.value).toEqual(UNCHOSEN);
+    expect(account).toEqual(UNCHOSEN);
+  });
+
+  it("changes nothing where the picture could not be drawn", async () => {
+    const { setPicture, look } = useChatLook();
+    await expect(setPicture(Promise.reject(new Error("no")))).rejects.toThrow("no");
+    expect(look.value).toEqual(UNCHOSEN);
+    expect(pictures).toEqual([]);
+  });
+
   it("does not come back over what was chosen while it was being sent", async () => {
     let answer!: () => void;
     answers = new Promise<void>((resolve) => (answer = resolve));

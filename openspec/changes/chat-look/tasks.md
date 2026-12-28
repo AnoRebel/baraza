@@ -56,6 +56,6 @@ Produces: `bubbleShades(colour): { light: Shade; dark: Shade } | null` with `Sha
 
 ## Task 3: choosing it
 Files: create `packages/ui/app/components/ChatLookChooser.vue`, its test, `apps/web/tests/chat-look.spec.ts`; change the appearance page, the desktop's appearance window and dialog where they hold `AppearanceChooser`, both locales, `docs/using-baraza.md`, `docs/privacy-policy.md`, `whats-new.json`.
-- [ ] 3.1 Failing tests: eight ready-made colours and any other, each with a spoken name; the sample chat shows both sides, a date and a name, and changes at once; the four backgrounds; a picture is made smaller and upright before it is sent, and one that cannot be read says so; the slider by keyboard; "Back to the normal look" asks nothing and undoes everything, the picture too; the same choices after signing in elsewhere; accessibility in light, dark and high contrast.
-- [ ] 3.2 Build it.
-- [ ] 3.3 Guide and privacy page, a line under "new" for 0.3.0 in both languages, and any picture of the appearance page that changed. Look at the result yourself in light and dark, on a phone's width too.
+- [x] 3.1 Failing tests: eight ready-made colours and any other, each with a spoken name; the sample chat shows both sides, a date and a name, and changes at once; the four backgrounds; a picture is made smaller and upright before it is sent, and one that cannot be read says so; the slider by keyboard; "Back to the normal look" asks nothing and undoes everything, the picture too; the same choices after signing in elsewhere; accessibility in light, dark and high contrast.
+- [x] 3.2 Build it.
+- [x] 3.3 Guide and privacy page, a line under "new" for 0.3.0 in both languages, and any picture of the appearance page that changed. Look at the result yourself in light and dark, on a phone's width too.

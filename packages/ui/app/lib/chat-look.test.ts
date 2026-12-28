@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { bubbleShades, CHAT_PATTERNS, drawLook, UNCHOSEN } from "./chat-look";
+import en from "../../locales/en.json";
+import sw from "../../locales/sw.json";
+import { bubbleShades, CHAT_COLOURS, CHAT_PATTERNS, drawLook, UNCHOSEN } from "./chat-look";
 import { parseColour } from "./theme";
 
 type Rgb = NonNullable<ReturnType<typeof parseColour>>;
@@ -119,5 +121,15 @@ describe("drawing a look", () => {
       "data-chat-ground": "picture",
       style: { "--chat-picture": 'url("/a\\"b")', "--chat-cover": "30%" },
     });
+  });
+});
+
+describe("the ready-made colours", () => {
+  it("have a name in both languages, and are drawn in light just as they are shown", () => {
+    expect(CHAT_COLOURS).toHaveLength(8);
+    for (const { name, bubble, soft } of CHAT_COLOURS) {
+      for (const words of [en, sw]) expect(words.projects.colour).toHaveProperty(name);
+      for (const colour of [bubble, soft]) expect(bubbleShades(colour)!.light.ground).toBe(colour);
+    }
   });
 });

@@ -559,6 +559,8 @@
       "title": "Your files",
       "hint": "Everything you have shared that takes up your space. Deleting a file keeps the message it was sent on.",
       "used": "Your files use {used}",
+      "chatPicture": "The picture behind your chats is counted too.",
+      "chatPictureLink": "Change or remove it",
       "uploadingOne": "1 file is still uploading, {size}",
       "uploadingMany": "{count} files are still uploading, {size}",
       "empty": "You have not shared any files yet",
@@ -3661,6 +3663,41 @@
         "name": "Hybrid",
         "description": "Refraction's glass with Tactile's ink controls"
       }
+    }
+  },
+  "chatLook": {
+    "title": "Chats",
+    "onlyYou": "Only you see this.",
+    "highContrast": "High contrast is on, so your chats do not use these choices until you turn it off.",
+    "mine": "Your messages",
+    "others": "Everyone else's",
+    "background": "Background",
+    "plain": "Plain",
+    "colour": "A colour",
+    "pattern": "A pattern",
+    "picture": "Your picture",
+    "usual": "The usual colour",
+    "anyColour": "Any other colour",
+    "patterns": {
+      "dots": "Dots",
+      "lines": "Lines",
+      "waves": "Waves",
+      "weave": "Weave"
+    },
+    "choose": "Choose a picture",
+    "strength": "How clearly the picture shows",
+    "remove": "Remove the picture",
+    "sending": "Sending your picture…",
+    "notAPicture": "Choose a JPEG, PNG or WebP picture that does not move.",
+    "noRoom": "There is no room for this picture. Delete some of your files, then try again.",
+    "notSent": "Your picture was not sent. Check your connection, then try again.",
+    "notRemoved": "The picture was not removed. Check your connection, then try again.",
+    "reset": "Back to the normal look",
+    "sample": {
+      "label": "An example of how your chats will look",
+      "name": "Neema",
+      "theirs": "Hi! Are you coming on Saturday?",
+      "yours": "Yes, see you there!"
     }
   },
   "avatar": {

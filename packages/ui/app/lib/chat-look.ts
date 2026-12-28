@@ -33,6 +33,21 @@ export const UNCHOSEN: ChatLook = {
 /** The patterns there are, by the names the server knows. */
 export const CHAT_PATTERNS = ["dots", "lines", "waves", "weave"] as const;
 
+/**
+ * The ready-made colours, by the names they are read out by: one for a bubble,
+ * and a paler one for behind them all.
+ */
+export const CHAT_COLOURS = [
+  { name: "blue", bubble: "#1d4ed8", soft: "#dbeafe" },
+  { name: "teal", bubble: "#115e59", soft: "#ccfbf1" },
+  { name: "green", bubble: "#166534", soft: "#dcfce7" },
+  { name: "yellow", bubble: "#fde047", soft: "#fef9c3" },
+  { name: "orange", bubble: "#fdba74", soft: "#ffedd5" },
+  { name: "pink", bubble: "#f9a8d4", soft: "#fce7f3" },
+  { name: "violet", bubble: "#6d28d9", soft: "#ede9fe" },
+  { name: "grey", bubble: "#475569", soft: "#e2e8f0" },
+] as const;
+
 /** A bubble's colour, and that of the words on it. */
 export interface Shade {
   ground: string;

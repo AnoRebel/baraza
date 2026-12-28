@@ -15,7 +15,8 @@ import type { useReactions } from "#layers/ui/app/composables/useReactions";
 defineProps<{
   run: MessageRun;
   inThread?: boolean;
-  reactions: ReturnType<typeof useReactions>;
+  /** What its messages are reacted to with; not needed where the slot draws them. */
+  reactions?: ReturnType<typeof useReactions>;
   idPrefix?: string;
 }>();
 
@@ -67,16 +68,19 @@ function senderOf(run: MessageRun): string {
       </time>
     </div>
 
-    <TimelineMessage
-      v-for="(message, position) in run.items"
-      :key="message.id"
-      :message="message"
-      :mine="run.mine"
-      :sender="run.sender"
-      :position="position"
-      :in-thread="inThread"
-      :reactions="reactions"
-      :id-prefix="idPrefix"
-    />
+    <!-- Replaced by the sample chat in settings, which has nothing to act on. -->
+    <slot>
+      <TimelineMessage
+        v-for="(message, position) in run.items"
+        :key="message.id"
+        :message="message"
+        :mine="run.mine"
+        :sender="run.sender"
+        :position="position"
+        :in-thread="inThread"
+        :reactions="reactions!"
+        :id-prefix="idPrefix"
+      />
+    </slot>
   </MessageGroup>
 </template>

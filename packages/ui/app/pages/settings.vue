@@ -228,7 +228,7 @@ function moveBetweenTabs(event: KeyboardEvent) {
 }
 
 /*
- * A link to a part of the page by its anchor (#location, #translation) opens
+ * A link to a part of the page by its anchor (#location, #chats) opens
  * the tab that part is on, then scrolls to it: an anchor in a hidden tab
  * would otherwise lead nowhere.
  */
@@ -236,7 +236,7 @@ watch(
   () => route.hash,
   async (hash) => {
     if (!hash || import.meta.server) return;
-    // Both anchors are on parts loaded on their own, which may not be drawn
+    // These anchors are on parts loaded on their own, which may not be drawn
     // yet: given two seconds to arrive.
     const id = decodeURIComponent(hash.slice(1));
     let target = document.getElementById(id);
@@ -572,6 +572,7 @@ function deviceName(userAgent: string): string {
                and accent: the same chooser as the appearance dialog and the
                desktop client's appearance window. -->
           <AppearanceChooser class="mt-3" />
+          <ChatLookChooser id="chats" class="mt-5" />
         </section>
 
         <MediaLoadingSettings />
