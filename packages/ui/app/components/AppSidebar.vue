@@ -135,6 +135,7 @@ async function openUserMenu(event: MouseEvent) {
     clear: () => {
       ownStatus.clear().catch(() => say($ts("status.couldNotSave")));
     },
+    showCode: info.value?.canonicalAddress ? () => (showingCode.value = true) : undefined,
     openSettings: () => void router.push(localeRoute({ name: "settings" })),
   });
   userMenu.showFrom(opener, items);
@@ -146,7 +147,8 @@ const { say } = useNotice();
  * them. Guarded for the server render, where there is no navigator.
  */
 const notifications = useNotifications();
-const { branding, offers } = useServerInfo();
+const { branding, info, offers } = useServerInfo();
+const showingCode = ref(false);
 const showNotifications = ref(false);
 const showAppearance = ref(false);
 const router = useRouter();
@@ -490,6 +492,7 @@ function isCurrent(roomId: string): boolean {
         :label="$ts('status.menu')"
         @close="userMenu.close"
       />
+      <LazyMyCode v-if="showingCode" v-model:open="showingCode" />
       <LazyContextMenu
         v-if="rowMenu.open.value"
         :items="rowMenu.items.value"

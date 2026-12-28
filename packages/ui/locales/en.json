@@ -3753,5 +3753,19 @@
     "use": "Use this picture",
     "saving": "Saving…",
     "couldNotSave": "The picture could not be saved. Try again."
+  },
+  "code": {
+    "myCode": "My code",
+    "of": "Code for {name}",
+    "hint": "Anybody who scans this code comes to your page, and can message you from there.",
+    "copyLink": "Copy link",
+    "copied": "Link copied.",
+    "couldNotCopy": "The link could not be copied. It is selected, so you can copy it yourself.",
+    "savePicture": "Save picture",
+    "couldNotSave": "The picture could not be saved. Try again.",
+    "share": "Share",
+    "message": "Message",
+    "signedOut": "Sign in to open this page.",
+    "nobody": "Nobody was found here. The link may be old, so ask for a new one."
   }
 }

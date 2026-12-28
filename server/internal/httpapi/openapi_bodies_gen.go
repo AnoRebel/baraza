@@ -929,6 +929,11 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 200, Type: reflect.TypeFor[map[string]any]()},
 		},
 	},
+	"GET /api/people/:username": {
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[personHit]()},
+		},
+	},
 	"GET /api/projects": {
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[[]projectResponse]()},

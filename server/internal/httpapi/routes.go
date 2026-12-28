@@ -481,6 +481,8 @@ func (s *Server) routes() {
 	// One box, one question: messages, conversations and people together,
 	// rather than three requests resolving at different times.
 	s.echo.GET("/api/search/everything", s.handleSearchEverything, requireAuthentication)
+	// One person by their username, for the page their code leads to.
+	s.echo.GET("/api/people/:username", s.handleFindPerson, requireAuthentication)
 
 	// Link previews. A POST because the link is private: a query string ends
 	// up in access logs, proxy logs and browser history, and a body does not.

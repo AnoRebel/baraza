@@ -15,6 +15,7 @@ import {
   MessageSquareText,
   Pin,
   PinOff,
+  QrCode,
   Settings,
   Settings2,
   ShieldOff,
@@ -223,6 +224,8 @@ export interface UserMenuNeeds {
   choose: (status: string) => void;
   openDialog: () => void;
   clear: () => void;
+  /** Absent where the baraza has no address of its own for a code to hold. */
+  showCode?: () => void;
   openSettings: () => void;
 }
 
@@ -248,10 +251,18 @@ export function userMenuItems(needs: UserMenuNeeds): MenuItem[] {
   if (own.status !== "available" || own.statusText || own.invisible) {
     items.push({ label: $ts("status.clearNow"), icon: X, action: needs.clear });
   }
+  if (needs.showCode) {
+    items.push({
+      label: $ts("code.myCode"),
+      icon: QrCode,
+      separated: true,
+      action: needs.showCode,
+    });
+  }
   items.push({
     label: $ts("nav.settings"),
     icon: Settings,
-    separated: true,
+    separated: !needs.showCode,
     action: needs.openSettings,
   });
   return items;

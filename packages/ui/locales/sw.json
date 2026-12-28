@@ -3753,5 +3753,19 @@
     "use": "Tumia picha hii",
     "saving": "Inahifadhi…",
     "couldNotSave": "Picha haikuweza kuhifadhiwa. Jaribu tena."
+  },
+  "code": {
+    "myCode": "Code yangu",
+    "of": "Code ya {name}",
+    "hint": "Yeyote anayeskani code hii anafika kwenye ukurasa wako, na anaweza kukutumia ujumbe kutoka hapo.",
+    "copyLink": "Nakili kiungo",
+    "copied": "Kiungo kimenakiliwa.",
+    "couldNotCopy": "Kiungo hakikuweza kunakiliwa. Kimechaguliwa, kwa hiyo unaweza kukinakili mwenyewe.",
+    "savePicture": "Hifadhi picha",
+    "couldNotSave": "Picha haikuweza kuhifadhiwa. Jaribu tena.",
+    "share": "Shiriki",
+    "message": "Tuma ujumbe",
+    "signedOut": "Ingia ili kufungua ukurasa huu.",
+    "nobody": "Hakuna mtu aliyepatikana hapa. Huenda kiungo ni cha zamani, kwa hiyo omba kingine."
   }
 }

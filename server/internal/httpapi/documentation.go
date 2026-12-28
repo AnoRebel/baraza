@@ -182,6 +182,7 @@ var documentation = map[string]entry{
 	"GET /api/me/unread":                                    {Summary: "Unread counts", Authentication: "session or token"},
 	"GET /api/messages/lifetime-kinds":                      {Summary: "Lifetime kinds", Authentication: "session or token"},
 	"POST /api/previews":                                    {Summary: "Preview link", Authentication: "session or token"},
+	"GET /api/people/:username":                             {Summary: "Find a person by username", Authentication: "session or token"},
 	"GET /api/push/config":                                  {Summary: "Push config", Authentication: "session or token"},
 	"GET /api/reports":                                      {Summary: "List reports", Authentication: "session or token", Permission: "moderation.review"},
 	"POST /api/reports":                                     {Summary: "Report", Authentication: "session or token"},
