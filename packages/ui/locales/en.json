@@ -3836,7 +3836,7 @@
     "addHint": "If it is a baraza, it will be added to your list.",
     "add": "Add {host}",
     "noAnswer": "{host} did not answer as a baraza. Check the address and your connection.",
-    "unsure": "{host} did not say that it is a baraza. It may be a private one, or the address may be wrong.",
+    "unsure": "{host} did not say that it is a baraza. It may be a private one, or the address may be wrong. Add it only if you trust whoever gave you the address.",
     "addAnyway": "Add it anyway",
     "leadsTo": "{host} leads to {other}.",
     "unencrypted": "{host} would send your password and messages where anybody on the same network could read them. Use an address that begins with https://.",

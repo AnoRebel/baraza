@@ -275,7 +275,7 @@ describe("something on another baraza, on the desktop", () => {
     await scan(`${THERE}/invite/${secret}`);
     await press();
     expect(document.querySelector('[role="alert"]')!.textContent).toBe(
-      "mybaraza.org did not say that it is a baraza. It may be a private one, or the address may be wrong.",
+      "mybaraza.org did not say that it is a baraza. It may be a private one, or the address may be wrong. Add it only if you trust whoever gave you the address.",
     );
     const buttons = [...document.querySelectorAll("button")];
     expect(buttons.map((each) => each.textContent!.trim())).toEqual([

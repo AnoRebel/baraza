@@ -85,7 +85,7 @@ For reading codes, one library is used everywhere, loaded only when the scanner 
 | Choose a picture | Chagua picha |
 | Paste a link | Bandika link |
 | This isn't a Baraza code | Hii si code ya Baraza |
-| {host} did not say that it is a baraza. It may be a private one, or the address may be wrong. | {host} halikujitambulisha kama baraza. Huenda ni baraza binafsi, au anwani si sahihi. |
+| {host} did not say that it is a baraza. It may be a private one, or the address may be wrong. Add it only if you trust whoever gave you the address. | {host} halikujitambulisha kama baraza. Huenda ni baraza binafsi, au anwani si sahihi. Liongeze tu kama unamwamini aliyekupa anwani hii. |
 | Add it anyway | Liongeze hata hivyo |
 | This invitation can't be used. Ask for a new one. | Mwaliko huu hauwezi kutumika. Omba mwingine. |
 
