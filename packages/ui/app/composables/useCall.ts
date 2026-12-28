@@ -152,6 +152,20 @@ export const useCall = createGlobalState(() => {
   const joining = ref(false);
   /** Counts the times every call was left, which stops one still being joined. */
   let timesLeft = 0;
+  /** The conversations whose calls we left, in order. */
+  const leftIn: string[] = [];
+  /**
+   * Tells, once whatever was asked has been answered, whether we have left that
+   * call since: what somebody allowed for it is not for another.
+   */
+  function leftSince(room: string | null) {
+    const before = leftIn.length;
+    return () => Boolean(room) && leftIn.slice(before).includes(room!);
+  }
+  /** Takes in what the server says of a call, if we are still in it. */
+  function update(room: string, state: Call) {
+    if (calls.value[room]) calls.value = { ...calls.value, [room]: state };
+  }
   const microphone = ref(true);
   const camera = ref(false);
   const error = ref<string | null>(null);
@@ -613,19 +627,21 @@ export const useCall = createGlobalState(() => {
   async function shareScreen() {
     const room = roomId.value;
     if (!room || !live(room) || screen.value) return;
+    const gone = leftSince(room);
     let captured: MediaStream;
     try {
       captured = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
     } catch {
       return; // Cancelled at the browser's picker: nothing to say.
     }
+    const putDown = () => captured.getTracks().forEach((each) => each.stop());
+    if (gone()) return putDown();
     try {
-      calls.value = {
-        ...calls.value,
-        [room]: await api.put<Call>(`/api/rooms/${room}/call/stage`),
-      };
+      const state = await api.put<Call>(`/api/rooms/${room}/call/stage`);
+      if (gone()) return putDown();
+      update(room, state);
     } catch (cause) {
-      captured.getTracks().forEach((each) => each.stop());
+      putDown();
       error.value = isApiError(cause) ? cause.message : "unreachable";
       return;
     }
@@ -647,10 +663,7 @@ export const useCall = createGlobalState(() => {
     )?.roomId;
     if (!room) return;
     try {
-      calls.value = {
-        ...calls.value,
-        [room]: await api.delete<Call>(`/api/rooms/${room}/call/stage`),
-      };
+      update(room, await api.delete<Call>(`/api/rooms/${room}/call/stage`));
     } catch {
       // The stage clears when we leave the call, or by a moderator.
     }
@@ -661,10 +674,7 @@ export const useCall = createGlobalState(() => {
     const room = roomId.value;
     if (!room) return;
     try {
-      calls.value = {
-        ...calls.value,
-        [room]: await api.delete<Call>(`/api/rooms/${room}/call/stage/presenter`),
-      };
+      update(room, await api.delete<Call>(`/api/rooms/${room}/call/stage/presenter`));
     } catch (cause) {
       error.value = isApiError(cause) ? cause.message : "unreachable";
     }
@@ -678,7 +688,7 @@ export const useCall = createGlobalState(() => {
         video: camera.value,
         held: holding.value.includes(room),
       });
-      if (calls.value[room]) calls.value = { ...calls.value, [room]: state };
+      update(room, state);
     } catch {
       // The others see the old state until the next change; the media itself
       // has already changed.
@@ -793,6 +803,7 @@ export const useCall = createGlobalState(() => {
       for (const signal of waiting) await onSignal(signal);
       incoming.value = incoming.value.filter((ring) => ring.roomId !== room);
       if (withVideo && !camera.value) await toggleCamera();
+      if (stopped() || !calls.value[room]) return;
       if (options.ring) await ring();
       watchQuality();
     } catch (cause) {
@@ -819,12 +830,16 @@ export const useCall = createGlobalState(() => {
   async function toggleCamera() {
     const room = roomId.value;
     const sending = Boolean(room && live(room));
+    const gone = leftSince(room);
     if (!camera.value) {
       try {
         const [video] = (
           await navigator.mediaDevices.getUserMedia({ video: true })
         ).getVideoTracks();
         if (!video) return;
+        // Left while the question was still there, and nothing else would turn
+        // it off.
+        if (gone()) return video.stop();
         local.value?.addTrack(video);
         local.value = new MediaStream(local.value?.getTracks() ?? [video]);
         if (sending && room) {
@@ -832,7 +847,7 @@ export const useCall = createGlobalState(() => {
         }
         camera.value = true;
       } catch {
-        error.value = "permission";
+        if (!gone()) error.value = "permission";
         return;
       }
     } else {
@@ -844,7 +859,9 @@ export const useCall = createGlobalState(() => {
       }
       video?.stop();
       if (video) local.value?.removeTrack(video);
-      local.value = new MediaStream(local.value?.getTracks() ?? []);
+      // Not where the call was left meanwhile: an empty one would be taken for
+      // a microphone by the next.
+      if (local.value) local.value = new MediaStream(local.value.getTracks());
       camera.value = false;
     }
     await report();
@@ -860,6 +877,7 @@ export const useCall = createGlobalState(() => {
     options: { keepMedia?: boolean; local?: boolean } = {},
   ) {
     if (!room || !calls.value[room]) return;
+    leftIn.push(room);
     if (screen.value && room === roomId.value) await stopSharing();
     const path = callPath(room);
     for (const other of [...(peers.get(room)?.keys() ?? [])]) closePeer(room, other);
@@ -1166,8 +1184,7 @@ export const useCall = createGlobalState(() => {
     if (!room) return;
     const path = userId ? `/api/rooms/${room}/call/hand/${userId}` : `/api/rooms/${room}/call/hand`;
     try {
-      const state = raised ? await api.put<Call>(path) : await api.delete<Call>(path);
-      calls.value = { ...calls.value, [room]: state };
+      update(room, raised ? await api.put<Call>(path) : await api.delete<Call>(path));
     } catch (cause) {
       error.value = isApiError(cause) ? cause.message : "unreachable";
     }
