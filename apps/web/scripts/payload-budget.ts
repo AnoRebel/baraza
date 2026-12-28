@@ -73,9 +73,16 @@ const BUDGETS = {
    *
    * And to 228 for leaving that out, for somebody who would rather not see it:
    * the choice has to be read before the page draws anything.
+   *
+   * And down to 170 and 55, the first time either has been lowered. The date
+   * picker had been in every first visit for the two dialogs that show a
+   * calendar, 65 KB with its styles, and the form for a new channel had been
+   * fetched ahead for everybody. Both now come when somebody opens them.
+   * Lowered with them, so that what was won is not spent by accident: the room
+   * left is for the features still to come.
    */
-  blocking: 228,
-  prefetched: 90,
+  blocking: 170,
+  prefetched: 55,
 };
 
 /** Gzipped size in kilobytes, or zero for something that is not there. */

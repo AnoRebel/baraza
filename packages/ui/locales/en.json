@@ -277,6 +277,7 @@
     "sendLater": "Send later",
     "orPickATime": "Or pick a time",
     "loadingCalendar": "Loading the calendar…",
+    "calendarNotLoaded": "The calendar could not be loaded. Check your connection and try again. If that does not help, reload the page.",
     "schedule": "Schedule",
     "photoOrVideo": "Photo or video",
     "audio": "Audio",

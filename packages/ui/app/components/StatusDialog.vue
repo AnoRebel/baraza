@@ -338,29 +338,22 @@ const earliest = computed(() => new Date(Date.now() + 60_000));
                   <form.Field v-if="field.state.value === 'custom'" name="at">
                     <template #default="{ field: at }">
                       <div class="mt-2">
-                        <ClientOnly>
-                          <VueDatePicker
-                            :model-value="at.state.value"
-                            :min-date="earliest"
-                            :dark="isDark"
-                            inline
-                            auto-apply
-                            time-picker-inline
-                            :clearable="false"
-                            :action-row="{
-                              showSelect: false,
-                              showCancel: false,
-                              showNow: false,
-                              showPreview: false,
-                            }"
-                            @update:model-value="at.handleChange($event as Date)"
-                          />
-                          <template #fallback>
-                            <p class="text-xs text-muted-foreground">
-                              {{ $t("room.loadingCalendar") }}
-                            </p>
-                          </template>
-                        </ClientOnly>
+                        <DatePicker
+                          :model-value="at.state.value"
+                          :min-date="earliest"
+                          :dark="isDark"
+                          inline
+                          auto-apply
+                          time-picker-inline
+                          :clearable="false"
+                          :action-row="{
+                            showSelect: false,
+                            showCancel: false,
+                            showNow: false,
+                            showPreview: false,
+                          }"
+                          @update:model-value="at.handleChange($event as Date)"
+                        />
                         <p
                           v-if="at.state.meta.errors[0]"
                           role="alert"

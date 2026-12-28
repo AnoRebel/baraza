@@ -241,24 +241,6 @@ describe("what the shared layer may depend on", () => {
     walkComponents(join(LAYER, "app", "components"), "");
 
     /*
-     * Components the layer registers globally from a plugin, rather than as a
-     * file under components/. The date picker is one: it is a third-party
-     * component the layer wraps and registers by name, and a template rendering
-     * <VueDatePicker> resolves against that registration, which travels with
-     * the layer to whichever application extends it.
-     */
-    const pluginsDir = join(LAYER, "app", "plugins");
-    if (existsSync(pluginsDir)) {
-      for (const entry of readdirSync(pluginsDir)) {
-        if (!entry.endsWith(".ts") || entry.endsWith(".test.ts")) continue;
-        const contents = readFileSync(join(pluginsDir, entry), "utf8");
-        for (const match of contents.matchAll(/\.component\(\s*["']([A-Za-z0-9]+)["']/g)) {
-          if (match[1]) own.add(match[1]);
-        }
-      }
-    }
-
-    /*
      * What Nuxt itself provides, plus the vendored primitives imported by
      * name. Rendering one of these is not a dependency on an application.
      */
