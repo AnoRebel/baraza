@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 	"uuid"
+
+	"github.com/AnoRebel/baraza/server/internal/authz"
 )
 
 // Frame is one message sent to a client.
@@ -92,6 +94,13 @@ const (
 type Connection struct {
 	ID     uuid.UUID
 	UserID uuid.UUID
+
+	// Rights is what this connection may do now: what its person may, or what
+	// the program holding it may.
+	Rights func(ctx context.Context) (authz.Permissions, error)
+	// Permits is whether it may be sent a frame meant for its person. Nil where
+	// it may be sent all of them, as somebody signed in may.
+	Permits func(frame Frame) bool
 
 	// send carries frames to the writer goroutine. Buffered so a slow reader
 	// does not block the sender; a full buffer means the client cannot keep up
@@ -331,10 +340,10 @@ func (h *Hub) Count() int {
 // connection whose user is no longer in the room stops receiving its events
 // without having to reconnect.
 //
-// Nobody in except receives it, whatever they subscribed to. Who they are is
-// the caller's to say: the hub knows who is in a room, not what they have
-// asked not to see.
-func (h *Hub) Publish(ctx context.Context, roomID uuid.UUID, frame Frame, except ...uuid.UUID) {
+// No connection that hidden names receives it, whatever it subscribed to; nil
+// names none. Which they are is the caller's to say: the hub knows who is in a
+// room, not what they have asked not to see.
+func (h *Hub) Publish(ctx context.Context, roomID uuid.UUID, frame Frame, hidden func(*Connection) bool) {
 	members, err := h.membership.MemberIDs(ctx, roomID)
 	if err != nil {
 		h.log.Error("cannot determine room members for delivery",
@@ -347,9 +356,6 @@ func (h *Hub) Publish(ctx context.Context, roomID uuid.UUID, frame Frame, except
 	entitled := make(map[uuid.UUID]bool, len(members))
 	for _, id := range members {
 		entitled[id] = true
-	}
-	for _, id := range except {
-		delete(entitled, id)
 	}
 
 	h.mu.RLock()
@@ -367,6 +373,9 @@ func (h *Hub) Publish(ctx context.Context, roomID uuid.UUID, frame Frame, except
 	h.mu.RUnlock()
 
 	for _, conn := range targets {
+		if hidden != nil && hidden(conn) {
+			continue
+		}
 		if !conn.deliver(frame) {
 			h.log.Warn("dropping a connection that cannot keep up",
 				slog.String("connectionId", conn.ID.String()),

@@ -439,7 +439,7 @@ func (s *Server) handleFederatedCallSignal(c *echo.Context) error {
 	if err != nil || len(request.Signal) == 0 {
 		return echo.NewHTTPError(http.StatusBadRequest, "a signal names whom it is for and carries something")
 	}
-	if err := s.Signal(ctx, shadow.ID, call.ID, to, request.Signal); err != nil {
+	if err := s.signalCall(ctx, shadow.ID, call.ID, to, request.Signal); err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "that signal cannot be passed on")
 	}
 	return c.NoContent(http.StatusAccepted)

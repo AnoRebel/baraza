@@ -199,7 +199,7 @@ func (s *Server) handleOpenDirect(c *echo.Context) error {
 		A moderator is exempt, so that somebody cannot put themselves beyond
 		contact by the people responsible for the server.
 	*/
-	if s.moderation != nil && !s.mayContactAll(ctx, user, participants) {
+	if s.moderation != nil && !s.mayContactAll(c, user, participants) {
 		return echo.NewHTTPError(http.StatusForbidden,
 			"that conversation cannot be opened")
 	}

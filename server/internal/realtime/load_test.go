@@ -126,7 +126,7 @@ func TestFanoutUnderLoad(t *testing.T) {
 			Type:     "event",
 			RoomID:   roomID.String(),
 			Sequence: int64(sequence + 1),
-		})
+		}, nil)
 	}
 	publishTook := time.Since(publishStarted)
 
@@ -218,7 +218,7 @@ func TestConnectionsScale(t *testing.T) {
 	go func() {
 		at := time.Now()
 		for range sendBuffer + 8 {
-			hub.Publish(context.Background(), roomID, Frame{Type: "event", RoomID: roomID.String()})
+			hub.Publish(context.Background(), roomID, Frame{Type: "event", RoomID: roomID.String()}, nil)
 		}
 		blocked <- time.Since(at)
 	}()

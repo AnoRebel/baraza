@@ -1019,7 +1019,8 @@ func (s *Server) handleRoomMembers(c *echo.Context) error {
 		asked to look past somebody's settings should not have done so — nor
 		collected an audit entry saying they did.
 	*/
-	asModerator := c.QueryParam("moderating") == "true" && s.mayModerate(ctx, user)
+	asModerator := c.QueryParam("moderating") == "true" &&
+		currentPermissions(c).AllowsServer(authz.PermModerationReview).Allowed
 
 	members, err := s.rooms.MembersWithDisclosure(ctx, roomID, user.ID, asModerator, int16(viewerRankOf(user)))
 	if err != nil {
@@ -1094,24 +1095,6 @@ func withheldNames(member dbgen.ListRoomMembersWithDisclosureRow) []string {
 		withheld = append(withheld, "lastSeen")
 	}
 	return withheld
-}
-
-/*
-mayModerate reports whether somebody holds the moderation permission.
-
-Separate from the route middleware because this is not a moderation route: the
-member list is for everybody, and moderating is a thing one caller may
-additionally be doing. A server with no authz configured moderates nobody.
-*/
-func (s *Server) mayModerate(ctx context.Context, actor dbgen.User) bool {
-	if s.authz == nil {
-		return false
-	}
-	permissions, err := s.authz.PermissionsFor(ctx, actor.ID)
-	if err != nil {
-		return false
-	}
-	return permissions.AllowsServer(authz.PermModerationReview).Allowed
 }
 
 // roomError maps a rooms failure to a response.

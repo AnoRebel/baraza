@@ -370,7 +370,7 @@ func (s *Server) broadcastCallState(ctx context.Context, view callView) {
 		}
 	}
 	s.tellForwarding(ctx, dbgen.Call{ID: callID, Mode: view.Mode}, present)
-	s.hub.Publish(ctx, roomID, frame)
+	s.hub.Publish(ctx, roomID, frame, nil)
 	for _, participant := range view.Participants {
 		userID, err := uuid.Parse(participant.UserID)
 		if err != nil {
@@ -380,15 +380,30 @@ func (s *Server) broadcastCallState(ctx context.Context, view callView) {
 	}
 }
 
+// Signal is signalCall for a live connection. A program that may not be sent a
+// call's negotiation may not send any.
+func (s *Server) Signal(ctx context.Context, from *realtime.Connection, callID, to uuid.UUID, signal json.RawMessage) error {
+	if from.Permits != nil {
+		frame := realtime.Frame{Type: realtime.FrameCallSignal}
+		if roomID, in := s.rooms.CallRoomOf(ctx, callID, from.UserID); in {
+			frame.RoomID = roomID.String()
+		}
+		if !from.Permits(frame) {
+			return errors.New("not allowed to take part in this call")
+		}
+	}
+	return s.signalCall(ctx, from.UserID, callID, to, signal)
+}
+
 /*
-Signal passes one piece of a call's negotiation from one participant to another.
+signalCall passes one piece of a call's negotiation from one participant to another.
 
 Authorised on every frame, not once at joining: both must be in that open call
 now, and both must still be allowed to join calls in its conversation, so a
 withdrawn permission or a removal ends somebody's part in the negotiation at
 once rather than when they next reconnect.
 */
-func (s *Server) Signal(ctx context.Context, from, callID, to uuid.UUID, signal json.RawMessage) error {
+func (s *Server) signalCall(ctx context.Context, from, callID, to uuid.UUID, signal json.RawMessage) error {
 	if from == to {
 		return errors.New("a participant cannot signal themselves")
 	}

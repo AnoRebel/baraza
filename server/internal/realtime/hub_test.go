@@ -58,7 +58,7 @@ func TestSubscribedMemberReceivesEvents(t *testing.T) {
 	conn.Subscribe(room)
 	hub.Add(conn)
 
-	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, RoomID: room.String(), Sequence: 1})
+	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, RoomID: room.String(), Sequence: 1}, nil)
 
 	frame, ok := receive(conn)
 	if !ok {
@@ -82,7 +82,7 @@ func TestUnsubscribedMemberReceivesNothing(t *testing.T) {
 	conn := NewConnection(user)
 	hub.Add(conn)
 
-	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, RoomID: room.String()})
+	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, RoomID: room.String()}, nil)
 
 	if _, ok := receive(conn); ok {
 		t.Error("an unsubscribed connection received a room's events")
@@ -104,7 +104,7 @@ func TestNonMemberReceivesNothingEvenWhenSubscribed(t *testing.T) {
 	conn.Subscribe(room)
 	hub.Add(conn)
 
-	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, RoomID: room.String()})
+	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, RoomID: room.String()}, nil)
 
 	if _, ok := receive(conn); ok {
 		t.Error("a non-member received a room's events by subscribing to it")
@@ -131,7 +131,7 @@ func TestRemovedMemberStopsReceivingWithoutReconnecting(t *testing.T) {
 	hub.Add(leavingConn)
 
 	ctx := context.Background()
-	hub.Publish(ctx, room, Frame{Type: FrameEvent, RoomID: room.String(), Sequence: 1})
+	hub.Publish(ctx, room, Frame{Type: FrameEvent, RoomID: room.String(), Sequence: 1}, nil)
 
 	if _, ok := receive(stayingConn); !ok {
 		t.Fatal("the staying member received nothing before the removal")
@@ -143,7 +143,7 @@ func TestRemovedMemberStopsReceivingWithoutReconnecting(t *testing.T) {
 	// Removed from the room. The connection stays open.
 	membership.set(room, staying)
 
-	hub.Publish(ctx, room, Frame{Type: FrameEvent, RoomID: room.String(), Sequence: 2})
+	hub.Publish(ctx, room, Frame{Type: FrameEvent, RoomID: room.String(), Sequence: 2}, nil)
 
 	if _, ok := receive(stayingConn); !ok {
 		t.Error("the remaining member stopped receiving events")
@@ -170,7 +170,7 @@ func TestEveryDeviceOfAMemberReceives(t *testing.T) {
 	second.Subscribe(room)
 	hub.Add(second)
 
-	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, RoomID: room.String()})
+	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, RoomID: room.String()}, nil)
 
 	if _, ok := receive(first); !ok {
 		t.Error("the first device received nothing")
@@ -199,19 +199,19 @@ func TestSubscriptionsChangeInPlace(t *testing.T) {
 
 	// Adding a room mid-connection starts delivery for it.
 	conn.Subscribe(second)
-	hub.Publish(ctx, second, Frame{Type: FrameEvent, RoomID: second.String()})
+	hub.Publish(ctx, second, Frame{Type: FrameEvent, RoomID: second.String()}, nil)
 	if _, ok := receive(conn); !ok {
 		t.Error("a newly subscribed room delivered nothing")
 	}
 
 	// Removing one stops delivery for it, and leaves the other alone.
 	conn.Unsubscribe(first)
-	hub.Publish(ctx, first, Frame{Type: FrameEvent, RoomID: first.String()})
+	hub.Publish(ctx, first, Frame{Type: FrameEvent, RoomID: first.String()}, nil)
 	if _, ok := receive(conn); ok {
 		t.Error("an unsubscribed room still delivers")
 	}
 
-	hub.Publish(ctx, second, Frame{Type: FrameEvent, RoomID: second.String()})
+	hub.Publish(ctx, second, Frame{Type: FrameEvent, RoomID: second.String()}, nil)
 	if _, ok := receive(conn); !ok {
 		t.Error("unsubscribing from one room stopped delivery for another")
 	}
@@ -234,7 +234,7 @@ func TestSlowClientIsDropped(t *testing.T) {
 	ctx := context.Background()
 	// Publish far more than the buffer holds, without reading any of it.
 	for i := range sendBuffer * 2 {
-		hub.Publish(ctx, room, Frame{Type: FrameEvent, RoomID: room.String(), Sequence: int64(i)})
+		hub.Publish(ctx, room, Frame{Type: FrameEvent, RoomID: room.String(), Sequence: int64(i)}, nil)
 	}
 
 	if hub.Count() != 0 {
@@ -308,7 +308,7 @@ func TestConcurrentUseIsSafe(t *testing.T) {
 	go func() {
 		defer wait.Done()
 		for i := range 50 {
-			hub.Publish(ctx, room, Frame{Type: FrameEvent, Sequence: int64(i)})
+			hub.Publish(ctx, room, Frame{Type: FrameEvent, Sequence: int64(i)}, nil)
 		}
 	}()
 
@@ -360,8 +360,9 @@ func TestPublishSkipsOnlyThePeopleLeftOut(t *testing.T) {
 	readerConn := connect(reader)
 	phone, laptop := connect(leftOut), connect(leftOut)
 
-	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, Sequence: 1}, leftOut)
-	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, Sequence: 2})
+	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, Sequence: 1},
+		func(conn *Connection) bool { return conn.UserID == leftOut })
+	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, Sequence: 2}, nil)
 
 	if frame, ok := receive(readerConn); !ok || frame.Sequence != 1 {
 		t.Errorf("the reader received %v first, want the first event", frame.Sequence)

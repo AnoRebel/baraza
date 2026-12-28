@@ -3,13 +3,16 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 	"time"
 	"uuid"
 
 	"github.com/labstack/echo/v5"
 
 	"github.com/AnoRebel/baraza/server/internal/audit"
+	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/delivery"
 	"github.com/AnoRebel/baraza/server/internal/webhooks"
@@ -188,6 +191,20 @@ func (s *Server) handleCreateWebhook(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "scope is channel, project or server")
 	}
 
+	// It reads on after this request, so whoever makes it must be allowed what
+	// it reads. An application's grant is asked for where the rest is.
+	if token, ok := currentAPIToken(c); ok && token.ApplicationID == nil {
+		if scope != webhooks.ScopeServer && !currentPermissions(c).AllowsChannel(authz.PermChannelRead, roomID).Allowed {
+			return webhookError(webhooks.ErrCannotRead)
+		}
+		for _, name := range request.EventTypes {
+			kind, _ := webhooks.Lookup(strings.TrimSpace(name))
+			if kind.Permission != "" && !currentPermissions(c).AllowsServer(authz.Permission(kind.Permission)).Allowed {
+				return webhookError(fmt.Errorf("%w: %s needs %s", webhooks.ErrNotPermitted, kind.Name, kind.Permission))
+			}
+		}
+	}
+
 	subscription, err := service.Subscribe(c.Request().Context(), webhooks.NewSubscription{
 		OwnerID:    user.ID,
 		Scope:      scope,
@@ -364,18 +381,10 @@ type catalogueEntry struct {
 }
 
 func (s *Server) handleWebhookEventTypes(c *echo.Context) error {
-	user, _ := currentUser(c)
-	ctx := c.Request().Context()
-	held := map[string]bool{}
 	catalogue := make([]catalogueEntry, 0, len(webhooks.Catalogue))
 	for _, kind := range webhooks.Catalogue {
-		available := true
-		if kind.Permission != "" {
-			if _, asked := held[kind.Permission]; !asked {
-				held[kind.Permission] = s.holdsForWebhooks(ctx, user.ID, kind.Permission)
-			}
-			available = held[kind.Permission]
-		}
+		available := kind.Permission == "" ||
+			currentPermissions(c).AllowsServer(authz.Permission(kind.Permission)).Allowed
 		catalogue = append(catalogue, catalogueEntry{EventType: kind, Available: available})
 	}
 	return c.JSON(http.StatusOK, eventTypesView{

@@ -1356,6 +1356,12 @@ Fanout is scoped by authorisation on every frame, and that is evaluated live. A
 member removed from a channel stops receiving its events immediately, without
 the connection being re-established.
 
+A token's connection carries what the token may read over HTTP, and nothing
+else its account is sent. Subscribing to a channel needs `channel.read`, frames
+about a call and its negotiation need `call.join`, and an event's reminder comes
+only where the token could open the event. An application's connection follows
+its grant, in the channels it was given.
+
 ## Signed deliveries
 
 Some things arrive at **your** endpoint rather than over a connection you

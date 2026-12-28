@@ -133,23 +133,19 @@ contact by the people responsible for the server — a setting that could hide
 its holder from moderation would be a setting worth abusing.
 */
 func (s *Server) mayContactAll(
-	ctx context.Context,
+	c *echo.Context,
 	actor dbgen.User,
 	participants []uuid.UUID,
 ) bool {
-	if s.authz != nil {
-		if permissions, err := s.authz.PermissionsFor(ctx, actor.ID); err == nil {
-			if permissions.AllowsServer(authz.PermModerationReview).Allowed {
-				return true
-			}
-		}
+	if currentPermissions(c).AllowsServer(authz.PermModerationReview).Allowed {
+		return true
 	}
 
 	for _, participant := range participants {
 		if participant == actor.ID {
 			continue
 		}
-		if !s.moderation.MayDirectMessage(ctx, actor.ID, participant) {
+		if !s.moderation.MayDirectMessage(c.Request().Context(), actor.ID, participant) {
 			return false
 		}
 	}
