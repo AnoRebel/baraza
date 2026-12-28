@@ -68,7 +68,9 @@ func (s *Server) handleForward(c *echo.Context) error {
 		return roomError(err)
 	}
 
-	ctx := c.Request().Context()
+	// Stored, so what follows is done whether or not the connection lasts.
+	ctx, cancel := detached(c.Request().Context(), backgroundLimit)
+	defer cancel()
 
 	// Whoever wrote it hears that it has been repeated elsewhere. Where it
 	// went is deliberately not said: the destination may be a room they cannot

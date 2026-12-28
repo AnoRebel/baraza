@@ -460,7 +460,7 @@ func (s *Service) forMessage(
 			continue
 		}
 
-		err := s.queries.CreateNotification(ctx, dbgen.CreateNotificationParams{
+		raised, err := s.queries.CreateNotification(ctx, dbgen.CreateNotificationParams{
 			ID:      uuid.New(),
 			UserID:  member.ID,
 			RoomID:  event.RoomID,
@@ -472,6 +472,11 @@ func (s *Service) forMessage(
 				"userId", member.ID, "eventId", event.ID, "error", err)
 			// No push either. A device told about a message the application
 			// has no record of would open onto nothing.
+			continue
+		}
+		// Told already: a message sent again with its token, or a delivery
+		// repeated. It is not news twice.
+		if raised == 0 {
 			continue
 		}
 
@@ -862,7 +867,7 @@ func (s *Service) About(
 		return
 	}
 
-	err := s.queries.CreateNotification(ctx, dbgen.CreateNotificationParams{
+	_, err := s.queries.CreateNotification(ctx, dbgen.CreateNotificationParams{
 		ID:           uuid.New(),
 		UserID:       recipientID,
 		RoomID:       roomID,
@@ -911,7 +916,7 @@ func (s *Service) AboutRoom(
 			continue
 		}
 
-		err := s.queries.CreateNotification(ctx, dbgen.CreateNotificationParams{
+		_, err := s.queries.CreateNotification(ctx, dbgen.CreateNotificationParams{
 			ID:           uuid.New(),
 			UserID:       member.ID,
 			RoomID:       roomID,

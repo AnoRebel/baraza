@@ -29,7 +29,9 @@ DO UPDATE SET level = EXCLUDED.level, muted = EXCLUDED.muted, updated_at = now()
 --
 -- The conflict clause is what stops a redelivered or edited message notifying
 -- somebody twice.
--- name: CreateNotification :exec
+-- name: CreateNotification :execrows
+-- One row, or none when they had been told already.
+--
 -- The conflict target matches the constraint: one per person, event, reason
 -- and actor. Two people reacting to the same message are two things worth
 -- hearing about; the same person reacting twice is one.

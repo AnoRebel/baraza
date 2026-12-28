@@ -23,7 +23,7 @@ func (q *Queries) CountUnreadNotifications(ctx context.Context, userID uuid.UUID
 	return count, err
 }
 
-const createNotification = `-- name: CreateNotification :exec
+const createNotification = `-- name: CreateNotification :execrows
 INSERT INTO notifications (id, user_id, room_id, event_id, reason, actor_address, detail)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (user_id, event_id, reason, actor_address) DO NOTHING
@@ -43,11 +43,13 @@ type CreateNotificationParams struct {
 //
 // The conflict clause is what stops a redelivered or edited message notifying
 // somebody twice.
+// One row, or none when they had been told already.
+//
 // The conflict target matches the constraint: one per person, event, reason
 // and actor. Two people reacting to the same message are two things worth
 // hearing about; the same person reacting twice is one.
-func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotificationParams) error {
-	_, err := q.db.Exec(ctx, createNotification,
+func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotificationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createNotification,
 		arg.ID,
 		arg.UserID,
 		arg.RoomID,
@@ -56,7 +58,10 @@ func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotification
 		arg.ActorAddress,
 		arg.Detail,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deletePushSubscription = `-- name: DeletePushSubscription :execrows

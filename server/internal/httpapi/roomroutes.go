@@ -594,6 +594,11 @@ func (s *Server) postMessage(
 		return roomError(err)
 	}
 
+	// Stored, so all that follows is done whether or not the connection lasts:
+	// its files are attached, and whoever has the conversation open is shown it.
+	ctx, cancel := detached(ctx, backgroundLimit)
+	defer cancel()
+
 	// Delivered first, then queued for review: a moderation queue that could
 	// not accept an entry must not turn a successful send into an error.
 	if filtered.Flagged {

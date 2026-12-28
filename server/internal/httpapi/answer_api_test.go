@@ -142,16 +142,16 @@ func TestAnAnswerTwiceIsPostedOnce(t *testing.T) {
 	}
 }
 
-// holdTokens stops messages where they are written and their tokens are not yet
-// kept, until what it returns is called.
-func holdTokens(t *testing.T) (release func()) {
+// hold keeps others from a table, as far as a mode of lock does, until what it
+// returns is called.
+func hold(t *testing.T, table, mode string) (release func()) {
 	t.Helper()
 	holding, err := poolForTest.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = holding.Rollback(context.Background()) })
-	if _, err := holding.Exec(t.Context(), "LOCK TABLE event_idempotency IN SHARE MODE"); err != nil {
+	if _, err := holding.Exec(t.Context(), "LOCK TABLE "+table+" IN "+mode+" MODE"); err != nil {
 		t.Fatal(err)
 	}
 	return func() {
@@ -162,11 +162,18 @@ func holdTokens(t *testing.T) (release func()) {
 	}
 }
 
-// waitForHeld waits for so many requests to be waiting for a lock.
+// holdTokens stops messages where they are written and their tokens are not yet
+// kept.
+func holdTokens(t *testing.T) (release func()) {
+	t.Helper()
+	return hold(t, "event_idempotency", "SHARE")
+}
+
+// waitForHeld waits for so many requests, at least, to be waiting for a lock.
 func waitForHeld(t *testing.T, want int) {
 	t.Helper()
 	for until := time.Now().Add(10 * time.Second); countOf(t,
-		"SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") != want; {
+		"SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") < want; {
 		if time.Now().After(until) {
 			t.Fatalf("there were never %d requests waiting", want)
 		}
@@ -256,6 +263,68 @@ func TestTryingAgainMeanwhileIsOneMessage(t *testing.T) {
 		if posted != 1 || decode(t, again)["id"] != id {
 			t.Errorf("%s twice at once posted %d messages and returned %s", how, posted, again.Body)
 		}
+	}
+}
+
+// The connection drops when a message is stored and what follows it is not yet
+// done. All of it is done: whoever has the conversation open is shown it, with its
+// files, and somebody who replied follows the thread.
+func TestWhatFollowsAMessageSurvivesItsConnection(t *testing.T) {
+	b := newBlockingChannel(t)
+	server := httptest.NewServer(b.handler)
+	defer server.Close()
+	said := sendMessage(t, b.handler, b.juma, b.roomID, "are you coming?")
+	direct := openDirectWith(t, b.handler, b.juma, "asha")
+	private := sendMessage(t, b.handler, b.juma, direct, "forwarded")
+	scheduled := decode(t, mustCall(t, b.handler, http.MethodPost, "/api/rooms/"+b.roomID+"/scheduled", map[string]any{
+		"body": "scheduled", "sendAt": whenSoon(),
+		"attachments": []string{uploadedID(t, b.handler, b.asha, b.roomID, "scheduled.png")},
+	}, b.asha, http.StatusCreated))["id"].(string)
+	file := `,"attachmentIds":["` + uploadedID(t, b.handler, b.asha, b.roomID, "reply.png") + `"]`
+
+	conversation := "/api/rooms/" + b.roomID
+	for _, sent := range []struct {
+		body, path, request string
+		// Held where the message is shown, or where its files are attached.
+		mode  string
+		files int
+	}{
+		{"sent", conversation + "/messages", `{"body":"sent"}`, "ACCESS EXCLUSIVE", 0},
+		{"replied", conversation + "/threads/" + said + "/replies", `{"body":"replied"` + file + `}`, "SHARE", 1},
+		{"forwarded", "/api/rooms/" + direct + "/messages/" + private + "/forward", `{"to":"` + b.roomID + `"}`, "ACCESS EXCLUSIVE", 0},
+		{"scheduled", "/api/me/scheduled/" + scheduled + "/send", `{}`, "SHARE", 1},
+	} {
+		t.Run(sent.body, func(t *testing.T) {
+			watching := listen(t, server.URL, b.juma, b.roomID, -1)
+			release := hold(t, "attachments", sent.mode)
+			connection, drop := context.WithCancel(t.Context())
+			defer drop()
+			done := callOn(connection, b.handler, sent.path, sent.request, b.asha)
+			waitForHeld(t, 1)
+			drop()
+			time.Sleep(100 * time.Millisecond)
+			release()
+			<-done
+
+			for {
+				payload, _ := watching.next(t)["payload"].(map[string]any)
+				content, _ := payload["content"].(map[string]any)
+				if content["body"] != sent.body {
+					continue
+				}
+				if files, _ := payload["attachments"].([]any); len(files) != sent.files {
+					t.Errorf("the message was shown with the files %v, want %d", files, sent.files)
+				}
+				break
+			}
+		})
+	}
+	if following := countOf(t, "SELECT count(*) FROM thread_reads WHERE root_event_id = $1 AND user_id = $2 AND following",
+		said, accountID(t, b.handler, b.asha)); following != 1 {
+		t.Error("whoever replied does not follow the thread")
+	}
+	if unsent := countOf(t, "SELECT count(*) FROM scheduled_messages WHERE id = $1 AND sent_event_id IS NULL", scheduled); unsent != 0 {
+		t.Error("the scheduled message was sent and is still to be sent")
 	}
 }
 
@@ -480,6 +549,31 @@ func watchPushes(t *testing.T) func(userID string) push.Payload {
 			case <-time.After(3 * time.Second):
 				t.Fatal("nothing was pushed")
 			}
+		}
+	}
+}
+
+// A message sent again with its token is the same message, and is not news. What is
+// pushed next is the next one.
+func TestAMessageSentAgainIsPushedOnce(t *testing.T) {
+	pushedTo := watchPushes(t)
+	handler := newTestAPI(t)
+	admin := completeSetup(t, handler)
+	setSetting(t, handler, admin, "notifications.batch_seconds", "0")
+	asha, juma := registerAndSignIn(t, handler, "asha"), registerAndSignIn(t, handler, "juma")
+	ashaID := accountID(t, handler, asha)
+	direct := openDirectWith(t, handler, juma, "asha")
+
+	var first string
+	for range 2 {
+		first = decode(t, mustCall(t, handler, http.MethodPost, "/api/rooms/"+direct+"/messages",
+			map[string]any{"body": "are you coming?", "clientToken": "one-token"}, juma, http.StatusCreated))["id"].(string)
+		serverOf(handler).WaitForBackground()
+	}
+	next := sendMessage(t, handler, juma, direct, "when?")
+	for _, want := range []string{first, next} {
+		if got := pushedTo(ashaID); got.Event != want {
+			t.Errorf("%+v was pushed, want %s", got, want)
 		}
 	}
 }

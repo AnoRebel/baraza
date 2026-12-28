@@ -305,10 +305,12 @@ type Querier interface {
 	//
 	// The conflict clause is what stops a redelivered or edited message notifying
 	// somebody twice.
+	// One row, or none when they had been told already.
+	//
 	// The conflict target matches the constraint: one per person, event, reason
 	// and actor. Two people reacting to the same message are two things worth
 	// hearing about; the same person reacting twice is one.
-	CreateNotification(ctx context.Context, arg CreateNotificationParams) error
+	CreateNotification(ctx context.Context, arg CreateNotificationParams) (int64, error)
 	CreateOAuthCredential(ctx context.Context, arg CreateOAuthCredentialParams) (Credential, error)
 	CreateOperation(ctx context.Context, arg CreateOperationParams) (Operation, error)
 	CreatePasskeyCredential(ctx context.Context, arg CreatePasskeyCredentialParams) (Credential, error)

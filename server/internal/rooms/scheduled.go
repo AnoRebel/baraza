@@ -194,6 +194,10 @@ func (s *Service) DeliverDue(
 
 	sent := 0
 	for _, row := range due {
+		// Stopping: what is not begun goes out once its claim expires.
+		if ctx.Err() != nil {
+			break
+		}
 		if _, err := s.sendClaimed(ctx, row, delivery, log); err == nil {
 			sent++
 		}
@@ -202,13 +206,24 @@ func (s *Service) DeliverDue(
 	return sent, nil
 }
 
-// sendClaimed sends one message this server has claimed, and records how it went.
+// claimedLimit bounds sending one scheduled message and what follows it.
+const claimedLimit = 30 * time.Second
+
+/*
+sendClaimed sends one message this server has claimed, and records how it went.
+
+Finished once begun, though whoever asked for it now has gone or the server is
+stopping: one sent and not recorded as sent would be sent again.
+*/
 func (s *Service) sendClaimed(
 	ctx context.Context,
 	row dbgen.ScheduledMessage,
 	delivery ScheduledDelivery,
 	log *slog.Logger,
 ) (dbgen.Event, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), claimedLimit)
+	defer cancel()
+
 	event, err := s.deliver(ctx, row, delivery)
 	if err != nil {
 		// Recorded rather than retried forever. The sender can see why.
