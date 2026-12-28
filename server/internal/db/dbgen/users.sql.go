@@ -755,7 +755,7 @@ func (q *Queries) SetTourProgress(ctx context.Context, arg SetTourProgressParams
 	return err
 }
 
-const setUserAvatar = `-- name: SetUserAvatar :exec
+const setUserAvatar = `-- name: SetUserAvatar :execrows
 UPDATE users SET avatar_key = $2, avatar_type = $3 WHERE id = $1
 `
 
@@ -765,9 +765,12 @@ type SetUserAvatarParams struct {
 	AvatarType string
 }
 
-func (q *Queries) SetUserAvatar(ctx context.Context, arg SetUserAvatarParams) error {
-	_, err := q.db.Exec(ctx, setUserAvatar, arg.ID, arg.AvatarKey, arg.AvatarType)
-	return err
+func (q *Queries) SetUserAvatar(ctx context.Context, arg SetUserAvatarParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setUserAvatar, arg.ID, arg.AvatarKey, arg.AvatarType)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const suspendUser = `-- name: SuspendUser :exec

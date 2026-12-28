@@ -1629,7 +1629,7 @@ type Querier interface {
 	SetTranslationPreferences(ctx context.Context, arg SetTranslationPreferencesParams) error
 	SetTranslationRoomRule(ctx context.Context, arg SetTranslationRoomRuleParams) error
 	SetTypingPreference(ctx context.Context, arg SetTypingPreferenceParams) error
-	SetUserAvatar(ctx context.Context, arg SetUserAvatarParams) error
+	SetUserAvatar(ctx context.Context, arg SetUserAvatarParams) (int64, error)
 	// Whether two people are in the same open call now.
 	ShareAnOpenCall(ctx context.Context, arg ShareAnOpenCallParams) (bool, error)
 	// Whether two people are in any channel together, for the 'shared' policy.
@@ -1683,7 +1683,8 @@ type Querier interface {
 	// an edited message's earlier words should not stay behind in the cache.
 	StoreMessageTranslation(ctx context.Context, arg StoreMessageTranslationParams) error
 	// Whether any file still points at a stored object, as its bytes or as its
-	// preview's, so the object is only removed once none does.
+	// preview's, or anybody has it as their picture or behind their chats, so the
+	// object is only removed once none does.
 	StoredObjectInUse(ctx context.Context, key string) (bool, error)
 	SuspendUser(ctx context.Context, arg SuspendUserParams) error
 	// Taking the authorization consumes it: the row is deleted as it is read, so a

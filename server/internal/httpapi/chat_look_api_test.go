@@ -11,10 +11,14 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -280,6 +284,10 @@ func TestAWrongChatBackgroundLeavesTheOneBefore(t *testing.T) {
 	if err := gif.Encode(&still, image.NewPaletted(image.Rect(0, 0, 4, 4), color.Palette{color.Black, color.White}), nil); err != nil {
 		t.Fatal(err)
 	}
+	var photograph bytes.Buffer
+	if err := jpeg.Encode(&photograph, image.NewRGBA(image.Rect(0, 0, 64, 64)), nil); err != nil {
+		t.Fatal(err)
+	}
 	size := binary.BigEndian.AppendUint32(binary.BigEndian.AppendUint32(nil, 50_000), 50_000)
 	huge := slices.Concat(picture[:8], pngChunk("IHDR", append(size, 8, 6, 0, 0, 0)), picture[afterPNGHeader:])
 	moving := slices.Concat(picture[:afterPNGHeader], pngChunk("acTL", []byte{0, 0, 0, 2, 0, 0, 0, 0}), picture[afterPNGHeader:])
@@ -294,6 +302,8 @@ func TestAWrongChatBackgroundLeavesTheOneBefore(t *testing.T) {
 		{"a GIF", still.Bytes(), http.StatusUnsupportedMediaType},
 		{"one that moves", moving, http.StatusUnsupportedMediaType},
 		{"one cut short", picture[:len(picture)/2], http.StatusUnsupportedMediaType},
+		{"a JPEG cut short", photograph.Bytes()[:photograph.Len()/2], http.StatusUnsupportedMediaType},
+		{"a WebP cut short", stillWebP(t)[:30], http.StatusUnsupportedMediaType},
 		{"one claiming an impossible size", huge, http.StatusRequestEntityTooLarge},
 		{"one of too many bytes", tooLarge, http.StatusRequestEntityTooLarge},
 	} {
@@ -307,9 +317,17 @@ func TestAWrongChatBackgroundLeavesTheOneBefore(t *testing.T) {
 		token, http.StatusRequestEntityTooLarge)
 	mustCall(t, handler, http.MethodPut, chatBackgroundPath, map[string]string{"image": "%"}, token, http.StatusBadRequest)
 
-	setSetting(t, handler, token, "files.max_file_bytes", "100")
-	if refused := putBackground(t, handler, token, picture); refused.Code != http.StatusRequestEntityTooLarge {
-		t.Errorf("one past the server's own limit for a file: status %d", refused.Code)
+	// The server's own limit for a file holds for what is sent, and for what is
+	// kept, which drawing again can make larger.
+	drawn := mustCall(t, handler, http.MethodGet, kept, nil, token, http.StatusOK).Body.Len()
+	if drawn <= len(picture) {
+		t.Fatalf("a picture of %d bytes is kept in %d, which shows nothing here", len(picture), drawn)
+	}
+	for _, limit := range []int{len(picture) - 1, len(picture)} {
+		setSetting(t, handler, token, "files.max_file_bytes", strconv.Itoa(limit))
+		if refused := putBackground(t, handler, token, picture); refused.Code != http.StatusRequestEntityTooLarge {
+			t.Errorf("%d bytes kept in %d, where a file may have %d: status %d", len(picture), drawn, limit, refused.Code)
+		}
 	}
 
 	mustCall(t, handler, http.MethodGet, kept, nil, token, http.StatusOK)
@@ -360,5 +378,107 @@ func TestAChatBackgroundCountsAsStored(t *testing.T) {
 		}
 		mustCall(t, handler, http.MethodGet, url, nil, token, http.StatusOK)
 		setSetting(t, handler, token, limit, "0")
+	}
+}
+
+// stillWebP is a WebP image of one pixel, which nothing here can write.
+func stillWebP(t *testing.T) []byte {
+	t.Helper()
+	data, err := base64.StdEncoding.DecodeString("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func TestAChatBackgroundWithinTheLimitsIsAccepted(t *testing.T) {
+	handler := newTestAPI(t)
+	token := completeSetup(t, handler)
+	chooseBackground(t, handler, token, stillWebP(t))
+
+	// A picture still reads with something after its end.
+	largest := append(aPicture(t, 20), make([]byte, 8<<20)...)[:8<<20]
+	chooseBackground(t, handler, token, largest)
+	mustCall(t, handler, http.MethodPut, chatBackgroundPath,
+		map[string]string{"image": base64.StdEncoding.EncodeToString(largest)}, token, http.StatusOK)
+}
+
+// storedUnder counts the files a test's store holds under a prefix.
+func storedUnder(t *testing.T, prefix string) (n int) {
+	t.Helper()
+	err := filepath.WalkDir(filepath.Dir(t.TempDir()), func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() && filepath.Ext(path) != ".meta" &&
+			strings.Contains(filepath.ToSlash(path), "/"+prefix+"/") {
+			n++
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// A picture that was stored and could not be recorded is not left behind.
+func TestAPictureThatIsNotRecordedIsRemoved(t *testing.T) {
+	handler, services := newTestAPIWithServices(t)
+	token := completeSetup(t, handler)
+	run := func(statement string) {
+		if _, err := services.pool.Exec(context.Background(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chooseBackground(t, handler, token, aPicture(t, 20))
+	putAvatar(t, handler, token, aPicture(t, 20))
+	if storedUnder(t, "backgrounds") != 1 || storedUnder(t, "avatars") != 1 {
+		t.Fatal("the pictures are not where this test looks for them")
+	}
+
+	run("ALTER TABLE users ADD CONSTRAINT no_new_pictures CHECK (avatar_key = '' AND chat_background_key IS NULL) NOT VALID")
+	defer run("ALTER TABLE users DROP CONSTRAINT no_new_pictures")
+	for name, refused := range map[string]*httptest.ResponseRecorder{
+		"backgrounds": putBackground(t, handler, token, aPicture(t, 90)),
+		"avatars":     putAvatar(t, handler, token, aPicture(t, 90)),
+	} {
+		if refused.Code != http.StatusInternalServerError {
+			t.Errorf("%s: a picture that was not recorded answered %d", name, refused.Code)
+		}
+		if n := storedUnder(t, name); n != 1 {
+			t.Errorf("%s: %d files are stored, want only the one recorded", name, n)
+		}
+	}
+}
+
+// Of two sent at once one is kept, whole, and the other goes.
+func TestTwoChatBackgroundsAtOnce(t *testing.T) {
+	handler, services := newTestAPIWithServices(t)
+	token := completeSetup(t, handler)
+
+	pictures := [][]byte{aPicture(t, 20), aPicture(t, 200)}
+	answers := make([]*httptest.ResponseRecorder, len(pictures))
+	var sending sync.WaitGroup
+	for i, picture := range pictures {
+		sending.Go(func() { answers[i] = putBackground(t, handler, token, picture) })
+	}
+	sending.Wait()
+
+	kept, _ := readChatLook(t, handler, token)["picture"].(string)
+	served := 0
+	for _, answer := range answers {
+		if answer.Code != http.StatusOK {
+			t.Fatalf("one of two sent at once answered %d: %s", answer.Code, answer.Body)
+		}
+		url, _ := decode(t, answer)["url"].(string)
+		if call(t, handler, http.MethodGet, url, nil, token).Code == http.StatusOK && url == kept {
+			served++
+		}
+	}
+	var queued int
+	if err := services.pool.QueryRow(context.Background(),
+		"SELECT count(*) FROM storage_deletions WHERE key LIKE 'backgrounds/%'").Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if served != 1 || queued != 1 {
+		t.Errorf("%d are served and %d queued for removal, want one of each", served, queued)
 	}
 }

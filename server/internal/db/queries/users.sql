@@ -148,7 +148,7 @@ INSERT INTO users (id, username, username_folded, display_name, guest_call)
 VALUES ($1, $2, $3, $4, $5)
 RETURNING *;
 
--- name: SetUserAvatar :exec
+-- name: SetUserAvatar :execrows
 UPDATE users SET avatar_key = $2, avatar_type = $3 WHERE id = $1;
 
 -- name: UserAvatar :one

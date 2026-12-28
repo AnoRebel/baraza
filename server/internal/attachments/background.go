@@ -3,8 +3,8 @@ package attachments
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
+	"image"
 	"io"
 	"net/http"
 	"uuid"
@@ -24,6 +24,10 @@ const (
 	// backgroundMaxDimension is the longest edge of the picture kept, which
 	// fills a large window on a dense display.
 	backgroundMaxDimension = 2560
+
+	// maxBackgroundPixels is the largest picture that will be decoded, which is
+	// lower than a preview's: the app makes a picture smaller before sending it.
+	maxBackgroundPixels = 16_000_000
 )
 
 /*
@@ -42,7 +46,8 @@ func (s *Service) DrawBackground(ctx context.Context, body io.Reader) (*Thumbnai
 	if len(data) > MaxBackgroundBytes {
 		return nil, ErrAvatarTooLarge
 	}
-	if err := s.LimitsNow(ctx).CheckSize(int64(len(data))); err != nil {
+	limits := s.LimitsNow(ctx)
+	if err := limits.CheckSize(int64(len(data))); err != nil {
 		return nil, err
 	}
 
@@ -51,12 +56,20 @@ func (s *Service) DrawBackground(ctx context.Context, body io.Reader) (*Thumbnai
 	if !CanThumbnail(contentType) || contentType == "image/gif" || IsAnimated(bytes.NewReader(data), contentType) {
 		return nil, ErrNotAnImage
 	}
-	drawn, err := GenerateThumbnail(bytes.NewReader(data), contentType, backgroundMaxDimension)
-	if errors.Is(err, ErrSourceTooLarge) {
-		return nil, err
-	}
+	config, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return nil, ErrNotAnImage
+	}
+	if int64(config.Width)*int64(config.Height) > maxBackgroundPixels {
+		return nil, ErrSourceTooLarge
+	}
+	drawn, err := s.drawPicture(ctx, data, contentType, backgroundMaxDimension)
+	if err != nil {
+		return nil, err
+	}
+	// Drawn again it can take more than it did as sent.
+	if err := limits.CheckSize(int64(len(drawn.Data))); err != nil {
+		return nil, err
 	}
 	return drawn, nil
 }

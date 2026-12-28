@@ -118,6 +118,9 @@ type Service struct {
 	// isolation can point it at a sidecar instead.
 	processor Processor
 
+	// drawing holds a place for each chosen picture being drawn again.
+	drawing chan struct{}
+
 	// scanner is nil when the operator has configured none, which is the
 	// default and an ordinary way to run.
 	scanner Scanner
@@ -137,6 +140,7 @@ func NewService(pool *db.Pool, store storage.Store, limits Limits, log *slog.Log
 		limits:    limits,
 		log:       log,
 		processor: LocalProcessor{},
+		drawing:   make(chan struct{}, picturesDrawnAtOnce),
 	}
 }
 

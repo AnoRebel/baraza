@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -59,11 +60,14 @@ func (s *Server) handleSetAvatar(c *echo.Context) error {
 		return err
 	}
 
-	// Recording the new key is what queues the old picture for deletion.
-	if err := s.queries.SetUserAvatar(ctx, dbgen.SetUserAvatarParams{
+	// Recording the new key is what queues the old picture for deletion, so it
+	// is done whether or not anybody is still waiting.
+	ctx = context.WithoutCancel(ctx)
+	recorded, err := s.queries.SetUserAvatar(ctx, dbgen.SetUserAvatarParams{
 		ID: user.ID, AvatarKey: stored.Key, AvatarType: stored.ContentType,
-	}); err != nil {
-		return err
+	})
+	if err != nil || recorded == 0 {
+		return s.pictureNotRecorded(ctx, stored.Key, err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"url": avatarURL(user.ID, stored.Key)})
 }
@@ -95,6 +99,16 @@ func pictureSent(c *echo.Context, most int64) (io.Reader, error) {
 	return http.MaxBytesReader(c.Response(), c.Request().Body, most+1), nil
 }
 
+// pictureNotRecorded removes a picture that was stored for nobody, and is what
+// to answer: the failure, or that the account was erased meanwhile.
+func (s *Server) pictureNotRecorded(ctx context.Context, key string, failed error) error {
+	s.attachments.DiscardPicture(ctx, key)
+	if failed == nil {
+		return echo.ErrNotFound
+	}
+	return failed
+}
+
 func pictureTooLarge(most int64) error {
 	return echo.NewHTTPError(http.StatusRequestEntityTooLarge,
 		fmt.Sprintf("the picture is larger than %d MB; crop or shrink it and try again", most>>20))
@@ -103,7 +117,7 @@ func pictureTooLarge(most int64) error {
 // handleRemoveAvatar goes back to initials.
 func (s *Server) handleRemoveAvatar(c *echo.Context) error {
 	user, _ := currentUser(c)
-	if err := s.queries.SetUserAvatar(c.Request().Context(), dbgen.SetUserAvatarParams{ID: user.ID}); err != nil {
+	if _, err := s.queries.SetUserAvatar(c.Request().Context(), dbgen.SetUserAvatarParams{ID: user.ID}); err != nil {
 		return err
 	}
 	return c.NoContent(http.StatusNoContent)

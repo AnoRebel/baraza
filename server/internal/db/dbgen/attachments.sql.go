@@ -1054,11 +1054,13 @@ func (q *Queries) StorageByPerson(ctx context.Context, arg StorageByPersonParams
 
 const storedObjectInUse = `-- name: StoredObjectInUse :one
 SELECT (EXISTS (SELECT 1 FROM attachments WHERE storage_key = $1::text)
-     OR EXISTS (SELECT 1 FROM attachments WHERE preview_key = $1::text))::boolean AS in_use
+     OR EXISTS (SELECT 1 FROM attachments WHERE preview_key = $1::text)
+     OR EXISTS (SELECT 1 FROM users WHERE avatar_key = $1::text OR chat_background_key = $1::text))::boolean AS in_use
 `
 
 // Whether any file still points at a stored object, as its bytes or as its
-// preview's, so the object is only removed once none does.
+// preview's, or anybody has it as their picture or behind their chats, so the
+// object is only removed once none does.
 func (q *Queries) StoredObjectInUse(ctx context.Context, key string) (bool, error) {
 	row := q.db.QueryRow(ctx, storedObjectInUse, key)
 	var in_use bool

@@ -79,10 +79,12 @@ SELECT EXISTS (
 );
 
 -- Whether any file still points at a stored object, as its bytes or as its
--- preview's, so the object is only removed once none does.
+-- preview's, or anybody has it as their picture or behind their chats, so the
+-- object is only removed once none does.
 -- name: StoredObjectInUse :one
 SELECT (EXISTS (SELECT 1 FROM attachments WHERE storage_key = @key::text)
-     OR EXISTS (SELECT 1 FROM attachments WHERE preview_key = @key::text))::boolean AS in_use;
+     OR EXISTS (SELECT 1 FROM attachments WHERE preview_key = @key::text)
+     OR EXISTS (SELECT 1 FROM users WHERE avatar_key = @key::text OR chat_background_key = @key::text))::boolean AS in_use;
 
 -- Deletes files that never became part of a message, oldest first. Decided and
 -- deleted at once, and passing over one somebody else holds, so a file that is

@@ -214,11 +214,7 @@ func (s *Server) handleSetChatBackground(c *echo.Context) error {
 		ID: user.ID, ChatBackgroundKey: &key, ChatBackgroundType: &drawn.ContentType, ChatBackgroundSize: &size,
 	})
 	if err != nil || recorded == 0 {
-		// Not recorded, or the account was erased meanwhile.
-		if err == nil {
-			err = echo.ErrNotFound
-		}
-		return errors.Join(err, s.queries.QueueStorageDeletions(ctx, []string{key}))
+		return s.pictureNotRecorded(ctx, key, err)
 	}
 	return c.JSON(http.StatusOK, map[string]string{"url": chatBackgroundURL(&key)})
 }
