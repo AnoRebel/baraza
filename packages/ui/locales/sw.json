@@ -2102,6 +2102,8 @@
       "removeTitle": "Uondoe baraza hili?",
       "removeDetail": "{url} itasahauliwa, pamoja na kipindi kilichohifadhiwa kwa ajili yake. Utahitaji kuingia tena ili kuirudisha. Hakuna kinachobadilishwa kwenye baraza lenyewe."
     },
+    "leadsElsewhere": "{host} linaelekeza kwenye {other}. Ili kutumia hilo, liongeze kwenye orodha yako.",
+    "leadsUnencrypted": "{host} linaelekeza kwenye {other}, ambako mtu yeyote aliye kwenye mtandao huo huo anaweza kusoma unachotuma. Mwombe anayeliendesha alirekebishe.",
     "otherBaraza": {
       "asking": "Inaangalia baraza lingine…",
       "openTitle": "Ufungue baraza lingine?",
@@ -3836,6 +3838,7 @@
     "noAnswer": "{host} halikujibu kama baraza. Angalia anwani na mtandao wako.",
     "unsure": "{host} halikujitambulisha kama baraza. Huenda ni baraza binafsi, au anwani si sahihi.",
     "addAnyway": "Liongeze hata hivyo",
+    "leadsTo": "{host} linaelekeza kwenye {other}.",
     "busy": "Uko kwenye simu, au kuna mafaili ambayo bado yako njiani. Maliza hilo kwanza, kisha ujaribu tena."
   }
 }

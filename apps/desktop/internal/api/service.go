@@ -50,6 +50,8 @@ type Response struct {
 	OK     bool            `json:"ok"`
 	// Seconds the server asked us to wait, when it said so.
 	RetryAfterSeconds int `json:"retryAfterSeconds,omitempty"`
+	// Where the address leads, when the request was not sent on there.
+	Leads *Leads `json:"leads,omitempty"`
 
 	// Whether it is the server's own, and not that of an address it sent the
 	// request on to.
@@ -193,7 +195,7 @@ func (s *Service) clientFor(origin string) *http.Client {
 	}
 
 	jar := newSessionJar(origin)
-	client := &http.Client{Jar: jar, Timeout: 2 * time.Minute}
+	client := &http.Client{Jar: jar, Timeout: 2 * time.Minute, CheckRedirect: mayFollow}
 	s.clients[origin] = client
 	return client
 }
@@ -432,6 +434,11 @@ func send(ctx context.Context, client *http.Client, base string, request Request
 	outgoing.Header.Set("Accept", "application/json")
 
 	incoming, err := client.Do(outgoing)
+	var leads *Leads
+	if errors.As(err, &leads) {
+		// An answer, though of no use: the interface says where it leads.
+		return Response{Status: incoming.StatusCode, Leads: leads}, nil
+	}
 	if err != nil {
 		// Unreachable, not refused. The interface says "offline" for this.
 		return Response{}, fmt.Errorf("reaching %s: %w", base, err)

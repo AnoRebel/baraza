@@ -129,7 +129,9 @@ func (s *Service) serveMedia(w http.ResponseWriter, r *http.Request, asked strin
 	// As it is stored, so that its length and its parts mean what they say.
 	outgoing.Header.Set("Accept-Encoding", "identity")
 
-	media := &http.Client{Transport: mediaTransport, Jar: fileJar{client.Jar, outgoing.URL}}
+	media := &http.Client{
+		Transport: mediaTransport, Jar: fileJar{client.Jar, outgoing.URL}, CheckRedirect: mayFollow,
+	}
 	incoming, err := media.Do(outgoing)
 	if err != nil {
 		refuseMedia(w, http.StatusBadGateway)

@@ -2102,6 +2102,8 @@
       "removeTitle": "Remove this baraza?",
       "removeDetail": "{url} will be forgotten, along with the session kept for it. You will need to sign in again to add it back. Nothing on the baraza itself is changed."
     },
+    "leadsElsewhere": "{host} leads to {other}. To use that one, add it to your list.",
+    "leadsUnencrypted": "{host} leads to {other}, where anybody on the same network could read what you send. Ask whoever runs it to put that right.",
     "otherBaraza": {
       "asking": "Checking the other baraza…",
       "openTitle": "Open the other baraza?",
@@ -3836,6 +3838,7 @@
     "noAnswer": "{host} did not answer as a baraza. Check the address and your connection.",
     "unsure": "{host} did not say that it is a baraza. It may be a private one, or the address may be wrong.",
     "addAnyway": "Add it anyway",
+    "leadsTo": "{host} leads to {other}.",
     "busy": "You are in a call, or files are still on their way. Finish that first, then try again."
   }
 }

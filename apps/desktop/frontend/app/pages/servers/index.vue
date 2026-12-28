@@ -22,12 +22,12 @@ const typed = ref("");
 // Somebody's code has the address in it, and leads further than the list.
 const scanning = ref(false);
 const refusal = ref("");
-/** What was typed, where something answered there and did not say what it is. */
-const unsure = ref("");
-// The offer to add it is for that address, and not for the next one typed.
+/** What can be added instead: one that did not say what it is, or the one it leads to. */
+const offer = ref<{ label: string; address: string; anyway: boolean } | null>(null);
+// The offer is for what was typed, and not for the next address.
 watch(typed, () => {
   refusal.value = "";
-  unsure.value = "";
+  offer.value = null;
 });
 
 const { unfinished } = useUnfinished();
@@ -67,21 +67,28 @@ async function confirmRemoval() {
   await forget(server.url);
 }
 
-async function addServer(anyway = false) {
-  const address = typed.value.trim();
+const hostOf = (address: string) =>
+  URL.parse(address.includes("://") ? address : `https://${address}`)?.host ?? address;
+
+async function addServer(address = typed.value.trim(), anyway = false) {
   refusal.value = "";
-  unsure.value = "";
+  offer.value = null;
 
   const failure = await add(address, {
     anyway,
     held: () => (left ? "stopped" : unfinished().length ? "busy" : undefined),
   });
   if (failure) {
-    if (failure.reason === "unsure") unsure.value = address;
-    if (failure.reason === "unsure" || failure.reason === "noAnswer") {
-      const at = URL.parse(address.includes("://") ? address : `https://${address}`);
-      refusal.value = $ts(`scan.${failure.reason}`, { host: at?.host ?? address });
-    } else refusal.value = failure.reason === "busy" ? $ts("scan.busy") : failure.message;
+    const { reason, to } = failure;
+    const host = hostOf(address);
+    if (reason === "unsure") offer.value = { label: $ts("scan.addAnyway"), address, anyway: true };
+    if (to) {
+      const other = hostOf(to);
+      refusal.value = $ts("scan.leadsTo", { host, other });
+      offer.value = { label: $ts("scan.add", { host: other }), address: to, anyway: false };
+    } else if (reason === "unsure" || reason === "noAnswer" || reason === "busy")
+      refusal.value = $ts(`scan.${reason}`, { host });
+    else refusal.value = failure.message;
     return;
   }
 
@@ -136,13 +143,13 @@ async function useAndSignIn(url: string) {
         {{ refusal }}
       </p>
       <Button
-        v-if="unsure"
+        v-if="offer"
         variant="outline"
-        class="mt-3 h-11 w-full"
+        class="mt-3 h-auto min-h-11 w-full py-2 whitespace-normal wrap-anywhere"
         :disabled="loading"
-        @click="addServer(true)"
+        @click="addServer(offer.address, offer.anyway)"
       >
-        {{ $t("scan.addAnyway") }}
+        {{ offer.label }}
       </Button>
 
       <!-- Said before signing in, not after. Somebody who is not going to be

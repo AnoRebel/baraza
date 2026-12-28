@@ -261,7 +261,9 @@ func (s *Service) frozen(server string) (*http.Client, string) {
 			session = cookie.Value
 		}
 	}
-	return &http.Client{Jar: jar, Transport: client.Transport, Timeout: client.Timeout}, session
+	return &http.Client{
+		Jar: jar, Transport: client.Transport, Timeout: client.Timeout, CheckRedirect: client.CheckRedirect,
+	}, session
 }
 
 /*

@@ -44,7 +44,13 @@ const get = async (path: string) => {
 const push = vi.fn(async () => {});
 const other = {
   known: vi.fn(async () => false),
-  open: vi.fn(async (_url: string, _signal: AbortSignal, _anyway?: boolean) => "opened"),
+  open: vi.fn(
+    async (
+      _url: string,
+      _signal: AbortSignal,
+      _anyway?: boolean,
+    ): Promise<string | { leadsTo: string }> => "opened",
+  ),
 };
 let base = "";
 let desktop = false;
@@ -285,6 +291,29 @@ describe("something on another baraza, on the desktop", () => {
       true,
     );
     expect(closed).toHaveBeenCalled();
+  });
+
+  it("offers the one the address leads to, for the same page there", async () => {
+    other.open.mockResolvedValueOnce({ leadsTo: "https://www.mybaraza.org" });
+    await scan(`${THERE}/invite/${secret}`);
+    await press();
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe(
+      "mybaraza.org leads to www.mybaraza.org.",
+    );
+    const last = [...document.querySelectorAll("button")].at(-1)!;
+    expect(last.textContent!.trim()).toBe("Add www.mybaraza.org");
+    expect(document.activeElement).not.toBe(last);
+    other.open.mockResolvedValueOnce("noAnswer");
+    last.click();
+    await settled();
+    expect(other.open).toHaveBeenLastCalledWith(
+      `https://www.mybaraza.org/invite/${secret}`,
+      expect.any(AbortSignal),
+      false,
+    );
+    expect(document.querySelector('[role="alert"]')!.textContent).toMatch(
+      /^www\.mybaraza\.org did/,
+    );
   });
 
   it("does not offer that where nothing answered", async () => {

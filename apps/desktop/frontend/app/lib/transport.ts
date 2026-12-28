@@ -21,8 +21,13 @@ export interface Binding {
     body?: unknown;
     ok: boolean;
     retryAfterSeconds?: number;
+    /** Where the address leads, when the request was not sent on there. */
+    leads?: { from: string; to: string; exposed: boolean } | null;
   }>;
 }
+
+/** Puts something in the reader's language, as `$ts` does. */
+type Say = (key: string, values: Record<string, string>) => string;
 
 /**
  * Thrown when nothing answered at all.
@@ -60,7 +65,7 @@ function messageFor(cause: unknown): string {
  * exist in a test process, and a transport that could only be tested with the
  * application running would not be tested.
  */
-export function createWailsTransport(binding: Binding) {
+export function createWailsTransport(binding: Binding, say: Say) {
   return async function send(request: ApiRequest): Promise<ApiResponse> {
     let answer;
 
@@ -84,6 +89,16 @@ export function createWailsTransport(binding: Binding) {
        * why.
        */
       throw new Unreachable(cause);
+    }
+
+    if (answer.leads) {
+      const { from, to, exposed } = answer.leads;
+      const message = say(exposed ? "desktop.leadsUnencrypted" : "desktop.leadsElsewhere", {
+        host: from,
+        other: to.replace(/^https:\/\//, ""),
+      });
+      // It may be the way to the baraza that is not as it should be, for now.
+      return { ok: false, status: answer.status, body: { code: "unavailable", message } };
     }
 
     return {

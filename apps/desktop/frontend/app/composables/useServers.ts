@@ -26,11 +26,14 @@ export interface AddFailure {
   /**
    * "unsure" where something answered and did not say that it is a baraza,
    * as a private one does not, and "noAnswer" where nothing did. "stopped"
-   * and "busy" are as `held` said.
+   * and "busy" are as `held` said. "leads" is where the address leads to
+   * another, which is a baraza.
    */
-  reason: "refused" | "unsure" | "noAnswer" | "stopped" | "busy";
+  reason: "refused" | "unsure" | "noAnswer" | "leads" | "stopped" | "busy";
   /** What went wrong, in words somebody can act on, where it was refused. */
   message: string;
+  /** The other address, where it leads to one. */
+  to?: string;
 }
 
 interface Adding {
@@ -88,10 +91,13 @@ export function useServers() {
        * checks it before trying to connect. One on the list has been through
        * this, and may not say what it is to a stranger.
        */
-      const sure = server || anyway || (await Api.Service.Reachable(address));
+      const found: Api.Found =
+        server || anyway ? { baraza: true } : await Api.Service.Reachable(address);
       // It may have taken its time, and they may have begun something meanwhile.
-      const reason = held?.() ?? (sure ? undefined : "unsure");
+      const reason = held?.();
       if (reason) return { reason, message: "" };
+      if (found.leadsTo) return { reason: "leads", message: "", to: found.leadsTo };
+      if (!found.baraza) return { reason: "unsure", message: "" };
       await use(server?.url ?? address);
       return null;
     } catch (error) {

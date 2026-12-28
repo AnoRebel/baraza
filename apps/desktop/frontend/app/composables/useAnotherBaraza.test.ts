@@ -11,7 +11,7 @@ import { compileComponent, settled, showComponent } from "#layers/ui/app/lib/tes
 const go = vi.hoisted(() => ({
   servers: [] as string[],
   current: "",
-  answers: async (): Promise<boolean> => true,
+  answers: async (): Promise<{ baraza: boolean; leadsTo?: string }> => ({ baraza: true }),
   steps: [] as string[],
   here: { held: false, who: "" },
 }));
@@ -81,7 +81,7 @@ const open = (url: string, signal = waiting()) => useAnotherBaraza().open(url, s
 beforeEach(() => {
   go.servers = ["https://a.example"];
   go.current = "https://a.example";
-  go.answers = async () => true;
+  go.answers = async () => ({ baraza: true });
   go.steps = [];
   go.here = { held: false, who: "" };
   user.value = { address: "before@a.example" };
@@ -127,7 +127,7 @@ it("changes nothing where nothing answers", async () => {
 });
 
 describe("one that answers, but does not say that it is a baraza", () => {
-  beforeEach(() => void (go.answers = async () => false));
+  beforeEach(() => void (go.answers = async () => ({ baraza: false })));
 
   it("is not added, until somebody asks for that", async () => {
     const page = `https://b.example/invite/${secret}`;
@@ -153,13 +153,20 @@ describe("one that answers, but does not say that it is a baraza", () => {
   });
 });
 
+it("adds nothing where the address leads to another, and says which", async () => {
+  go.answers = async () => ({ baraza: false, leadsTo: "https://www.b.example" });
+  expect(await open("https://b.example/u/neema")).toEqual({ leadsTo: "https://www.b.example" });
+  expect(go.steps).toEqual(["ask https://b.example"]);
+  expect(go.servers).toEqual(["https://a.example"]);
+});
+
 describe("one on the list", () => {
   it.each(["https://b.example", "https://B.example:443", "https://B.Example"])(
     "is used as it is written there: %s",
     async (written) => {
       go.servers.push(written);
       // It is private, and says nothing to a stranger.
-      go.answers = async () => false;
+      go.answers = async () => ({ baraza: false });
       expect(await useAnotherBaraza().known("https://b.example/u/neema")).toBe(true);
       expect(await open("https://b.example/u/neema")).toBe("opened");
       expect(go.steps[0]).toBe(`use ${written}`);
@@ -177,12 +184,12 @@ describe("one on the list", () => {
 describe("what was begun while it was being asked", () => {
   /** Opens one that is slow to answer, and answers once something has happened. */
   async function during(happens: () => void, signal?: AbortSignal, is = true) {
-    let answer = (_is: boolean) => {};
+    let answer = (_found: { baraza: boolean }) => {};
     go.answers = () => new Promise((resolve) => (answer = resolve));
     const opening = open("https://slow.example/u/neema", signal);
     await vi.waitFor(() => expect(go.steps).toEqual(["ask https://slow.example"]));
     happens();
-    answer(is);
+    answer({ baraza: is });
     const outcome = await opening;
     expect(go.steps).toEqual(["ask https://slow.example"]);
     expect(go.servers).toEqual(["https://a.example"]);

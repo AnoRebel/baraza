@@ -155,7 +155,9 @@ func (b *LiveBridge) Connect() error {
 	dialCtx, endDial := context.WithTimeout(pumpCtx, 30*time.Second)
 	defer endDial()
 
-	conn, _, err := websocket.Dial(dialCtx, url, &websocket.DialOptions{HTTPClient: client})
+	home := *client
+	home.CheckRedirect = mayFollowHome
+	conn, _, err := websocket.Dial(dialCtx, url, &websocket.DialOptions{HTTPClient: &home})
 	if err != nil {
 		cancel()
 		return err

@@ -176,26 +176,36 @@ const waiting = new AbortController();
 onBeforeUnmount(() => waiting.abort());
 const working = ref(false);
 const problem = ref("");
-/** Whether to offer to add one that did not say what it is. */
-const unsure = ref(false);
-async function go(anyway = false) {
+/** What else can be done: add one that did not say what it is, or the one it leads to. */
+const offer = shallowRef<{ label: string; url: string; anyway: boolean } | null>(null);
+async function go() {
   const page = shown.value?.page;
   if (page) {
     emit("close");
     await router.push(page);
     return;
   }
-  if (!other || working.value || found.kind === "other") return;
+  if (found.kind !== "other") await add(found.url);
+}
+
+async function add(url: string, anyway = false) {
+  if (!other || working.value) return;
   working.value = true;
   problem.value = "";
-  unsure.value = false;
-  const outcome = await other
-    .open(found.url, waiting.signal, anyway)
-    .catch(() => "noAnswer" as const);
+  offer.value = null;
+  const host = hostOf(url)!;
+  const outcome = await other.open(url, waiting.signal, anyway).catch(() => "noAnswer" as const);
   working.value = false;
-  unsure.value = outcome === "unsure";
   if (outcome === "opened") emit("close");
-  else if (outcome !== "stopped") problem.value = $ts(`scan.${outcome}`, { host: found.host });
+  else if (typeof outcome === "object") {
+    // The same page, at the address it leads to.
+    const there = new URL(new URL(url).pathname, outcome.leadsTo);
+    problem.value = $ts("scan.leadsTo", { host, other: there.host });
+    offer.value = { label: $ts("scan.add", { host: there.host }), url: there.href, anyway: false };
+  } else if (outcome !== "stopped") {
+    problem.value = $ts(`scan.${outcome}`, { host });
+    if (outcome === "unsure") offer.value = { label: $ts("scan.addAnyway"), url, anyway: true };
+  }
 }
 
 const detailId = useId();
@@ -244,7 +254,7 @@ watch(heading, (shownNow) => shownNow?.focus(), { flush: "post" });
           v-if="shown.page || other"
           class="h-auto min-h-11 w-full py-2 whitespace-normal wrap-anywhere"
           :aria-disabled="working || undefined"
-          @click="go()"
+          @click="go"
         >
           <Spinner v-if="working" size="sm" />
           {{ shown.button }}
@@ -263,8 +273,13 @@ watch(heading, (shownNow) => shownNow?.focus(), { flush: "post" });
       <Button variant="outline" class="h-11 w-full" @click="emit('again')">
         {{ $ts("scan.again") }}
       </Button>
-      <Button v-if="unsure" variant="outline" class="h-11 w-full" @click="go(true)">
-        {{ $ts("scan.addAnyway") }}
+      <Button
+        v-if="offer"
+        variant="outline"
+        class="h-auto min-h-11 w-full py-2 whitespace-normal wrap-anywhere"
+        @click="add(offer.url, offer.anyway)"
+      >
+        {{ offer.label }}
       </Button>
     </template>
   </div>

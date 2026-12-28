@@ -2,6 +2,16 @@ import * as Api from "#bindings/api";
 
 import type { OtherBaraza } from "#layers/ui/app/composables/useOtherBaraza";
 
+/** What the scanner says of an address that was not added. */
+const outcomes = {
+  refused: "noAnswer",
+  leads: "noAnswer",
+  noAnswer: "noAnswer",
+  unsure: "unsure",
+  stopped: "stopped",
+  busy: "busy",
+} as const;
+
 /** Goes to a page of another baraza, which this application keeps a list of. */
 export function useAnotherBaraza(): OtherBaraza {
   const { listed, add } = useServers();
@@ -16,7 +26,8 @@ export function useAnotherBaraza(): OtherBaraza {
     const now = held();
     if (now) return now;
     const failure = await add(origin, { anyway, held });
-    if (failure) return failure.reason === "refused" ? "noAnswer" : failure.reason;
+    if (failure?.to) return { leadsTo: failure.to };
+    if (failure) return outcomes[failure.reason];
 
     // By the sign-in page, as from the list, so that nothing of this one stays
     // on screen. It goes straight on where somebody is still signed in.

@@ -148,6 +148,15 @@ func isLoopback(host string) bool {
 	return address.Unmap().IsLoopback()
 }
 
+// Found is what answers at an address.
+type Found struct {
+	// Whether it said that it is a baraza.
+	Baraza bool `json:"baraza"`
+	// Where it leads, if a baraza answers there: that one is added under its own
+	// address, and this one is none.
+	LeadsTo string `json:"leadsTo,omitempty"`
+}
+
 /*
 Reachable reports whether what answers there is a baraza, without signing in.
 
@@ -161,10 +170,10 @@ a baraza is not one and not the other: a private baraza tells a stranger only
 that there is nothing there, as any website might, so whoever typed the address
 is the one who knows.
 */
-func (s *Service) Reachable(address string) (bool, error) {
+func (s *Service) Reachable(address string) (Found, error) {
 	checked, err := ParseAddress(address)
 	if err != nil {
-		return false, err
+		return Found{}, err
 	}
 
 	/*
@@ -174,12 +183,20 @@ func (s *Service) Reachable(address string) (bool, error) {
 		called for an address somebody has just typed, which may be one they
 		are not signed in to, or one they typed by mistake.
 	*/
-	probe := &http.Client{Timeout: 15 * time.Second}
+	probe := &http.Client{Timeout: 15 * time.Second, CheckRedirect: mayFollow}
 
-	response, err := probe.Get(checked.URL + "/api/server")
+	asked, err := http.NewRequest(http.MethodGet, checked.URL+"/api/server", nil)
+	if err != nil {
+		return Found{}, err
+	}
+	response, err := probe.Do(asked)
+	if err != nil && response != nil {
+		// It answered, and leads nowhere that may be followed.
+		return Found{}, nil
+	}
 	if err != nil {
 		// useServers.ts knows this by its words, and says it in the reader's language.
-		return false, fmt.Errorf("nothing answered at %s", checked.URL)
+		return Found{}, fmt.Errorf("nothing answered at %s", checked.URL)
 	}
 	defer response.Body.Close()
 
@@ -190,7 +207,16 @@ func (s *Service) Reachable(address string) (bool, error) {
 	var about struct {
 		Version string `json:"version"`
 	}
-	return response.StatusCode < 400 &&
-		json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&about) == nil &&
-		about.Version != "", nil
+	if response.StatusCode >= 400 ||
+		json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&about) != nil ||
+		about.Version == "" {
+		return Found{}, nil
+	}
+	if answered := response.Request.URL; originOf(answered) != originOf(asked.URL) {
+		if leads := leadsTo(answered, answered); !leads.Exposed {
+			return Found{LeadsTo: leads.To}, nil
+		}
+		return Found{}, nil
+	}
+	return Found{Baraza: true}, nil
 }

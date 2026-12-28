@@ -87,7 +87,9 @@ export default defineNuxtPlugin({
      * used to show nothing until the whole file had gone. A piece already
      * handed to Go cannot be recalled; stopping takes effect at the next one.
      */
-    const pieces = createApiClient(createWailsTransport(Api.Service));
+    const pieces = createApiClient(
+      createWailsTransport(Api.Service, (key, values) => nuxtApp.$ts(key, values)),
+    );
     nuxtApp.vueApp.provide(uploadTransferKey, async (uploadId, piece, data, onProgress, signal) => {
       if (signal.aborted) throw new Error("stopped");
       const bytes = new Uint8Array(await data.arrayBuffer());

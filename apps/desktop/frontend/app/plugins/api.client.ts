@@ -23,7 +23,7 @@ export default defineNuxtPlugin({
      * stand-in: this one talks to a native host that does not exist in a test
      * process.
      */
-    const transport = createWailsTransport(Api.Service);
+    const transport = createWailsTransport(Api.Service, (key, values) => nuxtApp.$ts(key, values));
 
     nuxtApp.vueApp.provide(apiClientKey, createApiClient(transport));
   },

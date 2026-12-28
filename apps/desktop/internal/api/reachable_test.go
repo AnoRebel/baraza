@@ -31,9 +31,9 @@ func TestOnlyWhatAnswersAsABarazaIsOne(t *testing.T) {
 			defer server.Close()
 
 			// It answered, whatever it is.
-			is, err := (&Service{}).Reachable(server.URL)
-			if is != given.is || err != nil {
-				t.Errorf("Reachable said %v, %v", is, err)
+			found, err := (&Service{}).Reachable(server.URL)
+			if found != (Found{Baraza: given.is}) || err != nil {
+				t.Errorf("Reachable said %+v, %v", found, err)
 			}
 			if asked != "/api/server" {
 				t.Errorf("asked %q", asked)
@@ -47,10 +47,10 @@ func TestNothingThatAnswersIsNotTheSameAsNoBaraza(t *testing.T) {
 	server.Close()
 
 	for address, silent := range map[string]bool{server.URL: true, "http://baraza.example.org": false} {
-		is, err := (&Service{}).Reachable(address)
+		found, err := (&Service{}).Reachable(address)
 		// The interface tells the two apart by these words.
-		if is || err == nil || strings.Contains(err.Error(), "nothing answered at") != silent {
-			t.Errorf("Reachable said %v, %v of %s", is, err, address)
+		if found.Baraza || err == nil || strings.Contains(err.Error(), "nothing answered at") != silent {
+			t.Errorf("Reachable said %+v, %v of %s", found, err, address)
 		}
 	}
 }

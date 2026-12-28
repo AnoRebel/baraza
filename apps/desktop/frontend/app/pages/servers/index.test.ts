@@ -12,7 +12,7 @@ const go = vi.hoisted(() => ({
   servers: [] as string[],
   current: "",
   asked: [] as string[],
-  answers: async (): Promise<boolean> => true,
+  answers: async (): Promise<{ baraza: boolean; leadsTo?: string }> => ({ baraza: true }),
 }));
 vi.mock("#bindings/api", () => ({
   Service: {
@@ -92,7 +92,7 @@ beforeEach(async () => {
   go.servers = [];
   go.current = "";
   go.asked = [];
-  go.answers = async () => true;
+  go.answers = async () => ({ baraza: true });
   unfinished = [];
   navigateTo.mockClear();
   shown = showComponent(Page, {}, { NuxtLink: Button });
@@ -110,7 +110,7 @@ it("adds one that says what it is, and goes on to sign in", async () => {
 });
 
 it("asks before adding one that does not say so", async () => {
-  go.answers = async () => false;
+  go.answers = async () => ({ baraza: false });
   await add(" b.example/some/page ");
   expect(said()).toBe('scan.unsure {"host":"b.example"}');
   expect(go.servers).toEqual([]);
@@ -125,12 +125,31 @@ it("asks before adding one that does not say so", async () => {
 });
 
 it("adds nothing for somebody who types another address instead", async () => {
-  go.answers = async () => false;
+  go.answers = async () => ({ baraza: false });
   await add("b.example");
   await type("c.example");
   expect(anyway()).toBeUndefined();
   expect(said()).toBeUndefined();
   expect(go.servers).toEqual([]);
+});
+
+it("offers the one it leads to instead, and adds that under its own address", async () => {
+  go.answers = async () => ({ baraza: false, leadsTo: "https://www.b.example" });
+  await add("b.example");
+  expect(said()).toBe('scan.leadsTo {"host":"b.example","other":"www.b.example"}');
+  expect(go.servers).toEqual([]);
+  expect(anyway()).toBeUndefined();
+
+  go.answers = async () => ({ baraza: true });
+  const button = [...document.querySelectorAll("button")].find(
+    (each) => each.textContent === 'scan.add {"host":"www.b.example"}',
+  )!;
+  expect(document.activeElement).not.toBe(button);
+  button.click();
+  await settled();
+  expect(go.asked).toEqual(["b.example", "https://www.b.example"]);
+  expect(go.servers).toEqual(["https://www.b.example"]);
+  expect(navigateTo).toHaveBeenCalledExactlyOnceWith("signin");
 });
 
 it("says only why where nothing answers", async () => {
@@ -153,7 +172,7 @@ it("says why an address was refused", async () => {
 
 it("uses one already on the list without asking what it is", async () => {
   go.servers = ["https://B.example:443"];
-  go.answers = async () => false;
+  go.answers = async () => ({ baraza: false });
   await add("b.example");
   expect(go.asked).toEqual([]);
   expect(go.servers).toEqual(["https://B.example:443"]);
@@ -161,15 +180,15 @@ it("uses one already on the list without asking what it is", async () => {
 });
 
 it.each(["they have left the page", "a call has begun"])("adds nothing once %s", async (what) => {
-  let answer = (_is: boolean) => {};
+  let answer = (_found: { baraza: boolean }) => {};
   go.answers = () => new Promise((resolve) => (answer = resolve));
   await add("slow.example");
   if (what === "a call has begun") unfinished = ["inCall"];
   else shown.close();
-  answer(true);
+  answer({ baraza: true });
   await settled();
   expect(go.servers).toEqual([]);
   expect(navigateTo).not.toHaveBeenCalled();
-  if (unfinished.length) expect(said()).toBe("scan.busy");
+  if (unfinished.length) expect(said()).toMatch(/^scan\.busy/);
   else shown = showComponent(Page, {}, { NuxtLink: Button });
 });
