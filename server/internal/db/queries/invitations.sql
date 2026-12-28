@@ -15,20 +15,34 @@ SELECT * FROM invitations WHERE code_hash = $1;
 SELECT * FROM invitations WHERE id = $1;
 
 -- name: ListInvitationsForRoom :many
--- What a channel has outstanding, for whoever manages it.
---
--- Includes revoked and expired ones: somebody auditing what was issued needs
--- to see what has been withdrawn, not only what still works.
-SELECT * FROM invitations
-WHERE room_id = $1
-ORDER BY created_at DESC
-LIMIT $2;
+-- What a channel has outstanding, for whoever manages it: every one that still
+-- works first, since this list is the only way to cancel it, then the newest of
+-- those that are over.
+SELECT * FROM invitations i
+WHERE i.room_id = $1 AND (
+    (i.revoked_at IS NULL
+     AND (i.expires_at IS NULL OR i.expires_at > now())
+     AND (i.max_uses IS NULL OR i.uses < i.max_uses))
+    OR i.id IN (SELECT newest.id FROM invitations newest
+                WHERE newest.room_id = $1
+                ORDER BY newest.created_at DESC LIMIT $2))
+ORDER BY (i.revoked_at IS NULL
+    AND (i.expires_at IS NULL OR i.expires_at > now())
+    AND (i.max_uses IS NULL OR i.uses < i.max_uses)) DESC, i.created_at DESC;
 
 -- name: ListServerInvitations :many
-SELECT * FROM invitations
-WHERE room_id IS NULL
-ORDER BY created_at DESC
-LIMIT $1;
+-- The same for invitations to the server itself.
+SELECT * FROM invitations i
+WHERE i.room_id IS NULL AND (
+    (i.revoked_at IS NULL
+     AND (i.expires_at IS NULL OR i.expires_at > now())
+     AND (i.max_uses IS NULL OR i.uses < i.max_uses))
+    OR i.id IN (SELECT newest.id FROM invitations newest
+                WHERE newest.room_id IS NULL
+                ORDER BY newest.created_at DESC LIMIT $1))
+ORDER BY (i.revoked_at IS NULL
+    AND (i.expires_at IS NULL OR i.expires_at > now())
+    AND (i.max_uses IS NULL OR i.uses < i.max_uses)) DESC, i.created_at DESC;
 
 -- name: RevokeInvitation :one
 -- Revoking is idempotent in effect but recorded once: a second revocation

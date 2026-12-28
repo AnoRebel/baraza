@@ -377,6 +377,137 @@ func TestADirectConversationHasNoInvitations(t *testing.T) {
 	refusedAlike(t, handler, registerAndSignIn(t, handler, "juma"), issued.Token)
 }
 
+/*
+TestARightToInviteInOneChannelIsForThatOne: given in one channel only, it is
+enough to make, list and cancel its invitations, and nothing elsewhere.
+*/
+func TestARightToInviteInOneChannelIsForThatOne(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	here := makeRoom(t, handler, owner, "wageni", "public")
+	elsewhere := makeRoom(t, handler, owner, "wengine", "public")
+	others := issueInvitation(t, handler, owner, elsewhere, nil)
+	amina := registerAndSignIn(t, handler, "amina")
+	for _, room := range []string{here, elsewhere} {
+		mustCall(t, handler, http.MethodPost, "/api/rooms/"+room+"/join", nil, amina, http.StatusOK)
+	}
+	mustCall(t, handler, http.MethodPut,
+		"/api/admin/roles/"+roleNamed(t, handler, owner, "Member")+"/permissions",
+		map[string]any{"permission": "channel.invite", "granted": false}, owner, http.StatusNoContent)
+	grantInChannel(t, handler, owner, amina, here, "channel.invite")
+
+	issued := issueInvitation(t, handler, amina, here, nil)
+	mustCall(t, handler, http.MethodGet, "/api/rooms/"+here+"/invitations", nil, amina, http.StatusOK)
+	mustCall(t, handler, http.MethodDelete, "/api/invitations/"+issued.ID, nil, amina, http.StatusNoContent)
+
+	mustCall(t, handler, http.MethodPost, "/api/rooms/"+elsewhere+"/invitations", nil, amina, http.StatusForbidden)
+	mustCall(t, handler, http.MethodGet, "/api/rooms/"+elsewhere+"/invitations", nil, amina, http.StatusForbidden)
+	mustCall(t, handler, http.MethodDelete, "/api/invitations/"+others.ID, nil, amina, http.StatusNotFound)
+}
+
+/*
+TestWorkingInvitationsAreListedFirst: one that still works can be cancelled only
+from the list, so none is ever left out for the sake of newer ones that are over.
+*/
+func TestWorkingInvitationsAreListedFirst(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+
+	for name, one := range map[string]struct {
+		path string
+		room any
+	}{
+		"a channel":  {"/api/rooms/" + roomID + "/invitations", roomID},
+		"the baraza": {"/api/admin/invitations", nil},
+	} {
+		// Sixty that work, each older than the one before; and newer than them
+		// all, sixty that are over: cancelled, ended, or used up.
+		if _, err := poolForTest.Exec(t.Context(), `
+			INSERT INTO invitations (id, token_hash, room_id, created_by_address, max_uses, uses,
+			                         expires_at, revoked_at, created_at)
+			SELECT gen_random_uuid(), decode(md5($2 || n), 'hex'), $1::uuid, 'neema@baraza.test',
+			       CASE WHEN n > 60 AND n % 3 = 0 THEN 1 END, CASE WHEN n > 60 THEN 1 ELSE 0 END,
+			       CASE WHEN n > 60 AND n % 3 = 1 THEN now() - interval '1 hour' END,
+			       CASE WHEN n > 60 AND n % 3 = 2 THEN now() END,
+			       now() - interval '1 day' + (CASE WHEN n > 60 THEN n ELSE -n END) * interval '1 minute'
+			FROM generate_series(1, 120) n`, one.room, name); err != nil {
+			t.Fatal(err)
+		}
+
+		var listed []struct {
+			Usable    bool      `json:"usable"`
+			CreatedAt time.Time `json:"createdAt"`
+		}
+		recorder := mustCall(t, handler, http.MethodGet, one.path, nil, owner, http.StatusOK)
+		if err := json.Unmarshal(recorder.Body.Bytes(), &listed); err != nil {
+			t.Fatal(err)
+		}
+		working := 0
+		for i, each := range listed {
+			if each.Usable {
+				working++
+			}
+			if i > 0 && (each.Usable && !listed[i-1].Usable ||
+				each.Usable == listed[i-1].Usable && each.CreatedAt.After(listed[i-1].CreatedAt)) {
+				t.Errorf("%s: number %d is out of order", name, i)
+			}
+		}
+		if working != 60 || len(listed) != 110 {
+			t.Errorf("%s: %d that work of %d listed, want 60 of 110", name, working, len(listed))
+		}
+	}
+}
+
+// TestAnInvitationThatCannotBeMeantIsNotMade: what could not be read, or makes
+// no sense, is said to be wrong rather than taken for one with no end.
+func TestAnInvitationThatCannotBeMeantIsNotMade(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+
+	for _, path := range []string{"/api/rooms/" + roomID + "/invitations", "/api/admin/invitations"} {
+		for _, body := range []string{
+			`{"expiresInHours": "a week"}`, `{"expiresInHours": 24`, `not json`,
+			`{"expiresInHours": -1}`, `{"expiresInHours": 9000}`, `{"expiresInHours": 5124095576030432}`,
+			`{"maxUses": -1}`, `{"maxUses": 0}`,
+		} {
+			request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Authorization", "Bearer "+owner)
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+			if recorder.Code != http.StatusBadRequest {
+				t.Errorf("%s to %s answered %d", body, path, recorder.Code)
+			}
+		}
+		// None at all is one with no end, as it was.
+		made := decode(t, mustCall(t, handler, http.MethodPost, path, nil, owner, http.StatusCreated))
+		if made["usable"] != true || made["expiresAt"] != nil {
+			t.Errorf("with no body: %v, %v", made["usable"], made["expiresAt"])
+		}
+	}
+}
+
+// TestNoInvitationIsMadeWhereNoneCouldBeUsed: making one asks what using one
+// does.
+func TestNoInvitationIsMadeWhereNoneCouldBeUsed(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	for change, want := range map[string]int{
+		"archived_at = now()":               http.StatusConflict,
+		"home_server = 'elsewhere.example'": http.StatusConflict,
+		"kind = 'event'":                    http.StatusNotFound,
+	} {
+		roomID := makeRoom(t, handler, owner, "wageni"+fmt.Sprint(len(change)), "private")
+		if _, err := poolForTest.Exec(t.Context(),
+			"UPDATE rooms SET "+change+" WHERE id = $1", roomID); err != nil {
+			t.Fatal(err)
+		}
+		mustCall(t, handler, http.MethodPost, "/api/rooms/"+roomID+"/invitations", nil, owner, want)
+	}
+}
+
 // contains is a small helper so the assertions above read plainly.
 func contains(haystack, needle string) bool {
 	return needle != "" && len(haystack) >= len(needle) &&

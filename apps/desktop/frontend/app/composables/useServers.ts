@@ -85,8 +85,9 @@ export function useServers() {
 
   /** Removes one, and the session held for it, which may change to another. */
   async function forget(url: string) {
+    const before = await Api.Service.CurrentServer();
     await Api.Service.ForgetServer(url);
-    void askAgain();
+    if ((await Api.Service.CurrentServer()) !== before) void askAgain();
     await refresh();
   }
 

@@ -878,10 +878,9 @@ type Querier interface {
 	ListIncomingWebhooksForRoom(ctx context.Context, roomID uuid.UUID) ([]IncomingWebhook, error)
 	// Who joined through one invitation, newest first.
 	ListInvitationUsers(ctx context.Context, invitationID uuid.UUID) ([]ListInvitationUsersRow, error)
-	// What a channel has outstanding, for whoever manages it.
-	//
-	// Includes revoked and expired ones: somebody auditing what was issued needs
-	// to see what has been withdrawn, not only what still works.
+	// What a channel has outstanding, for whoever manages it: every one that still
+	// works first, since this list is the only way to cancel it, then the newest of
+	// those that are over.
 	ListInvitationsForRoom(ctx context.Context, arg ListInvitationsForRoomParams) ([]Invitation, error)
 	ListIssueAssignees(ctx context.Context, issueID uuid.UUID) ([]ListIssueAssigneesRow, error)
 	ListIssueAssigneesForStream(ctx context.Context, projectID uuid.UUID) ([]ListIssueAssigneesForStreamRow, error)
@@ -1106,6 +1105,7 @@ type Querier interface {
 	ListScheduledMessagesForUser(ctx context.Context, senderID uuid.UUID) ([]ScheduledMessage, error)
 	ListSentEnquiries(ctx context.Context, senderID uuid.UUID) ([]ListSentEnquiriesRow, error)
 	ListServerConfig(ctx context.Context) ([]ServerConfig, error)
+	// The same for invitations to the server itself.
 	ListServerInvitations(ctx context.Context, limit int32) ([]Invitation, error)
 	// Who is currently silenced everywhere on the server.
 	ListServerPostingRestrictions(ctx context.Context) ([]ListServerPostingRestrictionsRow, error)

@@ -204,6 +204,8 @@
     "hint": "The link or the short code you were sent.",
     "needed": "You need an invitation to create an account here.",
     "withCode": "Invite with a code",
+    "until": "Until {when}",
+    "ended": "Ended",
     "howLong": "How long the code works",
     "day": "1 day",
     "week": "7 days",

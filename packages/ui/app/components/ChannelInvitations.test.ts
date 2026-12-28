@@ -83,9 +83,10 @@ const Button = vue.defineComponent({
 const ShareCode = vue.defineComponent({
   props: ["open", "title", "hint", "url", "fileName"],
   emits: ["update:open"],
-  setup: (props, { emit }) => {
+  setup: (props, { emit, slots }) => {
     return () =>
       vue.h("section", { "data-code": JSON.stringify(props) }, [
+        slots.default?.(),
         vue.h("button", { onClick: () => emit("update:open", false) }, "Close the code"),
       ]);
   },
@@ -143,10 +144,10 @@ const InvitationList = compileComponent(here("InvitationList.vue"), modules);
 const channel = { id: "r1", slug: "wajenzi", name: "Wajenzi", member: true } as Room;
 let shown: ReturnType<typeof showComponent> | undefined;
 const closed = vi.fn();
-async function open(visibility: Room["visibility"]) {
+async function open(visibility: Room["visibility"], mayInvite = visibility === "private") {
   shown = showComponent(
     ChannelInvitations,
-    { room: { ...channel, visibility }, onClose: closed },
+    { room: { ...channel, visibility, mayInvite }, onClose: closed },
     { ShareCode, ConfirmDialog, InvitationList },
   );
   await settled();
@@ -188,6 +189,21 @@ describe("a channel's code", () => {
     expect(closed).toHaveBeenCalledOnce();
   });
 
+  it("keeps the codes made while it was private below it, while any works", async () => {
+    held = [invitation("one"), invitation("gone", { usable: false, revokedAt: "2026-12-02" })];
+    await open("public", true);
+    expect(code().url).toBe("https://chat.example.org/rooms/r1");
+    expect(document.querySelectorAll("li")).toHaveLength(2);
+
+    await press("Cancel invitation");
+    await press("Yes");
+    expect(asked.some((each) => each.method === "DELETE")).toBe(true);
+    // None works any more, and the page's code is back.
+    expect(code().url).toBe("https://chat.example.org/rooms/r1");
+    expect(document.querySelectorAll("li")).toHaveLength(0);
+    expect(document.body.textContent).not.toContain(en.invitation.made);
+  });
+
   it("is an invitation to a private one, made only when asked for", async () => {
     await open("private");
     expect(asked).toEqual([{ method: "GET", path: "/api/rooms/r1/invitations", body: undefined }]);
@@ -218,7 +234,7 @@ describe("a channel's code", () => {
 
   it.each([
     ["1 day", { expiresInHours: 24 }, "until 25 December."],
-    ["30 days", { expiresInHours: 720 }, "until 23 January."],
+    ["30 days", { expiresInHours: 720 }, "until 23 January 2027."],
     ["No end", {}, "until you cancel it."],
   ])("lasts %s where that is chosen", async (choice, body, says) => {
     await open("private");
@@ -253,6 +269,25 @@ describe("a channel's code", () => {
     expect(asked.at(-2)).toMatchObject({ method: "DELETE", path: "/api/invitations/one" });
     expect(document.querySelector("[data-question]")).toBeNull();
     expect(rows()[0]).toContain("Cancelled");
+  });
+
+  it("says when each ends, with the year where it is another", async () => {
+    held = [
+      invitation("soon", { expiresAt: "2026-12-31T09:00:00Z" }),
+      invitation("later", { expiresAt: "2027-01-04T09:00:00Z" }),
+      invitation("open"),
+      invitation("over", { usable: false, expiresAt: "2026-12-08T09:00:00Z" }),
+    ];
+    await open("private");
+    const rows = [...document.querySelectorAll("li")].map((each) => each.textContent!);
+    expect(rows[0]).toContain("Until 31 December");
+    expect(rows[0]).not.toContain("2026");
+    expect(rows[1]).toContain("Until 4 January 2027");
+    expect(rows[2]).toContain("No end");
+    expect(rows[3]).toContain("Ended");
+    expect(rows[3]).not.toContain("Until");
+    // The day it was made says nothing somebody needs.
+    for (const row of rows) expect(row).not.toMatch(/\b1 Dec/);
   });
 
   it("says when a code could not be made, or the list not shown", async () => {

@@ -91,6 +91,14 @@ it.each([
   expect(shown()).toEqual(B);
 });
 
+it("stays as it is when one that is not in use is removed", async () => {
+  asked[0]!.answer();
+  await settled();
+  await servers.forget("https://b.example");
+  expect(shown()).toEqual(A);
+  expect(asked).toHaveLength(1);
+});
+
 it.each(["answer", "fail"] as const)(
   "does not keep an answer on its way from the one before (%s)",
   async (late) => {

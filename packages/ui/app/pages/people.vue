@@ -240,14 +240,18 @@ function until(person: Person): string {
               <code class="min-w-0 flex-1 truncate rounded bg-surface px-2 py-1 font-mono text-xs">
                 {{ issued.url }}
               </code>
-              <Button variant="outline" class="shrink-0" @click="copyInvitation">
+              <Button
+                variant="outline"
+                class="shrink-0 pointer-coarse:h-11"
+                @click="copyInvitation"
+              >
                 <component :is="copied ? Check : Copy" class="size-3.5" />
                 {{ copied ? $t("action.copied") : $t("action.copy") }}
               </Button>
               <Button
                 v-if="codeOffered"
                 variant="outline"
-                class="shrink-0"
+                class="shrink-0 pointer-coarse:h-11"
                 @click="showingCode = true"
               >
                 <QrCode class="size-3.5" aria-hidden="true" />

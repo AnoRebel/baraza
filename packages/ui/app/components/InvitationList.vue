@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { Button } from "#layers/ui/app/components/ui/button";
-import { dayOfMonth } from "#layers/ui/app/lib/dates";
+import { dayAndMonth } from "#layers/ui/app/lib/dates";
 import { nameAt } from "#layers/ui/app/lib/names";
 
-/** Invitations already made, by whom and how often used, each with a way to cancel it. */
+/** Invitations already made: by whom, how often used and until when, each with a way to cancel it. */
 defineProps<{ invitations: ServerInvitation[] }>();
 const emit = defineEmits<{ cancel: [invitation: ServerInvitation] }>();
 
@@ -25,7 +25,7 @@ const id = useId();
             v-if="!invitation.usable"
             class="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[0.6875rem] text-muted-foreground"
           >
-            {{ invitation.revokedAt ? $t("admin.withdrawn") : $t("admin.expired") }}
+            {{ invitation.revokedAt ? $t("admin.withdrawn") : $t("invitation.ended") }}
           </span>
         </span>
         <span class="block text-xs wrap-anywhere text-muted-foreground">
@@ -34,7 +34,14 @@ const id = useId();
             {{ $t("admin.usedOfTimes", { uses: invitation.uses, max: invitation.maxUses }) }}
           </template>
           <template v-else>{{ $t("admin.usedTimes", { uses: invitation.uses }) }}</template>
-          · {{ dayOfMonth(invitation.createdAt, $getLocale()) }}
+          <template v-if="invitation.usable">
+            ·
+            {{
+              invitation.expiresAt
+                ? $t("invitation.until", { when: dayAndMonth(invitation.expiresAt, $getLocale()) })
+                : $t("invitation.noEnd")
+            }}
+          </template>
         </span>
       </span>
       <Button

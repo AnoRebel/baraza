@@ -112,14 +112,14 @@ type Terms struct {
 }
 
 /*
-maxLifetime bounds how long an invitation may last.
+MaxLifetime bounds how long an invitation may last.
 
 A year, which is far longer than any real invitation and short enough that a
 link forgotten in a chat log eventually stops working. An operator wanting a
 permanent join link gets one by not setting an expiry at all, which is a
 deliberate choice rather than a number that drifted.
 */
-const maxLifetime = 365 * 24 * time.Hour
+const MaxLifetime = 365 * 24 * time.Hour
 
 // Issue creates an invitation and returns its secrets, once.
 func (s *Service) Issue(
@@ -128,7 +128,7 @@ func (s *Service) Issue(
 	byAddress string,
 	terms Terms,
 ) (Invitation, error) {
-	if terms.ExpiresIn > maxLifetime {
+	if terms.ExpiresIn > MaxLifetime {
 		return Invitation{}, fmt.Errorf("an invitation may last at most a year")
 	}
 
@@ -325,7 +325,8 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (Invitation, error) {
 	return invitationOf(row), nil
 }
 
-// ForRoom lists a channel's invitations, including withdrawn ones.
+// ForRoom lists a channel's invitations: all that still work, and the newest of
+// those that are over, up to the limit.
 func (s *Service) ForRoom(ctx context.Context, roomID uuid.UUID, limit int32) ([]Invitation, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50

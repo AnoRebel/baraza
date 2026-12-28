@@ -75,7 +75,7 @@ const model = defineModel<T>();
             :key="String(option.value)"
             :value="option.value"
             :disabled="option.disabled"
-            class="relative flex cursor-pointer items-center gap-2 rounded-sm py-1.5 pr-2 pl-7 text-sm text-foreground select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-highlighted:outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50"
+            class="relative flex cursor-pointer items-center gap-2 rounded-sm py-1.5 pr-2 pl-7 pointer-coarse:min-h-11 text-sm text-foreground select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-highlighted:outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50"
           >
             <SelectItemIndicator class="absolute left-2 inline-flex items-center">
               <Check class="size-3.5" />

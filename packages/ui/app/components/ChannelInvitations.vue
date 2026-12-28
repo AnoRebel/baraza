@@ -43,6 +43,7 @@ const joinUntil = (when?: string | number) =>
     : $ts("invitation.joinAlways");
 
 const made = ref<ServerInvitation[]>([]);
+const working = computed(() => made.value.some((each) => each.usable));
 /** The one just made, while its code is shown. */
 const issued = ref<ServerInvitation | null>(null);
 const cancelling = ref<ServerInvitation | null>(null);
@@ -57,7 +58,8 @@ async function list() {
   }
 }
 onMounted(() => {
-  if (!isPublic) void list();
+  // A public one may have some from when it was private.
+  if (!isPublic || props.room.mayInvite) void list();
 });
 
 /** One thing at a time, saying what went wrong with it. */
@@ -96,26 +98,8 @@ function askToCancel(invitation: ServerInvitation | null) {
 </script>
 
 <template>
-  <ShareCode
-    v-if="isPublic"
-    :open="Boolean(page)"
-    :title="room.name"
-    :hint="$ts('code.channelHint')"
-    :url="page"
-    :file-name="`${room.slug}.png`"
-    @update:open="emit('close')"
-  />
-  <ShareCode
-    v-else-if="issued?.url"
-    open
-    :title="room.name"
-    :hint="`${joinUntil(issued.expiresAt)} ${$ts('invitation.shownOnce')}`"
-    :url="issued.url"
-    :file-name="`${room.slug}.png`"
-    @update:open="issued = null"
-  />
   <ConfirmDialog
-    v-else-if="cancelling"
+    v-if="cancelling"
     :title="$ts('admin.withdrawThisInvitation')"
     :detail="$ts('admin.withdrawConsequenceHint')"
     :confirm-label="$ts('admin.withdraw')"
@@ -125,6 +109,30 @@ function askToCancel(invitation: ServerInvitation | null) {
     @cancel="askToCancel(null)"
     @confirm="confirmWithdrawal"
   />
+  <ShareCode
+    v-else-if="isPublic"
+    :open="Boolean(page)"
+    :title="room.name"
+    :hint="$ts('code.channelHint')"
+    :url="page"
+    :file-name="`${room.slug}.png`"
+    @update:open="emit('close')"
+  >
+    <p v-if="error" class="text-sm text-destructive" role="alert">{{ error }}</p>
+    <section v-if="working" class="border-t pt-3 text-start">
+      <h3 class="text-sm font-semibold">{{ $t("invitation.made") }}</h3>
+      <InvitationList class="mt-1" :invitations="made" @cancel="askToCancel" />
+    </section>
+  </ShareCode>
+  <ShareCode
+    v-else-if="issued?.url"
+    open
+    :title="room.name"
+    :hint="`${joinUntil(issued.expiresAt)} ${$ts('invitation.shownOnce')}`"
+    :url="issued.url"
+    :file-name="`${room.slug}.png`"
+    @update:open="issued = null"
+  />
   <Teleport v-else to="body">
     <!-- A modal backdrop. Escape, which does the same, is on the panel. -->
     <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions, vuejs-accessibility/click-events-have-key-events -->
@@ -132,7 +140,13 @@ function askToCancel(invitation: ServerInvitation | null) {
       class="fixed inset-0 z-50 flex items-center justify-center bg-background/70 p-4 backdrop-blur-sm"
       @click.self="emit('close')"
     >
-      <FocusScope as-child trapped loop @mount-auto-focus.prevent="panel?.focus()">
+      <FocusScope
+        as-child
+        trapped
+        loop
+        @mount-auto-focus.prevent="panel?.focus()"
+        @unmount-auto-focus.prevent
+      >
         <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -->
         <div
           ref="panel"

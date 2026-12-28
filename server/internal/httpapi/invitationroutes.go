@@ -80,6 +80,28 @@ type issueInvitationRequest struct {
 	WithCode bool `json:"withCode,omitempty"`
 }
 
+// readInvitationTerms reads what an invitation is to be. No body at all is one
+// with no end; one that cannot be read, or makes no sense, is refused, since
+// making the wrong invitation lets the wrong people in.
+func readInvitationTerms(c *echo.Context) (invitations.Terms, error) {
+	var request issueInvitationRequest
+	if err := c.Bind(&request); err != nil {
+		return invitations.Terms{}, echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
+	}
+	if request.MaxUses != nil && *request.MaxUses < 1 {
+		return invitations.Terms{}, echo.NewHTTPError(http.StatusBadRequest, "an invitation is for one use or more")
+	}
+	if request.ExpiresInHours < 0 || request.ExpiresInHours > int(invitations.MaxLifetime/time.Hour) {
+		return invitations.Terms{}, echo.NewHTTPError(http.StatusBadRequest, "an invitation may last from an hour to a year")
+	}
+	return invitations.Terms{
+		BoundTo:   request.BoundTo,
+		MaxUses:   request.MaxUses,
+		ExpiresIn: time.Duration(request.ExpiresInHours) * time.Hour,
+		WithCode:  request.WithCode,
+	}, nil
+}
+
 /*
 handleIssueChannelInvitation creates a link, and optionally a code, for a
 channel.
@@ -103,29 +125,29 @@ func (s *Server) handleIssueChannelInvitation(c *echo.Context) error {
 	if err != nil {
 		return roomError(err)
 	}
-	// An event's conversation is joined by answering the event, which is
-	// where its capacity and invitations are kept; a link around them would
-	// be a way in that neither knows about. A direct one is the people in it.
-	if room.Kind == "event" || room.Kind == "direct" {
-		return echo.NewHTTPError(http.StatusNotFound, "no such room")
-	}
 	// Who is in a channel is decided where it is hosted.
 	if !s.rooms.HostedHere(room) {
 		return echo.NewHTTPError(http.StatusConflict,
 			"this channel belongs to another baraza, and only people there can invite somebody to it")
 	}
+	// An event's conversation is joined by answering the event, which is
+	// where its capacity and invitations are kept; a link around them would
+	// be a way in that neither knows about. A direct one is the people in it.
+	if !s.rooms.Administrable(room) {
+		return echo.NewHTTPError(http.StatusNotFound, "no such room")
+	}
+	if room.ArchivedAt != nil {
+		return roomError(rooms.ErrArchived)
+	}
 
-	var request issueInvitationRequest
-	_ = c.Bind(&request)
+	terms, err := readInvitationTerms(c)
+	if err != nil {
+		return err
+	}
 
+	terms.RoomID = &roomID
 	issued, err := s.invitations.Issue(ctx, user.ID,
-		s.rooms.UserAddress(user.Username), invitations.Terms{
-			RoomID:    &roomID,
-			BoundTo:   request.BoundTo,
-			MaxUses:   request.MaxUses,
-			ExpiresIn: time.Duration(request.ExpiresInHours) * time.Hour,
-			WithCode:  request.WithCode,
-		})
+		s.rooms.UserAddress(user.Username), terms)
 	if err != nil {
 		return err
 	}
@@ -142,16 +164,13 @@ func (s *Server) handleIssueChannelInvitation(c *echo.Context) error {
 func (s *Server) handleIssueServerInvitation(c *echo.Context) error {
 	user, _ := currentUser(c)
 
-	var request issueInvitationRequest
-	_ = c.Bind(&request)
+	terms, err := readInvitationTerms(c)
+	if err != nil {
+		return err
+	}
 
 	issued, err := s.invitations.Issue(c.Request().Context(), user.ID,
-		s.rooms.UserAddress(user.Username), invitations.Terms{
-			BoundTo:   request.BoundTo,
-			MaxUses:   request.MaxUses,
-			ExpiresIn: time.Duration(request.ExpiresInHours) * time.Hour,
-			WithCode:  request.WithCode,
-		})
+		s.rooms.UserAddress(user.Username), terms)
 	if err != nil {
 		return err
 	}

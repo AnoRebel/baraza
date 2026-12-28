@@ -33,7 +33,11 @@ const titleId = useId();
 const said = ref("");
 const canShare = typeof navigator.share === "function";
 
-const close = () => emit("update:open", false);
+let closing = false;
+function close() {
+  closing = true;
+  emit("update:open", false);
+}
 
 async function copy() {
   said.value = "";
@@ -79,7 +83,15 @@ onKeyStroke("Escape", (event) => {
         class="fixed inset-0 z-50 flex items-center justify-center bg-background/70 p-4 backdrop-blur-sm"
         @click.self="close"
       >
-        <FocusScope as-child trapped loop @mount-auto-focus.prevent="panel?.focus()">
+        <!-- The keyboard goes back to where it was on closing, and stays with
+             whatever takes this one's place. -->
+        <FocusScope
+          as-child
+          trapped
+          loop
+          @mount-auto-focus.prevent="panel?.focus()"
+          @unmount-auto-focus="closing || $event.preventDefault()"
+        >
           <div
             ref="panel"
             class="max-h-[90dvh] w-[min(24rem,100%)] space-y-4 overflow-y-auto rounded-xl border border-border bg-card p-4 text-center shadow-2xl outline-none"
@@ -131,6 +143,7 @@ onKeyStroke("Escape", (event) => {
               </Button>
             </div>
             <p role="status" class="min-h-5 text-sm">{{ said }}</p>
+            <slot />
           </div>
         </FocusScope>
       </div>

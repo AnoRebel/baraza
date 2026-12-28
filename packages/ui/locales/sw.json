@@ -204,6 +204,8 @@
     "hint": "Link au code fupi uliyotumiwa.",
     "needed": "Unahitaji mwaliko ili kufungua akaunti hapa.",
     "withCode": "Alika kwa code",
+    "until": "Hadi {when}",
+    "ended": "Imeisha",
     "howLong": "Code ifanye kazi kwa muda gani",
     "day": "Siku 1",
     "week": "Siku 7",

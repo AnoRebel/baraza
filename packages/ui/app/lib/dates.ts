@@ -94,13 +94,14 @@ export function dayOfMonth(
   return inLanguage(value, { day: "numeric", month: "short" }, locale, timeZone);
 }
 
-/** "31 December" — a day of this year or the next few weeks, in a sentence. */
+/** "31 December", or "4 January 2027" in another year — a day, in a sentence. */
 export function dayAndMonth(
   value: string | number | Date,
   locale: string,
   timeZone?: string,
 ): string {
-  return inLanguage(value, { day: "numeric", month: "long" }, locale, timeZone);
+  const year = isSameYear(instant(value), Date.now(), zone(timeZone)) ? undefined : "numeric";
+  return inLanguage(value, { day: "numeric", month: "long", year }, locale, timeZone);
 }
 
 /** "Tue 14:32" — a weekday and a time, for something being scheduled. */

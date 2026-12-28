@@ -1,6 +1,7 @@
 import {
   type APIRequestContext,
   expect,
+  type Locator,
   type Page,
   request as playwrightRequest,
   test,
@@ -324,6 +325,13 @@ test.describe("a code to show", () => {
     return new URL((await link.textContent())!.trim()).pathname;
   };
 
+  /** The day that many days from now, with the year where it is another. */
+  const day = (days: number) => {
+    const when = new Date(Date.now() + days * 86_400_000);
+    const year = when.getFullYear() === new Date().getFullYear() ? undefined : "numeric";
+    return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year }).format(when);
+  };
+
   test("lets somebody into a private channel, until it is cancelled", async ({
     page,
     browser,
@@ -339,12 +347,8 @@ test.describe("a code to show", () => {
     await expect(dialog(page)).toBeFocused();
 
     // Seven days unless another time is chosen, said as a date.
-    const until = (days: number) =>
-      new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long" }).format(
-        Date.now() + days * 86_400_000,
-      );
     const says = (when: string) => dialog(page).getByText(`Anyone with this code can join ${when}`);
-    await expect(says(`until ${until(7)}.`)).toBeVisible();
+    await expect(says(`until ${day(7)}.`)).toBeVisible();
     for (const control of [
       dialog(page).getByRole("combobox"),
       dialog(page).getByRole("button", { name: "Make a code" }),
@@ -353,7 +357,7 @@ test.describe("a code to show", () => {
       expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await dialog(page).getByRole("combobox").click();
     await page.getByRole("option", { name: "1 day" }).click();
-    await expect(says(`until ${until(1)}.`)).toBeVisible();
+    await expect(says(`until ${day(1)}.`)).toBeVisible();
     expect(await violations(page)).toEqual([]);
 
     const make = async () => {
@@ -363,11 +367,13 @@ test.describe("a code to show", () => {
     };
     const first = await make();
     expect(first).toMatch(/^\/invite\/.{40,}$/);
-    await expect(says(`until ${until(1)}. The code is shown only once.`)).toBeVisible();
+    await expect(says(`until ${day(1)}. The code is shown only once.`)).toBeVisible();
     expect(await violations(page)).toEqual([]);
     await page.keyboard.press("Escape");
     await expect(dialog(page)).toBeFocused();
     await expect(page.getByText(first)).toHaveCount(0);
+    await expect(dialog(page).getByRole("listitem").first()).toContainText(`Until ${day(1)}`);
+    await expect(dialog(page).getByRole("listitem").last()).toContainText("No end");
 
     const other = await (await browser.newContext({ baseURL })).newPage();
     try {
@@ -379,6 +385,11 @@ test.describe("a code to show", () => {
       const cancel = dialog(page).getByRole("button", { name: "Cancel invitation" });
       await cancel.first().click();
       expect(await violations(page)).toEqual([]);
+      // On what changes nothing, so that Enter alone cancels nothing.
+      await expect(dialog(page).getByRole("button", { name: "Keep it" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(cancel).toHaveCount(2);
+      await cancel.first().click();
       await cancel.click();
       await expect(dialog(page).getByText("Cancelled")).toBeVisible();
       await other.getByRole("button", { name: "Join" }).click();
@@ -401,6 +412,14 @@ test.describe("a code to show", () => {
     await (await inMenu(page, "Invite with a code")).click();
     await expect(dialog(page).getByText("Times used: 1")).toBeVisible();
     await expect(dialog(page).getByText("Made by founder").first()).toBeVisible();
+
+    // Straight from the menu: the question keeps the keyboard, on what changes
+    // nothing, and does not give it back to the menu behind it.
+    await dialog(page).getByRole("button", { name: "Cancel invitation" }).first().click();
+    const keep = dialog(page).getByRole("button", { name: "Keep it" });
+    await keep.waitFor();
+    await page.waitForTimeout(300);
+    await expect(keep).toBeFocused({ timeout: 1 });
   });
 
   test("is a public channel's own page, for any member, and invites nobody", async ({
@@ -419,7 +438,7 @@ test.describe("a code to show", () => {
     await as(page, baseURL!, headers);
     const asked: string[] = [];
     page.on("request", (each) => {
-      if (each.url().includes("invitations")) asked.push(each.url());
+      if (each.method() === "POST" && each.url().includes("invitations")) asked.push(each.url());
     });
     await page.goto(`/rooms/${room.id}`);
     await (await inMenu(page, "Show the code")).click();
@@ -431,6 +450,69 @@ test.describe("a code to show", () => {
     const direct = await api.post("/api/direct", { data: { usernames: ["outsider"] } });
     await page.goto(`/rooms/${((await direct.json()) as { id: string }).id}`);
     await expect(await inMenu(page, "code")).toHaveCount(0);
+  });
+
+  test("made before a channel was made public can still be cancelled", async ({
+    page,
+    baseURL,
+  }) => {
+    const { room, token } = await invitation();
+    const changed = await api.put(`/api/rooms/${room.id}/visibility`, {
+      data: { visibility: "public" },
+    });
+    expect(changed.ok(), await changed.text()).toBe(true);
+    await as(page, baseURL!, asFounder());
+    await page.goto(`/rooms/${room.id}`);
+    await (await inMenu(page, "Show the code")).click();
+    expect(await path(page)).toBe(`/rooms/${room.id}`);
+    await expect(dialog(page).getByText("Codes already made")).toBeVisible();
+    expect(await violations(page)).toEqual([]);
+
+    const cancel = dialog(page).getByRole("button", { name: "Cancel invitation" });
+    await cancel.click();
+    expect(await violations(page)).toEqual([]);
+    await expect(dialog(page).getByRole("button", { name: "Keep it" })).toBeFocused();
+    await cancel.click();
+    await expect(dialog(page).getByRole("img", { name: `Code for ${room.name}` })).toBeVisible();
+    await expect(dialog(page).getByText("Codes already made")).toHaveCount(0);
+    expect((await api.post("/api/invitations/look", { data: { token } })).status()).toBe(404);
+
+    await page.keyboard.press("Escape");
+    await expect(page.locator("[data-conversation-menu]")).toBeFocused();
+  });
+
+  test.describe("on a phone", () => {
+    test.skip(({ browserName }) => browserName === "firefox", "cannot pretend to be a phone");
+    test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+    const tall = async (control: Locator) => {
+      await control.waitFor();
+      // Not the box it is drawn in, which grows as what it is in appears.
+      const height = await control.evaluate((each: HTMLElement) => each.offsetHeight);
+      expect(height).toBeGreaterThanOrEqual(44);
+    };
+
+    test("has choices a finger can press", async ({ page, baseURL }) => {
+      const { room } = await invitation();
+      await as(page, baseURL!, asFounder());
+      await page.goto(`/rooms/${room.id}`);
+      await (await inMenu(page, "Invite with a code")).click();
+      await tall(dialog(page).getByRole("button", { name: "Cancel invitation" }));
+      await dialog(page).getByRole("combobox").click();
+      for (const choice of ["1 day", "7 days", "30 days", "No end"])
+        await tall(page.getByRole("option", { name: choice }));
+    });
+
+    test("has the code of an invitation to the baraza in reach of a finger", async ({
+      page,
+      baseURL,
+    }) => {
+      await as(page, baseURL!, asFounder());
+      await page.goto("/people");
+      await page.getByRole("button", { name: "Invite", exact: true }).click();
+      await dialog(page).getByRole("button", { name: "Close" }).click();
+      await tall(page.getByRole("button", { name: "Show the code" }));
+    });
   });
 
   test("invites to the baraza from the People page", async ({ page, baseURL }) => {
