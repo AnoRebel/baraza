@@ -67,6 +67,11 @@ type Settings struct {
 	// LastChecked is when the last check happened, so a schedule survives a
 	// restart rather than checking afresh on every launch.
 	LastChecked time.Time `json:"lastChecked,omitempty"`
+	// PutOff is the version somebody said "Later" to, for the next start to ask
+	// about again.
+	PutOff string `json:"putOff,omitempty"`
+	// Skipped is the version somebody does not want to hear of again.
+	Skipped string `json:"skipped,omitempty"`
 }
 
 // Defaults are what somebody gets who has never opened this.
@@ -102,7 +107,9 @@ func (s Settings) Due(now time.Time) bool {
 		return false
 	}
 
-	if s.LastChecked.IsZero() {
+	// A last check still to come is a clock that was put back, and waiting for
+	// it to catch up could take years.
+	if s.LastChecked.IsZero() || s.LastChecked.After(now) {
 		return true
 	}
 	return now.Sub(s.LastChecked) >= every
@@ -166,27 +173,36 @@ func (s *Store) Save(settings Settings) error {
 		return err
 	}
 
-	s.mu.Lock()
-	// LastChecked is this package's to keep, not the interface's to send.
-	settings.LastChecked = s.settings.LastChecked
-	s.settings = settings
-	path := s.path
-	toWrite := s.settings
-	s.mu.Unlock()
-
-	return write(path, toWrite)
+	return s.change(func(kept *Settings) {
+		// These are this package's to keep, not the interface's to send.
+		settings.LastChecked = kept.LastChecked
+		settings.PutOff, settings.Skipped = kept.PutOff, kept.Skipped
+		*kept = settings
+	})
 }
 
-// MarkChecked records that a check has just happened.
+// MarkChecked records that a check has just happened, by the clock on the
+// wall: the other one stops while a laptop sleeps.
 func (s *Store) MarkChecked(when time.Time) {
-	s.mu.Lock()
-	s.settings.LastChecked = when
-	path, toWrite := s.path, s.settings
-	s.mu.Unlock()
-
 	// A failure to record the time means checking again sooner than intended,
 	// which is not worth reporting to somebody.
-	_ = write(path, toWrite)
+	_ = s.change(func(kept *Settings) { kept.LastChecked = when.Round(0) })
+}
+
+// Answer records what somebody last said about a version offered: which one
+// they put off, or which one they skipped.
+func (s *Store) Answer(putOff, skipped string) {
+	// Unwritten, it holds until the next start, which then asks again.
+	_ = s.change(func(kept *Settings) { kept.PutOff, kept.Skipped = putOff, skipped })
+}
+
+// change edits the settings and writes them, one change at a time so that an
+// older one is never written over a newer.
+func (s *Store) change(edit func(*Settings)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	edit(&s.settings)
+	return write(s.path, s.settings)
 }
 
 /*

@@ -93,6 +93,34 @@ func TestACheckComesDueAfterItsInterval(t *testing.T) {
 }
 
 /*
+A clock put back does not silence it.
+
+Until the clock caught up again, nobody would hear of a new version, and that
+may be years.
+*/
+func TestACheckInTheFutureIsDue(t *testing.T) {
+	now := time.Now()
+	if !(Settings{Every: Weekly, LastChecked: now.Add(time.Hour)}).Due(now) {
+		t.Error("a check that has not happened yet kept the next one away")
+	}
+}
+
+/*
+Time spent asleep counts.
+
+A time read in this run carries a clock that stops while a laptop sleeps, so
+one compared by it would come due a week late after a week in a bag.
+*/
+func TestWhenItLastCheckedIsByTheClockOnTheWall(t *testing.T) {
+	store := OpenStore(filepath.Join(t.TempDir(), "updates.json"))
+	now := time.Now()
+	store.MarkChecked(now)
+	if got := store.Settings().LastChecked; got != now.Round(0) {
+		t.Errorf("kept as %v, with the clock that stops", got)
+	}
+}
+
+/*
 Never having checked is due, whatever the interval.
 
 Otherwise a fresh installation would wait a day before its first check, which
@@ -118,6 +146,39 @@ func TestSettingsSurviveARestart(t *testing.T) {
 
 	if settings.OnLaunch || settings.Every != Weekly || !settings.Download {
 		t.Errorf("what came back is %+v", settings)
+	}
+}
+
+// The file as 0.2.0 writes it, before anything could be put off or skipped.
+func TestAFileFromBeforeStillOpens(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "updates.json")
+	if err := os.WriteFile(path, []byte(`{
+  "onLaunch": false,
+  "every": "weekly",
+  "download": true,
+  "lastChecked": "2026-12-24T09:30:00.123456789+03:00"
+}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := OpenStore(path).Settings()
+	if got.OnLaunch || got.Every != Weekly || !got.Download || got.PutOff != "" || got.Skipped != "" ||
+		!got.LastChecked.Equal(time.Date(2026, 12, 24, 6, 30, 0, 123456789, time.UTC)) {
+		t.Errorf("it opened as %+v", got)
+	}
+}
+
+// Nor may choosing how often to check forget what somebody answered.
+func TestSavingKeepsWhatWasPutOffAndSkipped(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "updates.json")
+	store := OpenStore(path)
+	store.Answer("2.1.0", "2.0.0")
+	if err := store.Save(Settings{Every: Weekly, PutOff: "9.9.9", Skipped: "9.9.9"}); err != nil {
+		t.Fatal(err)
+	}
+	for name, got := range map[string]Settings{"now": store.Settings(), "after a restart": OpenStore(path).Settings()} {
+		if got.PutOff != "2.1.0" || got.Skipped != "2.0.0" || got.Every != Weekly {
+			t.Errorf("%s: %+v", name, got)
+		}
 	}
 }
 

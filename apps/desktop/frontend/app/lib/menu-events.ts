@@ -24,6 +24,7 @@ export const menuEvents = {
   quitConfirmed: "app:quit-confirmed",
   hideWindow: "window:hide",
   showUpdates: "app:updates",
+  updateOffered: "baraza:update-offered",
 } as const;
 
 /** One of the names above. */

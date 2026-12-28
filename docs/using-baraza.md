@@ -2103,7 +2103,8 @@ What the desktop client adds:
   only once.
 - **Window and update settings** under the same heading. **Window and
   startup** has [how see-through the window is](#the-window), starting at login
-  and what closing does; **Updates** has when to look for a new version.
+  and what closing does; **Updates** has when to look for
+  [a new version](#when-there-is-a-new-version).
 - **Your session in the OS keychain**, so you are not asked for a password every
   launch. Where there is no keychain it says so and asks each time. It never
   falls back to storing anything in plain text.
@@ -2201,6 +2202,46 @@ when you press it, and if somebody rings you, you see the same words and can
 decline. Open Baraza in a browser on the same machine to call. On macOS the
 first call asks for the camera and microphone in the system's own dialog; on
 Windows, calls need nothing extra.
+
+## When there is a new version
+
+When a new version of Baraza is ready, a small window says so and lists what it
+brings, in your language: what is **New**, what is **Better** and what was
+**Fixed**. It waits for a quiet moment. It does not open while you are writing,
+in a call, or have something else open. Now and then there is no list to show,
+and then you are told only that a new version is ready.
+
+**In a browser**, press **Reload now** to start using it, or **Later** to carry
+on as you are. What you have typed is kept either way.
+
+**In the desktop application** the window can come soon after you start Baraza,
+or while it is open. If the window of Baraza is hidden, a notification tells you
+instead, and pressing it brings Baraza up. You then have these buttons:
+
+- **Update now** downloads the new version and shows how far it has got. Nothing
+  changes yet. When the download is done, the button becomes **Restart and
+  update**, which closes Baraza and opens the new version.
+- **Later** puts the window away. It asks again the next day, or the next time
+  you start Baraza, unless you chose **Only when I ask** below: then it waits
+  for you to ask. If you press it during a download, the download goes on.
+- **Skip this version** stops asking about this one. You hear again when there
+  is a newer one.
+- **Open the download page** is there in place of **Update now** if your copy
+  cannot update itself. It opens the page in your browser, where you can
+  download the new version and install it the way you installed this one.
+
+**More details** opens the full notes for that version in your browser. If a
+download fails, the window says so, and you can press **Update now** again.
+
+You choose how often the desktop application looks for a new version in
+**Settings → Notifications → This computer → Updates**: every day, every week,
+or **Only when I ask**. With **Only when I ask** it never looks by itself, not
+even after starting, and no window comes by itself. Press **Check now** there
+when you want to know: if there is a new version, the window opens. The same page
+shows what a version you skipped or put off would bring.
+
+To read what each version brought, go to **Help → What's new**. It goes back
+from the version you are using, newest first.
 
 ## Asking before it is too late
 

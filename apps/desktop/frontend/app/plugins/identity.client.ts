@@ -41,6 +41,7 @@ export default defineNuxtPlugin({
         startsInHours: word("startsInHours"),
         startsInMinute: word("startsInMinute"),
         startsInMinutes: word("startsInMinutes"),
+        updateReady: $ts("update.newsTitle", { version: "{version}" }),
       }).catch(() => {});
     }
     watch(() => $getLocale(), sendBannerWords, { immediate: true });

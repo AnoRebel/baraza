@@ -1,3 +1,12 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { upTo } from "../../packages/ui/app/lib/whats-new.ts";
+import manifest from "./package.json" with { type: "json" };
+
+const { version } = manifest;
+
 export default defineNuxtConfig({
   compatibilityDate: "2026-08-29",
 
@@ -179,8 +188,38 @@ export default defineNuxtConfig({
     },
   ],
 
+  hooks: {
+    // The window about a new version is fetched when there is one to show, not
+    // ahead of time on every visit in case there might be.
+    "build:manifest": (built) => {
+      for (const chunk of Object.values(built)) {
+        chunk.dynamicImports = chunk.dynamicImports?.filter((at) => at !== "lib/updateNews.ts");
+      }
+    },
+
+    /*
+     * What is new in each version, served beside the application so that a page
+     * of the version before can ask for it. Written from the project's one copy
+     * as it is built, so a missing one stops the build. The service worker
+     * keeps no .json (globPatterns above), and must not: the page wants the new
+     * version's words, and what is kept is the old one's.
+     *
+     * Only up to the version being built.
+     */
+    "nitro:build:public-assets": (nitro) => {
+      const source = fileURLToPath(new URL("../../whats-new.json", import.meta.url));
+      const words = JSON.parse(readFileSync(source, "utf8")) as { version: string }[];
+      writeFileSync(
+        join(nitro.options.output.publicDir, "whats-new.json"),
+        JSON.stringify(upTo(words, version)),
+      );
+    },
+  },
+
   runtimeConfig: {
     public: {
+      // What this page compares a new version's words with.
+      version,
       // Empty means "same origin", which is how the production build is
       // served: the server serves the built application, so the API is on the
       // same host and the session cookie is first-party.

@@ -791,7 +791,12 @@
     "ready": "A new version is ready.",
     "typedIsKept": "What you have typed is kept.",
     "updating": "Updating",
-    "notNow": "Not now"
+    "notNow": "Not now",
+    "newsTitle": "Baraza {version} is ready",
+    "better": "Better",
+    "fixed": "Fixed",
+    "reloadNow": "Reload now",
+    "later": "Later"
   },
   "tour": {
     "conversations": {
@@ -2081,9 +2086,6 @@
       "version": "Version",
       "isAvailable": "is available.",
       "noNewer": "No newer version.",
-      "downloadVersion": "Download {version}",
-      "downloadIt": "Download it",
-      "installIt": "Install and restart",
       "byHand": "This copy cannot update itself, so download the new version and install it the way you installed this one.",
       "downloadingLabel": "Downloading the update",
       "downloadedOf": "{done} of {total} MB, at {rate} MB a second",
@@ -2094,7 +2096,15 @@
       "whenToLookHint": "Checking tells the release server that Baraza is installed here and which version. Nothing is downloaded or installed without you saying so.",
       "checkOnLaunch": "Also check shortly after starting",
       "autoDownload": "Download an update as soon as one is found",
-      "autoDownloadHint": "It is still only installed when you say so."
+      "autoDownloadHint": "It is still only installed when you say so.",
+      "updateNow": "Update now",
+      "restartAndUpdate": "Restart and update",
+      "skip": "Skip this version",
+      "openDownloadPage": "Open the download page",
+      "downloadFailed": "The update could not be downloaded.",
+      "installFailed": "The update could not be installed.",
+      "whatWentWrong": "What went wrong",
+      "offWhenAsked": "Not used while “Only when I ask” is chosen."
     },
     "appearance": {
       "window": "Window",
@@ -2220,6 +2230,10 @@
     "apiReference": {
       "title": "API reference",
       "description": "Every endpoint this server serves, generated from its routes."
+    },
+    "whatsNew": {
+      "title": "What's new",
+      "description": "What each version of Baraza brought, up to the one you are using."
     },
     "allGuides": "All guides",
     "onThisPage": "On this page",

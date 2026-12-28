@@ -70,7 +70,7 @@ type Notifier struct {
 }
 
 /*
-Target is the conversation a notification was about.
+Target is the conversation a notification was about, or the update.
 
 Carried through the notification itself rather than looked up when it comes
 back: a notification may be activated minutes later, by which time whatever
@@ -84,6 +84,9 @@ type Target struct {
 	Room string `json:"room"`
 	// Message to scroll to, where the notification was about one.
 	Message string `json:"message,omitempty"`
+	// Update is set, and the rest empty, on the one saying that a new version
+	// is ready.
+	Update bool `json:"update,omitempty"`
 }
 
 /*
@@ -234,6 +237,7 @@ func (n *Notifier) Show(title, body string, target Target) error {
 			"server":  target.Server,
 			"room":    target.Room,
 			"message": target.Message,
+			"update":  target.Update,
 		},
 
 		/*
@@ -281,11 +285,12 @@ func (n *Notifier) handle(result notifications.NotificationResult) {
 		Server:  text(info["server"]),
 		Room:    text(info["room"]),
 		Message: text(info["message"]),
+		Update:  info["update"] == true,
 	}
 
 	// Nothing to open. A notification with no room is one this did not send,
 	// and guessing where to go would be worse than staying put.
-	if target.Room == "" {
+	if target.Room == "" && !target.Update {
 		return
 	}
 
@@ -295,6 +300,9 @@ func (n *Notifier) handle(result notifications.NotificationResult) {
 // identify names a notification by what it is about, so a later one for the
 // same conversation replaces it.
 func identify(target Target) string {
+	if target.Update {
+		return "baraza:update"
+	}
 	return "baraza:" + target.Server + ":" + target.Room
 }
 

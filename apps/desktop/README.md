@@ -522,7 +522,8 @@ version is one place being wrong.
 
 ## Cutting a release
 
-Set `VERSION`, run `bun run version:sync`, commit, and push a tag that matches:
+Set `VERSION`, run `bun run version:sync`, write what is new in it (below),
+commit, and push a tag that matches:
 
 ```sh
 git tag v0.2.0 && git push origin v0.2.0
@@ -530,7 +531,8 @@ git tag v0.2.0 && git push origin v0.2.0
 
 `.github/workflows/release.yml` does the rest. It refuses outright if the tag
 and `VERSION` disagree — a binary that reports one version and is published as
-another is worse than a release that did not happen.
+another is worse than a release that did not happen. It refuses too if nobody
+wrote what is new.
 
 What it produces, per platform:
 
@@ -539,9 +541,30 @@ What it produces, per platform:
   the `.exe` on Windows;
 - for distributions, a `.deb` and an `.rpm` (amd64 and arm64);
 - `baraza-update-manifest.json`, listing one of those per platform, each signed;
+- `baraza-whats-new.json`, the words about this version and the ones before it,
+  signed with the same key;
 - a sigstore bundle beside every artifact (`.sigstore.json` appended), for
   anybody checking a download by hand: it proves `release.yml` built it for
   that tag, with no key involved.
+
+### What is new
+
+`whats-new.json` at the repository root holds a few plain sentences for each
+version, newest first, in English and Swahili, under `new`, `better` and
+`fixed`. They are for the people using Baraza rather than the people building
+it, and are shown as text, so Markdown and HTML have no effect. Both languages
+need the same number of lines in each group, at most 12, each at most 200
+characters. To check them, from the repository root:
+
+```sh
+go run ./apps/desktop/cmd/whats-new check -version 0.3.0
+```
+
+The release puts the English words on the release page, above the list of
+commits, and signs the whole file as `baraza-whats-new.json`. `internal/whatsnew`
+has the rules and the signature. What is signed starts with a line of its own
+naming what it is, so a signature made for an update cannot pass for one made
+for words, or the other way round.
 
 ### How the client updates
 

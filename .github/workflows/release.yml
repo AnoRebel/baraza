@@ -58,6 +58,27 @@ jobs:
 
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Check that every file says the same version
+        # Each program reports the number in its own files, and VERSION only
+        # reaches those when somebody runs the sync.
+        run: bun run scripts/sync-version.ts --check
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: apps/desktop/go.mod
+          cache-dependency-path: apps/desktop/go.sum
+
+      - name: Check that somebody wrote what is new in it
+        # Here, before anything is built, because the words are for people and
+        # nobody can write them once the release is running.
+        env:
+          VERSION: ${{ steps.pick.outputs.version }}
+        run: go run ./apps/desktop/cmd/whats-new check -version "$VERSION"
+
   # The desktop client, one binary per platform.
   desktop:
     needs: version
@@ -518,12 +539,17 @@ jobs:
           go-version-file: apps/desktop/go.mod
           cache-dependency-path: apps/desktop/go.sum
 
-      - name: Write the update manifest
+      - name: Write the update manifest and what is new
         # What each copy that can update itself downloads, one per platform:
         # the AppImage, the .app, the Windows executable — and arm64 Linux's
         # plain binary, which has no AppImage, so it is told of the update and
         # given this release's page. Each entry is signed with the key whose
         # public half the client carries; the private half is only here.
+        #
+        # The words for the update go beside it in a file of their own, signed
+        # with the same key, since the manifest has no room for them. Both are
+        # opened again with the public key: a release signed with another one
+        # would be refused by every copy already installed.
         env:
           VERSION: ${{ needs.version.outputs.version }}
           BARAZA_UPDATER_KEY: ${{ secrets.BARAZA_UPDATER_KEY }}
@@ -556,6 +582,11 @@ jobs:
           wails updater verify -manifest "$PWD/artifacts/baraza-update-manifest.json" \
             -publickey "$PWD/apps/desktop/build/baraza.key.pub" -dir "$PWD/offered"
 
+          go run ./apps/desktop/cmd/whats-new sign -key "$key" \
+            -out artifacts/baraza-whats-new.json
+          go run ./apps/desktop/cmd/whats-new open \
+            -publickey apps/desktop/build/baraza.key.pub -file artifacts/baraza-whats-new.json
+
       - name: Write the checksums
         # One file covering every artifact, so somebody who downloaded over a
         # bad connection can tell. It is not a substitute for the signatures —
@@ -574,7 +605,10 @@ jobs:
         id: notes
         env:
           VERSION: ${{ needs.version.outputs.version }}
-        # The commit subjects since the previous release, as they were written.
+        # First the words written for this release, in English, for anybody who
+        # wants to know what is new.
+        #
+        # Then the commit subjects since the previous release, as they were written.
         #
         # No parsing, no categories, no "feat:" prefixes to strip: the subjects
         # in this repository are already sentences saying what changed for
@@ -587,6 +621,8 @@ jobs:
           previous=$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-dev' "v${VERSION}^" 2>/dev/null || true)
 
           {
+            go run ./apps/desktop/cmd/whats-new notes -version "$VERSION"
+
             if [ -n "$previous" ]; then
               echo "## What changed since ${previous}"
               echo
@@ -604,8 +640,9 @@ jobs:
             echo
             echo "### Verifying what you downloaded"
             echo
-            echo "Every artifact is signed with sigstore, keylessly — there is no signing key, and no maintainer holds one."
-            echo "\`SHA256SUMS\` covers the same files, for checking a download that may have been truncated."
+            echo "Every download is signed with sigstore, keylessly — there is no signing key, and no maintainer holds one."
+            echo "\`baraza-update-manifest.json\` and \`baraza-whats-new.json\` are the exception: the app reads those itself, and they are signed with the update key it carries."
+            echo "\`SHA256SUMS\` covers them all, for checking a download that may have been truncated."
             echo
             echo "\`\`\`"
             echo "cosign verify-blob \\"
@@ -626,8 +663,8 @@ jobs:
         with:
           tag_name: v${{ needs.version.outputs.version }}
           body_path: release-notes.md
-          # Every artifact, its signature, and baraza-update-manifest.json, which the
-          # desktop client reads from the latest release.
+          # Every artifact, its signature, and what the desktop client reads from
+          # the latest release: baraza-update-manifest.json and baraza-whats-new.json.
           files: |
             artifacts/*
           fail_on_unmatched_files: true

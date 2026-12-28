@@ -93,6 +93,7 @@ const guestForm = useForm({
   },
 });
 const guestErrors = guestForm.useStore((state) => state.errors);
+const joiningAsGuest = guestForm.useStore((state) => state.isSubmitting);
 
 async function join(withVideo: boolean) {
   joining.value = true;
@@ -132,6 +133,8 @@ await load();
 
 <template>
   <div class="flex flex-1 items-center justify-center overflow-y-auto p-6">
+    <!-- As the call host says it, which knows only once the link is accepted. -->
+    <span v-if="joining || joiningAsGuest" data-call-joining hidden />
     <div class="w-full max-w-sm space-y-5 rounded-xl border bg-background p-6 shadow-sm">
       <div v-if="unusable" class="space-y-2 text-center" role="alert">
         <PhoneCall class="mx-auto size-8 text-muted-foreground" aria-hidden="true" />

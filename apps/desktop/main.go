@@ -138,6 +138,26 @@ func (b bannerAdapter) Show(title, body string, target api.Target) error {
 	})
 }
 
+/*
+opened answers a pressed notification.
+
+Where it leads is emitted rather than navigated directly: the interface knows
+how to reach a conversation and this does not, and an event is the same path
+the menu already uses. An update's offer is waiting in the window, on whatever
+page that is.
+*/
+func opened(target notify.Target, show func(), emit func(string, ...any) bool) {
+	show()
+	if target.Update {
+		return
+	}
+	emit(shell.EventOpenConversation, map[string]string{
+		"server":  target.Server,
+		"room":    target.Room,
+		"message": target.Message,
+	})
+}
+
 func main() {
 	/*
 		Declared before the options because the second-instance callback
@@ -457,19 +477,13 @@ func main() {
 		tray.WindowShown(false)
 	})
 
-	/*
-		Pressing a notification goes to what it was about.
-
-		Emitted rather than navigated directly: the interface knows how to
-		reach a conversation and this does not, and an event is the same path
-		the menu already uses.
-	*/
+	// Pressing a notification brings up the window, on what it was about.
 	notifier.OnOpen(func(target notify.Target) {
-		app.Event.Emit(shell.EventOpenConversation, map[string]string{
-			"server":  target.Server,
-			"room":    target.Room,
-			"message": target.Message,
-		})
+		opened(target, func() {
+			window.Show()
+			window.Focus()
+			tray.WindowShown(true)
+		}, app.Event.Emit)
 	})
 
 	/*
@@ -482,6 +496,18 @@ func main() {
 	*/
 	if err := updates.Use(app.Updater); err != nil {
 		log.Printf("baraza: updates are off: %v", err)
+	}
+	/*
+		A new version to ask about.
+
+		The interface asks, when it suits what somebody is doing. With the
+		window hidden nobody would see it, so a notification says so.
+	*/
+	updates.Offered = func(version string) {
+		app.Event.Emit(shell.EventUpdateOffered)
+		if !window.IsVisible() {
+			_ = notifier.Show(api.UpdateReady(apiService, version), "", notify.Target{Update: true})
+		}
 	}
 	updateContext, stopUpdates := context.WithCancel(context.Background())
 	defer stopUpdates()

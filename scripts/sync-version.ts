@@ -9,9 +9,10 @@
  * string, and the only reliable way to achieve that is to derive them all from
  * one place.
  *
- * Run with --check to verify without writing. This is what continuous
- * integration uses, so a hand-edited version in one file fails the build rather
- * than shipping a set of artifacts that disagree about what they are.
+ * Run with --check to verify without writing. This runs before a commit that
+ * touches one of these files, and before a release is built, so a hand-edited
+ * version in one of them stops both rather than shipping a set of artifacts
+ * that disagree about what they are.
  */
 
 import { readFileSync, writeFileSync, existsSync } from "node:fs";

@@ -102,7 +102,7 @@ func release(t *testing.T, key ed25519.PrivateKey, version string, signed, serve
 		artifact["signature"] = base64.StdEncoding.EncodeToString(signature)
 	}
 	manifest, _ := json.Marshal(map[string]any{
-		"schemaVersion": 1, "version": version, "notes": "what changed", "artifacts": []any{artifact},
+		"schemaVersion": 1, "version": version, "artifacts": []any{artifact},
 	})
 	downloads := &atomic.Int32{}
 	mux := http.NewServeMux()
@@ -129,7 +129,7 @@ func service(t *testing.T, manifest string, publicKey []byte, self bool) *Servic
 func TestANewerReleaseIsReportedAndTheSameIsNot(t *testing.T) {
 	key, public := newKey(t)
 	newer, _ := release(t, key, "2.0.0", []byte("x"), []byte("x"), true)
-	if state := service(t, newer, public, true).CheckForUpdate(context.Background()); state.Available != "2.0.0" || state.Notes != "what changed" {
+	if state := service(t, newer, public, true).CheckForUpdate(context.Background()); state.Available != "2.0.0" {
 		t.Errorf("a newer release gave %+v", state)
 	}
 	same, _ := release(t, key, buildinfo.Version, []byte("x"), []byte("x"), true)
@@ -197,6 +197,24 @@ func TestACopyThatCannotUpdateItselfDownloadsNothing(t *testing.T) {
 	}
 	if n := downloads.Load(); n != 0 {
 		t.Errorf("downloaded %d times", n)
+	}
+}
+
+// The words of a newer version are never put beside an older one's download.
+func TestADownloadIsNotReadyOnceANewerVersionIsFound(t *testing.T) {
+	key, public := newKey(t)
+	f := &feed{t: t, key: key, version: "2.0.0"}
+	s := f.service(public, "", true)
+	s.CheckForUpdate(context.Background())
+	if state := s.DownloadUpdate(context.Background()); !state.Ready {
+		t.Fatalf("downloading gave %+v", state)
+	}
+	if state := s.CheckForUpdate(context.Background()); !state.Ready {
+		t.Error("checking again forgot what was downloaded")
+	}
+	f.offer("2.1.0")
+	if state := s.CheckForUpdate(context.Background()); state.Ready || state.Available != "2.1.0" {
+		t.Errorf("2.0.0 passes for 2.1.0: %+v", state)
 	}
 }
 

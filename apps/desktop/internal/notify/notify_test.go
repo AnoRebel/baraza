@@ -1,7 +1,9 @@
 package notify
 
 import (
+	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 
@@ -200,6 +202,42 @@ func TestAnActivationWithNoRoomOpensNothing(t *testing.T) {
 
 	if opened {
 		t.Error("a notification with no room opened something")
+	}
+}
+
+/*
+Pressing the one about an update leads there, and not to a conversation.
+
+It comes back as the platform keeps it, which is through JSON.
+*/
+func TestPressingTheUpdateNotificationSaysSo(t *testing.T) {
+	platform := &fakePlatform{allowed: true}
+	notifier := New(platform)
+	var opened []Target
+	notifier.OnOpen(func(target Target) { opened = append(opened, target) })
+
+	if err := notifier.Show("Baraza 0.3 is ready", "", Target{Update: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := notifier.Show("amina", "Karibu", Target{Server: "s", Room: "general"}); err != nil {
+		t.Fatal(err)
+	}
+	if platform.sent[0].ID == platform.sent[1].ID || platform.sent[0].ID == "" {
+		t.Errorf("the two share the id %q", platform.sent[0].ID)
+	}
+	for _, sent := range platform.sent {
+		raw, err := json.Marshal(sent.Data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var info map[string]any
+		if err := json.Unmarshal(raw, &info); err != nil {
+			t.Fatal(err)
+		}
+		platform.activate(info)
+	}
+	if want := []Target{{Update: true}, {Server: "s", Room: "general"}}; !slices.Equal(opened, want) {
+		t.Errorf("pressing them opened %+v", opened)
 	}
 }
 

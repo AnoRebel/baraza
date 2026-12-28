@@ -790,8 +790,13 @@
   "update": {
     "ready": "Toleo jipya lipo tayari.",
     "typedIsKept": "Ulichoandika kimehifadhiwa.",
-    "updating": "Inasasisha",
-    "notNow": "Si sasa"
+    "updating": "Inaweka toleo jipya",
+    "notNow": "Si sasa",
+    "newsTitle": "Baraza {version} lipo tayari",
+    "better": "Maboresho",
+    "fixed": "Yaliyorekebishwa",
+    "reloadNow": "Pakia upya sasa",
+    "later": "Baadaye"
   },
   "tour": {
     "conversations": {
@@ -1039,7 +1044,7 @@
       "message_sent": "Ujumbe umetumwa",
       "message_edited": "Ujumbe umehaririwa",
       "message_deleted": "Ujumbe umefutwa",
-      "message_updated": "Programu imesasisha ujumbe wake",
+      "message_updated": "Programu imebadilisha ujumbe wake",
       "action_pressed": "Kitufe kwenye ujumbe kimebonyezwa",
       "member_joined": "Mtu amejiunga au amealikwa",
       "member_left": "Mtu ameondoka",
@@ -1638,7 +1643,7 @@
     "description": "Maelezo",
     "noDescription": "Hakuna maelezo.",
     "state": "Hali",
-    "updated": "Imesasishwa",
+    "updated": "Imebadilishwa",
     "allStates": "Kila hali",
     "filterByState": "Onyesha masuala yaliyo katika",
     "fileIssue": "Suala jipya",
@@ -1692,7 +1697,7 @@
     },
     "replica": {
       "from": "Umeshirikiwa kutoka {home}. Unaishi huko: unachobadilisha hapa hufanywa huko, kwa kadiri nafasi yako ndani yake inavyoruhusu.",
-      "stopped": "Nakala hii imeacha kufuata {home}, iliyorekodi kitu ambacho seva hii bado haikielewi. Inaonyesha mradi kama ulivyokuwa hadi seva hii isasishwe.",
+      "stopped": "Nakala hii imeacha kufuata {home}, iliyorekodi kitu ambacho seva hii bado haikielewi. Inaonyesha mradi kama ulivyokuwa hadi seva hii iwekewe toleo jipya.",
       "unreachable": "{home} haijajibu tangu {since}. Unachokiona kinaweza kuwa nyuma, na mabadiliko hayawezi kufanywa hadi ijibu tena."
     },
     "federation": {
@@ -2045,7 +2050,7 @@
       "turnOnNotifications": "Washa",
       "notificationsRefused": "Mfumo wako haukuziruhusu. Unaweza kubadilisha hilo kwenye mipangilio yake ya arifa.",
       "windowAndStartup": "Kufungua na kufunga",
-      "updates": "Masasisho"
+      "updates": "Matoleo mapya"
     },
     "checking": "Inaangalia…",
     "servers": {
@@ -2074,17 +2079,14 @@
       "everyDay": "Kila siku",
       "everyWeek": "Kila wiki",
       "onlyWhenAsked": "Ninapoomba tu",
-      "switchedOff": "Masasisho yamezimwa katika toleo hili",
-      "switchedOffHint": "Halina njia ya kuhakikisha kuwa upakuaji umetoka kwa Baraza, kwa hiyo halitausakinisha. Bado unaweza kusasisha kwa kupakua toleo jipya mwenyewe.",
+      "switchedOff": "Kupata matoleo mapya kumezimwa katika toleo hili",
+      "switchedOffHint": "Halina njia ya kuhakikisha kuwa upakuaji umetoka kwa Baraza, kwa hiyo halitausakinisha. Bado unaweza kupata toleo jipya kwa kulipakua mwenyewe.",
       "runningVersion": "Unatumia toleo",
       "checkNow": "Angalia sasa",
       "version": "Toleo",
       "isAvailable": "linapatikana.",
       "noNewer": "Hakuna toleo jipya zaidi.",
-      "downloadVersion": "Pakua {version}",
-      "downloadIt": "Lipakue",
-      "installIt": "Sakinisha na uianzishe upya",
-      "byHand": "Nakala hii haiwezi kujisasisha yenyewe, kwa hivyo pakua toleo jipya na ulisakinishe kwa njia ileile uliyosakinisha hili.",
+      "byHand": "Nakala hii haiwezi kujiwekea toleo jipya, kwa hivyo lipakue na ulisakinishe kwa njia ileile uliyosakinisha hili.",
       "downloadingLabel": "Inapakua toleo jipya",
       "downloadedOf": "MB {done} kati ya {total}, kwa MB {rate} kwa sekunde",
       "downloadStarting": "Inaanza kupakua…",
@@ -2093,8 +2095,16 @@
       "whenToLook": "Wakati wa kuangalia",
       "whenToLookHint": "Kuangalia huiambia seva ya matoleo kwamba Baraza limesakinishwa hapa na ni toleo lipi. Hakuna kinachopakuliwa wala kusakinishwa bila wewe kusema.",
       "checkOnLaunch": "Angalia pia muda mfupi baada ya kuanza",
-      "autoDownload": "Pakua sasisho mara tu linapopatikana",
-      "autoDownloadHint": "Bado husakinishwa tu unaposema."
+      "autoDownload": "Pakua toleo jipya mara tu linapopatikana",
+      "autoDownloadHint": "Bado husakinishwa tu unaposema.",
+      "updateNow": "Pata toleo jipya",
+      "restartAndUpdate": "Anza upya na toleo jipya",
+      "skip": "Ruka toleo hili",
+      "openDownloadPage": "Fungua ukurasa wa kupakua",
+      "downloadFailed": "Toleo jipya halikuweza kupakuliwa.",
+      "installFailed": "Toleo jipya halikuweza kusakinishwa.",
+      "whatWentWrong": "Nini kilitokea",
+      "offWhenAsked": "Haitumiki ukiwa umechagua “Ninapoomba tu”."
     },
     "appearance": {
       "window": "Mwonekano wa Baraza",
@@ -2220,6 +2230,10 @@
     "apiReference": {
       "title": "Marejeo ya API",
       "description": "Kila kiungo ambacho seva hii inahudumia, kilichotolewa kutoka njia zake."
+    },
+    "whatsNew": {
+      "title": "Mapya",
+      "description": "Kilicholetwa na kila toleo la Baraza, hadi hili unalotumia."
     },
     "allGuides": "Miongozo yote",
     "onThisPage": "Katika ukurasa huu",
@@ -3487,7 +3501,7 @@
     "feed": {
       "title": "Kalenda yako",
       "short": "Mlisho wa kalenda",
-      "hint": "Anwani moja ya matukio utakayohudhuria na matukio ya vijiwe vyako, ambayo Google Calendar, Outlook, Apple Calendar na programu nyingine za kalenda zinaweza kujisajili. Hujisasisha yenyewe.",
+      "hint": "Anwani moja ya matukio utakayohudhuria na matukio ya vijiwe vyako, ambayo Google Calendar, Outlook, Apple Calendar na programu nyingine za kalenda zinaweza kujisajili. Hujibadilisha yenyewe.",
       "make": "Tengeneza anwani ya kalenda yangu",
       "replace": "Tengeneza anwani mpya",
       "revoke": "Batilisha",
@@ -3497,13 +3511,13 @@
       "copied": "Imenakiliwa",
       "openInApp": "Fungua kwenye programu yako ya kalenda",
       "howTo": "Jinsi ya kuiongeza",
-      "google": "Google Calendar: kwenye wavuti, Other calendars → + → From URL, bandika anwani, Add calendar. Google huisasisha kila baada ya saa kadhaa.",
+      "google": "Google Calendar: kwenye wavuti, Other calendars → + → From URL, bandika anwani, Add calendar. Google huangalia mabadiliko kila baada ya saa kadhaa.",
       "outlook": "Outlook: Calendar → Add calendar → Subscribe from web, bandika anwani, Import.",
       "apple": "Apple Calendar: File → New Calendar Subscription, bandika anwani; kwenye iPhone, Settings → Calendar → Accounts → Add Subscribed Calendar.",
       "exists": "Una anwani ya kalenda, iliyotengenezwa {when}.",
       "lastUsed": " Ilisomwa mara ya mwisho {when}.",
       "revokeTitle": "Kubatilisha anwani ya kalenda yako?",
-      "revokeDetail": "Kila kalenda iliyojisajili nayo itaacha kusasishwa.",
+      "revokeDetail": "Kila kalenda iliyojisajili nayo itaacha kupata mabadiliko.",
       "couldNotMake": "Anwani haikuweza kutengenezwa.",
       "everythingHint": "Au jisajili kwa matukio yako yote kwa pamoja"
     },
@@ -3515,10 +3529,10 @@
       "couldNotRead": "Faili hilo halikuweza kusomwa kama kalenda.",
       "couldNotImport": "Matukio hayakuweza kuletwa.",
       "importChosen": "Leta ({count})",
-      "done": "Mapya {created}, yaliyosasishwa {updated}, yaliyorukwa {skipped}.",
+      "done": "Mapya {created}, yaliyobadilishwa {updated}, yaliyorukwa {skipped}.",
       "actions": {
         "create": "Jipya",
-        "update": "Sasisha",
+        "update": "Badilisha",
         "skip": "Limerukwa"
       }
     },
@@ -3531,7 +3545,7 @@
       "urlInvalid": "Hiyo si anwani ya kalenda.",
       "label": "Jina",
       "labelRequired": "Ipe jina.",
-      "refresh": "Sasisha sasa",
+      "refresh": "Angalia sasa",
       "remove": "Acha kufuatilia",
       "paused": "Imesimamishwa baada ya kushindwa mara nyingi",
       "fetched": "Ilisomwa mara ya mwisho {when}",
@@ -3595,8 +3609,8 @@
     "detectedAt": "Pametambuliwa {when}",
     "detecting": "Inatambua…",
     "detectAgain": "Tambua tena",
-    "refreshes": "Husasishwa kila baada ya saa chache unapotumia Baraza.",
-    "refreshesWhenAllowed": "Husasishwa unapobonyeza Tambua tena.",
+    "refreshes": "Huangaliwa upya kila baada ya saa chache unapotumia Baraza.",
+    "refreshesWhenAllowed": "Huangaliwa upya unapobonyeza Tambua tena.",
     "denied": "Ruhusa ya mahali imezimwa kwa Baraza. Iruhusu kwenye mipangilio ya tovuti ya kivinjari chako, au weka mahali pako mwenyewe.",
     "unavailable": "Programu hii haiwezi kutambua mahali hapa. Weka mwenyewe badala yake.",
     "couldNotDetect": "Kifaa chako hakikusema kilipo. Jaribu tena, au weka mwenyewe.",

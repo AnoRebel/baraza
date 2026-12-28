@@ -165,6 +165,9 @@ export default defineConfig({
     },
     {
       name: "calls-webkit",
+      // The one exception to "no retries": this build of WebKit itself crashes
+      // or freezes in about one call in ten. A fault of ours fails every try.
+      retries: 2,
       use: { ...devices["Desktop Safari"] },
       dependencies: ["setup"],
       testMatch: /calls\.spec\.ts/,

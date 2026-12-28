@@ -12,6 +12,7 @@
  * directly has made itself web-only without saying so.
  */
 import tailwindcss from "@tailwindcss/vite";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 // A relative path, not an alias: this runs while the configuration is being
@@ -80,6 +81,18 @@ export default defineNuxtConfig({
         }
         chunk.assets = chunk.assets?.filter((file) => !materials(file));
         chunk.css = chunk.css?.filter((file) => !materials(file));
+      }
+    },
+
+    /*
+     * A build that cannot see docs/ finds no guides and says nothing: the help
+     * pages are there and every one of them is empty. Only a build for people
+     * to use comes this far, so development does without.
+     */
+    "nitro:build:public-assets": () => {
+      const guide = `${here}../../docs/using-baraza.md`;
+      if (!existsSync(guide)) {
+        throw new Error(`The help pages have no guides: ${guide} is missing. Build with docs/.`);
       }
     },
   },

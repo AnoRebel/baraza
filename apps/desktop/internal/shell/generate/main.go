@@ -68,6 +68,7 @@ export const menuEvents = {
 		{"quitConfirmed", shell.EventQuitConfirmed},
 		{"hideWindow", shell.EventHideWindow},
 		{"showUpdates", shell.EventShowUpdates},
+		{"updateOffered", shell.EventUpdateOffered},
 	} {
 		fmt.Fprintf(&out, "  %s: %q,\n", event.Name, event.Value)
 	}

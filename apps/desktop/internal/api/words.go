@@ -11,8 +11,8 @@ BannerWords are what the desktop's banners say around the names in them, in
 the language the person reads the interface in.
 
 The webview has the translations and Go raises the banners, so the webview
-hands the words over. Each is a template: {name}, {room} and {count} are
-filled in here. Anything left empty keeps the English it replaces, which is
+hands the words over. Each is a template: {name}, {room}, {count} and
+{version} are filled in here. Anything left empty keeps the English it replaces, which is
 also what a banner says before the webview has spoken at all.
 */
 type BannerWords struct {
@@ -26,6 +26,7 @@ type BannerWords struct {
 	StartsInHours   string `json:"startsInHours"`
 	StartsInMinute  string `json:"startsInMinute"`
 	StartsInMinutes string `json:"startsInMinutes"`
+	UpdateReady     string `json:"updateReady,omitempty"`
 }
 
 var englishBanners = BannerWords{
@@ -39,6 +40,7 @@ var englishBanners = BannerWords{
 	StartsInHours:   "Starts in {count} hours",
 	StartsInMinute:  "Starts in a minute",
 	StartsInMinutes: "Starts in {count} minutes",
+	UpdateReady:     "Baraza {version} is ready",
 }
 
 type bannerWords struct {
@@ -84,4 +86,19 @@ func (s *Service) startsIn(minutes int) string {
 		return s.banner(func(w BannerWords) string { return w.StartsInMinute }, nil)
 	}
 	return s.banner(func(w BannerWords) string { return w.StartingSoon }, nil)
+}
+
+/*
+UpdateReady is what the banner says when a new version is there to be had.
+
+A function rather than a method, so that it is not bound: the window has the
+version and its own words for it. A last part of zero is left out, as people
+say it: 0.3 for 0.3.0.
+*/
+func UpdateReady(s *Service, version string) string {
+	if strings.Count(version, ".") == 2 {
+		version = strings.TrimSuffix(version, ".0")
+	}
+	return s.banner(func(w BannerWords) string { return w.UpdateReady },
+		map[string]string{"version": version})
 }
