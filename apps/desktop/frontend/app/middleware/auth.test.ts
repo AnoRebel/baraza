@@ -11,7 +11,10 @@ const go = vi.hoisted(() => ({
   setup: (): Promise<{ setupRequired: boolean }> => unreachable(),
 }));
 vi.mock("#bindings/api", () => ({
-  Service: { CurrentServer: async () => go.current, HasSession: async () => go.session },
+  Service: {
+    CurrentServer: async () => go.current,
+    SessionHere: async () => ({ held: go.session, who: go.session ? "me@a.example" : "" }),
+  },
 }));
 
 const signedIn = ref(false);
@@ -23,7 +26,8 @@ vi.stubGlobal("useAuth", () => ({
   signedIn,
   ready,
   // Out of reach, whoever was here last is taken to be here still.
-  async refresh() {
+  async refresh(who: string) {
+    expect(who).toBe("me@a.example");
     ready.value = true;
     signedIn.value = true;
   },
@@ -44,12 +48,12 @@ it("asks for an address where there is no baraza", async () => {
   expect(await opens()).toBe("servers");
 });
 
-it("asks somebody to sign in once it has started again, reachable or not", async () => {
+it("asks somebody to sign in where nothing was kept, reachable or not", async () => {
   expect(await opens()).toBe("signin");
   expect(signedIn.value).toBe(false);
 });
 
-it("keeps somebody signed in where the window alone was loaded again", async () => {
+it("keeps somebody signed in who has a session, from this run or the last", async () => {
   go.session = true;
   expect(await opens()).toBeUndefined();
 });

@@ -290,8 +290,18 @@ again. The desktop application keeps these in a file in your own user folder; a
 browser keeps them in its storage for this site.
 
 **The barazas you added** to the desktop application are kept in a file beside
-it: their addresses and which one you used last, and nothing about you. An
-address goes when you remove that baraza.
+it: their addresses, which one you used last and whether you chose to stay signed
+in there, and not who you are. An address goes when you remove that baraza.
+
+**Staying signed in to the desktop application** is your choice. If you tick
+"Keep me signed in on this machine", your username, your address and your session
+are kept in your system's keychain, and never your password. The session is sent
+only to the baraza it is from. It goes from the keychain when you sign out,
+remove that baraza or take the tick away. When the session ends by itself, or you
+end it from another device, it no longer works; the application takes it out the
+next time it asks, and your username stays so that it can be filled in. Without
+the tick nothing is kept after the application closes. An earlier version also
+kept your password there. This one takes it out the first time it starts.
 
 After you sign out, a browser also keeps the identifier of your account, so that
 a reply typed in an old notification is neither sent nor kept. That goes when you

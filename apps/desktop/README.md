@@ -398,20 +398,25 @@ the build; where it is absent, macOS falls back to `icons.icns`.
 
 ## Staying signed in
 
-Two things are kept per server: the session the server issued, and the password
-that would obtain a new one. Storing both is what makes an expiring session
-invisible — the client renews it rather than showing a sign-in form every few
-weeks — and it is also why where they live matters. A session can be revoked
-from another device and expires on its own; a password is the account until it
-is changed.
+For somebody who ticks "Keep me signed in on this machine", the session the
+server issued is kept per server, with the time it ends. Never the password: a
+session can be ended from another device and expires on its own, and a password
+is the account until it is changed. Earlier versions kept both; the first start
+of this one writes every entry again without the password.
 
-So they go in the operating system's keychain: Keychain on macOS, Credential
+It goes in the operating system's keychain: Keychain on macOS, Credential
 Manager on Windows, Secret Service or KWallet on Linux. Encrypted at rest, and
-unlocked by the person's own login.
+unlocked by the person's own login. `servers.json` says only whether there is
+one that may be used, and that is written before the keychain is touched: a
+session somebody signed out of is not used again, even if the keychain refused
+to let go of it.
 
-The webview never sees them. `Recall` returns only the username, because a
-script in the page reaching a password would defeat the point of a keychain
-entirely — the Go side signs in with what it holds.
+The webview never sees it. `Recall` returns the username and whether the box was
+ticked, and `SessionHere` whether there is a session and whose.
+
+A keychain that is locked may ask for its password, for as long as somebody
+takes. Nothing waits for that but what needs it: after a few seconds the
+application opens signed out, and signs in once the keychain is unlocked.
 
 ### When there is no keychain
 
@@ -423,7 +428,7 @@ rather be remembered.
 
 What never happens is a quiet fall back to something weaker. `keyring`'s own
 default backend list ends with a file backend chosen automatically when no
-keychain is present, which would write a password to disk on exactly the
+keychain is present, which would write a session to disk on exactly the
 machines least able to protect it — so this names the backends it will accept,
 and a test reads that list to be sure a file backend has not crept back in.
 

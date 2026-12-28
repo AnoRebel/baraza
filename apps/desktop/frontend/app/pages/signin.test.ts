@@ -1,0 +1,224 @@
+// @vitest-environment jsdom
+import { join } from "node:path";
+
+import * as form from "@tanstack/vue-form";
+import { flushPromises, mount } from "@vue/test-utils";
+import * as valibot from "valibot";
+import * as vue from "vue";
+import { beforeEach, expect, it, vi } from "vitest";
+
+import * as types from "@baraza/types";
+import { compileComponent } from "#layers/ui/app/lib/testing/compile";
+
+/*
+ * What the sign-in page says of staying signed in, whichever way somebody signs
+ * in. Keeping the session is Go's, and nothing here ever has one.
+ */
+
+const last = { held: false, who: "" };
+const go = {
+  here: { ...last },
+  // What the keychain says once it is unlocked.
+  unlocked: Promise.resolve({ ...last }),
+  recalled: { username: "", keep: false },
+  storage: "keychain",
+  said: [] as unknown[][],
+};
+const Service = {
+  CurrentServer: async () => "https://a.example",
+  SessionHere: (patiently: boolean) => (patiently ? go.unlocked : Promise.resolve(go.here)),
+  Recall: async () => go.recalled,
+  CredentialStorage: async () => go.storage,
+  KeepSignedIn: async (keep: boolean) => void go.said.push(["keep", keep]),
+};
+
+const signedIn = vue.ref(false);
+// Whether the server agrees that the session is somebody's.
+let agrees = true;
+const refresh = vi.fn(async (_who?: string) => void (signedIn.value = agrees));
+const signIn = vi.fn();
+const push = vi.fn();
+
+for (const name of ["ref", "onMounted", "onBeforeUnmount"] as const) vi.stubGlobal(name, vue[name]);
+vi.stubGlobal("definePageMeta", () => {});
+vi.stubGlobal("useHead", () => {});
+vi.stubGlobal("useI18n", () => ({
+  $t: (key: string) => key,
+  $ts: (key: string) => key,
+  $localeRoute: (to: unknown) => to,
+}));
+vi.stubGlobal("useRouter", () => ({
+  push,
+  replace: vi.fn(),
+  currentRoute: vue.ref({ query: {} }),
+}));
+vi.stubGlobal("useOAuth", () => ({ begin: vi.fn(), finish: vi.fn() }));
+vi.stubGlobal("useRecovery", () => ({ available: vue.ref(false) }));
+vi.stubGlobal("useAuth", () => ({
+  signIn,
+  signedIn,
+  refresh,
+  setupStatus: async () => ({ setupRequired: false }),
+}));
+
+const field = (type: string) =>
+  vue.defineComponent({
+    props: ["modelValue"],
+    emits: ["update:modelValue"],
+    setup:
+      (props, { emit, attrs }) =>
+      () =>
+        vue.h("input", {
+          type,
+          ...attrs,
+          value: props.modelValue,
+          checked: props.modelValue,
+          onInput: (event: Event) =>
+            type === "text" && emit("update:modelValue", (event.target as HTMLInputElement).value),
+          onChange: (event: Event) =>
+            type === "checkbox" &&
+            emit("update:modelValue", (event.target as HTMLInputElement).checked),
+        }),
+  });
+const slot = vue.defineComponent({
+  setup:
+    (_, { slots }) =>
+    () =>
+      slots.default?.({ id: "x", invalid: false, describedBy: "" }),
+});
+const button = vue.defineComponent({
+  setup:
+    (_, { slots }) =>
+    () =>
+      vue.h("button", slots.default?.()),
+});
+const nothing = vue.defineComponent({ setup: () => () => null });
+const passkey = vue.defineComponent({
+  emits: ["done"],
+  setup:
+    (_, { emit }) =>
+    () =>
+      vue.h("i", { id: "passkey", onClick: () => emit("done") }),
+});
+const ui = "#layers/ui/app/components/ui";
+
+async function open() {
+  const page = mount(
+    compileComponent(join(import.meta.dirname, "signin.vue"), {
+      "@tanstack/vue-form": form,
+      "@baraza/types": types,
+      valibot,
+      "#bindings/api": { Service },
+      "#layers/ui/app/lib/return-address": { returnAddress: () => undefined },
+      [`${ui}/button`]: { Button: button },
+      [`${ui}/checkbox`]: { Checkbox: field("checkbox") },
+      [`${ui}/field`]: { Field: slot },
+      [`${ui}/input`]: { Input: field("text") },
+      [`${ui}/spinner`]: { Spinner: nothing },
+    }),
+    {
+      global: {
+        components: {
+          SignInWithPasskey: passkey,
+          SignInProviders: nothing,
+          SignInProviderReturn: nothing,
+          SecondFactorPrompt: nothing,
+          RecoveryRequest: nothing,
+          NuxtLink: slot,
+        },
+      },
+    },
+  );
+  await flushPromises();
+  return page;
+}
+type Page = Awaited<ReturnType<typeof open>>;
+const box = (page: Page) => page.find<HTMLInputElement>("input[type=checkbox]");
+const username = (page: Page) =>
+  page.find<HTMLInputElement>("input[autocomplete=username]").element.value;
+
+beforeEach(() => {
+  go.here = { ...last };
+  go.unlocked = Promise.resolve({ ...last });
+  go.recalled = { username: "", keep: false };
+  go.storage = "keychain";
+  go.said = [];
+  signedIn.value = false;
+  agrees = true;
+  for (const each of [refresh, signIn, push]) each.mockClear();
+});
+
+it("goes on without a question where somebody was kept signed in", async () => {
+  go.here = { held: true, who: "asha@a.example" };
+  await open();
+  expect(refresh).toHaveBeenCalledWith("asha@a.example");
+  expect(push).toHaveBeenCalledWith({ name: "index" });
+});
+
+it("asks again where the server says that it is over", async () => {
+  go.here = { held: true, who: "asha@a.example" };
+  go.recalled = { username: "asha", keep: true };
+  agrees = false;
+  const page = await open();
+  expect(push).not.toHaveBeenCalled();
+  expect(username(page)).toBe("asha");
+  expect(box(page).element.checked).toBe(true);
+});
+
+it("goes on once the keychain is unlocked, and lets somebody sign in meanwhile", async () => {
+  let unlock = (_: typeof last) => {};
+  go.unlocked = new Promise((resolve) => (unlock = resolve));
+  const page = await open();
+  expect(username(page)).toBe("");
+  unlock({ held: true, who: "asha@a.example" });
+  await flushPromises();
+  expect(push).toHaveBeenCalledTimes(1);
+
+  // Not over the head of somebody who is signing in.
+  push.mockClear();
+  signedIn.value = false;
+  go.unlocked = new Promise((resolve) => (unlock = resolve));
+  signIn.mockReturnValue(new Promise(() => {}));
+  const other = await open();
+  await other.find("input[autocomplete=username]").setValue("juma");
+  await other.find("input[autocomplete=current-password]").setValue("a password");
+  await other.find("form").trigger("submit");
+  await flushPromises();
+  expect(signIn).toHaveBeenCalledTimes(1);
+  unlock({ held: true, who: "asha@a.example" });
+  await flushPromises();
+  expect(push).not.toHaveBeenCalled();
+});
+
+it("says what is chosen as it is chosen, so that it holds for every way in", async () => {
+  const page = await open();
+  expect(box(page).element.checked).toBe(false);
+  await box(page).setValue(true);
+  expect(go.said).toEqual([["keep", true]]);
+  await page.find("#passkey").trigger("click");
+  await flushPromises();
+  expect(push).toHaveBeenCalledTimes(1);
+
+  await box(page).setValue(false);
+  expect(go.said).toEqual([
+    ["keep", true],
+    ["keep", false],
+  ]);
+});
+
+it("hands no password to anything but the server", async () => {
+  signIn.mockResolvedValue({ user: {} });
+  go.recalled = { username: "asha", keep: true };
+  const page = await open();
+  await page.find("input[autocomplete=current-password]").setValue("a password");
+  await page.find("form").trigger("submit");
+  await flushPromises();
+  expect(signIn).toHaveBeenCalledWith({ username: "asha", password: "a password" });
+  expect(push).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(go.said)).not.toContain("a password");
+});
+
+it("offers nothing where there is no keychain", async () => {
+  go.storage = "none";
+  expect(box(await open()).exists()).toBe(false);
+});

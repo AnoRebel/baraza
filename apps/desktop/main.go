@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/AnoRebel/baraza/apps/desktop/internal/api"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/credentials"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/notify"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/shell"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/updater"
@@ -360,6 +361,10 @@ func main() {
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 	})
+
+	// Not before it is known that this is the only copy running, as a second one
+	// ends above: both would write down what the keychain holds.
+	api.KeepSessionsIn(apiService, credentials.Open)
 
 	// The service that shows notifications, where that is one Wails has to start.
 	for _, service := range notify.Services() {

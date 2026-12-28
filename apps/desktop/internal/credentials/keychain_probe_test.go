@@ -2,6 +2,7 @@ package credentials
 
 import (
 	"os"
+	"reflect"
 	"testing"
 )
 
@@ -32,13 +33,13 @@ func TestTheRealKeychain(t *testing.T) {
 	const server = "https://keychain-probe.invalid"
 	t.Cleanup(func() { _ = store.Forget(server) })
 
-	want := Credential{Session: "session", Password: "password", Username: "probe"}
+	want := Credential{Session: &Session{Value: "session"}, Username: "probe"}
 	if err := store.Save(server, want); err != nil {
 		t.Fatalf("saving to the keychain: %v", err)
 	}
 
 	got, found, err := store.Load(server)
-	if err != nil || !found || got != want {
+	if err != nil || !found || !reflect.DeepEqual(got, want) {
 		t.Fatalf("round trip: found=%v err=%v got=%+v", found, err, got)
 	}
 

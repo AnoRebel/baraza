@@ -92,6 +92,15 @@ describe("what is kept on the device", () => {
     await useAuth().refresh();
     expect(kept()).toEqual([true, true]);
   });
+
+  it("is shown out of reach only to whoever the session was given to", async () => {
+    answer = new TypeError("Failed to fetch");
+    await useAuth().refresh(amina.address);
+    expect(useAuth().user.value).toEqual(amina);
+    await useAuth().refresh(juma.address);
+    expect(useAuth().user.value).toBeNull();
+    expect(kept()).toEqual([true, true]);
+  });
 });
 
 /*

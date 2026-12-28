@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/cookiejar"
 	"net/url"
 	"slices"
 	"sync"
@@ -16,8 +15,8 @@ Who is signed in, as far as Go needs to know it.
 
 Only the address — "someone@server" — so that a message this person sent
 themselves does not raise a banner on their own machine, and so that a banner is
-answered only as the person it was shown to. The session, the
-password and everything else stay where they are; this is a label, not a
+answered only as the person it was shown to. The session and
+everything else stay where they are; this is a label, not a
 credential, and it is deliberately not enough to act as anybody.
 
 Told rather than discovered: the webview learns who it is from /api/me during
@@ -91,6 +90,7 @@ func (s *Service) SignedInAs(address, before string) {
 	server := s.CurrentServer()
 	_, session := s.frozen(server)
 	s.who.know(server, person{address, session}, before)
+	s.keepSignedIn(server, address)
 	if before == "" {
 		return
 	}
@@ -200,6 +200,10 @@ only thing that means it, and before the server has answered, as they may have
 no connection.
 */
 func (s *Service) signingOut(server string) {
+	s.mu.Lock()
+	// What was last chosen there stays chosen.
+	s.letGo(server, s.keeping.notes[server].Keep)
+	s.mu.Unlock()
 	who := s.signedInTo(server)
 	if who == "" {
 		return
@@ -235,7 +239,7 @@ func (s *Service) frozen(server string) (*http.Client, string) {
 		return nil, ""
 	}
 	cookies := client.Jar.Cookies(address)
-	jar, _ := cookiejar.New(nil)
+	jar := newSessionJar(server, nil)
 	jar.SetCookies(address, cookies)
 	session := ""
 	for _, cookie := range cookies {
@@ -306,6 +310,14 @@ WhoIsAt asks one of the servers who is signed in there, without going to it, so
 that somebody can stay where they are if it is of no use.
 */
 func (s *Service) WhoIsAt(ctx context.Context, server string) Presence {
+	s.mu.Lock()
+	if s.keeping.notes[server].Entry == entryKept && !s.removed[server] {
+		// Kept from an earlier run, and not used in this one yet.
+		s.clientFor(server)
+		s.look(server)
+	}
+	s.mu.Unlock()
+	s.waitForKeychain(ctx, server, startsWithin)
 	client, _ := s.frozen(server)
 	if client == nil {
 		s.mu.RLock()

@@ -27,6 +27,10 @@ export function compileComponent(
       (_, names: string, from: string) =>
         `const {${names.replace(/\s+as\s+/g, ": ")}} = __modules[${JSON.stringify(from)}];`,
     )
+    .replace(
+      /import\s*\*\s*as\s+(\w+)\s+from\s*["']([^"']+)["'];?/g,
+      (_, name: string, from: string) => `const ${name} = __modules[${JSON.stringify(from)}];`,
+    )
     .replace(/export default/, "return");
   return new Function("__modules", body)({ vue, ...imports }) as vue.Component;
 }

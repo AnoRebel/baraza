@@ -111,7 +111,7 @@ func TestARememberedBarazaIsNotContacted(t *testing.T) {
 	if there := service.WhoIsAt(t.Context(), server.URL); there != (Presence{Answers: true}) {
 		t.Errorf("who is there: %+v", there)
 	}
-	if service.HasSession() {
+	if service.SessionHere(t.Context(), false).Held {
 		t.Error("there is a session at one nobody has signed in to")
 	}
 	if n := asked.Load(); n != 0 {
@@ -122,11 +122,11 @@ func TestARememberedBarazaIsNotContacted(t *testing.T) {
 func TestSigningInMakesASession(t *testing.T) {
 	stub := newBarazaStub(t)
 	service := New()
-	if service.HasSession() {
+	if service.SessionHere(t.Context(), false).Held {
 		t.Error("there is a session with no baraza chosen")
 	}
 	signedInAt(t, service, stub)
-	if !service.HasSession() {
+	if here := service.SessionHere(t.Context(), false); here != (Here{Held: true, Who: "me@first.test"}) {
 		t.Error("signed in, there is no session")
 	}
 }

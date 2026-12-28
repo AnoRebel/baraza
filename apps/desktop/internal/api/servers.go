@@ -8,12 +8,14 @@ import (
 /*
 The barazas somebody added, for the next time the application starts.
 
-Addresses alone, and which was in use. Who somebody is there is the keychain's
-to hold, and a session is held nowhere.
+Addresses alone, which was in use, and whether the keychain holds a session for
+each. Who somebody is there, and the session, are the keychain's to hold.
 */
 type keptServers struct {
-	Servers []string `json:"servers"`
-	Current string   `json:"current"`
+	Servers []string        `json:"servers"`
+	Current string          `json:"current"`
+	Notes   map[string]note `json:"notes,omitempty"`
+	Tidied  bool            `json:"tidied,omitempty"`
 }
 
 /*
@@ -34,6 +36,7 @@ func KeepServersIn(s *Service, path string) {
 	if !read {
 		return
 	}
+	s.keeping.notes, s.keeping.tidied = notesOf(kept.Notes), kept.Tidied
 	for _, address := range kept.Servers {
 		checked, err := ParseAddress(address)
 		if err != nil {
@@ -59,17 +62,7 @@ func (s *Service) keepServers() {
 	if s.serversPath == "" {
 		return
 	}
-	if err := writePrivately(s.serversPath, keptServers{Servers: s.order, Current: s.current}); err != nil {
+	if err := writePrivately(s.serversPath, keptServers{s.order, s.current, s.keeping.notes, s.keeping.tidied}); err != nil {
 		log.Printf("baraza: the list of barazas could not be written: %v", err)
 	}
-}
-
-/*
-HasSession reports whether the current server has given this application a
-session in this run. There is none when it starts, whoever the window remembers
-from the last time.
-*/
-func (s *Service) HasSession() bool {
-	_, session := s.frozen(s.CurrentServer())
-	return session != ""
 }

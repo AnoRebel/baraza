@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/cookiejar"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,6 +50,10 @@ type Response struct {
 	OK     bool            `json:"ok"`
 	// Seconds the server asked us to wait, when it said so.
 	RetryAfterSeconds int `json:"retryAfterSeconds,omitempty"`
+
+	// Whether the server itself said that nobody is signed in, and not something
+	// on the way to it, or an address it sent the request on to.
+	saysOver bool
 }
 
 /*
@@ -66,15 +69,9 @@ type Service struct {
 	// and requests are made from others.
 	mu sync.RWMutex
 
-	/*
-		Where sessions are kept between launches, or nil where nothing on this
-		machine can hold one.
-
-		Nil is a working application that asks for a password each launch, not
-		a broken one — and the interface says so rather than leaving somebody
-		to notice.
-	*/
-	store *credentials.Store
+	// What stays when the application closes, for whoever asked for it. See
+	// keeping.go.
+	keeping keeping
 
 	/*
 		A client per server, because the session lives in its cookie jar.
@@ -157,111 +154,15 @@ func New() *Service {
 		removed:   map[string]bool{},
 		forgotten: func(string, string) {},
 		hidden:    func(string) {},
+		keeping: keeping{
+			notes:  map[string]note{},
+			wanted: map[string]credentials.Credential{},
+			looked: map[string]chan struct{}{},
+		},
 	}
 	service.closing, service.endDownloads = context.WithCancel(context.Background())
 
-	/*
-		A keychain if this machine has one. The error is deliberately not
-		returned: an application that refused to start because a keyring
-		daemon was not running would be worse than one that asks for a
-		password each time and says why.
-	*/
-	if store, err := credentials.Open(); err == nil {
-		service.store = store
-	}
-
 	return service
-}
-
-/*
-CredentialStorage reports where credentials are kept, so the interface can say
-so.
-
-"none" is the answer that needs explaining, and CredentialAdvice is what to
-say about it.
-*/
-func (s *Service) CredentialStorage() string {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	return string(s.store.Kind())
-}
-
-// CredentialAdvice explains a machine with nowhere to keep a credential.
-func (s *Service) CredentialAdvice() string {
-	return credentials.Advice()
-}
-
-/*
-UseEncryptedFile switches to a file encrypted with a passphrase.
-
-Only reached when somebody has been told there is no keychain and has chosen
-this rather than signing in each time. The passphrase is not kept: losing it
-means the file cannot be read, which is what makes it worth having.
-*/
-func (s *Service) UseEncryptedFile(directory, passphrase string) error {
-	store, err := credentials.OpenEncryptedFile(directory, func() (string, error) {
-		return passphrase, nil
-	})
-	if err != nil {
-		return err
-	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.store = store
-
-	return nil
-}
-
-/*
-Remember keeps what lets somebody stay signed in to one server.
-
-Refused rather than silently skipped where there is nowhere safe: somebody who
-believes they are being remembered and is not will conclude the application is
-broken.
-*/
-func (s *Service) Remember(server, username, password, session string) error {
-	checked, err := ParseAddress(server)
-	if err != nil {
-		return err
-	}
-
-	s.mu.RLock()
-	store := s.store
-	s.mu.RUnlock()
-
-	return store.Save(checked.URL, credentials.Credential{
-		Session:  session,
-		Password: password,
-		Username: username,
-	})
-}
-
-/*
-Recall returns the username held for a server, and nothing else.
-
-Deliberately not the password or the session. Those are for this Go side to
-use when signing in again; handing them to the webview would put them where a
-script could reach them, which is the thing keeping them in a keychain was
-for.
-*/
-func (s *Service) Recall(server string) (string, error) {
-	checked, err := ParseAddress(server)
-	if err != nil {
-		return "", err
-	}
-
-	s.mu.RLock()
-	store := s.store
-	s.mu.RUnlock()
-
-	credential, found, err := store.Load(checked.URL)
-	if err != nil || !found {
-		return "", err
-	}
-
-	return credential.Username, nil
 }
 
 /*
@@ -289,9 +190,7 @@ func (s *Service) clientFor(origin string) *http.Client {
 		return existing
 	}
 
-	// Errors only on an invalid public-suffix list, which is compiled in.
-	jar, _ := cookiejar.New(nil)
-
+	jar := newSessionJar(origin, func() { s.sessionChanged(origin) })
 	client := &http.Client{Jar: jar, Timeout: 2 * time.Minute}
 	s.clients[origin] = client
 	return client
@@ -324,6 +223,7 @@ func (s *Service) UseServer(address string) (Address, error) {
 	s.current = checked.URL
 	delete(s.removed, checked.URL)
 	s.keepServers()
+	s.look(checked.URL)
 
 	return checked, nil
 }
@@ -368,10 +268,10 @@ func (s *Service) ForgetServer(address string) error {
 	s.removed[checked.URL] = true
 	s.order = slices.DeleteFunc(s.order, func(held string) bool { return held == checked.URL })
 
-	// The stored credential goes with it. Leaving one behind so that re-adding
-	// a server silently signed somebody back in would be a surprise, and on a
-	// shared machine the wrong kind.
-	_ = s.store.Forget(checked.URL)
+	// What is kept goes with it. Leaving it behind so that re-adding a server
+	// silently signed somebody back in would be a surprise, and on a shared
+	// machine the wrong kind.
+	s.letGo(checked.URL, false)
 	s.who.forget(checked.URL)
 	s.unsent.drop(func(reply UnsentReply) bool { return reply.Server == checked.URL })
 
@@ -383,6 +283,7 @@ func (s *Service) ForgetServer(address string) error {
 			s.current = s.order[0]
 			// It may be on the list from an earlier run, and not used in this.
 			s.clientFor(s.current)
+			s.look(s.current)
 		}
 	}
 	s.keepServers()
@@ -410,11 +311,25 @@ func (s *Service) Send(ctx context.Context, request Request) (Response, error) {
 	if base == "" || client == nil {
 		return Response{}, ErrNoServer
 	}
-	if strings.Trim(request.Path, "/") == "api/auth/signout" {
+	jar, _ := client.Jar.(*sessionJar)
+	session := jar.justHeld()
+	path := strings.Trim(request.Path, "/")
+	if path == "api/auth/signout" {
 		s.signingOut(base)
+		// Whatever the server says, or if it says nothing.
+		defer jar.drop(session)
 	}
 	s.readThread(base, request)
-	return send(ctx, client, base, request)
+	response, err := send(ctx, client, base, request)
+	switch {
+	case err != nil:
+	case strings.HasPrefix(path, "api/call-links/"):
+		// A guest of one call has a session for that call.
+		jar.pass()
+	case path == "api/me" && request.Method == http.MethodGet && response.saysOver:
+		s.sessionOver(base, session)
+	}
+	return response, err
 }
 
 // send makes one request to a server, with the session its client holds.
@@ -466,6 +381,12 @@ func send(ctx context.Context, client *http.Client, base string, request Request
 	if json.Valid(raw) && len(raw) > 0 {
 		response.Body = raw
 	}
+	var refusal struct {
+		Message string `json:"message"`
+	}
+	response.saysOver = incoming.StatusCode == http.StatusUnauthorized &&
+		originOf(incoming.Request.URL) == originOf(outgoing.URL) &&
+		json.Unmarshal(raw, &refusal) == nil && refusal.Message != ""
 
 	// Seconds only. The HTTP date form is allowed by the specification and
 	// this API does not send it; a value that is not a count of seconds is

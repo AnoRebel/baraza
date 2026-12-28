@@ -103,8 +103,13 @@ export function useAuth() {
     return permissions.value.includes(permission);
   }
 
-  /** Loads the current user, if the browser holds a valid session. */
-  async function refresh(): Promise<void> {
+  /**
+   * Loads the current user, if the browser holds a valid session.
+   *
+   * The address is of whoever the session was given to, where that is known: out
+   * of reach, nobody else who was here last is taken for them.
+   */
+  async function refresh(address?: string): Promise<void> {
     // Drafts were once kept without a name, and only for the person here last.
     const last = remembered();
     if (last) moveDrafts(draftsKey(), draftsKey(last.address));
@@ -128,7 +133,8 @@ export function useAuth() {
       if (!isApiError(cause) || !["unauthenticated", "forbidden"].includes(cause.code)) {
         // What was last known, so a reload with no connection is not read as
         // somebody having been signed out.
-        user.value = remembered();
+        const last = remembered();
+        user.value = address && last?.address !== address ? null : last;
         return;
       }
 

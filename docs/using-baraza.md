@@ -2218,11 +2218,13 @@ What the desktop client adds:
   startup** has [how see-through the window is](#the-window), starting at login
   and what closing does; **Updates** has when to look for
   [a new version](#when-there-is-a-new-version).
-- **Your username filled in.** You sign in each time the application starts. With
-  **Keep me signed in on this machine** ticked, what you signed in with is kept in
-  your system's keychain, and the next time your username is there and you type
-  only the password. Where there is no keychain you type both. Nothing of it is
-  ever kept in plain text.
+- **Staying signed in.** With **Keep me signed in on this machine** ticked, you
+  are still signed in the next time the application starts, however you signed
+  in. The choice is kept for each baraza. What is kept is your session, in your
+  system's keychain, and never your password. If the keychain is locked, your
+  system may ask you to unlock it first. To end it, sign out, or end the session
+  from another device under **Settings → Account and security**. Without the tick, or where
+  there is no keychain, you sign in each time the application starts.
 - **A tray icon** carrying the unread count, with the few things you want
   without opening the window: show or hide it, mute for fifteen minutes, an
   hour, or until tomorrow, jump to a recent conversation, add a server or a

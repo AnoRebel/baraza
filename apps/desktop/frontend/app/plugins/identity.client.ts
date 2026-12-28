@@ -8,7 +8,7 @@ import * as Notify from "#bindings/notify";
  * know whose messages are this person's own — a banner for something somebody
  * just typed is the interruption that teaches people to switch notifications
  * off. Only the address travels, which is a label rather than a credential: the
- * session and the password are already on the Go side and never come back.
+ * session is already on the Go side and never comes back.
  *
  * Watched rather than called at each site. Signing out happens from the command
  * palette, which lives in the shared layer and cannot call a Wails binding, and
