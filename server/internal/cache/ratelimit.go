@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -55,6 +56,9 @@ type Rates interface {
 type Limiter struct {
 	cache Cache
 	now   func() time.Time
+	// deciding is held from reading a count to writing it, or attempts at the
+	// same instant would be counted as one.
+	deciding sync.Mutex
 }
 
 // NewLimiter builds a limiter over a cache.
@@ -105,6 +109,9 @@ func (l *Limiter) decide(ctx context.Context, key string, limit RateLimit, count
 	if limit.Attempts <= 0 || limit.Window <= 0 {
 		return Decision{Allowed: true}, nil
 	}
+
+	l.deciding.Lock()
+	defer l.deciding.Unlock()
 
 	full := KeyRateLimit + key
 	now := l.now()
@@ -165,6 +172,9 @@ func (l *Limiter) decide(ctx context.Context, key string, limit RateLimit, count
 // Reset clears the counter for a key, which a successful sign-in does so that
 // earlier failures do not count against a legitimate user.
 func (l *Limiter) Reset(ctx context.Context, key string) error {
+	l.deciding.Lock()
+	defer l.deciding.Unlock()
+
 	if err := l.cache.Delete(ctx, KeyRateLimit+key); err != nil {
 		return fmt.Errorf("reset rate limit counter: %w", err)
 	}

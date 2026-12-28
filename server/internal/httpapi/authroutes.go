@@ -30,6 +30,7 @@ var (
 		Window:       15 * time.Minute,
 		LockoutAfter: 15 * time.Minute,
 	}
+	// Only what fails: people at a meeting share an address.
 	signInPerAddress = cache.RateLimit{
 		Attempts:     30,
 		Window:       15 * time.Minute,
@@ -229,15 +230,20 @@ func (s *Server) handleSignIn(c *echo.Context) error {
 		return retryAfter(c, decision.RetryAfter)
 	}
 
-	if address.IsValid() {
-		addressDecision, err := s.limiter.Allow(ctx, "signin:address:"+address.String(), signInPerAddress)
-		if err != nil {
-			return err
-		}
-		if !addressDecision.Allowed {
+	/*
+		What an address may get wrong. Asked before the password is checked, and
+		again once it has been: a wrong one is counted then, and a right one is
+		refused if others sent at the same moment have used up the limit.
+	*/
+	atAddress := func(ask askLimit) error {
+		err := withinRate(c, ask, "signin:address:", signInPerAddress)
+		if isRateLimited(err) {
 			s.recordRateLimited(ctx, c, request.Username, address)
-			return retryAfter(c, addressDecision.RetryAfter)
 		}
+		return err
+	}
+	if err := atAddress(s.limiter.Check); err != nil {
+		return err
 	}
 
 	/*
@@ -256,6 +262,9 @@ func (s *Server) handleSignIn(c *echo.Context) error {
 		if !errors.Is(err, identity.ErrAuthenticationFailed) {
 			return err
 		}
+		if limited := atAddress(s.limiter.Allow); limited != nil {
+			return limited
+		}
 
 		// The attempted identifier is recorded, not the password.
 		if recordErr := s.audit.Record(ctx, audit.Entry{
@@ -270,12 +279,6 @@ func (s *Server) handleSignIn(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusUnauthorized, "the username or password is incorrect")
 	}
 
-	// A successful sign-in clears the account's count, so earlier failures do
-	// not count against someone who then signs in correctly.
-	if err := s.limiter.Reset(ctx, accountKey); err != nil {
-		return err
-	}
-
 	/*
 		A second factor, where the account has one.
 
@@ -287,6 +290,23 @@ func (s *Server) handleSignIn(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
+
+	// One not finished yet is counted too. Each allows some codes to be tried,
+	// so without that there would be no end to them.
+	settle := s.limiter.Check
+	if owed {
+		settle = s.limiter.Allow
+	}
+	if err := atAddress(settle); err != nil {
+		return err
+	}
+
+	// A right password clears the account's count, so earlier failures do
+	// not count against someone who then signs in correctly.
+	if err := s.limiter.Reset(ctx, accountKey); err != nil {
+		return err
+	}
+
 	if owed {
 		pending, err := s.secondFactor.Begin(ctx, user.ID, c.Request().UserAgent(), address)
 		if err != nil {
@@ -363,11 +383,14 @@ func (s *Server) recordRateLimited(ctx context.Context, c *echo.Context, usernam
 	}
 }
 
-// withinRate asks a limit about the address a request came from: Allow, which
-// counts it, or Check, which does not. One with no address is not limited.
+// askLimit is a limiter's Allow, which counts, or its Check, which does not.
+type askLimit func(ctx context.Context, key string, limit cache.RateLimit) (cache.Decision, error)
+
+// withinRate asks a limit about the address a request came from. One with no
+// address is not limited.
 func withinRate(
 	c *echo.Context,
-	ask func(ctx context.Context, key string, limit cache.RateLimit) (cache.Decision, error),
+	ask askLimit,
 	bucket string,
 	limit cache.RateLimit,
 ) error {
@@ -383,6 +406,12 @@ func withinRate(
 		return retryAfter(c, decision.RetryAfter)
 	}
 	return nil
+}
+
+// isRateLimited reports a refusal that retryAfter made.
+func isRateLimited(err error) bool {
+	var refusal *echo.HTTPError
+	return errors.As(err, &refusal) && refusal.Code == http.StatusTooManyRequests
 }
 
 // retryAfter refuses a request and says when to try again.

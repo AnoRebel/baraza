@@ -683,8 +683,9 @@ func TestLookingRefusesAsRedeemingDoes(t *testing.T) {
 		}
 	}
 
-	// Five guesses at a code an hour, whichever way they are made.
-	for guess, route := range []string{"look", "redeem", "look", "redeem", "look"} {
+	// Twenty guesses at a code an hour, whichever way they are made.
+	for guess := range 20 {
+		route := []string{"look", "redeem"}[guess%2]
 		if code := call(t, handler, http.MethodPost, "/api/invitations/"+route,
 			map[string]any{"code": "AAAAAAAAAA"}, amina).Code; code != http.StatusNotFound {
 			t.Errorf("guess %d returned %d", guess+1, code)
@@ -693,7 +694,7 @@ func TestLookingRefusesAsRedeemingDoes(t *testing.T) {
 	for _, route := range []string{"look", "redeem"} {
 		if code := call(t, handler, http.MethodPost, "/api/invitations/"+route,
 			map[string]any{"code": "AAAAAAAAAA"}, amina).Code; code != http.StatusTooManyRequests {
-			t.Errorf("a sixth guess by %s returned %d", route, code)
+			t.Errorf("one guess more by %s returned %d", route, code)
 		}
 	}
 }

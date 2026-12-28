@@ -2,6 +2,8 @@ package cache
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -192,5 +194,28 @@ func TestCheckingCountsNothingUntilTheLimitIsReached(t *testing.T) {
 	decision, err := limiter.Check(ctx, "key", limit)
 	if err != nil || decision.Allowed || decision.RetryAfter != time.Hour {
 		t.Errorf("checking with nothing left answered %+v, %v", decision, err)
+	}
+}
+
+// Attempts at the same instant are each counted.
+func TestAttemptsAtOnceAreAllCounted(t *testing.T) {
+	limiter := NewLimiter(NewMemory())
+	limit := RateLimit{Attempts: 100, Window: time.Minute}
+	var allowed atomic.Int64
+	var all sync.WaitGroup
+	for range 1000 {
+		all.Go(func() {
+			decision, err := limiter.Allow(t.Context(), "key", limit)
+			if err != nil {
+				t.Error(err)
+			}
+			if decision.Allowed {
+				allowed.Add(1)
+			}
+		})
+	}
+	all.Wait()
+	if allowed.Load() != 100 {
+		t.Errorf("%d of 1000 at once were allowed, want 100", allowed.Load())
 	}
 }

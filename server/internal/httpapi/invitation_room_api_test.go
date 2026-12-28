@@ -142,8 +142,12 @@ func TestOnlyWrongCodesCountAsGuesses(t *testing.T) {
 			return recorder.Code, recorder.Header().Get("Retry-After")
 		},
 	}
-	for guess, how := range []string{"looking", "signing up", "looking", "signing up", "looking"} {
-		for range 8 {
+	for guess := range 20 {
+		how := "looking"
+		if guess%7 == 1 {
+			how = "signing up"
+		}
+		for range 3 {
 			if code, _ := try["looking"](working.Code); code != http.StatusOK {
 				t.Fatalf("a working code after %d guesses was answered %d", guess, code)
 			}
@@ -157,7 +161,7 @@ func TestOnlyWrongCodesCountAsGuesses(t *testing.T) {
 			answer, retry := try[how](code)
 			seconds, _ := strconv.Atoi(retry)
 			if answer != http.StatusTooManyRequests || seconds < 800 || seconds > int((15*time.Minute).Seconds()) {
-				t.Errorf("%s with %s after five guesses was answered %d, to come back in %q", how, name, answer, retry)
+				t.Errorf("%s with %s after twenty guesses was answered %d, to come back in %q", how, name, answer, retry)
 			}
 		}
 	}
@@ -167,17 +171,29 @@ func TestOnlyWrongCodesCountAsGuesses(t *testing.T) {
 	}
 }
 
-// guessedMeanwhile is a limiter under which five wrong codes from the same
-// address are counted just after a request has been let through to try its own.
+// guessedMeanwhile is a limiter under which others at the same address use up
+// what one limit leaves, just after a request has been let through by it.
 type guessedMeanwhile struct {
 	cache.Rates
-	armed bool
+	// limit is how the limit's keys begin, and is emptied once used up.
+	limit string
+}
+
+func newTestAPIGuessedAt(t *testing.T) (http.Handler, *guessedMeanwhile) {
+	t.Helper()
+	meanwhile := &guessedMeanwhile{}
+	limiterForTest = func(rates cache.Rates) cache.Rates {
+		meanwhile.Rates = rates
+		return meanwhile
+	}
+	t.Cleanup(func() { limiterForTest = nil })
+	return newTestAPI(t), meanwhile
 }
 
 func (g *guessedMeanwhile) Check(ctx context.Context, key string, limit cache.RateLimit) (cache.Decision, error) {
 	decision, err := g.Rates.Check(ctx, key, limit)
-	if g.armed && strings.HasPrefix(key, "redeem-code:") {
-		g.armed = false
+	if g.limit != "" && strings.HasPrefix(key, g.limit) {
+		g.limit = ""
 		for range limit.Attempts {
 			if _, err := g.Allow(ctx, key, limit); err != nil {
 				return decision, err
@@ -192,19 +208,13 @@ func (g *guessedMeanwhile) Check(ctx context.Context, key string, limit cache.Ra
 func TestCodesTriedAtOnceKeepToTheLimit(t *testing.T) {
 	for _, way := range []string{"look", "redeem", "register"} {
 		t.Run(way, func(t *testing.T) {
-			meanwhile := &guessedMeanwhile{}
-			limiterForTest = func(rates cache.Rates) cache.Rates {
-				meanwhile.Rates = rates
-				return meanwhile
-			}
-			t.Cleanup(func() { limiterForTest = nil })
-			handler := newTestAPI(t)
+			handler, meanwhile := newTestAPIGuessedAt(t)
 			owner := completeSetup(t, handler)
 			roomID := makeRoom(t, handler, owner, "wageni", "private")
 			working := issueInvitation(t, handler, owner, roomID, map[string]any{"withCode": true})
 			amina := registerAndSignIn(t, handler, "amina")
 
-			meanwhile.armed = true
+			meanwhile.limit = "redeem-code:"
 			var answer int
 			if way == "register" {
 				answer = signUp(t, handler, "juma", working.Code)
@@ -267,6 +277,91 @@ func TestSigningUpAtOnceKeepsToTheUses(t *testing.T) {
 				refused != 20-want.accounts || answers[want.refusal] == 0 || counted != 5 || used != 5 {
 				t.Errorf("answers %v, %d accounts, %d uses by %d people",
 					answers, accountsLike(t, "mgeni"), counted, used)
+			}
+		})
+	}
+}
+
+// A dead link shown to a whole room does not shut out the one made after it.
+func TestADeadLinkDoesNotShutOutTheNext(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+	amina := registerAndSignIn(t, handler, "amina")
+	for person := range 300 {
+		if code := look(t, handler, amina, map[string]any{"token": "dead"}).Code; code != http.StatusNotFound {
+			t.Fatalf("try %d was answered %d", person+1, code)
+		}
+		if person == 298 {
+			next := issueInvitation(t, handler, owner, roomID, nil)
+			if code := redeem(t, handler, amina, map[string]any{"token": next.Token}); code != http.StatusOK {
+				t.Errorf("the next link was answered %d", code)
+			}
+		}
+	}
+	if code := look(t, handler, amina, map[string]any{"token": "dead"}).Code; code != http.StatusTooManyRequests {
+		t.Errorf("one try more was answered %d", code)
+	}
+}
+
+/*
+TestSigningUpThroughAProviderKeepsToTheLimits: it counts towards the two hundred,
+and what the provider said is kept when a limit refuses it, to be tried again.
+Somebody whose link cannot be tried any more still gets an account where none is
+needed for one.
+*/
+func TestSigningUpThroughAProviderKeepsToTheLimits(t *testing.T) {
+	const here = "192.0.2.1"
+	for name, one := range map[string]struct {
+		policy, bucket string
+		limit          cache.RateLimit
+		want           int
+	}{
+		"two hundred made":           {"open", "register-any:", cache.RateLimit{Attempts: 200, Window: time.Hour}, http.StatusTooManyRequests},
+		"no links left, one needed":  {"invitation", "redeem-link:", cache.RateLimit{Attempts: 300, Window: time.Hour}, http.StatusTooManyRequests},
+		"no links left, none needed": {"open", "redeem-link:", cache.RateLimit{Attempts: 300, Window: time.Hour}, http.StatusOK},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var limits cache.Rates
+			limiterForTest = func(rates cache.Rates) cache.Rates { limits = rates; return rates }
+			t.Cleanup(func() { limiterForTest = nil })
+			handler := withProvider(t, newFakeProvider(t, map[string]any{"sub": "neema-1", "preferred_username": "neema"}))
+			owner := completeSetup(t, handler)
+			roomID := makeRoom(t, handler, owner, "wageni", "private")
+			issued := issueInvitation(t, handler, owner, roomID, nil)
+			setSetting(t, handler, owner, "registration.policy", one.policy)
+
+			state, _ := decode(t, call(t, handler, http.MethodGet,
+				"/api/auth/oauth/testing/start?next=/invite/"+issued.Token, nil, ""))["state"].(string)
+			body := map[string]any{"handle": callback(t, handler, state), "username": "neema"}
+			for range one.limit.Attempts {
+				if _, err := limits.Allow(t.Context(), one.bucket+here, one.limit); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			recorder := finish(t, handler, body)
+			if recorder.Code != one.want || (recorder.Header().Get("Retry-After") != "") != (one.want != http.StatusOK) {
+				t.Fatalf("answered %d %s, to come back in %q", recorder.Code,
+					truncate(recorder.Body.String()), recorder.Header().Get("Retry-After"))
+			}
+			if one.want == http.StatusOK {
+				if uses, _ := usesOf(t, issued.ID); uses != 0 {
+					t.Errorf("the invitation was used %d times", uses)
+				}
+				return
+			}
+			if accountsLike(t, "neema") != 0 {
+				t.Error("an account was made")
+			}
+			if err := limits.Reset(t.Context(), one.bucket+here); err != nil {
+				t.Fatal(err)
+			}
+			if again := finish(t, handler, body); again.Code != http.StatusOK {
+				t.Errorf("trying again was answered %d %s", again.Code, truncate(again.Body.String()))
+			}
+			if uses, people := usesOf(t, issued.ID); uses != 1 || people != 1 {
+				t.Errorf("%d uses by %d people", uses, people)
 			}
 		})
 	}

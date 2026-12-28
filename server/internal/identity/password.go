@@ -4,6 +4,7 @@ package identity
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"unicode"
 
@@ -69,11 +70,19 @@ func HashPasscode(passcode string) (string, error) {
 	return hash, nil
 }
 
+// checking has a place for each password being checked. One takes memory on
+// purpose, and any number may be sent at the same moment, so no more are checked
+// together than there are processors to do it: the rest wait.
+var checking = make(chan struct{}, runtime.GOMAXPROCS(0))
+
 // VerifyPassword reports whether the password matches the encoded hash.
 //
 // It always performs the full comparison, so the time taken does not reveal
 // where a mismatch occurred.
 func VerifyPassword(password, encodedHash string) (bool, error) {
+	checking <- struct{}{}
+	defer func() { <-checking }()
+
 	match, err := argon2id.ComparePasswordAndHash(password, encodedHash)
 	if err != nil {
 		return false, fmt.Errorf("verify password: %w", err)

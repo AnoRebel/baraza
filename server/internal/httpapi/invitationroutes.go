@@ -32,11 +32,13 @@ per address, and that is the difference the requirement asks for.
 */
 var (
 	redeemLinkPerAddress = cache.RateLimit{
-		Attempts: 30,
+		// Everybody at a meeting may be shown one that has run out, and must
+		// still be let in by the next.
+		Attempts: 300,
 		Window:   time.Hour,
 	}
 	redeemCodePerAddress = cache.RateLimit{
-		Attempts: 5,
+		Attempts: 20,
 		Window:   time.Hour,
 		// A lockout as well, because a script that has burned its allowance
 		// should not simply resume on the hour.

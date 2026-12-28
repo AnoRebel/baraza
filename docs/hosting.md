@@ -617,9 +617,14 @@ including for somebody signing up with one. With `registration.policy` set to
 One internet address can make five accounts an hour. Signing up with an
 invitation that works does not count towards those five, so everybody at a
 meeting can join over the same connection: how many may come is then the
-invitation's own number of uses, up to 200 an hour from one address. Invitations
-that do not work are limited whichever way they are tried, five codes or thirty
-links an hour from one address.
+invitation's own number of uses, up to 200 an hour from one address, those who
+sign up through a provider included. Invitations that do not work are limited
+whichever way they are tried, 20 codes or 300 links an hour from one address.
+
+Signing in is limited in the same spirit. Thirty wrong passwords in 15 minutes
+stop everybody at that address from signing in for five minutes, and those who
+sign in with the right one are not counted. A sign-in that still waits for a
+second factor is.
 
 ![Server settings: what the server holds against its limits, then each capability it offers with a switch, those changed from the default marked changed](images/hosting/server-settings.webp)
 
