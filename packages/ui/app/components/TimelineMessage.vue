@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { MessageLifetime } from "@baraza/types";
+import type { Attachment, MessageLifetime } from "@baraza/types";
 import {
   EyeOff,
   Languages,
@@ -58,6 +58,25 @@ const menu = () =>
 const summary = computed(() =>
   props.inThread ? undefined : context.threadSummary(props.message.id),
 );
+
+const selectable = computed(
+  () => context.selecting.value && !props.message.removed && !props.inThread,
+);
+/** Its files, which stand where the bubble would when there are no words. */
+const files = computed(() => {
+  const { attachments, removedFiles: removed } = props.message;
+  if (props.message.removed || !(attachments.length || removed.length)) return undefined;
+  return {
+    attachments,
+    removed,
+    roomId: context.roomId.value,
+    mayDelete: context.mayDeleteFiles(props.mine),
+  };
+});
+
+function removeFile(attachment: Attachment) {
+  context.askToDeleteFile(props.message.id, attachment);
+}
 
 function openMenu(event: MouseEvent) {
   const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -124,86 +143,9 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
     :data-message-id="message.id"
     v-bind="context.contextMenu.handlers(menu)"
   >
-    <!-- Actions sit outside the bubble, on the side away from the edge, and
-         appear only on the row being pointed at. -->
-    <div
-      v-if="!message.removed && context.editing.value !== message.id"
-      class="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/row:opacity-100 max-md:opacity-100"
-      :class="mine ? 'order-first' : 'order-last'"
-      data-on-ground
-    >
-      <!-- A touch screen has no hover, so the controls stay visible there and
-           this opens the same menu a long press would. Without it, editing and
-           deleting would be unreachable on a phone. -->
-      <Button
-        variant="ghost"
-        size="icon"
-        class="md:hidden"
-        :label="$ts('room.messageActions')"
-        @click.stop="openMenu"
-      >
-        <MoreVertical class="size-4" />
-      </Button>
-      <Button
-        v-if="context.member.value && !inThread"
-        variant="ghost"
-        size="icon"
-        :label="$ts('room.replyInThread')"
-        @click="context.openThread(message.id)"
-      >
-        <MessageSquareText class="size-3.5" />
-      </Button>
-      <!-- Somebody else's words, in the reader's language or back. -->
-      <Button
-        v-if="!mine && !message.removed && translation.available.value"
-        variant="ghost"
-        size="icon"
-        :label="translated ? $ts('translation.showOriginal') : $ts('translation.translate')"
-        :aria-pressed="translated"
-        @click="translation.toggle(context.roomId.value, message.id, message.body, mine)"
-      >
-        <Languages class="size-3.5" />
-      </Button>
-      <Button
-        v-if="mine && context.member.value"
-        variant="ghost"
-        size="icon"
-        :label="$ts('action.edit')"
-        @click="context.startEditing(message)"
-      >
-        <Pencil class="size-3.5" />
-      </Button>
-      <Button
-        v-if="mine && context.member.value"
-        variant="danger"
-        size="icon"
-        :label="$ts('room.deleteMessage')"
-        @click="context.confirmDelete(message)"
-      >
-        <Trash2 class="size-3.5" />
-      </Button>
-    </div>
-
-    <!-- Only while selecting: a checkbox beside every message all the time
-         would add a column of controls to a conversation that is mostly read
-         rather than acted on. -->
-    <label
-      v-if="context.selecting.value && !message.removed && !inThread"
-      class="flex shrink-0 cursor-pointer items-center"
-      :class="mine ? 'order-last' : 'order-first'"
-    >
-      <input
-        type="checkbox"
-        class="size-4 cursor-pointer accent-primary"
-        :checked="context.selected.value.has(message.id)"
-        :aria-label="$ts('room.selectThisMessage')"
-        @change="context.toggleSelected(message.id)"
-      />
-    </label>
-
     <div
       class="flex w-fit max-w-full min-w-0 flex-col gap-1"
-      :class="mine ? 'items-end' : 'items-start'"
+      :class="[mine ? 'items-end' : 'items-start', selectable && (mine ? 'pr-5.5' : 'pl-5.5')]"
     >
       <span
         v-if="context.pinnedIds.value.has(message.id)"
@@ -213,117 +155,197 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
         <Pin class="size-3" />
         {{ $t("room.pinned") }}
       </span>
-      <Bubble
-        v-if="message.body || message.removed"
-        :variant="message.removed ? 'redacted' : mine ? 'mine' : 'default'"
-        :align="mine ? 'end' : 'start'"
-        :continued="position > 0"
-      >
-        <form
-          v-if="context.editing.value === message.id"
-          @submit.prevent="context.saveEdit(message.id)"
+      <!-- The message and what stands beside it, in a row of their own: what is
+           under the message is not part of it, or the buttons would stand
+           beside that instead. Aligned to the end, so that beside a tall
+           message they are level with its bottom. -->
+      <div class="flex max-w-full items-end gap-1.5">
+        <!-- Actions sit outside the bubble, on the side away from the edge, and
+             appear only on the row being pointed at. The pixel under them centres
+             them on a message of one line. -->
+        <div
+          v-if="!message.removed && context.editing.value !== message.id"
+          class="mb-px flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/row:opacity-100 max-md:opacity-100"
+          :class="mine ? 'order-first' : 'order-last'"
+          data-on-ground
         >
-          <!-- Named, because there is no visible label to point at — the box
-               replaces the message in place. Several lines, because a message
-               may have them. Enter saves, Shift-Enter starts a line, as in the
-               composer. -->
-          <textarea
-            ref="editField"
-            v-model="context.editDraft.value"
-            class="block w-full min-w-56 resize-y rounded-md border border-current/30 bg-transparent px-2 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-current"
-            :rows="Math.min(10, context.editDraft.value.split('\n').length)"
-            :aria-label="$ts('room.editThisMessage')"
-            autofocus
-            @keydown.esc="context.editing.value = null"
-            @keydown="editKeys"
-          />
-          <!-- Not dimmed: this sits inside the sender's own bubble, a saturated
-               ground, where dimmed text fell under 4.5:1. -->
-          <p class="mt-1 text-[0.6875rem]">
-            <Kbd class="border-current/30 bg-transparent text-current">Enter</Kbd>
-            {{ $t("room.toSave") }}
-            <Kbd class="border-current/30 bg-transparent text-current">Esc</Kbd>
-            {{ $t("room.toCancel") }}
-          </p>
-        </form>
-
-        <template v-else>
-          <template v-if="message.removed">{{ $t("room.messageRemoved") }}</template>
-          <TranslationBody
-            v-else
-            :body="message.body"
-            :message-id="message.id"
-            :room-id="context.roomId.value"
-            :mine="mine"
-          />
-          <!-- The buttons this message offers. Real buttons, so a keyboard
-               reaches them; the outcome is announced rather than only shown. -->
-          <MessageActions
-            v-if="!message.removed && message.actions.length"
-            :key="`${message.id}-${message.controlsVersion}`"
-            :actions="message.actions"
-            :message-id="message.id"
-            :can-press="context.member.value"
-            :outcome="context.pressOutcome.value[message.id] ?? ''"
-            @press="(name: string, value?: string) => context.pressAction(message, name, value)"
-          />
-          <!-- A program's answer to this reader alone, said in words, because
-               "only you can see this" is what makes it different. -->
-          <div
-            v-for="reply in context.privateReplies.value[message.id] ?? []"
-            :key="reply.id"
-            class="mt-2 flex items-start gap-2 rounded-md border border-dashed border-border bg-muted/40 px-2.5 py-1.5 text-sm"
-            role="note"
-            data-private-answer
-            :aria-label="$ts('integrations.onlyYouCanSee')"
+          <!-- A touch screen has no hover, so the controls stay visible there and
+               this opens the same menu a long press would. Without it, editing and
+               deleting would be unreachable on a phone. -->
+          <Button
+            variant="ghost"
+            size="icon"
+            class="md:hidden"
+            :label="$ts('room.messageActions')"
+            @click.stop="openMenu"
           >
-            <EyeOff class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            <div class="min-w-0 flex-1">
-              <p class="text-[0.6875rem] font-medium">
-                {{ $t("integrations.onlyYouCanSee") }}
-              </p>
-              <MessageBody :body="reply.body" />
-            </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              class="size-6"
-              :label="$ts('integrations.dismiss')"
-              @click="context.dismissPrivate(message.id, reply.id)"
+            <MoreVertical class="size-4" />
+          </Button>
+          <Button
+            v-if="context.member.value && !inThread"
+            variant="ghost"
+            size="icon"
+            :label="$ts('room.replyInThread')"
+            @click="context.openThread(message.id)"
+          >
+            <MessageSquareText class="size-3.5" />
+          </Button>
+          <!-- Somebody else's words, in the reader's language or back. -->
+          <Button
+            v-if="!mine && !message.removed && translation.available.value"
+            variant="ghost"
+            size="icon"
+            :label="translated ? $ts('translation.showOriginal') : $ts('translation.translate')"
+            :aria-pressed="translated"
+            @click="translation.toggle(context.roomId.value, message.id, message.body, mine)"
+          >
+            <Languages class="size-3.5" />
+          </Button>
+          <Button
+            v-if="mine && context.member.value"
+            variant="ghost"
+            size="icon"
+            :label="$ts('action.edit')"
+            @click="context.startEditing(message)"
+          >
+            <Pencil class="size-3.5" />
+          </Button>
+          <Button
+            v-if="mine && context.member.value"
+            variant="danger"
+            size="icon"
+            :label="$ts('room.deleteMessage')"
+            @click="context.confirmDelete(message)"
+          >
+            <Trash2 class="size-3.5" />
+          </Button>
+        </div>
+
+        <!-- Only while selecting: a checkbox beside every message all the time
+             would add a column of controls to a conversation that is mostly read
+             rather than acted on. It stands in the padding made for it, so that
+             what is under the message keeps to the message's own edge. -->
+        <label
+          v-if="selectable"
+          class="mb-px flex h-8 shrink-0 cursor-pointer items-center"
+          :class="mine ? 'order-last -mr-5.5' : 'order-first -ml-5.5'"
+        >
+          <input
+            type="checkbox"
+            class="size-4 cursor-pointer accent-primary"
+            :checked="context.selected.value.has(message.id)"
+            :aria-label="$ts('room.selectThisMessage')"
+            @change="context.toggleSelected(message.id)"
+          />
+        </label>
+
+        <Bubble
+          v-if="message.body || message.removed"
+          :variant="message.removed ? 'redacted' : mine ? 'mine' : 'default'"
+          :align="mine ? 'end' : 'start'"
+          :continued="position > 0"
+          class="min-w-0"
+        >
+          <form
+            v-if="context.editing.value === message.id"
+            @submit.prevent="context.saveEdit(message.id)"
+          >
+            <!-- Named, because there is no visible label to point at — the box
+                 replaces the message in place. Several lines, because a message
+                 may have them. Enter saves, Shift-Enter starts a line, as in the
+                 composer. -->
+            <textarea
+              ref="editField"
+              v-model="context.editDraft.value"
+              class="block w-full min-w-56 resize-y rounded-md border border-current/30 bg-transparent px-2 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-current"
+              :rows="Math.min(10, context.editDraft.value.split('\n').length)"
+              :aria-label="$ts('room.editThisMessage')"
+              autofocus
+              @keydown.esc="context.editing.value = null"
+              @keydown="editKeys"
+            />
+            <!-- Not dimmed: this sits inside the sender's own bubble, a saturated
+                 ground, where dimmed text fell under 4.5:1. -->
+            <p class="mt-1 text-[0.6875rem]">
+              <Kbd class="border-current/30 bg-transparent text-current">Enter</Kbd>
+              {{ $t("room.toSave") }}
+              <Kbd class="border-current/30 bg-transparent text-current">Esc</Kbd>
+              {{ $t("room.toCancel") }}
+            </p>
+          </form>
+
+          <template v-else>
+            <template v-if="message.removed">{{ $t("room.messageRemoved") }}</template>
+            <TranslationBody
+              v-else
+              :body="message.body"
+              :message-id="message.id"
+              :room-id="context.roomId.value"
+              :mine="mine"
+            />
+            <!-- The buttons this message offers. Real buttons, so a keyboard
+                 reaches them; the outcome is announced rather than only shown. -->
+            <MessageActions
+              v-if="!message.removed && message.actions.length"
+              :key="`${message.id}-${message.controlsVersion}`"
+              :actions="message.actions"
+              :message-id="message.id"
+              :can-press="context.member.value"
+              :outcome="context.pressOutcome.value[message.id] ?? ''"
+              @press="(name: string, value?: string) => context.pressAction(message, name, value)"
+            />
+            <!-- A program's answer to this reader alone, said in words, because
+                 "only you can see this" is what makes it different. -->
+            <div
+              v-for="reply in context.privateReplies.value[message.id] ?? []"
+              :key="reply.id"
+              class="mt-2 flex items-start gap-2 rounded-md border border-dashed border-border bg-muted/40 px-2.5 py-1.5 text-sm"
+              role="note"
+              data-private-answer
+              :aria-label="$ts('integrations.onlyYouCanSee')"
             >
-              <X class="size-3.5" aria-hidden="true" />
-            </Button>
-          </div>
-          <IssueLinks v-if="!message.removed" :issues="context.issuesFor(message.id)" />
-          <!-- At 85% rather than lower: at 60% this fell under 4.5:1 against a
-               sender's own bubble. -->
-          <span
-            v-if="message.edited && !message.removed"
-            class="ml-1 align-baseline text-[0.6875rem] opacity-85"
-          >
-            {{ $t("room.edited") }}
-          </span>
-          <!-- Said on the message itself rather than on hover: somebody deciding
-               whether to answer needs to know it is on a timer. -->
-          <span
-            v-if="message.lifetime && !message.removed"
-            class="ml-1 inline-flex items-center gap-0.5 align-baseline text-[0.6875rem] opacity-85"
-            :title="lifetimeExplanation(message.lifetime)"
-          >
-            <Timer class="size-2.5" />
-            {{ lifetimeLabel(message.lifetime) }}
-          </span>
-        </template>
-      </Bubble>
+              <EyeOff class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <div class="min-w-0 flex-1">
+                <p class="text-[0.6875rem] font-medium">
+                  {{ $t("integrations.onlyYouCanSee") }}
+                </p>
+                <MessageBody :body="reply.body" />
+              </div>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="size-6"
+                :label="$ts('integrations.dismiss')"
+                @click="context.dismissPrivate(message.id, reply.id)"
+              >
+                <X class="size-3.5" aria-hidden="true" />
+              </Button>
+            </div>
+            <IssueLinks v-if="!message.removed" :issues="context.issuesFor(message.id)" />
+            <!-- At 85% rather than lower: at 60% this fell under 4.5:1 against a
+                 sender's own bubble. -->
+            <span
+              v-if="message.edited && !message.removed"
+              class="ml-1 align-baseline text-[0.6875rem] opacity-85"
+            >
+              {{ $t("room.edited") }}
+            </span>
+            <!-- Said on the message itself rather than on hover: somebody deciding
+                 whether to answer needs to know it is on a timer. -->
+            <span
+              v-if="message.lifetime && !message.removed"
+              class="ml-1 inline-flex items-center gap-0.5 align-baseline text-[0.6875rem] opacity-85"
+              :title="lifetimeExplanation(message.lifetime)"
+            >
+              <Timer class="size-2.5" />
+              {{ lifetimeLabel(message.lifetime) }}
+            </span>
+          </template>
+        </Bubble>
+        <AttachmentList v-else-if="files" v-bind="files" class="min-w-0" @remove="removeFile" />
+      </div>
 
-      <AttachmentList
-        v-if="!message.removed && (message.attachments.length || message.removedFiles.length)"
-        :attachments="message.attachments"
-        :removed="message.removedFiles"
-        :room-id="context.roomId.value"
-        :may-delete="context.mayDeleteFiles(mine)"
-        @remove="context.askToDeleteFile(message.id, $event)"
-      />
+      <AttachmentList v-if="files && message.body" v-bind="files" @remove="removeFile" />
 
       <ReactionBar
         v-if="!message.removed"
