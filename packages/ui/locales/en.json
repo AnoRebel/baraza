@@ -202,7 +202,24 @@
     "goToBaraza": "Go to {baraza}",
     "label": "Invitation",
     "hint": "The link or the short code you were sent.",
-    "needed": "You need an invitation to create an account here."
+    "needed": "You need an invitation to create an account here.",
+    "withCode": "Invite with a code",
+    "howLong": "How long the code works",
+    "day": "1 day",
+    "week": "7 days",
+    "month": "30 days",
+    "noEnd": "No end",
+    "joinUntil": "Anyone with this code can join until {when}.",
+    "joinAlways": "Anyone with this code can join until you cancel it.",
+    "accountUntil": "Anyone with this code can create an account here until {when}.",
+    "shownOnce": "The code is shown only once. If you need it again, make a new one.",
+    "make": "Make a code",
+    "made": "Codes already made",
+    "madeBy": "Made by {name}",
+    "keep": "Keep it",
+    "couldNotMake": "The code could not be made. Try again.",
+    "couldNotList": "The codes already made could not be shown. Close this and try again.",
+    "couldNotCancel": "The invitation could not be cancelled. Try again."
   },
   "nav": {
     "channels": "Channels",
@@ -929,7 +946,6 @@
     "action": "Action",
     "anybodyMayFindThisServer": "Anybody may find this baraza",
     "anybodyMayRegister": "Anybody may register",
-    "anybodyWithTheLink": "Anybody with the link",
     "anyServerExceptThoseListed": "Any baraza except those listed below",
     "anyServerThatProvesWhoItIs": "Any baraza that proves who it is",
     "auditLogHint": "Every security- and administration-relevant action, most recent first. Reading this log is itself recorded.",
@@ -955,7 +971,6 @@
     "invitationLinkAndCode": "A link, and a short code for reading aloud. Both last a week.",
     "invitationNotIssued": "That invitation was not issued.",
     "invite": "Invite",
-    "issuedWhen": "issued {when}",
     "lift": "Lift",
     "mostRecentCount": "{count} most recent",
     "needsPermissionAfter": "permission.",
@@ -995,8 +1010,8 @@
     "target": "Target",
     "untilLifted": "Until somebody lifts it",
     "untilWhen": "Until {when}",
-    "usedOfTimes": "Used {uses} of {max} times",
-    "usedTimes": "Used {uses} times",
+    "usedOfTimes": "Times used: {uses} of {max}",
+    "usedTimes": "Times used: {uses}",
     "value": "Value",
     "whatTheyDid": "What they did",
     "whatThisServerHolds": "What this baraza holds",
@@ -1005,10 +1020,10 @@
     "who": "Who",
     "whoMayJoin": "Who may join",
     "why": "Why",
-    "withdraw": "Withdraw",
-    "withdrawConsequenceHint": "The link stops working immediately. Anybody holding it will not be able to join, and will not be told why.",
-    "withdrawn": "Withdrawn",
-    "withdrawThisInvitation": "Withdraw this invitation?",
+    "withdraw": "Cancel invitation",
+    "withdrawConsequenceHint": "It stops working at once, and nobody else can join with it. People who already joined stay.",
+    "withdrawn": "Cancelled",
+    "withdrawThisInvitation": "Cancel this invitation?",
     "worthChecking": "Worth checking"
   },
   "integrations": {
@@ -3771,6 +3786,8 @@
     "share": "Share",
     "message": "Message",
     "signedOut": "Sign in to open this page.",
-    "nobody": "Nobody was found here. The link may be old, so ask for a new one."
+    "nobody": "Nobody was found here. The link may be old, so ask for a new one.",
+    "show": "Show the code",
+    "channelHint": "Anybody who scans this code comes to this channel, and can join it from there."
   }
 }

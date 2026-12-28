@@ -579,6 +579,7 @@ type Querier interface {
 	GetFileUpload(ctx context.Context, id uuid.UUID) (FileUpload, error)
 	// What one program remembers about one person in one conversation.
 	GetIntegrationContext(ctx context.Context, arg GetIntegrationContextParams) (IntegrationContext, error)
+	GetInvitation(ctx context.Context, id uuid.UUID) (Invitation, error)
 	GetIssueByID(ctx context.Context, id uuid.UUID) (Issue, error)
 	GetIssueByNumber(ctx context.Context, arg GetIssueByNumberParams) (Issue, error)
 	// The event that created an issue, which is where its origin is recorded.

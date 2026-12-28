@@ -94,6 +94,15 @@ export function dayOfMonth(
   return inLanguage(value, { day: "numeric", month: "short" }, locale, timeZone);
 }
 
+/** "31 December" — a day of this year or the next few weeks, in a sentence. */
+export function dayAndMonth(
+  value: string | number | Date,
+  locale: string,
+  timeZone?: string,
+): string {
+  return inLanguage(value, { day: "numeric", month: "long" }, locale, timeZone);
+}
+
 /** "Tue 14:32" — a weekday and a time, for something being scheduled. */
 export function onWeekdayAtTime(value: string | number | Date, timeZone?: string): string {
   return format(instant(value), "EEE HH:mm", zone(timeZone));

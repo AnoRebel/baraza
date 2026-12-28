@@ -278,6 +278,105 @@ func TestTheSecretIsNeverShownAgain(t *testing.T) {
 	}
 }
 
+/*
+TestAChannelsInvitationsAreForWhoeverMayInviteThere: a member who may not invite
+sees nothing of them and can neither make nor cancel one, whether the permission
+is missing everywhere or in this channel alone. Whoever may invite in another
+channel only has no say here either.
+*/
+func TestAChannelsInvitationsAreForWhoeverMayInviteThere(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+	elsewhere := makeRoom(t, handler, owner, "wengine", "private")
+	issued := issueInvitation(t, handler, owner, roomID, nil)
+	other := issueInvitation(t, handler, owner, elsewhere, nil)
+	server := issueServerInvitation(t, handler, owner, nil)
+
+	amina := registerAndSignIn(t, handler, "amina")
+	juma := registerAndSignIn(t, handler, "juma")
+	invitations := "/api/rooms/" + roomID + "/invitations"
+	mayInvite := func(token string) any {
+		return decode(t, mustCall(t, handler, http.MethodGet, "/api/rooms/"+roomID, nil, token, http.StatusOK))["mayInvite"]
+	}
+	if code := redeem(t, handler, amina, map[string]any{"token": issued.Token}); code != http.StatusOK {
+		t.Fatalf("redeeming returned %d", code)
+	}
+
+	// Everybody may invite until somebody decides otherwise.
+	mustCall(t, handler, http.MethodGet, invitations, nil, amina, http.StatusOK)
+	if mayInvite(amina) != true {
+		t.Error("a member who may invite is not told so")
+	}
+
+	// Not in the channel: neither its invitations nor one of them by its ID.
+	mustCall(t, handler, http.MethodGet, invitations, nil, juma, http.StatusNotFound)
+	for _, id := range []string{other.ID, server.ID} {
+		mustCall(t, handler, http.MethodDelete, "/api/invitations/"+id, nil, amina, http.StatusNotFound)
+	}
+
+	withdraw(t, handler, owner, "channel.invite", roomID)
+	if mayInvite(amina) != false {
+		t.Error("a member who may not invite is told that they may")
+	}
+	refused := call(t, handler, http.MethodGet, invitations, nil, amina)
+	if refused.Code != http.StatusForbidden || strings.Contains(refused.Body.String(), issued.ID) {
+		t.Errorf("listing answered %d %s", refused.Code, truncate(refused.Body.String()))
+	}
+	mustCall(t, handler, http.MethodPost, invitations, nil, amina, http.StatusForbidden)
+	mustCall(t, handler, http.MethodDelete, "/api/invitations/"+issued.ID, nil, amina, http.StatusNotFound)
+
+	// Nothing they tried stopped any of them.
+	for _, one := range []issuedInvitation{issued, other, server} {
+		if recorder := look(t, handler, juma, map[string]any{"token": one.Token}); recorder.Code != http.StatusOK {
+			t.Errorf("%s no longer works: %d", one.ID, recorder.Code)
+		}
+	}
+}
+
+// TestInvitingToTheBarazaIsEnoughToTakeItBack: the People page's own
+// permission, and none in any channel.
+func TestInvitingToTheBarazaIsEnoughToTakeItBack(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+	amina := registerAndSignIn(t, handler, "amina")
+	member := roleNamed(t, handler, owner, "Member")
+	for permission, granted := range map[string]bool{"user.invite": true, "channel.invite": false} {
+		mustCall(t, handler, http.MethodPut, "/api/admin/roles/"+member+"/permissions",
+			map[string]any{"permission": permission, "granted": granted}, owner, http.StatusNoContent)
+	}
+
+	issued := issueServerInvitation(t, handler, amina, nil)
+	mustCall(t, handler, http.MethodDelete, "/api/invitations/"+issued.ID, nil, amina, http.StatusNoContent)
+	refusedAlike(t, handler, amina, issued.Token)
+
+	channels := issueInvitation(t, handler, owner, roomID, nil)
+	mustCall(t, handler, http.MethodDelete, "/api/invitations/"+channels.ID, nil, amina, http.StatusNotFound)
+}
+
+// TestADirectConversationHasNoInvitations: it is the people in it, so there is
+// no link into one, and one made before that was so leads nowhere.
+func TestADirectConversationHasNoInvitations(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	amina := registerAndSignIn(t, handler, "amina")
+	room := decode(t, mustCall(t, handler, http.MethodPost, "/api/direct",
+		map[string]any{"usernames": []string{"amina"}}, owner, http.StatusOK))
+	direct, _ := room["id"].(string)
+	mustCall(t, handler, http.MethodPost, "/api/rooms/"+direct+"/invitations", nil, owner, http.StatusNotFound)
+	if opened := decode(t, mustCall(t, handler, http.MethodGet, "/api/rooms/"+direct, nil, amina, http.StatusOK)); opened["mayInvite"] != false {
+		t.Errorf("mayInvite is %v in a direct conversation", opened["mayInvite"])
+	}
+
+	issued := issueInvitation(t, handler, owner, makeRoom(t, handler, owner, "wageni", "private"), nil)
+	if _, err := poolForTest.Exec(t.Context(),
+		"UPDATE invitations SET room_id = $1 WHERE id = $2", direct, issued.ID); err != nil {
+		t.Fatal(err)
+	}
+	refusedAlike(t, handler, registerAndSignIn(t, handler, "juma"), issued.Token)
+}
+
 // contains is a small helper so the assertions above read plainly.
 func contains(haystack, needle string) bool {
 	return needle != "" && len(haystack) >= len(needle) &&

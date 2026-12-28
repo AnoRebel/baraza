@@ -61,12 +61,26 @@ export interface HeaderActions {
   /** The words for it, and whether it is on where it is a matter of on or off. */
   translation?: { label: string; on?: boolean; toggle: () => void };
   settings?: () => void;
+  /** What decides whether there is a code to show here, and showing it. */
+  code?: { room: Room; address?: string; invitations: boolean; show: () => void };
   bans?: { shown: boolean; toggle: () => void };
+}
+
+/**
+ * What a channel's code is called in its menu: any member shows a public
+ * channel's, and whoever may invite makes one for a private channel. Nothing
+ * where a code would lead nowhere.
+ */
+function codeLabel({ room, address, invitations }: NonNullable<HeaderActions["code"]>) {
+  if (!address || !room.member || room.homeServer || room.archived) return undefined;
+  if (room.kind !== "channel" && room.kind !== "disposable") return undefined;
+  if (room.visibility === "public") return "code.show";
+  return room.mayInvite && invitations ? "invitation.withCode" : undefined;
 }
 
 /** The header's own actions as lines of its menu, in the order the buttons have. */
 export function headerMenuItems($ts: Translate, header: HeaderActions): MenuItem[] {
-  const { files, translation, settings, bans } = header;
+  const { files, translation, settings, code, bans } = header;
   const items: MenuItem[] = [];
   if (files) items.push({ label: $ts("files.title"), icon: Folder, action: files });
   if (translation) {
@@ -79,6 +93,8 @@ export function headerMenuItems($ts: Translate, header: HeaderActions): MenuItem
     });
   }
   if (settings) items.push({ label: $ts("channelAdmin.open"), icon: Settings2, action: settings });
+  const label = code && codeLabel(code);
+  if (label) items.push({ label: $ts(label), icon: QrCode, action: code.show });
   if (bans) {
     items.push({
       label: $ts("room.showBans"),

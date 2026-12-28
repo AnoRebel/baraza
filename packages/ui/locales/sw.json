@@ -202,7 +202,24 @@
     "goToBaraza": "Nenda {baraza}",
     "label": "Mwaliko",
     "hint": "Link au code fupi uliyotumiwa.",
-    "needed": "Unahitaji mwaliko ili kufungua akaunti hapa."
+    "needed": "Unahitaji mwaliko ili kufungua akaunti hapa.",
+    "withCode": "Alika kwa code",
+    "howLong": "Code ifanye kazi kwa muda gani",
+    "day": "Siku 1",
+    "week": "Siku 7",
+    "month": "Siku 30",
+    "noEnd": "Bila mwisho",
+    "joinUntil": "Yeyote mwenye code hii anaweza kujiunga hadi {when}.",
+    "joinAlways": "Yeyote mwenye code hii anaweza kujiunga hadi utakapoighairi.",
+    "accountUntil": "Yeyote mwenye code hii anaweza kufungua akaunti hapa hadi {when}.",
+    "shownOnce": "Code inaonyeshwa mara moja tu. Ukiihitaji tena, tengeneza nyingine.",
+    "make": "Tengeneza code",
+    "made": "Code zilizotengenezwa",
+    "madeBy": "Umetengenezwa na {name}",
+    "keep": "Ubaki",
+    "couldNotMake": "Code haikuweza kutengenezwa. Jaribu tena.",
+    "couldNotList": "Code zilizotengenezwa hazikuweza kuonyeshwa. Funga hapa kisha ujaribu tena.",
+    "couldNotCancel": "Mwaliko haukuweza kughairiwa. Jaribu tena."
   },
   "nav": {
     "channels": "Vijiwe",
@@ -929,7 +946,6 @@
     "action": "Kitendo",
     "anybodyMayFindThisServer": "Mtu yeyote anaweza kulipata baraza hili",
     "anybodyMayRegister": "Mtu yeyote anaweza kujisajili",
-    "anybodyWithTheLink": "Mtu yeyote mwenye link",
     "anyServerExceptThoseListed": "Baraza lolote isipokuwa yale yaliyoorodheshwa hapa chini",
     "anyServerThatProvesWhoItIs": "Baraza lolote linalothibitisha utambulisho wake",
     "auditLogHint": "Kila kitendo muhimu kwa usalama na uongozi, cha hivi karibuni kwanza. Kusoma kumbukumbu hii pia kunarekodiwa.",
@@ -955,7 +971,6 @@
     "invitationLinkAndCode": "Link, na code fupi ya kusoma kwa sauti. Zote zinadumu wiki moja.",
     "invitationNotIssued": "Mwaliko huo haukutolewa.",
     "invite": "Alika",
-    "issuedWhen": "ulitolewa {when}",
     "lift": "Ondoa",
     "mostRecentCount": "{count} za hivi karibuni",
     "needsPermissionAfter": "ruhusa.",
@@ -995,8 +1010,8 @@
     "target": "Lengo",
     "untilLifted": "Hadi mtu atakapoiondoa",
     "untilWhen": "Hadi {when}",
-    "usedOfTimes": "Imetumika mara {uses} kati ya {max}",
-    "usedTimes": "Imetumika mara {uses}",
+    "usedOfTimes": "Umetumika mara: {uses} kati ya {max}",
+    "usedTimes": "Umetumika mara: {uses}",
     "value": "Thamani",
     "whatTheyDid": "Alichofanya",
     "whatThisServerHolds": "Kile ambacho baraza hili linakihifadhi",
@@ -1005,10 +1020,10 @@
     "who": "Nani",
     "whoMayJoin": "Nani anaweza kujiunga",
     "why": "Kwa nini",
-    "withdraw": "Ondoa",
-    "withdrawConsequenceHint": "Link inaacha kufanya kazi mara moja. Yeyote aliye nayo hataweza kujiunga, na hataambiwa kwa nini.",
-    "withdrawn": "Kimeondolewa",
-    "withdrawThisInvitation": "Ondoa mwaliko huu?",
+    "withdraw": "Ghairi mwaliko",
+    "withdrawConsequenceHint": "Unaacha kufanya kazi mara moja, na hakuna mwingine atakayeweza kujiunga nao. Waliokwisha kujiunga wanabaki.",
+    "withdrawn": "Umeghairiwa",
+    "withdrawThisInvitation": "Ghairi mwaliko huu?",
     "worthChecking": "Inafaa kuangaliwa"
   },
   "integrations": {
@@ -3771,6 +3786,8 @@
     "share": "Shiriki",
     "message": "Tuma ujumbe",
     "signedOut": "Ingia ili kufungua ukurasa huu.",
-    "nobody": "Hakuna mtu aliyepatikana hapa. Huenda link ni ya zamani, kwa hiyo omba nyingine."
+    "nobody": "Hakuna mtu aliyepatikana hapa. Huenda link ni ya zamani, kwa hiyo omba nyingine.",
+    "show": "Onyesha code",
+    "channelHint": "Yeyote anayeskani code hii anafika kwenye kijiwe hiki, na anaweza kujiunga kutoka hapo."
   }
 }

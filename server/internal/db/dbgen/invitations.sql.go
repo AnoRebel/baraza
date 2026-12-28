@@ -113,6 +113,31 @@ func (q *Queries) FindInvitationByTokenHash(ctx context.Context, tokenHash []byt
 	return i, err
 }
 
+const getInvitation = `-- name: GetInvitation :one
+SELECT id, token_hash, code_hash, room_id, created_by, created_by_address, bound_to, max_uses, uses, expires_at, revoked_at, revoked_by, created_at FROM invitations WHERE id = $1
+`
+
+func (q *Queries) GetInvitation(ctx context.Context, id uuid.UUID) (Invitation, error) {
+	row := q.db.QueryRow(ctx, getInvitation, id)
+	var i Invitation
+	err := row.Scan(
+		&i.ID,
+		&i.TokenHash,
+		&i.CodeHash,
+		&i.RoomID,
+		&i.CreatedBy,
+		&i.CreatedByAddress,
+		&i.BoundTo,
+		&i.MaxUses,
+		&i.Uses,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.RevokedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const hasUsedInvitation = `-- name: HasUsedInvitation :one
 SELECT EXISTS (
     SELECT 1 FROM invitation_uses WHERE invitation_id = $1 AND user_id = $2

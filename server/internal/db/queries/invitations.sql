@@ -11,6 +11,9 @@ SELECT * FROM invitations WHERE token_hash = $1;
 -- name: FindInvitationByCodeHash :one
 SELECT * FROM invitations WHERE code_hash = $1;
 
+-- name: GetInvitation :one
+SELECT * FROM invitations WHERE id = $1;
+
 -- name: ListInvitationsForRoom :many
 -- What a channel has outstanding, for whoever manages it.
 --

@@ -12,6 +12,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/AnoRebel/baraza/server/internal/audit"
+	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/cache"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/invitations"
@@ -104,8 +105,8 @@ func (s *Server) handleIssueChannelInvitation(c *echo.Context) error {
 	}
 	// An event's conversation is joined by answering the event, which is
 	// where its capacity and invitations are kept; a link around them would
-	// be a way in that neither knows about.
-	if room.Kind == "event" {
+	// be a way in that neither knows about. A direct one is the people in it.
+	if room.Kind == "event" || room.Kind == "direct" {
 		return echo.NewHTTPError(http.StatusNotFound, "no such room")
 	}
 	// Who is in a channel is decided where it is hosted.
@@ -239,7 +240,7 @@ func (s *Server) lookAtInvitation(
 	if err != nil {
 		return seenInvitation{}, err
 	}
-	if !s.rooms.HostedHere(room) {
+	if !s.rooms.Administrable(room) {
 		return seenInvitation{}, invitations.ErrNotUsable
 	}
 	seen.room = &room
@@ -439,7 +440,13 @@ func (s *Server) handleRedeemInvitation(c *echo.Context) error {
 	})
 }
 
-// handleRevokeInvitation stops an invitation working.
+/*
+handleRevokeInvitation stops an invitation working.
+
+For whoever could have made it: a channel's by those in it who may invite there,
+and one to the server by those who may invite to it. To anybody else there is no
+such invitation.
+*/
 func (s *Server) handleRevokeInvitation(c *echo.Context) error {
 	user, _ := currentUser(c)
 
@@ -448,7 +455,15 @@ func (s *Server) handleRevokeInvitation(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "no such invitation")
 	}
 
-	invitation, err := s.invitations.Revoke(c.Request().Context(), id, user.ID)
+	ctx := c.Request().Context()
+
+	invitation, err := s.invitations.Get(ctx, id)
+	if err == nil {
+		err = s.mayCancel(c, invitation, user.ID)
+	}
+	if err == nil {
+		invitation, err = s.invitations.Revoke(ctx, id, user.ID)
+	}
 	if errors.Is(err, invitations.ErrNotUsable) {
 		return echo.NewHTTPError(http.StatusNotFound, "no such invitation")
 	}
@@ -461,7 +476,27 @@ func (s *Server) handleRevokeInvitation(c *echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
-// handleListChannelInvitations lists what a channel has outstanding.
+// mayCancel refuses an invitation that is not this person's to cancel, as one
+// that does not exist.
+func (s *Server) mayCancel(c *echo.Context, invitation invitations.Invitation, userID uuid.UUID) error {
+	allowed := currentPermissions(c).AllowsServer(authz.PermUserInvite).Allowed
+	if invitation.RoomID != nil {
+		member, err := s.queries.IsRoomMember(c.Request().Context(),
+			dbgen.IsRoomMemberParams{RoomID: *invitation.RoomID, UserID: userID})
+		if err != nil {
+			return err
+		}
+		allowed = member &&
+			currentPermissions(c).AllowsChannel(authz.PermChannelInvite, *invitation.RoomID).Allowed
+	}
+	if !allowed {
+		return invitations.ErrNotUsable
+	}
+	return nil
+}
+
+// handleListChannelInvitations lists what a channel has outstanding, for a
+// member who may invite to it.
 func (s *Server) handleListChannelInvitations(c *echo.Context) error {
 	user, _ := currentUser(c)
 	ctx := c.Request().Context()

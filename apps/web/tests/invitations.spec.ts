@@ -288,3 +288,169 @@ test("a link that cannot be used says one thing", async ({ page, baseURL }) => {
   await expect(page.getByRole("alert").filter({ hasText: REFUSAL })).toBeVisible();
   await expect(page.getByRole("button", { name: "Join" })).toHaveCount(0);
 });
+
+test.describe("a code to show", () => {
+  // So that the baraza's address below is the one the page is given.
+  test.use({ serviceWorkers: "block" });
+
+  /** An address that is not the page's, as a desktop's pages have. */
+  const ADDRESS = "https://chat.example.org";
+  type Issued = { url?: string };
+
+  /** This page as somebody's, on a baraza that has an address of its own. */
+  async function as(page: Page, baseURL: string, headers: { Authorization: string }) {
+    const token = headers.Authorization.replace("Bearer ", "");
+    await becomes(page.context(), baseURL, { token, headers });
+    await page.route("**/api/server", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ json: { ...(await response.json()), canonicalAddress: ADDRESS } });
+    });
+    await page.route(/\/api\/(rooms\/[^/]+|admin)\/invitations$/, async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      const response = await route.fetch();
+      const issued = (await response.json()) as Issued;
+      if (issued.url) issued.url = ADDRESS + new URL(issued.url, ADDRESS).pathname;
+      await route.fulfill({ response, json: issued });
+    });
+  }
+  const inMenu = async (page: Page, name: string) => {
+    await page.locator("[data-conversation-menu]").click();
+    await page.getByRole("menuitem", { name: "Mute" }).or(page.getByText("Mute")).first().waitFor();
+    return page.getByRole("menuitem", { name });
+  };
+  const dialog = (page: Page) => page.getByRole("dialog");
+  const path = async (page: Page) => {
+    const link = dialog(page).getByText(new RegExp(`^${ADDRESS}/`));
+    return new URL((await link.textContent())!.trim()).pathname;
+  };
+
+  test("lets somebody into a private channel, until it is cancelled", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    // Two people, two codes and three looks for barriers.
+    test.slow();
+    const outsider = await sessionOf(baseURL!, "outsider");
+    const { room } = await invitation();
+    await as(page, baseURL!, asFounder());
+    await page.goto(`/rooms/${room.id}`);
+    await (await inMenu(page, "Invite with a code")).click();
+    await expect(dialog(page)).toBeFocused();
+
+    // Seven days unless another time is chosen, said as a date.
+    const until = (days: number) =>
+      new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long" }).format(
+        Date.now() + days * 86_400_000,
+      );
+    const says = (when: string) => dialog(page).getByText(`Anyone with this code can join ${when}`);
+    await expect(says(`until ${until(7)}.`)).toBeVisible();
+    for (const control of [
+      dialog(page).getByRole("combobox"),
+      dialog(page).getByRole("button", { name: "Make a code" }),
+      dialog(page).getByRole("button", { name: "Close" }),
+    ])
+      expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await dialog(page).getByRole("combobox").click();
+    await page.getByRole("option", { name: "1 day" }).click();
+    await expect(says(`until ${until(1)}.`)).toBeVisible();
+    expect(await violations(page)).toEqual([]);
+
+    const make = async () => {
+      await dialog(page).getByRole("button", { name: "Make a code" }).click();
+      await expect(dialog(page).getByRole("img", { name: `Code for ${room.name}` })).toBeVisible();
+      return path(page);
+    };
+    const first = await make();
+    expect(first).toMatch(/^\/invite\/.{40,}$/);
+    await expect(says(`until ${until(1)}. The code is shown only once.`)).toBeVisible();
+    expect(await violations(page)).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toBeFocused();
+    await expect(page.getByText(first)).toHaveCount(0);
+
+    const other = await (await browser.newContext({ baseURL })).newPage();
+    try {
+      await becomes(other.context(), baseURL!, outsider);
+      await other.goto(first);
+      await expect(other.getByRole("button", { name: "Join" })).toBeVisible();
+
+      // Cancelled while they look at it: it stops at once.
+      const cancel = dialog(page).getByRole("button", { name: "Cancel invitation" });
+      await cancel.first().click();
+      expect(await violations(page)).toEqual([]);
+      await cancel.click();
+      await expect(dialog(page).getByText("Cancelled")).toBeVisible();
+      await other.getByRole("button", { name: "Join" }).click();
+      await expect(other.getByRole("alert").filter({ hasText: REFUSAL })).toBeVisible();
+
+      await other.goto(await make());
+      await other.getByRole("button", { name: "Join" }).click();
+      await inChannel(other, room);
+    } finally {
+      await other.context().close();
+    }
+
+    // Closed with the keyboard, which goes back to the menu's button.
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.locator("[data-conversation-menu]")).toBeFocused();
+
+    await (await inMenu(page, "Invite with a code")).click();
+    await expect(dialog(page).getByText("Times used: 1")).toBeVisible();
+    await expect(dialog(page).getByText("Made by founder").first()).toBeVisible();
+  });
+
+  test("is a public channel's own page, for any member, and invites nobody", async ({
+    page,
+    baseURL,
+  }) => {
+    const outsider = await sessionOf(baseURL!, "outsider");
+    const slug = `wazi-${run}`;
+    const created = await api.post("/api/rooms", {
+      data: { slug, name: `Wazi ${run}`, visibility: "public" },
+    });
+    const room = (await created.json()) as { id: string; name: string };
+    const { headers } = outsider;
+    expect((await api.post(`/api/rooms/${room.id}/join`, { headers })).ok()).toBe(true);
+
+    await as(page, baseURL!, headers);
+    const asked: string[] = [];
+    page.on("request", (each) => {
+      if (each.url().includes("invitations")) asked.push(each.url());
+    });
+    await page.goto(`/rooms/${room.id}`);
+    await (await inMenu(page, "Show the code")).click();
+    expect(await path(page)).toBe(`/rooms/${room.id}`);
+    expect(asked).toEqual([]);
+
+    // A conversation between two has none.
+    await page.keyboard.press("Escape");
+    const direct = await api.post("/api/direct", { data: { usernames: ["outsider"] } });
+    await page.goto(`/rooms/${((await direct.json()) as { id: string }).id}`);
+    await expect(await inMenu(page, "code")).toHaveCount(0);
+  });
+
+  test("invites to the baraza from the People page", async ({ page, baseURL }) => {
+    await as(page, baseURL!, asFounder());
+    await page.goto("/people");
+    await page.getByRole("button", { name: "Invite", exact: true }).click();
+    await expect(dialog(page)).toContainText("Anyone with this code can create an account here");
+    const link = await path(page);
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "Show the code" }).click();
+    expect(await path(page)).toBe(link);
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: "Cancel invitation" }).first().click();
+    await dialog(page).getByRole("button", { name: "Cancel invitation" }).click();
+    await expect(page.getByText("Cancelled").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Show the code" })).toHaveCount(0);
+    const secret = link.split("/").at(-1);
+    const looked = await api.post("/api/invitations/look", { data: { token: secret } });
+    expect(looked.status()).toBe(404);
+  });
+});

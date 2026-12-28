@@ -128,9 +128,19 @@ async function openConversationMenu(event: MouseEvent) {
   if (!room.value) return;
   contextMenu.showFrom(
     opener,
-    await conversationMenu.itemsFor(room.value, narrow.value ? headerActions() : {}),
+    await conversationMenu.itemsFor(room.value, {
+      ...(narrow.value ? headerActions() : {}),
+      code: {
+        room: room.value,
+        address: serverInfo.value?.canonicalAddress,
+        invitations: serverOffers("invitations"),
+        show: () => (showingCode.value = true),
+      },
+    }),
   );
 }
+/** The channel's own code, or an invitation to it. */
+const showingCode = ref(false);
 
 /** What a wide header has a button for, for the menu on a phone. */
 function headerActions(): HeaderActions {
@@ -837,7 +847,7 @@ const live = useLiveConnection({
  */
 const calling = useCall();
 const roomCall = ref<Call | null>(null);
-const { offers: serverOffers } = useServerInfo();
+const { info: serverInfo, offers: serverOffers } = useServerInfo();
 const callable = computed(
   () =>
     serverOffers("calls") &&
@@ -1759,6 +1769,7 @@ watch(roomId, () => {
   // its files.
   openThreadId.value = null;
   filesOpen.value = false;
+  showingCode.value = false;
 });
 watch(roomId, () => load(true), { immediate: true });
 
@@ -2441,6 +2452,15 @@ defineExpose({ jumpTo });
       :current="expiring.current"
       @cancel="expiring = null"
       @choose="(lifetime) => setLifetime(expiring!.id, lifetime)"
+    />
+
+    <LazyChannelInvitations
+      v-if="showingCode && room"
+      :room="room"
+      @close="
+        showingCode = false;
+        returnFocus(menuButton);
+      "
     />
 
     <!-- One after the other, so that a change of panel is never two wide. -->

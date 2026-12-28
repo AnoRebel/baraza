@@ -303,9 +303,10 @@ func (s *Server) routes() {
 	// Invitations to a channel. Issuing takes the invite permission, since an
 	// invitation admits somebody to a conversation and that is the channel's
 	// decision rather than any member's.
-	rooms.GET("/:id/invitations", s.handleListChannelInvitations)
+	rooms.GET("/:id/invitations", s.handleListChannelInvitations,
+		requireChannelPermission(authz.PermChannelInvite))
 	rooms.POST("/:id/invitations", s.handleIssueChannelInvitation,
-		requirePermission(authz.PermChannelInvite),
+		requireChannelPermission(authz.PermChannelInvite),
 		s.requireFeature(settings.FeatureInvitations))
 
 	// Reactions. Read for the whole timeline at once, for the same reason
@@ -457,8 +458,7 @@ func (s *Server) routes() {
 		s.requireFeature(settings.FeatureInvitations))
 	s.echo.POST("/api/invitations/redeem", s.handleRedeemInvitation, requireAuthentication,
 		s.requireFeature(settings.FeatureInvitations))
-	s.echo.DELETE("/api/invitations/:id", s.handleRevokeInvitation, requireAuthentication,
-		requirePermission(authz.PermChannelInvite))
+	s.echo.DELETE("/api/invitations/:id", s.handleRevokeInvitation, requireAuthentication)
 
 	s.echo.GET("/api/gifs", s.handleSearchGifs, requireAuthentication,
 		s.requireFeature(settings.FeatureGifSearch))

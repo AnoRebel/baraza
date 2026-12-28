@@ -44,6 +44,10 @@ type roomResponse struct {
 	// enough in a room not joined. Only where one room is asked for, joined or
 	// changed.
 	MayDeleteAny *bool `json:"mayDeleteAny,omitempty"`
+	// MayInvite says whether the requester may invite people to this channel:
+	// a member who holds the permission for it here. False for a conversation
+	// nobody is invited to that way. Given where MayDeleteAny is.
+	MayInvite *bool `json:"mayInvite,omitempty"`
 	// Counterpart is the other person's address, in a direct conversation
 	// between two people, so a client can show their picture beside it.
 	Counterpart string `json:"counterpart,omitempty"`
@@ -380,6 +384,9 @@ func (s *Server) openedRoomResponse(c *echo.Context, room dbgen.Room, member boo
 	response := s.roomResponse(room, member)
 	may := member && currentPermissions(c).AllowsChannel(authz.PermMessageDeleteAny, room.ID).Allowed
 	response.MayDeleteAny = &may
+	mayInvite := member && s.rooms.Administrable(room) &&
+		currentPermissions(c).AllowsChannel(authz.PermChannelInvite, room.ID).Allowed
+	response.MayInvite = &mayInvite
 	return response
 }
 

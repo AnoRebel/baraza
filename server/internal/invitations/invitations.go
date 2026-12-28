@@ -313,6 +313,18 @@ func (s *Service) Revoke(ctx context.Context, id, by uuid.UUID) (Invitation, err
 	return invitationOf(row), nil
 }
 
+// Get finds an invitation by its identifier, which is not its secret.
+func (s *Service) Get(ctx context.Context, id uuid.UUID) (Invitation, error) {
+	row, err := s.queries.GetInvitation(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Invitation{}, ErrNotUsable
+	}
+	if err != nil {
+		return Invitation{}, fmt.Errorf("invitations: reading: %w", err)
+	}
+	return invitationOf(row), nil
+}
+
 // ForRoom lists a channel's invitations, including withdrawn ones.
 func (s *Service) ForRoom(ctx context.Context, roomID uuid.UUID, limit int32) ([]Invitation, error) {
 	if limit <= 0 || limit > 200 {
