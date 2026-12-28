@@ -309,7 +309,15 @@ test("a reader who has scrolled up is told of a message rather than taken to it"
 }) => {
   await open(page);
   await expect(message(page, COUNT)).toBeInViewport();
-  await timeline(page).evaluate((element) => (element.scrollTop -= 1500));
+  // Again if the conversation was still on its way to its latest and took the
+  // reader back down. Nothing on the page says so while nothing is new.
+  await expect(async () => {
+    const up = await timeline(page).evaluate(
+      (list) => (list.scrollTop = list.scrollHeight - list.clientHeight - 1500),
+    );
+    await page.waitForTimeout(500);
+    expect(await timeline(page).evaluate((list) => list.scrollTop)).toBe(up);
+  }).toPass();
   const place = await timeline(page).evaluate((element) => element.scrollTop);
 
   const fresh = `${run} below the reader`;
