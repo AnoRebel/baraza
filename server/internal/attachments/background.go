@@ -63,7 +63,7 @@ func (s *Service) DrawBackground(ctx context.Context, body io.Reader) (*Thumbnai
 	if int64(config.Width)*int64(config.Height) > maxBackgroundPixels {
 		return nil, ErrSourceTooLarge
 	}
-	drawn, err := s.drawPicture(ctx, data, contentType, backgroundMaxDimension)
+	drawn, err := drawPicture(ctx, data, contentType, backgroundMaxDimension)
 	if err != nil {
 		return nil, err
 	}

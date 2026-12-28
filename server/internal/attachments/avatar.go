@@ -27,11 +27,6 @@ publish.
 // MaxAvatarBytes is the largest picture accepted, as sent.
 const MaxAvatarBytes = 2 << 20
 
-// picturesDrawnAtOnce bounds how many chosen pictures are decoded together,
-// profile pictures and chat backgrounds alike. A few megabytes sent can be
-// hundreds once decoded.
-const picturesDrawnAtOnce = 2
-
 var (
 	// ErrAvatarTooLarge is a picture over MaxAvatarBytes.
 	ErrAvatarTooLarge = errors.New("attachments: the picture is larger than allowed")
@@ -67,7 +62,7 @@ func (s *Service) PutAvatar(ctx context.Context, userID uuid.UUID, body io.Reade
 		return nil, ErrNotAnImage
 	}
 
-	rewritten, err := s.drawPicture(ctx, data, contentType, ThumbnailMaxDimension)
+	rewritten, err := drawPicture(ctx, data, contentType, ThumbnailMaxDimension)
 	if errors.Is(err, ErrSourceTooLarge) {
 		return nil, ErrAvatarTooLarge
 	}
@@ -82,18 +77,11 @@ func (s *Service) PutAvatar(ctx context.Context, userID uuid.UUID, body io.Reade
 	return &Avatar{Key: key, ContentType: rewritten.ContentType}, nil
 }
 
-// drawPicture draws a chosen picture again once there is a place to, unless
-// whoever sent it gives up first.
-func (s *Service) drawPicture(ctx context.Context, data []byte, contentType string, maxDimension int) (*Thumbnail, error) {
-	select {
-	case s.drawing <- struct{}{}:
-	case <-ctx.Done():
-		return nil, fmt.Errorf("attachments: waiting to draw the picture: %w", ctx.Err())
-	}
-	defer func() { <-s.drawing }()
-
-	drawn, err := GenerateThumbnail(bytes.NewReader(data), contentType, maxDimension)
-	if err != nil && !errors.Is(err, ErrSourceTooLarge) {
+// drawPicture draws a chosen picture again, unless whoever sent it gives up
+// first.
+func drawPicture(ctx context.Context, data []byte, contentType string, maxDimension int) (*Thumbnail, error) {
+	drawn, err := GenerateThumbnail(ctx, bytes.NewReader(data), contentType, maxDimension)
+	if err != nil && ctx.Err() == nil && !errors.Is(err, ErrSourceTooLarge) {
 		return nil, ErrNotAnImage
 	}
 	return drawn, err

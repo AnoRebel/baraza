@@ -2,6 +2,7 @@ package attachments
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	"image/png"
@@ -47,16 +48,18 @@ GenerateObscured makes the placeholder shown in place of sensitive media.
 
 Takes the preview rather than the original wherever one exists: it is already
 small, already decoded once, and the result is identical after a reduction this
-aggressive.
+aggressive. It waits its turn to be unpacked as a preview does.
 */
-func GenerateObscured(r io.Reader) ([]byte, error) {
-	source, _, err := image.Decode(r)
+func GenerateObscured(ctx context.Context, r io.Reader) ([]byte, error) {
+	source, err := io.ReadAll(io.LimitReader(r, maxSourceBytes))
+	if err != nil {
+		return nil, fmt.Errorf("attachments: reading the image to obscure: %w", err)
+	}
+	config, _, err := image.DecodeConfig(bytes.NewReader(source))
 	if err != nil {
 		return nil, fmt.Errorf("attachments: decoding to obscure: %w", err)
 	}
-
-	bounds := source.Bounds()
-	if bounds.Dx() == 0 || bounds.Dy() == 0 {
+	if config.Width <= 0 || config.Height <= 0 {
 		return nil, fmt.Errorf("attachments: obscuring an image with no area")
 	}
 
@@ -64,14 +67,14 @@ func GenerateObscured(r io.Reader) ([]byte, error) {
 	// occupies the same shape the image will when revealed and the
 	// conversation does not jump.
 	width := obscuredWidth
-	height := bounds.Dy() * width / bounds.Dx()
-	if height < 1 {
-		height = 1
-	}
+	height := max(config.Height*width/config.Width, 1)
 
 	// Reduced, then enlarged. The second step recovers no detail — there is
 	// none left to recover — it only makes the result a convenient size.
-	reduced := resize(source, width, height)
+	reduced, err := unpack(ctx, source, func(image.Rectangle) (int, int) { return width, height })
+	if err != nil {
+		return nil, err
+	}
 	enlarged := resize(reduced, width*obscuredScale, height*obscuredScale)
 
 	var out bytes.Buffer

@@ -6,6 +6,9 @@ import (
 	"errors"
 	"image"
 	"image/png"
+	"io"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 	"uuid"
@@ -22,9 +25,23 @@ func blankPNG(t *testing.T, width, height int) []byte {
 	return out.Bytes()
 }
 
-// Profile pictures and backgrounds wait for the same few places, and somebody
-// who gives up while waiting takes none.
-func TestChosenPicturesWaitForAPlace(t *testing.T) {
+// takePlaces leaves so many places free, and gives the rest back at the end.
+func takePlaces(t *testing.T, free int) {
+	t.Helper()
+	taken := cap(unpacking) - free
+	for range taken {
+		unpacking <- struct{}{}
+	}
+	t.Cleanup(func() {
+		for range taken {
+			<-unpacking
+		}
+	})
+}
+
+// waysToUnpack are all the ways a picture somebody sent is unpacked.
+func waysToUnpack(t *testing.T) map[string]func(context.Context) error {
+	t.Helper()
 	store, err := storage.NewLocal(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +49,15 @@ func TestChosenPicturesWaitForAPlace(t *testing.T) {
 	t.Cleanup(func() { store.Close() })
 	s := NewService(nil, store, DefaultLimits(), nil)
 	picture := blankPNG(t, 8, 8)
-	ways := map[string]func(context.Context) error{
+	return map[string]func(context.Context) error{
+		"a preview": func(ctx context.Context) error {
+			_, err := LocalProcessor{}.Process(ctx, bytes.NewReader(picture), "image/png")
+			return err
+		},
+		"a cover": func(ctx context.Context) error {
+			_, err := GenerateObscured(ctx, bytes.NewReader(picture))
+			return err
+		},
 		"a profile picture": func(ctx context.Context) error {
 			_, err := s.PutAvatar(ctx, uuid.New(), bytes.NewReader(picture))
 			return err
@@ -42,10 +67,16 @@ func TestChosenPicturesWaitForAPlace(t *testing.T) {
 			return err
 		},
 	}
+}
 
-	for range cap(s.drawing) {
-		s.drawing <- struct{}{}
+// Every way waits for the same two places, and somebody who gives up while
+// waiting takes none.
+func TestPicturesWaitForAPlace(t *testing.T) {
+	ways := waysToUnpack(t)
+	if cap(unpacking) != 2 {
+		t.Fatalf("%d pictures are unpacked at once, want 2", cap(unpacking))
 	}
+	takePlaces(t, 0)
 	for name, draw := range ways {
 		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 		if err := draw(ctx); !errors.Is(err, context.DeadlineExceeded) {
@@ -53,9 +84,17 @@ func TestChosenPicturesWaitForAPlace(t *testing.T) {
 		}
 		cancel()
 	}
+	if len(unpacking) != cap(unpacking) {
+		t.Errorf("%d places are taken after giving up, want the %d taken before", len(unpacking), cap(unpacking))
+	}
+}
 
-	// With one place, each has to leave it for the next.
-	<-s.drawing
+// With one place, each has to leave it for the next, however it ends.
+func TestAPlaceIsGivenBack(t *testing.T) {
+	ways := waysToUnpack(t)
+	takePlaces(t, 1)
+	broken := blankPNG(t, 64, 64)
+	broken = broken[:len(broken)-20]
 	for range 2 {
 		for name, draw := range ways {
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -64,9 +103,66 @@ func TestChosenPicturesWaitForAPlace(t *testing.T) {
 			}
 			cancel()
 		}
+		if _, err := GenerateThumbnail(t.Context(), bytes.NewReader(broken), "image/png", 32); err == nil {
+			t.Error("a picture cut short was drawn")
+		}
+		func() {
+			defer func() { _ = recover() }()
+			_, _ = unpack(t.Context(), blankPNG(t, 8, 8), func(image.Rectangle) (int, int) { panic("a fault") })
+			t.Error("the fault was not passed on")
+		}()
+		if len(unpacking) != cap(unpacking)-1 {
+			t.Fatalf("%d places are taken with nothing being unpacked, want 1", len(unpacking))
+		}
 	}
-	if len(s.drawing) != cap(s.drawing)-1 {
-		t.Errorf("%d places are taken with nothing being drawn", len(s.drawing)-cap(s.drawing)+1)
+}
+
+// Somebody who has already gone has nothing unpacked for them, even with a
+// place free.
+func TestNothingIsUnpackedForSomebodyWhoLeft(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for range 20 {
+		_, err := unpack(ctx, blankPNG(t, 8, 8), func(image.Rectangle) (int, int) {
+			t.Fatal("it was unpacked")
+			return 1, 1
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("ended with %v", err)
+		}
+	}
+}
+
+// placesWhenRead tells how many places are taken when it is read.
+type placesWhenRead struct {
+	io.Reader
+	taken int
+}
+
+func (r *placesWhenRead) Read(p []byte) (int, error) {
+	r.taken = max(r.taken, len(unpacking))
+	return r.Reader.Read(p)
+}
+
+func TestReadingAPictureHoldsNoPlace(t *testing.T) {
+	picture := blankPNG(t, 8, 8)
+	for name, read := range map[string]func(io.Reader) error{
+		"a preview": func(r io.Reader) error {
+			_, err := GenerateThumbnail(t.Context(), r, "image/png", 32)
+			return err
+		},
+		"a cover": func(r io.Reader) error {
+			_, err := GenerateObscured(t.Context(), r)
+			return err
+		},
+	} {
+		source := &placesWhenRead{Reader: bytes.NewReader(picture)}
+		if err := read(source); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if source.taken != 0 {
+			t.Errorf("%s was read while holding a place", name)
+		}
 	}
 }
 
@@ -77,5 +173,28 @@ func TestABackgroundHasFewerPixelsThanAPreviewMay(t *testing.T) {
 	}
 	if _, err := s.DrawBackground(t.Context(), bytes.NewReader(blankPNG(t, 4000, 4000))); err != nil {
 		t.Errorf("one of 16 million pixels: %v", err)
+	}
+}
+
+// processorSeen notes whether the time it was given has an end.
+type processorSeen struct{ limited bool }
+
+func (p *processorSeen) Process(ctx context.Context, _ io.Reader, _ string) (*Thumbnail, error) {
+	_, p.limited = ctx.Deadline()
+	return nil, ErrNotThumbnailable
+}
+
+// Making a preview may have to wait its turn, and is not given up on for that.
+func TestAPreviewIsNotCutShortForWaiting(t *testing.T) {
+	seen := &processorSeen{}
+	s := NewService(nil, nil, DefaultLimits(), nil).WithProcessor(seen)
+	spooled, err := os.Create(filepath.Join(t.TempDir(), "sent"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer spooled.Close()
+	s.makePreview(t.Context(), spooled, "image/png", false)
+	if seen.limited {
+		t.Error("the preview was given only so long, its wait included")
 	}
 }

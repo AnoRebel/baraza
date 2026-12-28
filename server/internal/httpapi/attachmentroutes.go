@@ -756,10 +756,13 @@ func (s *Server) streamObscured(
 	}
 	defer reader.Close()
 
-	obscured, err := attachments.GenerateObscured(reader)
+	obscured, err := attachments.GenerateObscured(ctx, reader)
 	if err != nil {
-		s.log.Error("cannot obscure sensitive media",
-			"attachment", attachment.ID, "error", err)
+		// Somebody who left while it waited its turn is not a fault.
+		if ctx.Err() == nil {
+			s.log.Error("cannot obscure sensitive media",
+				"attachment", attachment.ID, "error", err)
+		}
 		return echo.NewHTTPError(http.StatusUnprocessableEntity,
 			"this media cannot be shown")
 	}

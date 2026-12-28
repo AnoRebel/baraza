@@ -118,9 +118,6 @@ type Service struct {
 	// isolation can point it at a sidecar instead.
 	processor Processor
 
-	// drawing holds a place for each chosen picture being drawn again.
-	drawing chan struct{}
-
 	// scanner is nil when the operator has configured none, which is the
 	// default and an ordinary way to run.
 	scanner Scanner
@@ -140,7 +137,6 @@ func NewService(pool *db.Pool, store storage.Store, limits Limits, log *slog.Log
 		limits:    limits,
 		log:       log,
 		processor: LocalProcessor{},
-		drawing:   make(chan struct{}, picturesDrawnAtOnce),
 	}
 }
 
@@ -641,13 +637,10 @@ func (s *Service) makePreview(
 		return result
 	}
 
-	// Bounded, so a sidecar that stops answering cannot hold an upload open.
-	// The upload itself is already stored by this point either way: a preview
-	// is a convenience, and losing one must never lose the file.
-	processCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-
-	thumbnail, err := s.processor.Process(processCtx, spooled, contentType)
+	// No limit on the time here: a picture may wait its turn, and a sidecar has
+	// the limit the operator gave it, so one that stops answering cannot hold
+	// an upload open.
+	thumbnail, err := s.processor.Process(ctx, spooled, contentType)
 	if err != nil {
 		if !errors.Is(err, ErrNotThumbnailable) {
 			// A configured sidecar that is unreachable is worth an operator
