@@ -254,7 +254,8 @@ func (s *Service) Recall(server string) (string, error) {
 
 /*
 OnForgotten says what to do about a person's notifications when they sign out of
-a server. A function rather than a method, so that it is not bound.
+a server, and about everybody's, with nobody named, when it is removed. A
+function rather than a method, so that it is not bound.
 */
 func OnForgotten(s *Service, do func(server, who string)) { s.forgotten = do }
 
@@ -335,6 +336,9 @@ func (s *Service) ForgetServer(address string) error {
 	if err != nil {
 		return err
 	}
+
+	// Its notifications too, once nothing is held here.
+	defer s.forgotten(checked.URL, "")
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

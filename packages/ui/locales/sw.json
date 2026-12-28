@@ -2074,6 +2074,19 @@
       "removeTitle": "Uondoe baraza hili?",
       "removeDetail": "{url} itasahauliwa, pamoja na kipindi kilichohifadhiwa kwa ajili yake. Utahitaji kuingia tena ili kuirudisha. Hakuna kinachobadilishwa kwenye baraza lenyewe."
     },
+    "otherBaraza": {
+      "openTitle": "Ufungue baraza lingine?",
+      "inCall": "Uko kwenye simu. Utaondoka kwenye simu hiyo.",
+      "filesNotSent": "Mafaili uliyochagua hayajatumwa. Itabidi uyachague tena.",
+      "open": "Lifungue",
+      "signedOutTitle": "Hujaingia tena kwenye baraza hilo",
+      "signedOutDetail": "Ingia kwenye {server} kama {who} ili ufungue mazungumzo haya.",
+      "unreachableTitle": "Baraza hilo halipatikani",
+      "unreachableDetail": "{server} halikujibu. Hakuna kilichobadilika hapa.",
+      "unknownTitle": "Baraza hilo halipo kwenye orodha yako",
+      "unknownDetail": "Ongeza {server} kwenye orodha yako ili ufungue mazungumzo haya.",
+      "seeList": "Ona orodha"
+    },
     "quitTitle": "Uzime Baraza?",
     "quitDetail": "Chochote ulichoandika na hujakituma kitapotea.",
     "quit": "Zima",

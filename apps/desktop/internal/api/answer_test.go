@@ -29,7 +29,8 @@ type barazaStub struct {
 	drop    int
 	code    int
 	// Who /api/me says is asking, by the session they ask with.
-	who map[string]string
+	who       map[string]string
+	refusesMe int
 	// What happens while a request is being answered.
 	meanwhile func()
 }
@@ -48,6 +49,10 @@ func newBarazaStub(t *testing.T) *barazaStub {
 		defer stub.mu.Unlock()
 		if cookie, _ := r.Cookie("baraza_session"); cookie != nil {
 			stub.session = cookie.Value
+		}
+		if r.URL.Path == "/api/me" && stub.refusesMe != 0 {
+			w.WriteHeader(stub.refusesMe)
+			return
 		}
 		if r.URL.Path == "/api/me" {
 			_ = json.NewEncoder(w).Encode(map[string]string{"address": stub.who[stub.session]})
@@ -412,5 +417,54 @@ func TestOnlyACallCanBeDeclined(t *testing.T) {
 	}
 	if ring := spy.shown[0].target; ring.Call != "c1" || ring.Server != "https://a.example" {
 		t.Errorf("the ring leads to %+v", ring)
+	}
+}
+
+// Asked without leaving the baraza on the screen, and without adding any.
+func TestABarazaIsAskedWhoIsSignedInWithoutGoingThere(t *testing.T) {
+	service, first, second := New(), newBarazaStub(t), newBarazaStub(t)
+	target := signedInAt(t, service, first)
+	if _, err := service.UseServer(second.URL); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(server string) Presence { return service.WhoIsAt(t.Context(), server) }
+
+	if there := ask(first.URL); there != (Presence{Added: true, Answers: true, Who: target.Who}) {
+		t.Errorf("signed in: %+v", there)
+	}
+	for code, want := range map[int]Presence{
+		http.StatusUnauthorized: {Added: true, Answers: true}, http.StatusBadGateway: {Added: true},
+	} {
+		first.refusesMe = code
+		if there := ask(first.URL); there != want {
+			t.Errorf("%d: %+v", code, there)
+		}
+	}
+	first.Close()
+	if there := ask(first.URL); there != (Presence{Added: true}) {
+		t.Errorf("not answering: %+v", there)
+	}
+	if there := ask("https://removed.example"); there != (Presence{}) {
+		t.Errorf("one that was removed: %+v", there)
+	}
+	if service.CurrentServer() != second.URL || len(service.Servers()) != 2 {
+		t.Errorf("it is at %s, of %v", service.CurrentServer(), service.Servers())
+	}
+}
+
+func TestLeavingTakesTheNotificationsDown(t *testing.T) {
+	service, stub := New(), newBarazaStub(t)
+	target := signedInAt(t, service, stub)
+	var gone []string
+	OnForgotten(service, func(server, who string) { gone = append(gone, server+" "+who) })
+
+	service.SignedOut()
+	service.SignedInAs(target.Who)
+	_, _ = service.Send(t.Context(), Request{Method: http.MethodPost, Path: "/api/auth/signout"})
+	if err := service.ForgetServer(stub.URL); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{stub.URL + " " + target.Who, stub.URL + " "}; !slices.Equal(gone, want) {
+		t.Errorf("forgotten were %q, want %q", gone, want)
 	}
 }

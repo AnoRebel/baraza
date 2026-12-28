@@ -2074,6 +2074,19 @@
       "removeTitle": "Remove this baraza?",
       "removeDetail": "{url} will be forgotten, along with the session kept for it. You will need to sign in again to add it back. Nothing on the baraza itself is changed."
     },
+    "otherBaraza": {
+      "openTitle": "Open the other baraza?",
+      "inCall": "You are in a call. You will leave it.",
+      "filesNotSent": "The files you picked have not been sent. You will have to pick them again.",
+      "open": "Open it",
+      "signedOutTitle": "You are not signed in there any more",
+      "signedOutDetail": "Sign in to {server} as {who} to open this conversation.",
+      "unreachableTitle": "That baraza cannot be reached",
+      "unreachableDetail": "{server} did not answer. Nothing has changed here.",
+      "unknownTitle": "That baraza is not on your list",
+      "unknownDetail": "Add {server} to your list to open this conversation.",
+      "seeList": "See the list"
+    },
     "quitTitle": "Quit Baraza?",
     "quitDetail": "Anything you have written and not sent will be lost.",
     "quit": "Quit",

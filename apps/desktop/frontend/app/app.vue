@@ -28,7 +28,7 @@ useAppearanceSync();
  * Here rather than on a screen, because one may be pressed at any time —
  * including while looking at something else entirely.
  */
-useNotificationOpens();
+const { question: leaving, answer: leave } = useNotificationOpens();
 
 /*
  * The state those commands act on, shared with the application shell.
@@ -119,6 +119,9 @@ const { about, showingAbout, confirmingQuit, quit } = useAppCommands();
     @cancel="confirmingQuit = false"
     @confirm="quit"
   />
+
+  <!-- A notification from another baraza, and what going there would cost. -->
+  <LeavingQuestion v-if="leaving" :question="leaving" @cancel="leaving = null" @confirm="leave" />
 
   <!-- What this is, which is the first thing anybody reporting a problem is
        asked for. -->

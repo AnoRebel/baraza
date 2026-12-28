@@ -7,6 +7,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"sync"
+	"time"
 )
 
 /*
@@ -187,4 +188,40 @@ banner for a message nobody sent is not a state this can reach.
 func (s *Service) isMe(server, address string) bool {
 	me := s.signedInTo(server)
 	return me != "" && me == address
+}
+
+// Presence is what a server says about who is signed in there.
+type Presence struct {
+	// Added is whether it is one of this person's servers at all.
+	Added bool `json:"added"`
+	// Answers is whether it could be asked.
+	Answers bool `json:"answers"`
+	// Who is signed in there, or empty for nobody.
+	Who string `json:"who"`
+}
+
+/*
+WhoIsAt asks one of the servers who is signed in there, without going to it, so
+that somebody can stay where they are if it is of no use.
+*/
+func (s *Service) WhoIsAt(ctx context.Context, server string) Presence {
+	client, _ := s.frozen(server)
+	if client == nil {
+		return Presence{}
+	}
+	// Somebody has pressed something and is waiting.
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	response, err := send(ctx, client, server, Request{Method: http.MethodGet, Path: "/api/me"})
+	var me struct {
+		Address string `json:"address"`
+	}
+	switch {
+	case err != nil:
+	case response.Status == http.StatusUnauthorized, response.Status == http.StatusForbidden:
+		return Presence{Added: true, Answers: true}
+	case response.OK && json.Unmarshal(response.Body, &me) == nil && me.Address != "":
+		return Presence{Added: true, Answers: true, Who: me.Address}
+	}
+	return Presence{Added: true}
 }

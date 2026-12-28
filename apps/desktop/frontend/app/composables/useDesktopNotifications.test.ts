@@ -9,6 +9,9 @@ const go = vi.hoisted(() => ({
   current: "https://a.example",
   pressed: () => {},
   opening: null as object | null,
+  // What the other baraza says, asked from here.
+  there: { added: true, answers: true, who: "" },
+  asked: [] as string[],
 }));
 vi.mock("@wailsio/runtime", () => ({
   Events: {
@@ -18,7 +21,15 @@ vi.mock("@wailsio/runtime", () => ({
     },
   },
 }));
-vi.mock("#bindings/api", () => ({ Service: { CurrentServer: async () => go.current } }));
+vi.mock("#bindings/api", () => ({
+  Service: {
+    CurrentServer: async () => go.current,
+    async WhoIsAt(server: string) {
+      go.asked.push(server);
+      return go.there;
+    },
+  },
+}));
 vi.mock("#bindings/notify", () => ({
   Service: {
     async Opening() {
@@ -29,24 +40,31 @@ vi.mock("#bindings/notify", () => ({
   },
 }));
 
-for (const name of ["onMounted", "onBeforeUnmount"] as const) {
+for (const name of ["ref", "onMounted", "onBeforeUnmount"] as const) {
   vi.stubGlobal(name, vue[name]);
 }
 
 const steps: string[] = [];
 const user = vue.ref<{ address: string } | null>(null);
-// Who the other baraza says is signed in, once asked.
-let answer: { address: string } | null = null;
 vi.stubGlobal("useAuth", () => ({
   user,
   async refresh() {
-    user.value = answer;
+    user.value = go.there.who ? { address: go.there.who } : null;
   },
 }));
 vi.stubGlobal("useServers", () => ({
   async use(url: string) {
     go.current = url;
     steps.push(`use ${url}`);
+  },
+}));
+const calls = vue.ref<Record<string, object>>({});
+vi.stubGlobal("useCall", () => ({
+  calls,
+  joining: vue.ref(false),
+  async leaveAll() {
+    calls.value = {};
+    steps.push(`leave the call on ${go.current}`);
   },
 }));
 interface Place {
@@ -59,7 +77,7 @@ vi.stubGlobal("useRouter", () => ({
   resolve: (place: Place) => ({ fullPath: `/rooms/${place.params?.id}` }),
   async push(place: Place) {
     steps.push(
-      `go ${place.name} ${place.params?.id ?? place.query?.next} ${place.query?.at ?? ""}`,
+      `go ${place.name} ${place.params?.id ?? place.query?.next ?? ""} ${place.query?.at ?? ""}`,
     );
   },
 }));
@@ -67,7 +85,9 @@ vi.stubGlobal("useRouter", () => ({
 const { useNotificationOpens } = await import("./useDesktopNotifications");
 
 function opens() {
-  mount(vue.defineComponent({ setup: () => (useNotificationOpens(), () => null) }));
+  let given!: ReturnType<typeof useNotificationOpens>;
+  mount(vue.defineComponent({ setup: () => ((given = useNotificationOpens()), () => null) }));
+  return given;
 }
 async function press(target: object) {
   go.opening = target;
@@ -77,11 +97,16 @@ async function press(target: object) {
 
 const message = { server: "https://a.example", room: "r1", message: "$m", who: "me@a.example" };
 
+const there = { ...message, server: "https://b.example", who: "me@b.example" };
+
 beforeEach(() => {
   steps.length = 0;
   go.current = "https://a.example";
   user.value = { address: "me@a.example" };
-  answer = null;
+  go.there = { added: true, answers: true, who: "me@b.example" };
+  go.asked = [];
+  calls.value = {};
+  document.body.innerHTML = "";
 });
 
 describe("a pressed notification", () => {
@@ -101,9 +126,76 @@ describe("a pressed notification", () => {
   });
 
   it("goes to its own baraza, where the session there still holds", async () => {
-    opens();
-    answer = { address: "me@b.example" };
-    await press({ ...message, server: "https://b.example", who: "me@b.example" });
+    const { question } = opens();
+    await press(there);
+    expect(question.value).toBeNull();
     expect(steps).toEqual(["use https://b.example", "go signin /rooms/r1 ", "go rooms-id r1 $m"]);
+  });
+});
+
+describe("a notification from another baraza", () => {
+  it.each([
+    ["its person is no longer signed in there", { who: "" }, "signedOut"],
+    ["somebody else is", { who: "other@b.example" }, "signedOut"],
+    ["it does not answer", { answers: false }, "unreachable"],
+    ["it was removed", { added: false }, "unknown"],
+  ])("changes nothing here where %s, but says so", async (_, says, why) => {
+    const { question } = opens();
+    Object.assign(go.there, says);
+    await press(there);
+    expect(question.value).toMatchObject({ why, losing: [] });
+    expect(go.asked).toEqual(["https://b.example"]);
+    expect([steps, go.current, user.value]).toEqual([
+      [],
+      "https://a.example",
+      { address: "me@a.example" },
+    ]);
+  });
+
+  it("asks before ending a call or leaving files behind", async () => {
+    const { question, answer } = opens();
+    calls.value = { r9: {} };
+    document.body.innerHTML = "<div data-uploads></div>";
+    await press(there);
+    expect(question.value).toMatchObject({ losing: ["inCall", "filesNotSent"] });
+    expect(question.value!.why).toBeUndefined();
+    expect(steps).toEqual([]);
+
+    await answer();
+    // While its own baraza can still be told.
+    expect(steps).toEqual([
+      "leave the call on https://a.example",
+      "use https://b.example",
+      "go signin /rooms/r1 ",
+      "go rooms-id r1 $m",
+    ]);
+  });
+
+  it("stops at signing in there, once that is chosen", async () => {
+    const { answer } = opens();
+    go.there.who = "";
+    await press(there);
+    await answer();
+    expect(steps).toEqual(["use https://b.example", "go signin /rooms/r1 "]);
+  });
+
+  it("asks it again when told to, and offers the list where it is not on it", async () => {
+    const { question, answer } = opens();
+    go.there.answers = false;
+    await press(there);
+    go.there.added = false;
+    await answer();
+    expect([go.asked.length, question.value!.why, steps.length]).toEqual([2, "unknown", 0]);
+    await answer();
+    expect(steps).toEqual(["go servers  "]);
+  });
+
+  it("gives way to a later press", async () => {
+    const { question } = opens();
+    go.there.answers = false;
+    go.opening = there;
+    go.pressed();
+    await press(message);
+    expect([question.value, steps]).toEqual([null, ["go rooms-id r1 $m"]]);
   });
 });
