@@ -342,16 +342,22 @@ A message's notification has a box to answer in, so the next message does not
 replace it: what somebody has half typed there is the system's, and would be
 gone. The first is shown at once, and what comes in the same conversation (or
 thread) soon after is gathered into one more: after ten seconds, then less
-often, up to once a minute while it goes on. Those of a conversation are taken
-down together when it is opened, or when one of them is answered or marked as
-read; Windows offers no way to do that. One with nothing to type in, because
-message text is hidden, is replaced by the next.
+often, up to once a minute while it goes on. A direct conversation stays at ten
+seconds, and a message that names the person does not wait at all. Those of a
+conversation are taken down together when it is opened, or when one of them is
+answered or marked as read. One goes when its message is deleted, and any others
+told in the same one go with it. A message that expires is not heard of, so its
+notification stays. Nothing is shown for the conversation in front of somebody.
+One with nothing to type in, because message text is hidden, is replaced by the
+next. Windows offers no way to take one down.
 
 On Linux the application talks to the desktop's notification service itself.
 The box is KDE's `inline-reply`, which is in no specification; Plasma,
 SwayNotificationCenter and Quickshell have it. Elsewhere Reply is a button that
 opens the conversation. What a notification is about is not sent with it, so
-one left from an earlier run does nothing when pressed.
+one from an earlier run would do nothing. On quitting, everything that can be
+answered is taken down, and one stays only if the application was ended without
+quitting or the service did not answer within a second.
 
 ## Identity
 

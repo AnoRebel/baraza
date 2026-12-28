@@ -24,59 +24,83 @@ const (
 	// The most messages told in one. It is the last that a reply answers, so
 	// earlier ones are left out.
 	gatherMost = 5
+
+	// How long a reply in a thread waits to hear whether that is open, beside
+	// the conversation somebody is reading.
+	besideFor = 2 * time.Second
 )
+
+// How is what else decides when a message is shown.
+type How struct {
+	// Mention is that it names the person, who hears of it at once and by
+	// itself, whatever else is being said.
+	Mention bool
+	// Direct is that nobody else is there, so it is never far behind.
+	Direct bool
+	// Beside is that its conversation is in front of somebody, and it is in a
+	// thread, which may be as well: that is heard a moment later.
+	Beside bool
+}
 
 // conversation is what notifications go together by: a conversation, or one
 // thread in it, as one person sees it.
-type conversation struct{ server, room, thread, who string }
-
-func conversationOf(target Target) conversation {
-	return conversation{target.Server, target.Room, target.Thread, target.Who}
+type conversation struct {
+	server, room, thread, who string
+	// A message that is shown by itself, by its identifier.
+	alone string
 }
 
-type said struct{ title, body string }
+func conversationOf(target Target) conversation {
+	return conversation{server: target.Server, room: target.Room, thread: target.Thread, who: target.Who}
+}
 
 type burst struct {
 	kind    Kind
 	waiting []said
-	// Whether some were left out, being too many.
-	more bool
-	// What the last of them is about.
-	last  Target
+	more    bool
+	// Whether it waits to hear if somebody is reading it. See How.
+	beside bool
+	// How long the next ones wait, and whether that grows.
 	every time.Duration
+	grows bool
 	timer *time.Timer
 }
 
 /*
-gathered keeps a message back if another in its conversation was just shown.
-Otherwise it is to be shown now, as returned: without its words, if they were to
-be hidden after it was handed over.
+gather keeps a message back if another in its conversation was just shown, and
+says so. Otherwise it is to be shown now. Called with the lock held.
 */
-func (n *Notifier) gathered(one said, kind Kind, target Target) (said, Kind, bool) {
-	about := conversationOf(target)
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if n.instead != "" {
-		return said{one.title, n.instead}, KindPlain, false
-	}
-	if kind != KindMessage {
-		return one, kind, false
-	}
-	if b := n.bursts[about]; b != nil {
-		b.waiting, b.last, b.kind = append(b.waiting, one), target, KindMessage
-		if len(b.waiting) > gatherMost {
-			b.waiting, b.more = b.waiting[1:], true
+func (n *Notifier) gather(one said, kind Kind, how How) bool {
+	about := conversationOf(one.target)
+	if how.Mention {
+		if !how.Beside {
+			return false
 		}
-		return one, kind, true
+		about.alone = one.target.Message
 	}
-	b := &burst{kind: KindMessage, every: gatherFor}
-	n.bursts[about] = b
-	b.timer = time.AfterFunc(b.every, func() { n.showWaiting(about, b) })
-	return one, kind, false
+	b := n.bursts[about]
+	if b == nil {
+		b = &burst{beside: how.Beside, every: gatherFor, grows: !how.Direct}
+		n.bursts[about] = b
+		wait := b.every
+		if b.beside {
+			wait = besideFor
+		}
+		b.timer = time.AfterFunc(wait, func() { n.due(about, b) })
+		if !b.beside {
+			return false
+		}
+	}
+	b.kind, b.waiting = kind, append(b.waiting, one)
+	if len(b.waiting) > gatherMost {
+		b.waiting, b.more = b.waiting[1:], true
+	}
+	return true
 }
 
-func (n *Notifier) showWaiting(about conversation, b *burst) {
+func (n *Notifier) due(about conversation, b *burst) {
 	n.mu.Lock()
+	// Read, or gone with its person, as the time came.
 	if n.bursts[about] != b {
 		n.mu.Unlock()
 		return
@@ -86,12 +110,15 @@ func (n *Notifier) showWaiting(about conversation, b *burst) {
 		n.mu.Unlock()
 		return
 	}
-	all, more, target, kind := b.waiting, b.more, b.last, b.kind
+	n.put(b.kind, b.waiting, b.more)
 	b.waiting, b.more = nil, false
-	b.every = min(2*b.every, gatherForMost)
+	if b.grows && !b.beside {
+		b.every = min(2*b.every, gatherForMost)
+	}
+	b.beside = false
 	b.timer.Reset(b.every)
 	n.mu.Unlock()
-	_ = n.show(all, more, kind, target)
+	n.start()
 }
 
 /*
@@ -109,9 +136,17 @@ func (n *Notifier) HideWords(instead string) {
 	if instead == "" {
 		return
 	}
+	for _, w := range slices.Clone(n.queued) {
+		if w.kind == KindMessage && !w.gone && !w.shown && !w.sending {
+			last := w.all[len(w.all)-1]
+			last.body = instead
+			n.unqueue(w)
+			n.put(KindPlain, []said{last}, false)
+		}
+	}
 	for _, b := range n.bursts {
 		if last := len(b.waiting) - 1; last >= 0 {
-			b.waiting, b.more = []said{{b.waiting[last].title, instead}}, false
+			b.waiting, b.more = []said{{b.waiting[last].title, instead, b.waiting[last].target}}, false
 		}
 		b.kind = KindPlain
 	}
@@ -149,7 +184,7 @@ func together(all []said, more bool) said {
 	if more {
 		lines = slices.Insert(lines, 0, "…")
 	}
-	return said{strings.Join(names, ", "), strings.Join(lines, "\n")}
+	return said{title: strings.Join(names, ", "), body: strings.Join(lines, "\n")}
 }
 
 func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
@@ -164,10 +199,12 @@ func (n *Notifier) Read(server, room, thread string) {
 	n.forget(func(about conversation) bool {
 		return about.server == server && about.room == room && about.thread == thread
 	})
-	n.mu.Unlock()
-	n.takeDown(func(target Target) bool {
+	n.dropAll(func(w *notice) bool {
+		target := w.target()
 		return isMessage(target) && target.Server == server && target.Room == room && target.Thread == thread
 	})
+	n.mu.Unlock()
+	n.start()
 }
 
 /*
@@ -187,6 +224,11 @@ func (n *Notifier) answered(action Action) {
 	default:
 		// What still waits came after, and nobody has seen it.
 		about := conversationOf(target)
-		n.takeDown(func(other Target) bool { return isMessage(other) && conversationOf(other) == about })
+		n.mu.Lock()
+		n.dropAll(func(w *notice) bool {
+			return w.shown && isMessage(w.target()) && conversationOf(w.target()) == about
+		})
+		n.mu.Unlock()
+		n.start()
 	}
 }

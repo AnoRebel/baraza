@@ -67,6 +67,10 @@ type notShown struct{ error }
 
 func (n notShown) Unwrap() error { return n.error }
 
+// errLate is that a platform has not said yet that it is shown, and that nobody
+// waits for that any longer. It may still be.
+var errLate = errors.New("the notification service has not answered")
+
 type Notifier struct {
 	service Platform
 
@@ -89,8 +93,17 @@ type Notifier struct {
 	*/
 	do func(Action)
 
-	// What each notification shown is about, by its identifier.
-	shown map[string]Target
+	// What is showing and on its way to be, by identifier, those that wait for
+	// their turn, and whether one is being done. See showing.go.
+	notices map[string]*notice
+	queued  []*notice
+	busy    bool
+	turn    int
+	// Starts the work, apart from whoever asked for it.
+	run func(work func())
+	// Set once the application is ending, and closed when all is done.
+	ended    bool
+	finished chan struct{}
 	// What waits to be shown together, by conversation. See burst.go.
 	bursts map[conversation]*burst
 	// What messages say in place of their words, or empty where they may say
@@ -199,7 +212,10 @@ func (s *Service) Opening() *Target {
 
 // New builds a notifier over the platform's own service.
 func New(service Platform) *Notifier {
-	notifier := &Notifier{service: service, shown: map[string]Target{}, bursts: map[conversation]*burst{}}
+	notifier := &Notifier{
+		service: service, notices: map[string]*notice{}, bursts: map[conversation]*burst{},
+		run: func(work func()) { go work() },
+	}
 
 	/*
 		Registered once, at construction. A response may arrive at any time
@@ -208,6 +224,10 @@ func New(service Platform) *Notifier {
 		attached without losing some.
 	*/
 	service.OnNotificationResponse(notifier.handle)
+	// Linux says when one is gone. Windows and macOS do not, through Wails.
+	if says, ok := service.(interface{ OnClosed(func(identifier string)) }); ok {
+		says.OnClosed(notifier.isClosed)
+	}
 
 	return notifier
 }
@@ -287,48 +307,78 @@ func (n *Notifier) Ask() (bool, error) {
 }
 
 /*
-Show displays one notification.
+Show displays one notification, without waiting for that.
 
 Silently does nothing where permission was refused. That is not an error to
 report: somebody who turned notifications off has said what they want, and an
 application complaining about it every time would be arguing with them.
 
-Except about a reply that was not sent, which has to be said somehow.
+Except about a reply that was not sent, which has to be said somehow: only that
+is waited for, and whoever asked is told if it could not be.
 
 A message that comes soon after another in its conversation is shown a little
 later, with any others: see burst.go.
 */
 func (n *Notifier) Show(title, body string, kind Kind, target Target) error {
-	if !n.Allowed() {
-		if target.Unsent {
-			return errNotAllowed
-		}
-		return nil
-	}
+	return n.ShowAs(title, body, kind, target, How{})
+}
 
+// ShowAs is Show for a message of which more is known.
+func (n *Notifier) ShowAs(title, body string, kind Kind, target Target, how How) error {
 	if strings.TrimSpace(title) == "" {
 		return fmt.Errorf("a notification with no title would show as an empty banner")
 	}
 
-	one := said{title, body}
+	one := said{title, body, target}
+	n.mu.Lock()
+	if n.ended {
+		n.mu.Unlock()
+		return nil
+	}
 	if target.Message != "" && isMessage(target) {
-		var later bool
-		if one, kind, later = n.gathered(one, kind, target); later {
+		if n.instead != "" {
+			// They may have been hidden after it was handed over.
+			one.body, kind = n.instead, KindPlain
+		}
+		if (kind == KindMessage || how.Beside) && n.gather(one, kind, how) {
+			n.mu.Unlock()
 			return nil
 		}
+		if n.instead != "" {
+			// It goes by its conversation's name now, as what waits would, and
+			// that is older.
+			n.forget(func(about conversation) bool {
+				return about.server == target.Server && about.room == target.Room
+			})
+		}
 	}
-	return n.show([]said{one}, false, kind, target)
+	w := n.put(kind, []said{one}, false)
+	var went chan error
+	if target.Unsent {
+		went = make(chan error, 1)
+		w.tell = append(w.tell, went)
+	}
+	n.mu.Unlock()
+	n.start()
+	if went != nil {
+		return <-went
+	}
+	return nil
 }
 
 // show displays what was said about one target, in one notification.
-func (n *Notifier) show(all []said, more bool, kind Kind, target Target) error {
+func (n *Notifier) show(id string, kind Kind, all []said, more bool) error {
+	if !n.Allowed() {
+		return errNotAllowed
+	}
+	target := all[len(all)-1].target
 	options := notifications.NotificationOptions{
 		/*
 			Identified by what it is about, so a second notification for the
 			same conversation replaces the first rather than stacking. Except
 			where somebody may be typing in the first.
 		*/
-		ID: identify(target),
+		ID: id,
 
 		/*
 			Grouped by conversation, so a desktop environment that stacks
@@ -352,9 +402,6 @@ func (n *Notifier) show(all []said, more bool, kind Kind, target Target) error {
 		InterruptionLevel: "active",
 	}
 
-	if kind == KindMessage {
-		options.ID += ":" + target.Message
-	}
 	var buttons []string
 	if kind != KindPlain {
 		options.CategoryID = string(kind)
@@ -372,9 +419,6 @@ func (n *Notifier) show(all []said, more bool, kind Kind, target Target) error {
 		}
 	}
 
-	n.mu.Lock()
-	n.shown[options.ID] = target
-	n.mu.Unlock()
 	if kind != KindPlain {
 		withButtons := options
 		fit(&withButtons, buttons)
@@ -401,7 +445,13 @@ device, or that the caller gave up on, should not go on saying somebody is
 calling. Nothing showing is not an error.
 */
 func (n *Notifier) Withdraw(target Target) error {
-	return n.service.RemoveDeliveredNotification(identify(target))
+	n.mu.Lock()
+	if w := n.notices[identify(target)]; w != nil {
+		n.drop(w)
+	}
+	n.mu.Unlock()
+	n.start()
+	return nil
 }
 
 /*
@@ -414,25 +464,11 @@ func (n *Notifier) TakeDown(server, who string) {
 	n.forget(func(about conversation) bool {
 		return about.server == server && (who == "" || about.who == who)
 	})
-	n.mu.Unlock()
-	n.takeDown(func(target Target) bool {
-		return target.Server == server && (who == "" || target.Who == who)
+	n.dropAll(func(w *notice) bool {
+		return w.target().Server == server && (who == "" || w.target().Who == who)
 	})
-}
-
-func (n *Notifier) takeDown(which func(Target) bool) {
-	n.mu.Lock()
-	var gone []string
-	for id, target := range n.shown {
-		if which(target) {
-			gone = append(gone, id)
-			delete(n.shown, id)
-		}
-	}
 	n.mu.Unlock()
-	for _, id := range gone {
-		_ = n.service.RemoveDeliveredNotification(id)
-	}
+	n.start()
 }
 
 /*

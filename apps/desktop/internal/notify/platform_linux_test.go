@@ -18,8 +18,25 @@ import (
 
 // Nothing here may reach the desktop of whoever runs it, whatever a test forgets.
 func TestMain(m *testing.M) {
+	// Started by a test's own bus, as a desktop starts its service when needed.
+	if slices.Contains(os.Args, startedByBus) {
+		serveUntilClosed(os.Getenv("DBUS_STARTER_ADDRESS"))
+		return
+	}
 	_ = os.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
 	os.Exit(m.Run())
+}
+
+const startedByBus = "started-by-the-bus"
+
+func serveUntilClosed(address string) {
+	bus, err := dbus.Connect(address)
+	if err != nil {
+		return
+	}
+	_ = bus.Export(&standIn{caps: everything}, servicePath, serviceName)
+	_, _ = bus.RequestName(serviceName, dbus.NameFlagDoNotQueue)
+	<-bus.Context().Done()
 }
 
 /*
@@ -27,16 +44,16 @@ ownBus starts a session bus of the test's own, and points this process at it.
 
 With a configuration of its own as well: the usual one can start whatever
 notification service this machine has installed, on the screen in front of
-somebody.
+somebody. This one starts only what is put in the folder returned.
 */
-func ownBus(t *testing.T) {
+func ownBus(t *testing.T) string {
 	t.Helper()
 	if _, err := exec.LookPath("dbus-daemon"); err != nil {
 		t.Skip("there is no dbus-daemon here")
 	}
 	folder := t.TempDir()
 	config := filepath.Join(folder, "bus.conf")
-	if err := os.WriteFile(config, []byte(`<busconfig><type>session</type><listen>unix:dir=`+folder+`</listen>
+	if err := os.WriteFile(config, []byte(`<busconfig><type>session</type><listen>unix:dir=`+folder+`</listen><servicedir>`+folder+`</servicedir>
 <policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -54,10 +71,11 @@ func ownBus(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("DBUS_SESSION_BUS_ADDRESS", strings.TrimSpace(address))
+	return folder
 }
 
-// notice is one notification as the service was asked to show it.
-type notice struct {
+// asked is one notification as the service was asked to show it.
+type asked struct {
 	ID, Replaces uint32
 	Title, Body  string
 	Actions      []string
@@ -71,10 +89,12 @@ type standIn struct {
 	caps []string
 	// Never answers while this is set.
 	hangs bool
+	// Holds back the number of what it shows until told.
+	slow chan struct{}
 
 	mu     sync.Mutex
 	last   uint32
-	shown  []notice
+	shown  []asked
 	closed []uint32
 }
 
@@ -89,6 +109,9 @@ func (s *standIn) Notify(
 	from dbus.Sender, _ string, replaces uint32, _, title, body string,
 	actions []string, hints map[string]dbus.Variant, _ int32,
 ) (uint32, *dbus.Error) {
+	if s.slow != nil {
+		<-s.slow
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id := replaces
@@ -100,7 +123,7 @@ func (s *standIn) Notify(
 	for name, value := range hints {
 		said[name] = fmt.Sprint(value.Value())
 	}
-	s.shown = append(s.shown, notice{id, replaces, title, body, actions, said, string(from)})
+	s.shown = append(s.shown, asked{id, replaces, title, body, actions, said, string(from)})
 	return id, nil
 }
 
@@ -111,14 +134,14 @@ func (s *standIn) CloseNotification(id uint32) *dbus.Error {
 	return nil
 }
 
-func (s *standIn) all() []notice {
+func (s *standIn) all() []asked {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.shown)
 }
 
 // one is the only notification shown, or the last of them.
-func (s *standIn) one(t *testing.T) notice {
+func (s *standIn) one(t *testing.T) asked {
 	t.Helper()
 	all := s.all()
 	if len(all) == 0 {
@@ -161,7 +184,7 @@ var everything = []string{"body", "body-markup", "actions", "inline-reply"}
 // listening is a notifier over the real thing, and what is asked of it.
 func listening(t *testing.T) (*Notifier, chan Action) {
 	t.Helper()
-	notifier := New(NewPlatform())
+	notifier := atOnce(NewPlatform())
 	asked := make(chan Action, 10)
 	notifier.OnAction(func(action Action) { asked <- action })
 	return notifier, asked
@@ -178,11 +201,28 @@ func next(t *testing.T, asked chan Action) Action {
 	}
 }
 
+// settled waits until what was asked of a notifier is done: an answer is taken
+// apart from the test, and the work may be done there.
+func settled(t *testing.T, notifier *Notifier) {
+	t.Helper()
+	for range 1000 {
+		notifier.mu.Lock()
+		busy := notifier.busy
+		notifier.mu.Unlock()
+		if !busy {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Error("it is still at work")
+}
+
 func show(t *testing.T, notifier *Notifier, kind Kind, target Target) {
 	t.Helper()
 	if err := notifier.Show("amina", "Karibu", kind, target); err != nil {
 		t.Fatal(err)
 	}
+	settled(t, notifier)
 }
 
 func TestAReplyIsTypedInTheNotification(t *testing.T) {
@@ -315,7 +355,7 @@ func TestOnlyTheSameNotificationIsReplaced(t *testing.T) {
 	second.Message = "$m2"
 	elsewhere.Room = "random"
 	for _, target := range []Target{about, about, second, elsewhere} {
-		if err := notifier.show([]said{{"amina", "Karibu"}}, false, KindMessage, target); err != nil {
+		if err := notifier.ShowAs("amina", "Karibu", KindMessage, target, How{Mention: true}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -406,12 +446,13 @@ func TestTheServiceMayBeReplaced(t *testing.T) {
 	first := serve(t, &standIn{caps: everything})
 	notifier, asked := listening(t)
 	show(t, notifier, KindMessage, about)
+	ring := Target{Server: "s", Room: "general", Call: "c1"}
+	show(t, notifier, KindCall, ring)
 	_ = first.bus.Close()
 
 	second := serve(t, &standIn{caps: []string{"body", "actions"}})
 	// One it has from somebody else, with the number ours had.
 	second.says(t, "ActionInvoked", uint32(1), "default")
-	ring := Target{Server: "s", Room: "general", Call: "c1"}
 	show(t, notifier, KindCall, ring)
 	show(t, notifier, KindPlain, about)
 	shown := second.all()
@@ -421,6 +462,21 @@ func TestTheServiceMayBeReplaced(t *testing.T) {
 	second.says(t, "ActionInvoked", shown[0].ID, "decline")
 	if got := next(t, asked); got != (Action{Kind: ActionDecline, Target: ring}) {
 		t.Errorf("it was asked for %+v", got)
+	}
+	// What the first showed is forgotten, and what the second does is not.
+	notifier.mu.Lock()
+	held := len(notifier.notices)
+	notifier.mu.Unlock()
+	if held != 2 {
+		t.Errorf("it holds %d", held)
+	}
+	_ = notifier.Withdraw(ring)
+	// Heard after it.
+	show(t, notifier, KindPlain, about)
+	second.mu.Lock()
+	defer second.mu.Unlock()
+	if !slices.Equal(second.closed, []uint32{shown[0].ID}) {
+		t.Errorf("it took down %v", second.closed)
 	}
 }
 
@@ -434,10 +490,8 @@ func TestTwoAtOnceDoNotHearEachOther(t *testing.T) {
 		both.Go(func() {
 			for i := range 10 {
 				target := Target{Server: "s", Room: who, Message: fmt.Sprint(i), Who: who}
-				if err := notifier.show([]said{{who, "Karibu"}}, false, KindMessage, target); err != nil {
-					t.Error(err)
-					return
-				}
+				_ = notifier.ShowAs(who, "Karibu", KindMessage, target, How{Mention: true})
+				settled(t, notifier)
 				for _, shown := range desk.all() {
 					if shown.Title == who {
 						_ = desk.bus.Emit(servicePath, serviceName+".NotificationReplied", shown.ID, who+fmt.Sprint(i))
@@ -463,10 +517,12 @@ func TestNoServiceIsQuiet(t *testing.T) {
 	quiet := func(t *testing.T) {
 		platform := NewPlatform().(*desktop)
 		platform.within = 200 * time.Millisecond
-		notifier := New(platform)
+		notifier := atOnce(platform)
 		notifier.UseWords(Words{})
 		started := time.Now()
-		if err := notifier.Show("amina", "Karibu", KindMessage, about); err == nil {
+		unsent := about
+		unsent.Unsent = true
+		if err := notifier.Show("Your reply wasn't sent", "", KindPlain, unsent); err == nil {
 			t.Error("it is said to have been shown")
 		}
 		notifier.Read(about.Server, about.Room, about.Thread)
@@ -484,4 +540,85 @@ func TestNoServiceIsQuiet(t *testing.T) {
 		serve(t, &standIn{hangs: true})
 		quiet(t)
 	})
+}
+
+/*
+A service may take longer than anybody waits for it. What it shows in the end is
+answered like any other, or taken down if it is not wanted any more.
+*/
+func TestANotificationShownLate(t *testing.T) {
+	for name, wanted := range map[string]bool{"wanted": true, "not": false} {
+		t.Run(name, func(t *testing.T) {
+			ownBus(t)
+			desk := serve(t, &standIn{caps: everything, slow: make(chan struct{})})
+			notifier, asked := listening(t)
+			notifier.service.(*desktop).within = 100 * time.Millisecond
+			show(t, notifier, KindMessage, about)
+			if !wanted {
+				notifier.Read(about.Server, about.Room, about.Thread)
+			}
+			close(desk.slow)
+			if !wanted {
+				for range 500 {
+					desk.mu.Lock()
+					closed := slices.Clone(desk.closed)
+					desk.mu.Unlock()
+					if slices.Equal(closed, []uint32{1}) {
+						return
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				t.Fatal("it is still showing")
+			}
+			for len(desk.all()) == 0 {
+				time.Sleep(time.Millisecond)
+			}
+			// Answered after its number was given, as somebody does.
+			time.Sleep(50 * time.Millisecond)
+			desk.says(t, "NotificationReplied", uint32(1), "late")
+			if got := next(t, asked); got.Text != "late" {
+				t.Errorf("it was asked for %+v", got)
+			}
+		})
+	}
+}
+
+func TestAClosedNotificationIsForgotten(t *testing.T) {
+	ownBus(t)
+	desk := serve(t, &standIn{caps: everything})
+	notifier, _ := listening(t)
+	show(t, notifier, KindMessage, about)
+	desk.says(t, "NotificationClosed", desk.one(t).ID, uint32(1))
+	for range 500 {
+		notifier.mu.Lock()
+		held := len(notifier.notices)
+		notifier.mu.Unlock()
+		if held == 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Error("it is still held")
+}
+
+// Many desktops start their service only when there is something to show.
+func TestAServiceThatIsNotRunningIsStarted(t *testing.T) {
+	folder := ownBus(t)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, serviceName+".service"),
+		[]byte("[D-BUS Service]\nName="+serviceName+"\nExec="+self+" "+startedByBus+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := connect(t).BusObject().Call("org.freedesktop.DBus.ReloadConfig", 0).Err; err != nil {
+		t.Fatal(err)
+	}
+	notifier, _ := listening(t)
+	unsent := about
+	unsent.Unsent = true
+	if err := notifier.Show("Your reply wasn't sent", "", KindPlain, unsent); err != nil {
+		t.Error(err)
+	}
 }

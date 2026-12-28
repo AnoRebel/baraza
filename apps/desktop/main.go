@@ -14,7 +14,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/AnoRebel/baraza/apps/desktop/internal/api"
@@ -125,70 +124,25 @@ func unsentRepliesPath() string {
 }
 
 /*
-bannersFor lets the live bridge raise a system notification.
+bannerAdapter lets the live bridge raise a system notification.
 
 The two packages describe the same thing — where a notification takes somebody
 when it is pressed — and neither imports the other, so the translation happens
 here, where they meet. Keeping them apart is what lets the bridge be tested
 without a notification daemon, and the notifier without a socket.
 
-Each is only asked for, and done in turn: a desktop's service can take seconds
-to answer, and neither the messages nor the window may wait for it. So none of
-them can say that it failed, which nobody here would act on.
+Nothing here waits for the desktop, whose service can take seconds to answer: the
+notifier only notes what is wanted, and does it in its own time. So none of them
+can say that it failed, which nobody here would act on.
 */
-func bannersFor(notifier *notify.Notifier) *bannerAdapter {
-	return &bannerAdapter{notifier: notifier}
+type bannerAdapter struct{ *notify.Notifier }
+
+func (b bannerAdapter) Withdraw(target api.Target) error {
+	return b.Notifier.Withdraw(asShown(target))
 }
 
-type bannerAdapter struct {
-	notifier *notify.Notifier
-
-	mu      sync.Mutex
-	waiting []func()
-	busy    bool
-}
-
-func (b *bannerAdapter) inTurn(do func()) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.waiting = append(b.waiting, do)
-	if !b.busy {
-		b.busy = true
-		go b.work()
-	}
-}
-
-func (b *bannerAdapter) work() {
-	for {
-		b.mu.Lock()
-		if len(b.waiting) == 0 {
-			b.busy = false
-			b.mu.Unlock()
-			return
-		}
-		do := b.waiting[0]
-		b.waiting = b.waiting[1:]
-		b.mu.Unlock()
-		do()
-	}
-}
-
-func (b *bannerAdapter) Withdraw(target api.Target) error {
-	b.inTurn(func() { _ = b.notifier.Withdraw(asShown(target)) })
-	return nil
-}
-
-func (b *bannerAdapter) Show(title, body string, kind api.Kind, target api.Target) error {
-	b.inTurn(func() { _ = b.notifier.Show(title, body, notify.Kind(kind), asShown(target)) })
-	return nil
-}
-
-func (b *bannerAdapter) takeDown(server, who string) {
-	b.inTurn(func() { b.notifier.TakeDown(server, who) })
-}
-
-func (b *bannerAdapter) read(server, room, thread string) {
-	b.inTurn(func() { b.notifier.Read(server, room, thread) })
+func (b bannerAdapter) Show(title, body string, kind api.Kind, target api.Target, how api.How) error {
+	return b.ShowAs(title, body, notify.Kind(kind), asShown(target), notify.How(how))
 }
 
 func asShown(target api.Target) notify.Target {
@@ -294,9 +248,8 @@ func main() {
 	if path := unsentRepliesPath(); path != "" {
 		api.KeepUnsentIn(apiService, path)
 	}
-	banners := bannersFor(notifier)
-	api.OnForgotten(apiService, banners.takeDown)
-	api.OnOpened(apiService, banners.read)
+	api.OnForgotten(apiService, notifier.TakeDown)
+	api.OnOpened(apiService, notifier.Read)
 	// At once rather than in turn: what is waiting its turn is to be hidden.
 	api.OnHidden(apiService, notifier.HideWords)
 
@@ -328,6 +281,8 @@ func main() {
 			// Checking for, fetching and installing a newer version.
 			application.NewService(updates),
 		},
+		// Before the services stop, one of which may be what takes them down.
+		OnShutdown: func() { notifier.End(time.Second) },
 		/*
 			One instance, because this application is a place rather than a
 			document.
@@ -514,7 +469,7 @@ func main() {
 		webview cannot.
 	*/
 	app.RegisterService(application.NewService(
-		api.NewLiveBridge(apiService, app.Event.Emit, banners),
+		api.NewLiveBridge(apiService, app.Event.Emit, bannerAdapter{notifier}),
 	))
 
 	/*

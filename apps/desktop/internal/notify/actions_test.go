@@ -51,7 +51,7 @@ func TestEachKindOffersItsOwnActions(t *testing.T) {
 		{KindPlain, false, nil},
 	} {
 		platform := &fakePlatform{allowed: true}
-		if err := New(platform).Show("amina", "Karibu", c.kind, about); err != nil {
+		if err := atOnce(platform).Show("amina", "Karibu", c.kind, about); err != nil {
 			t.Fatal(err)
 		}
 		sent := platform.sent[0]
@@ -78,7 +78,7 @@ func TestEachKindOffersItsOwnActions(t *testing.T) {
 
 func TestAResponseBecomesWhatWasAskedFor(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 	var asked []Action
 	notifier.OnAction(func(action Action) { asked = append(asked, action) })
 	if err := notifier.Show("amina", "Karibu", KindMessage, about); err != nil {
@@ -107,7 +107,7 @@ func TestAResponseBecomesWhatWasAskedFor(t *testing.T) {
 // Buttons follow the language of the interface, whenever it changes.
 func TestButtonsAreInTheLanguageGiven(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 	_ = notifier.Show("amina", "one", KindMessage, about)
 	notifier.UseWords(Words{Reply: "Jibu", WriteReply: "Andika jibu", MarkRead: "Weka", Decline: "Kataa"})
 	elsewhere := about
@@ -136,7 +136,7 @@ kept from the last run as it starts, over anything given to it earlier.
 */
 func TestNothingIsRegisteredBeforeTheFirstNotification(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
-	New(platform)
+	atOnce(platform)
 	if len(platform.categories) != 0 {
 		t.Errorf("registered %v at once", platform.categories)
 	}
@@ -145,7 +145,7 @@ func TestNothingIsRegisteredBeforeTheFirstNotification(t *testing.T) {
 // That something was not sent is not replaced by the next message.
 func TestAnUnsentReplyIsNotReplacedByTheNextMessage(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 	unsent := about
 	unsent.Unsent = true
 	_ = notifier.Show("Your reply wasn't sent", "", KindPlain, unsent)
@@ -179,7 +179,7 @@ func TestNotificationsAreTakenDownWithTheirPersonOrServer(t *testing.T) {
 
 	for who, want := range map[string]int{mine.Who: 1, "": 2} {
 		platform := &fakePlatform{allowed: true}
-		notifier := New(platform)
+		notifier := atOnce(platform)
 		for _, target := range []Target{mine, theirs, there} {
 			_ = notifier.Show("amina", "Karibu", KindMessage, target)
 		}
@@ -196,7 +196,7 @@ func TestNotificationsAreTakenDownWithTheirPersonOrServer(t *testing.T) {
 // Some systems deliver one answer twice. It is one answer.
 func TestAnAnswerDeliveredTwiceIsActedOnOnce(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 	_ = notifier.Show("amina", "Karibu", KindMessage, about)
 	var asked []string
 	notifier.OnAction(func(action Action) { asked = append(asked, action.Kind+" "+action.Text) })
@@ -214,7 +214,7 @@ func TestAnAnswerDeliveredTwiceIsActedOnOnce(t *testing.T) {
 
 // A press may be what starts the application, before anything can hear of it.
 func TestAPressWaitsUntilItIsAskedForOnce(t *testing.T) {
-	notifier := New(&fakePlatform{allowed: true})
+	notifier := atOnce(&fakePlatform{allowed: true})
 	service := NewService(notifier)
 	if waiting := service.Opening(); waiting != nil {
 		t.Fatalf("with nothing pressed, %+v", waiting)
@@ -232,7 +232,7 @@ func TestAPressWaitsUntilItIsAskedForOnce(t *testing.T) {
 // A call and a message in one conversation are two things to act on.
 func TestACallAndAMessageDoNotReplaceEachOther(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 	ring := Target{Server: "s", Room: "general", Call: "c1"}
 	_ = notifier.Show("amina is calling", "", KindCall, ring)
 	_ = notifier.Show("juma", "Karibu", KindMessage, Target{Server: "s", Room: "general", Message: "$m"})
@@ -318,7 +318,7 @@ func TestALongMessageStillFitsWithItsButtons(t *testing.T) {
 		"a very long one": {strings.Repeat("<አ>", 800), "Karibu", KindMessage},
 	} {
 		platform := &fakePlatform{allowed: true}
-		notifier := New(platform)
+		notifier := atOnce(platform)
 		notifier.UseWords(swahili)
 		if err := notifier.Show(c.title, c.body, c.kind, long); err != nil {
 			t.Fatal(err)
@@ -338,7 +338,7 @@ func TestALongMessageStillFitsWithItsButtons(t *testing.T) {
 	}
 
 	platform := &fakePlatform{allowed: true}
-	_ = New(platform).Show("amina", "Karibu <sana>", KindMessage, about)
+	_ = atOnce(platform).Show("amina", "Karibu <sana>", KindMessage, about)
 	if shown := platform.sent[0]; shown.Title != "amina" || shown.Body != "Karibu <sana>" {
 		t.Errorf("a short one became %q, %q", shown.Title, shown.Body)
 	}
@@ -347,7 +347,7 @@ func TestALongMessageStillFitsWithItsButtons(t *testing.T) {
 // Better without its buttons than not at all.
 func TestANotificationWhoseButtonsAreRefusedIsShownWithoutThem(t *testing.T) {
 	platform := &fakePlatform{allowed: true, noActions: errors.New("too large")}
-	if err := New(platform).Show("amina", "Karibu", KindMessage, about); err != nil {
+	if err := atOnce(platform).Show("amina", "Karibu", KindMessage, about); err != nil {
 		t.Fatal(err)
 	}
 	if len(platform.sent) != 1 || platform.sent[0].CategoryID != "" {
@@ -358,7 +358,7 @@ func TestANotificationWhoseButtonsAreRefusedIsShownWithoutThem(t *testing.T) {
 // Where nothing can be shown, whoever asked is told, to say it another way.
 // Nothing else is worth that.
 func TestAnUnsentReplyThatCannotBeSaidIsReported(t *testing.T) {
-	notifier := New(&fakePlatform{allowed: false})
+	notifier := atOnce(&fakePlatform{allowed: false})
 	unsent := about
 	unsent.Unsent = true
 	if err := notifier.Show("Your reply wasn't sent", "", KindPlain, unsent); err == nil {

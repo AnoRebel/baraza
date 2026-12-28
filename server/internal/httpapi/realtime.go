@@ -14,6 +14,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/notify"
 	"github.com/AnoRebel/baraza/server/internal/realtime"
 	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
@@ -133,6 +134,18 @@ func eventFrame(event dbgen.Event, files messageFiles, senderName string) (realt
 	}
 	if len(files.removed) > 0 {
 		body["removedFiles"] = files.removed
+	}
+	// Whom a new message names, so that a client can tell somebody at once
+	// that they were addressed. The rules for that are kept here alone.
+	if events.Type(event.Type) == events.TypeMessageSent {
+		var content struct {
+			Body string `json:"body"`
+		}
+		if json.Unmarshal(event.Content, &content) == nil {
+			if names := notify.MentionsIn(content.Body); len(names) > 0 {
+				body["mentions"] = names
+			}
+		}
 	}
 	// A reply names the thread it belongs to, so a client can keep it out of
 	// the channel timeline rather than showing it in both places.

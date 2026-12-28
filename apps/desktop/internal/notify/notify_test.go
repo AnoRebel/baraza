@@ -31,6 +31,9 @@ type fakePlatform struct {
 	responder func(notifications.NotificationResult)
 	removed   []string
 
+	// Called while one is being sent.
+	sending func()
+
 	// What was sent with buttons, by identifier, and the buttons on offer.
 	withActions map[string]bool
 	// What sending one with buttons fails with.
@@ -38,7 +41,18 @@ type fakePlatform struct {
 	categories map[string]notifications.NotificationCategory
 }
 
+// atOnce is a notifier that does its work before it returns, so that a test can
+// look at what came of it.
+func atOnce(service Platform) *Notifier {
+	notifier := New(service)
+	notifier.run = func(work func()) { work() }
+	return notifier
+}
+
 func (f *fakePlatform) SendNotification(options notifications.NotificationOptions) error {
+	if f.sending != nil {
+		f.sending()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.sent = append(f.sent, options)
@@ -99,7 +113,7 @@ func (f *fakePlatform) activate(info map[string]any) {
 
 func TestANotificationIsShownWhenAllowed(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 
 	err := notifier.Show("amina", "Karibu", KindMessage, Target{
 		Server: "https://tdc.or.tz", Room: "general", Message: "m1",
@@ -124,7 +138,7 @@ that reported an error every time a message arrived would be arguing with them.
 */
 func TestNothingIsShownWithoutPermission(t *testing.T) {
 	platform := &fakePlatform{allowed: false}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 
 	if err := notifier.Show("amina", "Karibu", KindMessage, Target{Room: "general"}); err != nil {
 		t.Errorf("a refused notification reported an error: %v", err)
@@ -142,7 +156,7 @@ an error on every message instead.
 */
 func TestAnUnansweredPermissionCheckMeansNo(t *testing.T) {
 	platform := &fakePlatform{allowed: true, checkErr: errors.New("no session bus")}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 
 	_ = notifier.Show("amina", "Karibu", KindMessage, Target{Room: "general"})
 
@@ -159,7 +173,7 @@ running expects that to take effect, not to require a restart.
 */
 func TestPermissionIsCheckedEachTime(t *testing.T) {
 	platform := &fakePlatform{allowed: false}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 
 	_ = notifier.Show("amina", "one", KindMessage, Target{Room: "general"})
 
@@ -180,7 +194,7 @@ because the code would look like it worked.
 */
 func TestPermissionIsAskedForOnce(t *testing.T) {
 	platform := &fakePlatform{grants: true}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 
 	_, _ = notifier.Ask()
 	_, _ = notifier.Ask()
@@ -199,7 +213,7 @@ somebody meant by pressing it.
 */
 func TestPressingANotificationOpensTheConversation(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 
 	var opened Target
 	notifier.OnAction(func(action Action) { opened = action.Target })
@@ -222,7 +236,7 @@ would take somebody somewhere they did not ask for.
 */
 func TestAnActivationWithNoRoomOpensNothing(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 
 	opened := false
 	notifier.OnAction(func(Action) { opened = true })
@@ -241,7 +255,7 @@ It comes back as the platform keeps it, which is through JSON.
 */
 func TestPressingTheUpdateNotificationSaysSo(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 	var opened []Target
 	notifier.OnAction(func(action Action) { opened = append(opened, action.Target) })
 
@@ -273,7 +287,7 @@ func TestPressingTheUpdateNotificationSaysSo(t *testing.T) {
 /* An activation before anything is listening must not panic. */
 func TestAnActivationWithNoHandlerIsHarmless(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
-	New(platform)
+	atOnce(platform)
 
 	platform.activate(map[string]any{"room": "general"})
 }
@@ -287,7 +301,7 @@ keeping an index of pending notifications correct.
 */
 func TestTheTargetTravelsWithTheNotification(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 
 	_ = notifier.Show("amina", "Karibu", KindMessage, Target{
 		Server: "https://tdc.or.tz", Room: "general", Message: "m1",
@@ -307,7 +321,7 @@ channel. One that offers a reply is left alone: see burst_test.go.
 */
 func TestPlainNotificationsForOneConversationShareAnIdentity(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 
 	target := Target{Server: "https://tdc.or.tz", Room: "general", Message: "m1"}
 	_ = notifier.Show("amina", "New message", KindPlain, target)
@@ -322,7 +336,7 @@ func TestPlainNotificationsForOneConversationShareAnIdentity(t *testing.T) {
 
 func TestDifferentConversationsDoNotReplaceEachOther(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 
 	_ = notifier.Show("amina", "one", KindMessage, Target{Server: "s", Room: "general"})
 	_ = notifier.Show("juma", "two", KindMessage, Target{Server: "s", Room: "random"})
@@ -340,7 +354,7 @@ person made about their own attention and not this application's to overturn.
 */
 func TestNotificationsDoNotOverrideQuietHours(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 
 	_ = notifier.Show("amina", "Karibu", KindMessage, Target{Room: "general"})
 
@@ -353,7 +367,7 @@ func TestNotificationsDoNotOverrideQuietHours(t *testing.T) {
 // be acted on.
 func TestANotificationNeedsATitle(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 
 	if err := notifier.Show("  ", "Karibu", KindMessage, Target{Room: "general"}); err == nil {
 		t.Error("a notification with no title was sent")
@@ -363,7 +377,7 @@ func TestANotificationNeedsATitle(t *testing.T) {
 // Withdrawing takes down exactly the banner shown for the same target.
 func TestAWithdrawnNotificationIsTheOneShown(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
-	notifier := New(platform)
+	notifier := atOnce(platform)
 	target := Target{Server: "https://tdc.or.tz", Room: "standup", Call: "c1"}
 
 	if err := notifier.Show("amina is calling", "In #standup", KindCall, target); err != nil {

@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+
+	"github.com/coder/websocket"
 )
 
 /*
@@ -55,5 +57,65 @@ func TestNotificationsGoWhenTheirConversationIsInFront(t *testing.T) {
 		if !slices.Equal(opened, step.want) {
 			t.Errorf("%s: %q, want %q", step.name, opened, step.want)
 		}
+	}
+}
+
+/*
+Nothing is shown about what somebody is reading, on the baraza they are reading
+it on. A thread of it may be open or not, which the interface says a moment
+later.
+*/
+func TestNothingIsShownForWhatIsInFront(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		for err == nil {
+			_, _, err = conn.Read(r.Context())
+		}
+	}))
+	defer server.Close()
+	bridge, spy := bridgeWith(t, "me@example.test")
+	if _, err := bridge.service.UseServer(server.URL); err != nil {
+		t.Fatal(err)
+	}
+	if err := bridge.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	defer bridge.Close()
+	in := func(at, room, thread string) (int, bool) {
+		spy.shown = nil
+		bridge.notify(at, messageFrame("someone@example.test", "hello", func(frame map[string]any) {
+			frame["roomId"] = room
+			if thread != "" {
+				payload, _ := frame["payload"].(map[string]any)
+				payload["threadRoot"] = thread
+			}
+		}))
+		return len(spy.shown), len(spy.shown) == 1 && spy.shown[0].how.Beside
+	}
+	if shown, beside := in(server.URL, "r1", ""); shown != 1 || beside {
+		t.Error("nothing was in front, and it was not shown")
+	}
+	if err := bridge.Send(json.RawMessage(`{"action":"viewing","room":"r1"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if shown, _ := in(server.URL, "r1", ""); shown != 0 {
+		t.Error("what is in front was shown")
+	}
+	if shown, beside := in(server.URL, "r1", "$t"); shown != 1 || !beside {
+		t.Error("a thread beside it was not shown as one")
+	}
+	if shown, beside := in(server.URL, "r2", "$t"); shown != 1 || beside {
+		t.Error("another conversation was not shown")
+	}
+	if shown, _ := in("https://other.example", "r1", ""); shown != 1 {
+		t.Error("the same name on another baraza was not shown")
+	}
+	// The interface says again what is in front once it is connected again,
+	// and says nothing if by then nothing is.
+	if err := bridge.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	if shown, _ := in(server.URL, "r1", ""); shown != 1 {
+		t.Error("connected again, it is still thought to be in front")
 	}
 }

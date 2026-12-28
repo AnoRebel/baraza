@@ -32,6 +32,9 @@ https://invent.kde.org/plasma/plasma-workspace/-/blob/master/libnotificationmana
 */
 const actionInlineReply = "inline-reply"
 
+// How long after asking for one its number is still of use.
+const lateMost = 10 * time.Minute
+
 /*
 desktop shows notifications on Linux.
 
@@ -60,6 +63,10 @@ type desktop struct {
 	can   []string
 	// What it is showing for us, by its own numbers.
 	showing map[uint32]delivered
+	// What it was asked to show and has not answered, by identifier.
+	late map[string]*dbus.Call
+	// Told when one is gone. See OnClosed.
+	closed func(identifier string)
 }
 
 type delivered struct {
@@ -90,6 +97,13 @@ func (d *desktop) OnNotificationResponse(respond func(notifications.Notification
 	d.respond = respond
 }
 
+// OnClosed says what to do when one is gone, however that came about.
+func (d *desktop) OnClosed(closed func(identifier string)) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.closed = closed
+}
+
 func (d *desktop) RegisterNotificationCategory(kind notifications.NotificationCategory) error {
 	d.buttons.Lock()
 	defer d.buttons.Unlock()
@@ -113,7 +127,7 @@ func (d *desktop) send(options notifications.NotificationOptions, kind notificat
 	defer d.mu.Unlock()
 	ctx, done := context.WithTimeout(context.Background(), d.within)
 	defer done()
-	if err := d.reach(ctx); err != nil {
+	if err := d.reach(ctx, options.ID); err != nil {
 		return notShown{err}
 	}
 
@@ -142,7 +156,7 @@ func (d *desktop) send(options notifications.NotificationOptions, kind notificat
 		}
 	}
 
-	var replaces, id uint32
+	var replaces uint32
 	for shown, one := range d.showing {
 		if one.options.ID == options.ID {
 			replaces = shown
@@ -152,18 +166,68 @@ func (d *desktop) send(options notifications.NotificationOptions, kind notificat
 	if slices.Contains(d.can, "body-markup") {
 		body = asWritten.Replace(body)
 	}
-	call := d.bus.Object(d.owner, servicePath).CallWithContext(ctx, serviceName+".Notify", 0,
+	call := d.bus.Object(d.owner, servicePath).Go(serviceName+".Notify", 0, make(chan *dbus.Call, 1),
 		"Baraza", replaces, "", printable(options.Title), body, offered, hints, int32(-1))
+	one := delivered{options: options, actions: stands}
+	delete(d.late, options.ID)
+	select {
+	case <-call.Done:
+		return d.answered(call, one, replaces)
+	case <-ctx.Done():
+	}
+	d.late[options.ID] = call
+	owner := d.owner
+	go func() {
+		answered := false
+		select {
+		case <-call.Done:
+			answered = true
+		case <-time.After(lateMost):
+			// Nobody is still looking for it.
+		}
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		wanted := d.late[options.ID] == call
+		if wanted {
+			delete(d.late, options.ID)
+		}
+		switch {
+		case !answered || d.owner != owner:
+		case wanted:
+			_ = d.answered(call, one, replaces)
+		default:
+			var id uint32
+			// It may be the number of the one that took its place.
+			if call.Store(&id) == nil {
+				if _, taken := d.showing[id]; !taken {
+					d.close(id)
+				}
+			}
+		}
+	}()
+	return notShown{errLate}
+}
+
+// answered keeps the number that the service gave to one it shows. Called with
+// the lock held.
+func (d *desktop) answered(call *dbus.Call, one delivered, replaces uint32) error {
+	var id uint32
 	if err := call.Store(&id); err != nil {
 		return notShown{err}
 	}
-	since := call.ResponseSequence
+	one.since = call.ResponseSequence
 	if before, again := d.showing[replaces]; again && replaces == id {
-		since = before.since
+		one.since = before.since
 	}
 	delete(d.showing, replaces)
-	d.showing[id] = delivered{options, stands, since}
+	d.showing[id] = one
 	return nil
+}
+
+func (d *desktop) close(id uint32) {
+	// Without waiting to hear that it is gone.
+	_ = d.bus.Object(d.owner, servicePath).
+		Call(serviceName+".CloseNotification", dbus.FlagNoReplyExpected, id).Err
 }
 
 /*
@@ -173,11 +237,12 @@ gone. Nothing showing is not an error.
 func (d *desktop) RemoveDeliveredNotification(identifier string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	// Taken down when its number comes, if it is not here yet.
+	delete(d.late, identifier)
 	for id, one := range d.showing {
 		if one.options.ID == identifier {
 			delete(d.showing, id)
-			return d.bus.Object(d.owner, servicePath).
-				Call(serviceName+".CloseNotification", dbus.FlagNoReplyExpected, id).Err
+			d.close(id)
 		}
 	}
 	return nil
@@ -188,9 +253,10 @@ reach finds the notification service, connecting first where that is needed.
 Called with the lock held.
 
 Asked each time: a desktop may start its service late, or change it for another,
-which can do other things and knows nothing of what the last one showed.
+which can do other things and knows nothing of what the last one showed. All of
+that is gone, but for the one that is about to be shown again.
 */
-func (d *desktop) reach(ctx context.Context) error {
+func (d *desktop) reach(ctx context.Context, again string) error {
 	if d.bus == nil || !d.bus.Connected() {
 		bus, err := dial(ctx)
 		if err != nil {
@@ -228,7 +294,13 @@ func (d *desktop) reach(ctx context.Context) error {
 	if err := d.bus.Object(owner, servicePath).CallWithContext(ctx, serviceName+".GetCapabilities", 0).Store(&can); err != nil {
 		return err
 	}
-	d.owner, d.can, d.showing = owner, can, map[uint32]delivered{}
+	for _, one := range d.showing {
+		if d.closed != nil && one.options.ID != again {
+			d.closed(one.options.ID)
+		}
+	}
+	d.owner, d.can = owner, can
+	d.showing, d.late = map[uint32]delivered{}, map[string]*dbus.Call{}
 	return nil
 }
 
@@ -277,7 +349,8 @@ func (d *desktop) hear(signal *dbus.Signal) {
 
 	d.mu.Lock()
 	one, ours := d.showing[id]
-	respond := d.respond
+	respond, closed := d.respond, d.closed
+	gone := false
 	if !ours || signal.Sender != d.owner || signal.Sequence < one.since {
 		d.mu.Unlock()
 		return
@@ -290,6 +363,7 @@ func (d *desktop) hear(signal *dbus.Signal) {
 		means, typed = one.actions[actionInlineReply], said
 	case serviceName + ".NotificationClosed":
 		delete(d.showing, id)
+		gone = true
 		// Where there are no buttons, this is all that is heard of a press, and
 		// it cannot be told from being dismissed.
 		if why, _ := signal.Body[1].(uint32); why == 2 && len(one.actions) == 0 {
@@ -298,6 +372,9 @@ func (d *desktop) hear(signal *dbus.Signal) {
 	}
 	d.mu.Unlock()
 
+	if gone && closed != nil {
+		closed(one.options.ID)
+	}
 	if means == "" || respond == nil {
 		return
 	}

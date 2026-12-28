@@ -17,8 +17,9 @@ window that can be seen but is not the one being used. Somebody may be answering
 from the notification just then.
 */
 type onScreen struct {
-	mu   sync.Mutex
-	room string
+	mu sync.Mutex
+	// The conversation in front, and the server it is on.
+	server, room string
 	// A thread read while the window was not in front, which counts once it is.
 	readAway struct{ room, thread string }
 	// Told what has been opened. See OnOpened.
@@ -32,6 +33,21 @@ it is not bound.
 */
 func OnOpened(s *Service, do func(server, room, thread string)) { s.onScreen.opened = do }
 
+// lookAway forgets what was in front.
+func (s *Service) lookAway() {
+	s.onScreen.mu.Lock()
+	defer s.onScreen.mu.Unlock()
+	s.onScreen.room = ""
+}
+
+// inFront is whether somebody is looking at a conversation. A thread in it may be
+// open or not.
+func (s *Service) inFront(server, room string) bool {
+	s.onScreen.mu.Lock()
+	defer s.onScreen.mu.Unlock()
+	return room != "" && s.onScreen.room == room && s.onScreen.server == server
+}
+
 // lookingAt takes what the interface sends over the live connection.
 func (s *Service) lookingAt(message json.RawMessage) {
 	var said struct {
@@ -41,9 +57,10 @@ func (s *Service) lookingAt(message json.RawMessage) {
 	if json.Unmarshal(message, &said) != nil || said.Action != "viewing" {
 		return
 	}
+	server := s.CurrentServer()
 	o := &s.onScreen
 	o.mu.Lock()
-	o.room = said.Room
+	o.server, o.room = server, said.Room
 	away := o.readAway
 	if said.Room != "" {
 		o.readAway.room, o.readAway.thread = "", ""
@@ -52,7 +69,6 @@ func (s *Service) lookingAt(message json.RawMessage) {
 	if said.Room == "" || o.opened == nil {
 		return
 	}
-	server := s.CurrentServer()
 	o.opened(server, said.Room, "")
 	if away.room == said.Room {
 		o.opened(server, away.room, away.thread)
@@ -69,7 +85,7 @@ func (s *Service) readThread(server string, request Request) {
 	room, thread := parts[2], parts[4]
 	o := &s.onScreen
 	o.mu.Lock()
-	inFront := o.room == room
+	inFront := o.server == server && o.room == room
 	if !inFront {
 		o.readAway.room, o.readAway.thread = room, thread
 	}

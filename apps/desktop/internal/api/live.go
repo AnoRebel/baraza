@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"github.com/coder/websocket"
 )
@@ -37,10 +39,18 @@ subscriptions — stays in the webview. This is only the socket it was missing.
 // a desktop session behind it: showing a banner needs a notification daemon,
 // and a test that required one would not run anywhere useful.
 type Notifier interface {
-	Show(title, body string, kind Kind, target Target) error
+	Show(title, body string, kind Kind, target Target, how How) error
 	// Withdraw takes down the banner about a target, if one is showing.
 	Withdraw(target Target) error
+	// Removed and Edited are that a message there may be a banner about has
+	// gone, or says something else.
+	Removed(server, room, message string)
+	Edited(server, room, message, body string)
 }
+
+// How is what else is known of a message, which decides when it is shown. See
+// notify.How.
+type How struct{ Mention, Direct, Beside bool }
 
 // Kind is what a banner is about, which decides the buttons it has.
 type Kind string
@@ -122,6 +132,8 @@ func (b *LiveBridge) Connect() error {
 
 	// Any previous connection goes first, so a reconnection does not leave two.
 	b.Close()
+	// The webview says again what is in front, if something still is.
+	s.lookAway()
 
 	url := strings.Replace(base, "http", "ws", 1) + "/api/live"
 
@@ -257,10 +269,17 @@ type liveFrame struct {
 		// another server.
 		SenderName string `json:"senderName"`
 		Content    struct {
-			Body string `json:"body"`
+			Body *string `json:"body"`
+			// The message that a deletion, an edit or an update is about.
+			Redacts  string `json:"redacts"`
+			Replaces string `json:"replaces"`
+			Updates  string `json:"updates"`
 		} `json:"content"`
 		Redacted   bool   `json:"redacted"`
 		ThreadRoot string `json:"threadRoot"`
+		// Mentions are the usernames a message names. A server that does not
+		// know to say so leaves them out.
+		Mentions []string `json:"mentions"`
 	} `json:"payload"`
 }
 
@@ -272,10 +291,14 @@ that has been closed to the tray has no page running, so a notification asked
 for by JavaScript would never be asked for at all. Go is still holding the
 socket, and this is what it is holding it for.
 
-Whether the conversation is on screen is the server's decision, not this one —
-it knows which room each socket is watching and does not send an event the
-person is looking at arrive. What is decided here is narrower: that this is a
-message, that it has words in it, and that somebody else wrote it.
+What is decided here is that this is a message, that it has words in it, that
+somebody else wrote it, and that it is not in front of the person already. The
+server sends what is said in the conversation they are looking at like anything
+else, since the window has to show it.
+
+A message that is deleted or changed is told of as well, or a banner would go on
+saying what somebody took back. One that expires is not heard of here: the server
+does not say so.
 
 The server is the one this socket is open to, which is not always the current
 one: another may have been chosen a moment ago.
@@ -303,7 +326,11 @@ func (b *LiveBridge) notify(server string, data []byte) {
 		return
 	}
 
-	if frame.Type != "event" || frame.Payload.Type != "message.sent" {
+	if frame.Type != "event" {
+		return
+	}
+	if frame.Payload.Type != "message.sent" {
+		b.changed(server, frame)
 		return
 	}
 	// A removed message has no body to show, and announcing one would be
@@ -311,12 +338,16 @@ func (b *LiveBridge) notify(server string, data []byte) {
 	if frame.Payload.Redacted {
 		return
 	}
-	if strings.TrimSpace(frame.Payload.Content.Body) == "" {
+	if words := frame.Payload.Content.Body; words == nil || strings.TrimSpace(*words) == "" {
 		return
 	}
 	// A banner for something this person just typed is the interruption that
 	// teaches people to switch notifications off.
 	if b.service.isMe(server, frame.Payload.Sender) {
+		return
+	}
+	inFront := b.service.inFront(server, frame.RoomID)
+	if inFront && frame.Payload.ThreadRoot == "" {
 		return
 	}
 
@@ -330,7 +361,7 @@ func (b *LiveBridge) notify(server string, data []byte) {
 	if title == "" {
 		title = frame.Payload.Sender
 	}
-	body, hidden := b.service.bannerBody(plainText(frame.Payload.Content.Body))
+	body, hidden := b.service.bannerBody(plainText(*frame.Payload.Content.Body))
 	me := b.service.signedInTo(server)
 
 	// With its words hidden, somebody would be answering or marking as read
@@ -347,7 +378,46 @@ func (b *LiveBridge) notify(server string, data []byte) {
 		Thread:          frame.Payload.ThreadRoot,
 		Who:             me,
 		HostedElsewhere: !sameServer(frame.Room, me),
+	}, How{
+		Mention: names(frame.Payload.Mentions, me),
+		Direct:  isDirect(frame.Room),
+		Beside:  inFront,
 	})
+}
+
+// changed passes on what became of a message there may be a banner about.
+func (b *LiveBridge) changed(server string, frame liveFrame) {
+	content := frame.Payload.Content
+	switch frame.Payload.Type {
+	case "message.deleted":
+		if content.Redacts != "" {
+			b.notifier.Removed(server, frame.RoomID, content.Redacts)
+		}
+	case "message.edited", "message.updated":
+		about := content.Replaces + content.Updates
+		if about == "" || content.Body == nil {
+			return
+		}
+		if body, hidden := b.service.bannerBody(plainText(*content.Body)); !hidden {
+			b.notifier.Edited(server, frame.RoomID, about, body)
+		}
+	}
+}
+
+// names is whether somebody is among those a message names.
+func names(mentions []string, address string) bool {
+	username, _, _ := strings.Cut(address, "@")
+	return username != "" && slices.ContainsFunc(mentions, func(name string) bool {
+		return strings.EqualFold(name, username)
+	})
+}
+
+// isDirect is whether an address is a direct conversation's. Those have no name
+// of their own, and go by an identifier.
+func isDirect(room string) bool {
+	name, _, _ := strings.Cut(room, "@")
+	_, err := uuid.Parse(name)
+	return err == nil
 }
 
 /*
@@ -419,7 +489,7 @@ func (b *LiveBridge) announceRing(server string, data []byte) {
 		kind = KindPlain
 	}
 	_ = b.notifier.Show(b.service.banner(func(w BannerWords) string { return w.Calling },
-		map[string]string{"name": from}), where, kind, target)
+		map[string]string{"name": from}), where, kind, target, How{})
 }
 
 /*
@@ -467,5 +537,5 @@ func (b *LiveBridge) announceReminder(server string, data []byte) {
 
 	_ = b.notifier.Show(reminder.Payload.Title, body, KindPlain, Target{
 		Server: server, Room: reminder.RoomID, Who: b.service.signedInTo(server),
-	})
+	}, How{})
 }

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"slices"
 	"sync"
 	"testing"
 )
@@ -14,28 +15,41 @@ one of them is a way to annoy somebody: a notification for their own message, a
 notification for a message that has been removed, a notification for a reaction.
 None of them is visible from a screenshot, so they are written down here.
 
-Whether the conversation is already on screen is deliberately not among them —
-the server knows which room each socket is watching and does not send an event
-somebody is looking at arrive, which is the right place for that decision
-because the web client needs it too.
+Whether the conversation is on screen is among them too: the server sends what is
+said there like anything else, as the interface needs it.
 */
 
 type recordedBanner struct {
 	title, body string
 	kind        Kind
 	target      Target
+	how         How
 }
 
 type spyNotifier struct {
 	mu        sync.Mutex
 	shown     []recordedBanner
 	withdrawn []Target
+	// What was said to have changed, as room, message and words.
+	changed []string
 }
 
-func (s *spyNotifier) Show(title, body string, kind Kind, target Target) error {
+func (s *spyNotifier) Removed(server, room, message string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.shown = append(s.shown, recordedBanner{title, body, kind, target})
+	s.changed = append(s.changed, server+room+" "+message+" removed")
+}
+
+func (s *spyNotifier) Edited(server, room, message, body string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.changed = append(s.changed, server+room+" "+message+": "+body)
+}
+
+func (s *spyNotifier) Show(title, body string, kind Kind, target Target, how How) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.shown = append(s.shown, recordedBanner{title, body, kind, target, how})
 	return nil
 }
 
@@ -340,6 +354,73 @@ func TestAReminderCountsInWords(t *testing.T) {
 	} {
 		if got := bridge.service.startsIn(minutes); got != want {
 			t.Errorf("%d minutes reads %q, want %q", minutes, got, want)
+		}
+	}
+}
+
+func changeFrame(kind string, content map[string]any) []byte {
+	return messageFrame("someone@example.test", "", func(frame map[string]any) {
+		payload, _ := frame["payload"].(map[string]any)
+		payload["type"], payload["content"] = kind, content
+	})
+}
+
+// A banner does not go on saying what somebody has taken back.
+func TestAChangedMessageIsToldToWhatShowsIt(t *testing.T) {
+	bridge, spy := bridgeWith(t, "me@example.test")
+	for _, frame := range [][]byte{
+		changeFrame("message.deleted", map[string]any{"redacts": "$1"}),
+		changeFrame("message.edited", map[string]any{"replaces": "$2", "body": "**better**"}),
+		changeFrame("message.updated", map[string]any{"updates": "$3", "body": "closed", "version": 2}),
+		// Only its buttons.
+		changeFrame("message.updated", map[string]any{"updates": "$3", "version": 3}),
+		changeFrame("message.edited", map[string]any{"body": "of nothing"}),
+		changeFrame("message.deleted", nil),
+	} {
+		bridge.notify("https://s/", frame)
+	}
+	want := []string{"https://s/room-1 $1 removed", "https://s/room-1 $2: better", "https://s/room-1 $3: closed"}
+	if !slices.Equal(spy.changed, want) || spy.count() != 0 {
+		t.Errorf("it was told %q, and showed %d", spy.changed, spy.count())
+	}
+}
+
+// The server says who is named. One that does not say so changes nothing.
+func TestAMentionIsTakenFromTheFrame(t *testing.T) {
+	for name, c := range map[string]struct {
+		mentions any
+		want     bool
+	}{
+		"me":              {[]string{"juma", "asha"}, true},
+		"somebody else":   {[]string{"ash", "juma"}, false},
+		"an older server": {nil, false},
+	} {
+		bridge, spy := bridgeWith(t, "Asha@example.test")
+		bridge.notify("", messageFrame("someone@example.test", "@asha @juma", func(frame map[string]any) {
+			if c.mentions != nil {
+				payload, _ := frame["payload"].(map[string]any)
+				payload["mentions"] = c.mentions
+			}
+		}))
+		if spy.count() != 1 || spy.shown[0].how.Mention != c.want {
+			t.Errorf("%s: it showed %+v", name, spy.shown)
+		}
+	}
+}
+
+// A direct conversation has no name of its own, and its address says so.
+func TestADirectConversationIsKnownByItsAddress(t *testing.T) {
+	for address, want := range map[string]bool{
+		"0197a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b@example.test": true,
+		"general@example.test":                              false,
+		"":                                                  false,
+	} {
+		bridge, spy := bridgeWith(t, "me@example.test")
+		bridge.notify("", messageFrame("someone@example.test", "hello", func(frame map[string]any) {
+			frame["room"] = address
+		}))
+		if spy.count() != 1 || spy.shown[0].how.Direct != want {
+			t.Errorf("%q: it showed %+v", address, spy.shown)
 		}
 	}
 }
