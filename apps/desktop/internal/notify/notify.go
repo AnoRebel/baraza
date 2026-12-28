@@ -16,6 +16,7 @@ package notify
 import (
 	"errors"
 	"fmt"
+	"log"
 	"reflect"
 	"strings"
 	"sync"
@@ -96,6 +97,7 @@ type Notifier struct {
 	// take seconds over it.
 	buttons    sync.Mutex
 	registered bool
+	words      Words
 }
 
 /*
@@ -299,7 +301,7 @@ func (n *Notifier) Show(title, body string, kind Kind, target Target) error {
 		*/
 		ID:    identify(target),
 		Title: title,
-		Body:  cut(body),
+		Body:  body,
 
 		/*
 			Grouped by conversation, so a desktop environment that stacks
@@ -326,12 +328,19 @@ func (n *Notifier) Show(title, body string, kind Kind, target Target) error {
 	n.mu.Lock()
 	n.shown[options.ID] = target
 	n.mu.Unlock()
-	if kind == KindPlain {
-		return n.service.SendNotification(options)
+	if kind != KindPlain {
+		withButtons := options
+		withButtons.CategoryID = string(kind)
+		fit(&withButtons, n.needButtons(kind))
+		err := n.service.SendNotificationWithActions(withButtons)
+		if err == nil {
+			return nil
+		}
+		// It can still be read, and pressed.
+		log.Printf("baraza: a notification is shown without its buttons: %v", err)
 	}
-	n.needButtons()
-	options.CategoryID = string(kind)
-	return n.service.SendNotificationWithActions(options)
+	fit(&options, nil)
+	return n.service.SendNotification(options)
 }
 
 /*

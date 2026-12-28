@@ -33,7 +33,9 @@ type fakePlatform struct {
 
 	// What was sent with buttons, by identifier, and the buttons on offer.
 	withActions map[string]bool
-	categories  map[string]notifications.NotificationCategory
+	// What sending one with buttons fails with.
+	noActions  error
+	categories map[string]notifications.NotificationCategory
 }
 
 func (f *fakePlatform) SendNotification(options notifications.NotificationOptions) error {
@@ -44,6 +46,9 @@ func (f *fakePlatform) SendNotification(options notifications.NotificationOption
 }
 
 func (f *fakePlatform) SendNotificationWithActions(options notifications.NotificationOptions) error {
+	if f.noActions != nil {
+		return f.noActions
+	}
 	f.mu.Lock()
 	if f.withActions == nil {
 		f.withActions = map[string]bool{}

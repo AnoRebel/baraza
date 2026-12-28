@@ -28,6 +28,8 @@ type barazaStub struct {
 	session string
 	drop    int
 	code    int
+	// What it answers with, in place of a message.
+	says string
 	// Who /api/me says is asking, by the session they ask with.
 	who       map[string]string
 	refusesMe int
@@ -67,7 +69,14 @@ func newBarazaStub(t *testing.T) *barazaStub {
 			panic(http.ErrAbortHandler)
 		}
 		w.WriteHeader(stub.code)
-		_, _ = w.Write([]byte(`{"message":"words of another baraza"}`))
+		switch {
+		case stub.says != "":
+			_, _ = w.Write([]byte(stub.says))
+		case stub.code < 300:
+			_, _ = w.Write([]byte(`{"id":"$answer","sequence":7,"sender":"me@first.test"}`))
+		default:
+			_, _ = w.Write([]byte(`{"message":"words of another baraza"}`))
+		}
 	}))
 	t.Cleanup(stub.Close)
 	return stub
@@ -220,6 +229,25 @@ func TestAnAnswerHostedElsewhereIsTriedOnce(t *testing.T) {
 	first.Close()
 	if err := service.Answer(context.Background(), target, "yes"); err == nil || errors.Is(err, ErrMaybeSent) {
 		t.Errorf("with nothing listening, it said %v", err)
+	}
+}
+
+// Something in between may say yes to anything, such as the page a hotel's
+// network asks people to sign in on.
+func TestOnlyAMessageSaysThatAnAnswerWasSent(t *testing.T) {
+	service, first, _, target := signedInToBoth(t)
+	for _, c := range []struct {
+		code int
+		says string
+	}{
+		{http.StatusOK, `{"id":"$answer"}`}, {http.StatusCreated, "<html>Welcome</html>"},
+		{http.StatusCreated, "{}"}, {http.StatusNoContent, ""},
+	} {
+		first.does(0, c.code)
+		first.says = c.says
+		if err := service.Answer(context.Background(), target, "yes"); !errors.Is(err, ErrMaybeSent) {
+			t.Errorf("%d with %q was taken for %v", c.code, c.says, err)
+		}
 	}
 }
 

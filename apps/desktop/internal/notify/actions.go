@@ -45,14 +45,6 @@ other buttons come back under the name of the action they stand for.
 */
 const buttonReply = "TEXT_REPLY"
 
-/*
-maxBody is how much of a message a notification shows, in characters.
-
-Every system cuts a long one short anyway. Windows refuses a notification over
-about five kilobytes, and each button carries the whole of it again.
-*/
-const maxBody = 200
-
 // Words are what the buttons say, in the language the interface is read in.
 // One left empty keeps its English.
 type Words struct {
@@ -96,13 +88,27 @@ func (n *Notifier) UseWords(words Words) {
 	n.register(words)
 }
 
-// needButtons registers them in English if the interface has not spoken yet.
-func (n *Notifier) needButtons() {
+// needButtons registers them in English if the interface has not spoken yet, and
+// is what those of one kind say.
+func (n *Notifier) needButtons(kind Kind) []string {
 	n.buttons.Lock()
 	defer n.buttons.Unlock()
 	if !n.registered {
 		n.register(Words{})
 	}
+	var say []string
+	for _, category := range categories(n.words) {
+		if category.ID != string(kind) {
+			continue
+		}
+		for _, action := range category.Actions {
+			say = append(say, action.Title)
+		}
+		if category.HasReplyField {
+			say = append(say, category.ReplyButtonTitle+category.ReplyPlaceholder)
+		}
+	}
+	return say
 }
 
 /*
@@ -112,6 +118,7 @@ buttons a notification is still shown, and still opens the conversation.
 */
 func (n *Notifier) register(words Words) {
 	n.registered = true
+	n.words = words
 	for _, category := range categories(words) {
 		if err := n.service.RegisterNotificationCategory(category); err != nil {
 			log.Printf("baraza: the buttons of a %s notification could not be set: %v", category.ID, err)
@@ -152,13 +159,4 @@ func targetFrom(data map[string]any) Target {
 		return Target{}
 	}
 	return target
-}
-
-// cut shortens a message, saying that it did.
-func cut(text string) string {
-	runes := []rune(text)
-	if len(runes) <= maxBody {
-		return text
-	}
-	return strings.TrimSpace(string(runes[:maxBody-1])) + "…"
 }

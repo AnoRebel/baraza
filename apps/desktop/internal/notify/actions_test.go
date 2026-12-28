@@ -3,6 +3,8 @@ package notify
 import (
 	"encoding/base64"
 	"encoding/json"
+	"encoding/xml"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -239,26 +241,115 @@ func TestACallAndAMessageDoNotReplaceEachOther(t *testing.T) {
 }
 
 /*
-Windows takes about five kilobytes, and Wails puts the whole notification in it
-again for every button. A long message must still be shown.
+The notification as Wails writes it for Windows, which cannot be asked for here:
+buildToastXML in its notifications_windows.go, with what it indents.
+*/
+func toastFor(t *testing.T, options notifications.NotificationOptions, category *notifications.NotificationCategory) string {
+	t.Helper()
+	payload := func(action string) string {
+		raw, err := json.Marshal(struct {
+			Action  string                            `json:"action"`
+			Options notifications.NotificationOptions `json:"payload,omitempty"`
+		}{action, options})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return base64.StdEncoding.EncodeToString(raw)
+	}
+	escaped := func(text string) string {
+		var out strings.Builder
+		_ = xml.EscapeText(&out, []byte(text))
+		return out.String()
+	}
+	doc := xml.Header + `<toast activationType="foreground" launch="` + payload("DEFAULT_ACTION") + `" duration="short">
+  <visual>
+    <binding template="ToastGeneric">
+      <text hint-maxLines="1">` + escaped(options.Title) + `</text>
+      <text>` + escaped(options.Body) + `</text>
+    </binding>
+  </visual>
+  <audio src="ms-winsoundevent:Notification.Default" loop="false"></audio>
+`
+	if category != nil {
+		doc += "  <actions>\n"
+		if category.HasReplyField {
+			doc += `    <input id="userText" type="text" placeHolderContent="` + escaped(category.ReplyPlaceholder) + `"></input>
+`
+		}
+		for _, action := range category.Actions {
+			doc += `    <action content="` + escaped(action.Title) + `" arguments="` + payload(action.ID) + `" activationType="foreground"></action>
+`
+		}
+		if category.HasReplyField {
+			doc += `    <action content="` + escaped(category.ReplyButtonTitle) + `" arguments="` + payload("TEXT_REPLY") + `" activationType="foreground" hint-inputId="userText"></action>
+`
+		}
+		doc += "  </actions>\n"
+	}
+	thread := escaped(options.ThreadID)
+	return doc + `  <header id="` + thread + `" title="` + thread + `"></header>
+</toast>`
+}
+
+/*
+Windows refuses a notification over five kilobytes, and Wails puts the whole of
+it in again for every button. However it is written, a long message is shown.
 */
 func TestALongMessageStillFitsWithItsButtons(t *testing.T) {
-	platform := &fakePlatform{allowed: true}
 	long := about
 	long.Server = "https://" + strings.Repeat("a", 40) + ".example"
 	long.Room = "0197a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
 	long.Message = "$" + strings.Repeat("m", 43)
 	long.Thread = "$" + strings.Repeat("t", 43)
-	if err := New(platform).Show(strings.Repeat("n", 40), strings.Repeat("neno ", 800), KindMessage, long); err != nil {
+	long.Who = "@" + strings.Repeat("w", 30) + "@" + strings.Repeat("a", 40) + ".example"
+	swahili := Words{Reply: "Jibu", WriteReply: "Andika jibu", MarkRead: "Weka alama kuwa imesomwa", Decline: "Kataa"}
+
+	for name, c := range map[string]struct {
+		title, body string
+		kind        Kind
+	}{
+		"words":           {strings.Repeat("n", 40), strings.Repeat("neno ", 800), KindMessage},
+		"no buttons":      {"amina", strings.Repeat("neno ", 800), KindPlain},
+		"another script":  {strings.Repeat("አ", 40), strings.Repeat("ሰላም ", 800), KindMessage},
+		"faces":           {"amina", strings.Repeat("\U0001F600", 800), KindMessage},
+		"marks":           {"amina", strings.Repeat(`<&>"'`, 800), KindMessage},
+		"a very long one": {strings.Repeat("<አ>", 800), "Karibu", KindMessage},
+	} {
+		platform := &fakePlatform{allowed: true}
+		notifier := New(platform)
+		notifier.UseWords(swahili)
+		if err := notifier.Show(c.title, c.body, c.kind, long); err != nil {
+			t.Fatal(err)
+		}
+		shown := platform.sent[0]
+		var category *notifications.NotificationCategory
+		if found, ok := platform.categories[shown.CategoryID]; ok {
+			category = &found
+		}
+		size := len(toastFor(t, shown, category))
+		if size > 5000 || size < 4000 {
+			t.Errorf("%s: it takes %d bytes", name, size)
+		}
+		if !strings.HasSuffix(shown.Body, "…") && !strings.HasSuffix(shown.Title, "…") {
+			t.Errorf("%s: cut, and it does not say so: %q", name, shown.Body)
+		}
+	}
+
+	platform := &fakePlatform{allowed: true}
+	_ = New(platform).Show("amina", "Karibu <sana>", KindMessage, about)
+	if shown := platform.sent[0]; shown.Title != "amina" || shown.Body != "Karibu <sana>" {
+		t.Errorf("a short one became %q, %q", shown.Title, shown.Body)
+	}
+}
+
+// Better without its buttons than not at all.
+func TestANotificationWhoseButtonsAreRefusedIsShownWithoutThem(t *testing.T) {
+	platform := &fakePlatform{allowed: true, noActions: errors.New("too large")}
+	if err := New(platform).Show("amina", "Karibu", KindMessage, about); err != nil {
 		t.Fatal(err)
 	}
-	raw, _ := json.Marshal(platform.sent[0])
-	// Pressing it, Mark as read and Reply, and what is shown around them.
-	if size := 3*base64.StdEncoding.EncodedLen(len(raw)) + len(platform.sent[0].Body) + 900; size > 5000 {
-		t.Errorf("it takes about %d bytes", size)
-	}
-	if !strings.HasSuffix(platform.sent[0].Body, "…") {
-		t.Errorf("a cut message does not say so: %q", platform.sent[0].Body)
+	if len(platform.sent) != 1 || platform.sent[0].CategoryID != "" {
+		t.Errorf("shown was %+v", platform.sent)
 	}
 }
 

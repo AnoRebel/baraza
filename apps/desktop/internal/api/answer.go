@@ -63,15 +63,15 @@ func (s *Service) Answer(ctx context.Context, target Target, text string) error 
 	})
 
 	path := messagePath(target) + "/answer"
-	status, err := s.act(ctx, target, path, body)
-	maybe := mayHaveArrived(status, err)
+	response, err := s.act(ctx, target, path, body)
+	maybe := mayHaveArrived(response, err)
 	if err != nil && !errors.Is(err, ErrNotSignedIn) && !target.HostedElsewhere {
-		status, err = s.act(ctx, target, path, body)
-		maybe = maybe || mayHaveArrived(status, err)
+		response, err = s.act(ctx, target, path, body)
+		maybe = maybe || mayHaveArrived(response, err)
 	}
 
-	switch err = refusal(status, err); {
-	case err == nil:
+	switch err = refusal(response, err); {
+	case err == nil && isMessage(response):
 		s.unsent.drop(func(reply UnsentReply) bool { return reply.Token == token })
 		return nil
 	case maybe:
@@ -82,15 +82,27 @@ func (s *Service) Answer(ctx context.Context, target Target, text string) error 
 	return err
 }
 
-// mayHaveArrived reports whether a request that did not succeed may still have
-// been acted on.
-func mayHaveArrived(status int, err error) bool {
+/*
+isMessage reports whether a server gave back the message it made, which is all
+that says it has one. Something in between may say yes to anything.
+*/
+func isMessage(response Response) bool {
+	var message struct {
+		ID string `json:"id"`
+	}
+	return response.Status == http.StatusCreated &&
+		json.Unmarshal(response.Body, &message) == nil && message.ID != ""
+}
+
+// mayHaveArrived reports whether an answer that is not known to have been sent
+// may have been. Only a refusal, or never having left, says that it was not.
+func mayHaveArrived(response Response, err error) bool {
 	if err != nil {
 		var dial *net.OpError
 		neverLeft := errors.Is(err, errNeverLeft) || errors.As(err, &dial) && dial.Op == "dial"
 		return !neverLeft
 	}
-	return status >= http.StatusInternalServerError
+	return response.Status < http.StatusBadRequest || response.Status >= http.StatusInternalServerError
 }
 
 // Seen marks what is up to a message as read.
@@ -114,21 +126,20 @@ func messagePath(target Target) string {
 }
 
 // act posts to the notification's own baraza, as the person it was for.
-func (s *Service) act(ctx context.Context, target Target, path string, body json.RawMessage) (int, error) {
+func (s *Service) act(ctx context.Context, target Target, path string, body json.RawMessage) (Response, error) {
 	ctx, cancel := context.WithTimeout(ctx, answerWithin)
 	defer cancel()
 	client, err := s.sessionOf(ctx, target.Server, target.Who)
 	if err != nil {
-		return 0, errors.Join(errNeverLeft, err)
+		return Response{}, errors.Join(errNeverLeft, err)
 	}
-	response, err := send(ctx, client, target.Server, Request{Method: http.MethodPost, Path: path, Body: body})
-	return response.Status, err
+	return send(ctx, client, target.Server, Request{Method: http.MethodPost, Path: path, Body: body})
 }
 
 // refusal turns an answer that is not a yes into an error.
-func refusal(status int, err error) error {
-	if err == nil && (status < 200 || status >= 300) {
-		err = fmt.Errorf("the server answered %d", status)
+func refusal(response Response, err error) error {
+	if err == nil && !response.OK {
+		err = fmt.Errorf("the server answered %d", response.Status)
 	}
 	return err
 }
