@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"uuid"
@@ -99,11 +100,18 @@ type postedMessage struct {
 	ClientToken string `json:"clientToken"`
 }
 
+// mostPosted is far above the longest message with everything on it.
+const mostPosted = 1 << 20
+
 // peekPosted reads it from the request, and leaves the request to be read again.
 func peekPosted(c *echo.Context) (postedMessage, error) {
 	var message postedMessage
 	request := c.Request()
-	body, err := io.ReadAll(request.Body)
+	body, err := io.ReadAll(http.MaxBytesReader(c.Response(), request.Body, mostPosted))
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		return message, echo.NewHTTPError(http.StatusRequestEntityTooLarge, "the message is too long")
+	}
 	if err != nil {
 		return message, echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}

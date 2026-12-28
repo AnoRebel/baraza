@@ -13,7 +13,9 @@ export function whyNotSent(
 ) {
   if (state === "unsure") return "notification.actions.checkConversation";
   if (status === 422) return "room.why.words";
-  if (status === 400 && new TextEncoder().encode(body).length > longest) return "room.why.tooLong";
+  if ((status === 400 || status === 413) && new TextEncoder().encode(body).length > longest) {
+    return "room.why.tooLong";
+  }
   // 404 is a conversation that is gone, or one of the files.
   const withFiles = attachmentIds.length > 0;
   if (status === 404 && withFiles && room) {

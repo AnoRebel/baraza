@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -192,5 +193,21 @@ func TestWhatArrivedBeforeABanIsAnsweredAfterIt(t *testing.T) {
 	if n := countOf(t, "SELECT count(*) FROM events WHERE room_id = $1 AND type = 'message.sent' AND sender_id = $2",
 		b.roomID, accountID(t, b.handler, b.asha)); n != 1 {
 		t.Errorf("%d messages are stored, want 1", n)
+	}
+}
+
+func TestAMessageOfAnySizeIsNotReadWhole(t *testing.T) {
+	handler := newTestAPI(t)
+	token := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, token, "general", "public")
+	path := "/api/rooms/" + roomID + "/messages"
+	sent := call(t, handler, http.MethodPost, path, map[string]any{"body": strings.Repeat("a", 1<<20)}, token)
+	if sent.Code != http.StatusRequestEntityTooLarge {
+		t.Errorf("a megabyte is answered with %d: %s", sent.Code, sent.Body)
+	}
+	// Too long for a message, and small enough to be told so by its handler.
+	sent = call(t, handler, http.MethodPost, path, map[string]any{"body": strings.Repeat("a", 1<<19)}, token)
+	if sent.Code != http.StatusBadRequest {
+		t.Errorf("half of one is answered with %d: %s", sent.Code, sent.Body)
 	}
 }
