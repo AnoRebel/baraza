@@ -303,3 +303,51 @@ func TestATokenMakesAWebhookOnlyForWhatItMayRead(t *testing.T) {
 		}
 	}
 }
+
+// Turning a webhook back on asks what making it asked, of the token and of
+// whoever it belongs to.
+func TestAWebhookIsTurnedOnOnlyForWhatMayBeRead(t *testing.T) {
+	handler, owner, roomID := webhookFixture(t, nil)
+	amina := registerAndSignIn(t, handler, "amina")
+	joinRoom(t, handler, amina, roomID)
+	narrow, _ := issueToken(t, handler, owner, "writes", []string{"channel.post"})
+	wide, _ := issueToken(t, handler, owner, "reads", []string{"channel.read", "user.read.all"})
+	hook := func(token string, body map[string]any) string {
+		body["label"], body["url"] = "ci", "https://example.org/hook"
+		id, _ := decode(t, mustCall(t, handler, http.MethodPost, "/api/me/webhooks", body, token, http.StatusCreated))["id"].(string)
+		return id
+	}
+	enable := func(token, id string) int {
+		if _, err := poolForTest.Exec(t.Context(),
+			"UPDATE webhook_subscriptions SET state = 'disabled' WHERE id = $1", id); err != nil {
+			t.Fatal(err)
+		}
+		return call(t, handler, http.MethodPost, "/api/me/webhooks/"+id+"/enable", nil, token).Code
+	}
+
+	inRoom := hook(owner, map[string]any{"roomId": roomID, "eventTypes": []string{"message.sent"}})
+	onServer := hook(owner, map[string]any{"scope": "server", "eventTypes": []string{"account.created"}})
+	for _, each := range []struct {
+		name, token, id string
+		want            int
+	}{
+		{"a channel's, by a token that does not read", narrow, inRoom, http.StatusNotFound},
+		{"the server's, by a token that may not see accounts", narrow, onServer, http.StatusForbidden},
+		{"a channel's, by a token that reads", wide, inRoom, http.StatusOK},
+		{"the server's, by a token that may see accounts", wide, onServer, http.StatusOK},
+		{"a channel's, by its owner", owner, inRoom, http.StatusOK},
+	} {
+		if code := enable(each.token, each.id); code != each.want {
+			t.Errorf("%s: %d, want %d", each.name, code, each.want)
+		}
+	}
+
+	hers := hook(amina, map[string]any{"roomId": roomID, "eventTypes": []string{"message.sent"}})
+	if code := enable(amina, hers); code != http.StatusOK {
+		t.Errorf("a member turned hers on: %d", code)
+	}
+	withdraw(t, handler, owner, "channel.read", roomID)
+	if code := enable(amina, hers); code != http.StatusNotFound {
+		t.Errorf("somebody who may no longer read the channel turned hers on: %d", code)
+	}
+}

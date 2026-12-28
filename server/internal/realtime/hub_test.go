@@ -373,3 +373,77 @@ func TestPublishSkipsOnlyThePeopleLeftOut(t *testing.T) {
 		}
 	}
 }
+
+// elsewhere stands in for the broker between two nodes: it hands a frame to the
+// other one, and answers as soon as as many as were expected have acknowledged
+// it, or when it has waited long enough.
+type elsewhere struct {
+	Alone
+	node *Hub
+}
+
+func (e elsewhere) Whisper(_ context.Context, userID uuid.UUID, frame Frame, expect int, wait time.Duration) (int, error) {
+	reached := e.node.SendToUser(userID, frame)
+	if reached < expect {
+		time.Sleep(wait)
+	}
+	return reached, nil
+}
+
+// A connection that may not have a frame has still been found, here or on
+// another node: nobody waits for it to be reached somewhere else.
+func TestNobodyWaitsForAConnectionThatMayNotHaveAFrame(t *testing.T) {
+	here, there := NewHub(newStubMembership(), discardLogger()), NewHub(newStubMembership(), discardLogger())
+	person := uuid.New()
+	connect := func(hub *Hub, permits func(Frame) bool) *Connection {
+		conn := NewConnection(person)
+		conn.Permits = permits
+		hub.Add(conn)
+		return conn
+	}
+	nothing := func(Frame) bool { return false }
+	withheld := []*Connection{connect(here, nothing), connect(there, nothing)}
+	device := connect(there, nil)
+	const connections = 3
+
+	frame := Frame{Type: FrameCallSignal}
+	found := here.SendToUser(person, frame)
+	if found != 1 {
+		t.Errorf("%d connections found here, want 1", found)
+	}
+	const wait = 2 * time.Second
+	began := time.Now()
+	found, _ = elsewhere{node: there}.Whisper(t.Context(), person, frame, connections-found, wait)
+	if found != 2 || time.Since(began) >= wait {
+		t.Errorf("%d connections found elsewhere after %s, want 2 at once", found, time.Since(began))
+	}
+	if _, ok := receive(device); !ok {
+		t.Error("the device that may have it did not receive it")
+	}
+	for _, conn := range withheld {
+		if _, ok := receive(conn); ok {
+			t.Error("a connection received what it may not have")
+		}
+	}
+}
+
+// What is on screen counts only for a conversation the connection receives,
+// whichever of the two it said first.
+func TestViewingCountsOnlyWhereSubscribed(t *testing.T) {
+	hub := NewHub(newStubMembership(), discardLogger())
+	conn, room := NewConnection(uuid.New()), uuid.New()
+	hub.Add(conn)
+
+	conn.Viewing(&room)
+	if hub.IsWatching(conn.UserID, room) {
+		t.Error("watching a conversation it is not subscribed to")
+	}
+	conn.Subscribe(room)
+	if !hub.IsWatching(conn.UserID, room) {
+		t.Error("not watching the conversation it is subscribed to and has on screen")
+	}
+	conn.Unsubscribe(room)
+	if hub.IsWatching(conn.UserID, room) {
+		t.Error("still watching a conversation it no longer receives")
+	}
+}

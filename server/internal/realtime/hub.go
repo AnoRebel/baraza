@@ -178,7 +178,8 @@ func (c *Connection) Unsubscribe(roomIDs ...uuid.UUID) {
 Viewing records which room this client has on screen, if any.
 
 A nil room means it is looking at nothing — the window is in the background, or
-the person is on a settings page. Either way, notifications resume.
+the person is on a settings page. Either way, notifications resume. It counts
+only while the connection is subscribed to the room; see IsViewing.
 */
 func (c *Connection) Viewing(roomID *uuid.UUID) {
 	c.mu.Lock()
@@ -186,11 +187,13 @@ func (c *Connection) Viewing(roomID *uuid.UUID) {
 	c.viewing = roomID
 }
 
-// IsViewing reports whether this connection has a room on screen.
+// IsViewing reports whether this connection has a room on screen, and receives
+// it. Asked here rather than when it is said, since a client coming back says
+// what is on screen before it subscribes.
 func (c *Connection) IsViewing(roomID uuid.UUID) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.viewing != nil && *c.viewing == roomID
+	return c.viewing != nil && *c.viewing == roomID && c.subscribed[roomID]
 }
 
 // SubscribedTo reports whether this connection wants a room's events.

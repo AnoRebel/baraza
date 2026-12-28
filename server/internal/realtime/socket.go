@@ -258,9 +258,9 @@ func (s *Server) handleSubscribe(ctx context.Context, conn *Connection, message 
 /*
 handleViewing records which room this client has on screen.
 
-No authorisation check: saying you are looking at a room grants nothing. The
-only effect is to suppress your own notifications for it, so the worst a
-dishonest client achieves is silencing itself.
+Not checked here, but where it is used: it holds back the person's notifications
+for that room on all their devices, so it counts only for a connection that is
+subscribed to the room, which is checked when it subscribes.
 
 An empty room means looking at none, which is what a client sends when its
 window loses focus — a person who has tabbed away should be notified again.

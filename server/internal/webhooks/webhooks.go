@@ -137,12 +137,8 @@ func (s *Service) Subscribe(ctx context.Context, request NewSubscription) (dbgen
 	if err != nil {
 		return dbgen.WebhookSubscription{}, err
 	}
-	for _, kind := range types {
-		definition, _ := Lookup(kind)
-		if definition.Permission != "" && !s.holds(ctx, request.OwnerID, definition.Permission) {
-			return dbgen.WebhookSubscription{}, fmt.Errorf("%w: %s needs %s",
-				ErrNotPermitted, kind, definition.Permission)
-		}
+	if err := s.mayHave(ctx, request.OwnerID, types); err != nil {
+		return dbgen.WebhookSubscription{}, err
 	}
 
 	var roomID *uuid.UUID
@@ -184,6 +180,17 @@ func (s *Service) Subscribe(ctx context.Context, request NewSubscription) (dbgen
 		return dbgen.WebhookSubscription{}, fmt.Errorf("create the subscription: %w", err)
 	}
 	return subscription, nil
+}
+
+// mayHave refuses types whose permission somebody does not hold.
+func (s *Service) mayHave(ctx context.Context, ownerID uuid.UUID, types []string) error {
+	for _, kind := range types {
+		definition, _ := Lookup(kind)
+		if definition.Permission != "" && !s.holds(ctx, ownerID, definition.Permission) {
+			return fmt.Errorf("%w: %s needs %s", ErrNotPermitted, kind, definition.Permission)
+		}
+	}
+	return nil
 }
 
 // checkTypes refuses unknown types and ones that cannot happen in the scope,
@@ -260,8 +267,23 @@ func (s *Service) Unsubscribe(ctx context.Context, ownerID, id uuid.UUID) (dbgen
 	return removed, err
 }
 
-// Enable turns a disabled subscription back on.
+// Enable turns a disabled subscription back on, asking what making it asked:
+// its owner's access may have changed since, and so may the server's rules.
 func (s *Service) Enable(ctx context.Context, ownerID, id uuid.UUID) (dbgen.WebhookSubscription, error) {
+	subscription, err := s.Owned(ctx, ownerID, id)
+	if err != nil {
+		return dbgen.WebhookSubscription{}, err
+	}
+	if err := s.mayHave(ctx, ownerID, subscription.EventTypes); err != nil {
+		return dbgen.WebhookSubscription{}, err
+	}
+	if subscription.RoomID != nil && !s.config.CanRead(ctx, *subscription.RoomID, ownerID) {
+		return dbgen.WebhookSubscription{}, ErrCannotRead
+	}
+	if err := delivery.CheckDestination(ctx, subscription.Url, s.config.AllowPrivate(ctx)); err != nil {
+		return dbgen.WebhookSubscription{}, err
+	}
+
 	enabled, err := s.store.EnableWebhookSubscription(ctx, dbgen.EnableWebhookSubscriptionParams{
 		ID:      id,
 		OwnerID: ownerID,
