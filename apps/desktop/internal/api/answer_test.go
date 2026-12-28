@@ -220,7 +220,13 @@ func TestAnAnswerHostedElsewhereIsTriedOnce(t *testing.T) {
 		t.Errorf("given up on by something in between, it said %v", err)
 	}
 
+	// Refused by the hosting baraza, or not heard from in time: both are this.
 	first.does(0, http.StatusConflict)
+	if err := service.Answer(context.Background(), target, "yes"); !errors.Is(err, ErrMaybeSent) {
+		t.Errorf("not taken by the hosting baraza, it said %v", err)
+	}
+
+	first.does(0, http.StatusNotFound)
 	if err := service.Answer(context.Background(), target, "yes"); err == nil || errors.Is(err, ErrMaybeSent) {
 		t.Errorf("refused, it said %v", err)
 	}

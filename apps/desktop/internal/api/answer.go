@@ -70,6 +70,10 @@ func (s *Service) Answer(ctx context.Context, target Target, text string) error 
 		maybe = maybe || mayHaveArrived(response, err)
 	}
 
+	// What a server says both when the one hosting the conversation refused, and
+	// when that one was not heard from in time.
+	maybe = maybe || target.HostedElsewhere && response.Status == http.StatusConflict
+
 	switch err = refusal(response, err); {
 	case err == nil && isMessage(response):
 		s.unsent.drop(func(reply UnsentReply) bool { return reply.Token == token })
