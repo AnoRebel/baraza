@@ -29,6 +29,10 @@ export interface AddFailure {
 export function useServers() {
   const servers = useState<KnownServer[]>("servers", () => []);
   const loading = useState("servers-loading", () => false);
+  // What it is called, what it offers and its address, which are the last
+  // one's until asked again. Not waited for: one that is slow to say so can
+  // still be signed in to.
+  const { askAgain } = useServerInfo();
 
   /** Reads the list back from Go, which is where the truth is. */
   async function refresh() {
@@ -62,6 +66,7 @@ export function useServers() {
        */
       await Api.Service.Reachable(address);
       await Api.Service.UseServer(address);
+      void askAgain();
       await refresh();
       return null;
     } catch (error) {
@@ -74,12 +79,14 @@ export function useServers() {
   /** Points requests at one already added. */
   async function use(url: string) {
     await Api.Service.UseServer(url);
+    void askAgain();
     await refresh();
   }
 
-  /** Removes one, and the session held for it. */
+  /** Removes one, and the session held for it, which may change to another. */
   async function forget(url: string) {
     await Api.Service.ForgetServer(url);
+    void askAgain();
     await refresh();
   }
 

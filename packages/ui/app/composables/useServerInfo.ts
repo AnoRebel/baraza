@@ -5,7 +5,8 @@ import type { Capability, ServerInfo } from "@baraza/types";
  *
  * Fetched once and shared, because capabilities do not change while somebody
  * is using the application: an operator switching a feature on restarts the
- * server, which ends every session anyway.
+ * server, which ends every session anyway. The desktop app can change to
+ * another server, and then asks again.
  *
  * Held at module scope rather than in the composable, so ten components asking
  * make one request rather than ten.
@@ -19,10 +20,10 @@ export function useServerInfo() {
   async function load() {
     if (info.value || inFlight) return inFlight ?? Promise.resolve();
 
-    inFlight = api
+    const asking: Promise<void> = api
       .get<ServerInfo>("/api/server")
       .then((loaded) => {
-        info.value = loaded;
+        if (inFlight === asking) info.value = loaded;
       })
       .catch(() => {
         // A server that cannot describe itself is treated as offering nothing
@@ -30,10 +31,21 @@ export function useServerInfo() {
         // so the application still runs.
       })
       .finally(() => {
-        inFlight = null;
+        if (inFlight === asking) inFlight = null;
       });
+    inFlight = asking;
 
     return inFlight;
+  }
+
+  /**
+   * Forgets what was said and asks the server now being talked to. An answer
+   * still on its way from the one before is not kept.
+   */
+  function askAgain() {
+    info.value = null;
+    inFlight = null;
+    return load();
   }
 
   /** Whether the server offers an optional capability. */
@@ -68,5 +80,5 @@ export function useServerInfo() {
       },
   );
 
-  return { info, load, offers, obscureSensitiveMedia, branding };
+  return { info, load, askAgain, offers, obscureSensitiveMedia, branding };
 }

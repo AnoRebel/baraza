@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { violations } from "./axe.helpers";
-import { pageOf, sessionOf } from "./people";
+import { PASSWORD, pageOf, sessionOf } from "./people";
 import { asFounder } from "./stored-session";
 
 /*
@@ -119,7 +119,13 @@ test("somebody's code leads another person to a conversation with them", async (
     await expect(other.getByRole("heading", { name: "founder" })).toBeVisible();
     await expect(other.getByRole("button", { name: "My code" })).toHaveCount(0);
     expect(await violations(other)).toEqual([]);
-    await other.getByRole("button", { name: "Message" }).click();
+    // To the person whose page this is, and nobody else.
+    const { id } = await (await page.request.get("/api/me", { headers: asFounder() })).json();
+    const [sent] = await Promise.all([
+      other.waitForRequest((each) => each.url().endsWith("/api/direct")),
+      other.getByRole("button", { name: "Message" }).click(),
+    ]);
+    expect(sent.postDataJSON()).toMatchObject({ userIds: [id] });
     await expect(other).toHaveURL(/\/rooms\/[0-9a-f-]+$/);
     await expect(other.getByRole("heading", { name: "founder" }).first()).toBeVisible();
 
@@ -200,5 +206,27 @@ test.describe("signed out", () => {
     expect(pages[1]).toEqual(pages[0]);
     expect(pages[0]!.text).not.toContain("founder");
     expect(asked).toEqual([]);
+  });
+
+  test("signing in leads back to the page, and opens nothing by itself", async ({
+    page,
+    baseURL,
+  }) => {
+    await sessionOf(baseURL!, "outsider");
+    const opened: string[] = [];
+    page.on("request", (each) => {
+      if (each.method() === "POST" && each.url().endsWith("/api/direct")) opened.push(each.url());
+    });
+
+    await page.goto("/u/founder");
+    await page.getByRole("link", { name: "Sign in" }).click();
+    await page.getByLabel("Username or email").fill("outsider");
+    await page.getByLabel("Password").fill(PASSWORD);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+
+    await expect(page.getByRole("button", { name: "Message" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "founder" })).toBeVisible();
+    await expect(page).toHaveURL(/\/u\/founder$/);
+    expect(opened).toEqual([]);
   });
 });
