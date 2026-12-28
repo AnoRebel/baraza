@@ -329,18 +329,29 @@ An application that asks before it has shown anybody anything is asking about
 something they have no opinion on yet, and the usual answer to that is no —
 which on some platforms cannot be undone from inside the application.
 
-Pressing one opens the conversation it was about. The room and message travel
-inside the notification and come back on activation, so one pressed an hour
-later still knows where it was going without this keeping an index of pending
-notifications correct.
+Pressing one opens the conversation it was about. On Windows and macOS the room
+and message travel inside the notification and come back on activation, so one
+pressed after a restart still knows where it was going.
 
 Quiet hours are respected by not overriding them: notifications go out at
 ordinary priority rather than time-sensitive, because whether a message is
 worth interrupting for is a judgement the person made about their own
 attention.
 
-A second notification for one conversation replaces the first, so an hour away
-does not produce forty banners for the same channel.
+A message's notification has a box to answer in, so the next message does not
+replace it: what somebody has half typed there is the system's, and would be
+gone. The first is shown at once, and what comes in the same conversation (or
+thread) soon after is gathered into one more: after ten seconds, then less
+often, up to once a minute while it goes on. Those of a conversation are taken
+down together when it is opened, or when one of them is answered or marked as
+read; Windows offers no way to do that. One with nothing to type in, because
+message text is hidden, is replaced by the next.
+
+On Linux the application talks to the desktop's notification service itself.
+The box is KDE's `inline-reply`, which is in no specification; Plasma,
+SwayNotificationCenter and Quickshell have it. Elsewhere Reply is a button that
+opens the conversation. What a notification is about is not sent with it, so
+one left from an earlier run does nothing when pressed.
 
 ## Identity
 

@@ -98,11 +98,11 @@ add(key: string, text: string): void
 
 **Interfaces, produces:** `func NewPlatform() Platform`: our own on Linux, Wails' service elsewhere. It takes over what Wails' did there: replacing a notification by its ID, removing one, and opening on a click.
 
-- [ ] **Step 1: Write the failing tests** against a small stand-in notification service on a private bus (`dbus-run-session`, skipped with a reason where it is missing): with `inline-reply` offered, Reply is an action of that name with the placeholder hint, and `NotificationReplied` gives the text; without it, Reply is a button that opens; without `actions`, nothing extra is sent; a second message replaces the first; a signal for somebody else's notification is ignored; the service restarting does not lose later notifications; no bus at all is quiet.
-- [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement.** Ask `GetCapabilities` again when the service's owner changes. Escape the body where `body-markup` is offered, so a message cannot add links or formatting.
-- [ ] **Step 4: Run the desktop checks.** Expected: PASS.
-- [ ] **Step 5: Commit** "Type a reply in the notification on Linux".
+- [x] **Step 1: Write the failing tests** against a small stand-in notification service on a private bus (`dbus-run-session`, skipped with a reason where it is missing): with `inline-reply` offered, Reply is an action of that name with the placeholder hint, and `NotificationReplied` gives the text; without it, Reply is a button that opens; without `actions`, nothing extra is sent; a second message replaces the first; a signal for somebody else's notification is ignored; the service restarting does not lose later notifications; no bus at all is quiet.
+- [x] **Step 2: Run them.** Expected: FAIL.
+- [x] **Step 3: Implement.** Ask `GetCapabilities` again when the service's owner changes. Escape the body where `body-markup` is offered, so a message cannot add links or formatting.
+- [x] **Step 4: Run the desktop checks.** Expected: PASS.
+- [x] **Step 5: Commit** "Type a reply in the notification on Linux".
 
 ### Task 4: Actions on the web's notifications
 

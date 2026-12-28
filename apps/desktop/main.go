@@ -14,6 +14,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/AnoRebel/baraza/apps/desktop/internal/api"
@@ -22,7 +23,6 @@ import (
 	"github.com/AnoRebel/baraza/apps/desktop/internal/updater"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
-	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
 
 /*
@@ -131,19 +131,64 @@ The two packages describe the same thing — where a notification takes somebody
 when it is pressed — and neither imports the other, so the translation happens
 here, where they meet. Keeping them apart is what lets the bridge be tested
 without a notification daemon, and the notifier without a socket.
+
+Each is only asked for, and done in turn: a desktop's service can take seconds
+to answer, and neither the messages nor the window may wait for it. So none of
+them can say that it failed, which nobody here would act on.
 */
-func bannersFor(notifier *notify.Notifier) api.Notifier {
-	return bannerAdapter{notifier}
+func bannersFor(notifier *notify.Notifier) *bannerAdapter {
+	return &bannerAdapter{notifier: notifier}
 }
 
-type bannerAdapter struct{ notifier *notify.Notifier }
+type bannerAdapter struct {
+	notifier *notify.Notifier
 
-func (b bannerAdapter) Withdraw(target api.Target) error {
-	return b.notifier.Withdraw(asShown(target))
+	mu      sync.Mutex
+	waiting []func()
+	busy    bool
 }
 
-func (b bannerAdapter) Show(title, body string, kind api.Kind, target api.Target) error {
-	return b.notifier.Show(title, body, notify.Kind(kind), asShown(target))
+func (b *bannerAdapter) inTurn(do func()) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.waiting = append(b.waiting, do)
+	if !b.busy {
+		b.busy = true
+		go b.work()
+	}
+}
+
+func (b *bannerAdapter) work() {
+	for {
+		b.mu.Lock()
+		if len(b.waiting) == 0 {
+			b.busy = false
+			b.mu.Unlock()
+			return
+		}
+		do := b.waiting[0]
+		b.waiting = b.waiting[1:]
+		b.mu.Unlock()
+		do()
+	}
+}
+
+func (b *bannerAdapter) Withdraw(target api.Target) error {
+	b.inTurn(func() { _ = b.notifier.Withdraw(asShown(target)) })
+	return nil
+}
+
+func (b *bannerAdapter) Show(title, body string, kind api.Kind, target api.Target) error {
+	b.inTurn(func() { _ = b.notifier.Show(title, body, notify.Kind(kind), asShown(target)) })
+	return nil
+}
+
+func (b *bannerAdapter) takeDown(server, who string) {
+	b.inTurn(func() { b.notifier.TakeDown(server, who) })
+}
+
+func (b *bannerAdapter) read(server, room, thread string) {
+	b.inTurn(func() { b.notifier.Read(server, room, thread) })
 }
 
 func asShown(target api.Target) notify.Target {
@@ -249,7 +294,9 @@ func main() {
 	if path := unsentRepliesPath(); path != "" {
 		api.KeepUnsentIn(apiService, path)
 	}
-	api.OnForgotten(apiService, notifier.TakeDown)
+	banners := bannersFor(notifier)
+	api.OnForgotten(apiService, banners.takeDown)
+	api.OnOpened(apiService, banners.read)
 
 	app := application.New(application.Options{
 		Name:        "Baraza",
@@ -270,13 +317,8 @@ func main() {
 		*/
 		Services: []application.Service{
 			application.NewService(apiService),
-			/*
-				The platform's own notifications, and this application's use of
-				them. Both are registered: the first is what Wails needs to
-				start the service, the second is the small surface the webview
-				may call.
-			*/
-			application.NewService(notifications.New()),
+			// The small surface of notifications that the webview may call. What
+			// the platform's own need is registered below.
 			application.NewService(notify.NewService(notifier)),
 			// What this build is, which is the first thing anybody reporting a
 			// problem is asked for.
@@ -342,6 +384,11 @@ func main() {
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 	})
+
+	// The service that shows notifications, where that is one Wails has to start.
+	for _, service := range notify.Services() {
+		app.RegisterService(service)
+	}
 
 	/*
 		The menu, after the application exists because its items emit events
@@ -465,7 +512,7 @@ func main() {
 		webview cannot.
 	*/
 	app.RegisterService(application.NewService(
-		api.NewLiveBridge(apiService, app.Event.Emit, bannersFor(notifier)),
+		api.NewLiveBridge(apiService, app.Event.Emit, banners),
 	))
 
 	/*

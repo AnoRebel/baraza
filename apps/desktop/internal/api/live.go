@@ -201,6 +201,8 @@ as a text frame unchanged, so the protocol lives in one place, the webview,
 rather than being half here.
 */
 func (b *LiveBridge) Send(message json.RawMessage) error {
+	b.service.lookingAt(message)
+
 	b.mu.Lock()
 	conn := b.conn
 	b.mu.Unlock()

@@ -110,7 +110,9 @@ func TestButtonsAreInTheLanguageGiven(t *testing.T) {
 	notifier := New(platform)
 	_ = notifier.Show("amina", "one", KindMessage, about)
 	notifier.UseWords(Words{Reply: "Jibu", WriteReply: "Andika jibu", MarkRead: "Weka", Decline: "Kataa"})
-	_ = notifier.Show("amina", "two", KindMessage, about)
+	elsewhere := about
+	elsewhere.Room = "random"
+	_ = notifier.Show("amina", "two", KindMessage, elsewhere)
 
 	message := platform.categories[platform.sent[1].CategoryID]
 	if message.ReplyButtonTitle != "Jibu" || message.ReplyPlaceholder != "Andika jibu" ||

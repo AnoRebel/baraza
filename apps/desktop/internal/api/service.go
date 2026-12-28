@@ -127,6 +127,8 @@ type Service struct {
 	unsent unsentReplies
 	// Told whose notifications no longer belong here. See OnForgotten.
 	forgotten func(server, who string)
+	// What is in front of somebody. See onscreen.go.
+	onScreen onScreen
 }
 
 // ErrNoServer is what a request before choosing a server gets.
@@ -388,6 +390,7 @@ func (s *Service) Send(ctx context.Context, request Request) (Response, error) {
 	if strings.Trim(request.Path, "/") == "api/auth/signout" {
 		s.signingOut(base)
 	}
+	s.readThread(base, request)
 	return send(ctx, client, base, request)
 }
 

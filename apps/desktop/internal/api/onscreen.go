@@ -1,0 +1,80 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"sync"
+)
+
+/*
+What somebody has in front of them, so that notifications about it go.
+
+Heard from what the interface tells the server: which conversation is on screen
+while its window is in front, and which thread has been read. Not from a
+conversation being marked as read, which is also done as messages arrive in a
+window that can be seen but is not the one being used. Somebody may be answering
+from the notification just then.
+*/
+type onScreen struct {
+	mu   sync.Mutex
+	room string
+	// A thread read while the window was not in front, which counts once it is.
+	readAway struct{ room, thread string }
+	// Told what has been opened. See OnOpened.
+	opened func(server, room, thread string)
+}
+
+/*
+OnOpened says what to do about notifications once their conversation, or one
+thread in it, is in front of somebody. A function rather than a method, so that
+it is not bound.
+*/
+func OnOpened(s *Service, do func(server, room, thread string)) { s.onScreen.opened = do }
+
+// lookingAt takes what the interface sends over the live connection.
+func (s *Service) lookingAt(message json.RawMessage) {
+	var said struct {
+		Action string `json:"action"`
+		Room   string `json:"room"`
+	}
+	if json.Unmarshal(message, &said) != nil || said.Action != "viewing" {
+		return
+	}
+	o := &s.onScreen
+	o.mu.Lock()
+	o.room = said.Room
+	away := o.readAway
+	if said.Room != "" {
+		o.readAway.room, o.readAway.thread = "", ""
+	}
+	o.mu.Unlock()
+	if said.Room == "" || o.opened == nil {
+		return
+	}
+	server := s.CurrentServer()
+	o.opened(server, said.Room, "")
+	if away.room == said.Room {
+		o.opened(server, away.room, away.thread)
+	}
+}
+
+// readThread takes a request that marks a thread as read; any other is nothing.
+func (s *Service) readThread(server string, request Request) {
+	parts := strings.Split(strings.Trim(request.Path, "/"), "/")
+	if request.Method != http.MethodPost || len(parts) != 6 ||
+		parts[0] != "api" || parts[1] != "rooms" || parts[3] != "threads" || parts[5] != "read" {
+		return
+	}
+	room, thread := parts[2], parts[4]
+	o := &s.onScreen
+	o.mu.Lock()
+	inFront := o.room == room
+	if !inFront {
+		o.readAway.room, o.readAway.thread = room, thread
+	}
+	o.mu.Unlock()
+	if inFront && o.opened != nil {
+		o.opened(server, room, thread)
+	}
+}

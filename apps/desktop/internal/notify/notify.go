@@ -61,6 +61,12 @@ type Platform interface {
 
 var errNotAllowed = errors.New("this application may not show notifications here")
 
+// notShown is what a platform says when it could not show a notification at all,
+// with its buttons or without.
+type notShown struct{ error }
+
+func (n notShown) Unwrap() error { return n.error }
+
 type Notifier struct {
 	service Platform
 
@@ -85,6 +91,8 @@ type Notifier struct {
 
 	// What each notification shown is about, by its identifier.
 	shown map[string]Target
+	// What waits to be shown together, by conversation. See burst.go.
+	bursts map[conversation]*burst
 
 	// The last answer to one, and when it came. See again.
 	last   notifications.NotificationResponse
@@ -107,6 +115,9 @@ Carried through the notification itself rather than looked up when it comes
 back: a notification may be activated minutes later, by which time whatever
 produced it is long gone, and the alternative — an index of pending
 notifications — is state to keep correct for no gain.
+
+Except on Linux, where any program can read what is sent with one: there it is
+kept in platform_linux.go for as long as the notification is showing.
 */
 type Target struct {
 	// Server the conversation is on, since this client may hold several.
@@ -185,7 +196,7 @@ func (s *Service) Opening() *Target {
 
 // New builds a notifier over the platform's own service.
 func New(service Platform) *Notifier {
-	notifier := &Notifier{service: service, shown: map[string]Target{}}
+	notifier := &Notifier{service: service, shown: map[string]Target{}, bursts: map[conversation]*burst{}}
 
 	/*
 		Registered once, at construction. A response may arrive at any time
@@ -280,6 +291,9 @@ report: somebody who turned notifications off has said what they want, and an
 application complaining about it every time would be arguing with them.
 
 Except about a reply that was not sent, which has to be said somehow.
+
+A message that comes soon after another in its conversation is shown a little
+later, with any others: see burst.go.
 */
 func (n *Notifier) Show(title, body string, kind Kind, target Target) error {
 	if !n.Allowed() {
@@ -293,15 +307,22 @@ func (n *Notifier) Show(title, body string, kind Kind, target Target) error {
 		return fmt.Errorf("a notification with no title would show as an empty banner")
 	}
 
+	one := said{title, body}
+	if kind == KindMessage && n.gathered(one, target) {
+		return nil
+	}
+	return n.show([]said{one}, false, kind, target)
+}
+
+// show displays what was said about one target, in one notification.
+func (n *Notifier) show(all []said, more bool, kind Kind, target Target) error {
 	options := notifications.NotificationOptions{
 		/*
 			Identified by what it is about, so a second notification for the
-			same conversation replaces the first rather than stacking. Somebody
-			away for an hour should not return to forty banners.
+			same conversation replaces the first rather than stacking. Except
+			where somebody may be typing in the first.
 		*/
-		ID:    identify(target),
-		Title: title,
-		Body:  body,
+		ID: identify(target),
 
 		/*
 			Grouped by conversation, so a desktop environment that stacks
@@ -325,17 +346,40 @@ func (n *Notifier) Show(title, body string, kind Kind, target Target) error {
 		InterruptionLevel: "active",
 	}
 
+	if kind == KindMessage {
+		options.ID += ":" + target.Message
+	}
+	var buttons []string
+	if kind != KindPlain {
+		options.CategoryID = string(kind)
+		buttons = n.needButtons(kind)
+	}
+	// As many of the last as there is room for.
+	for from := range all {
+		one := all[from]
+		if len(all) > 1 {
+			one = together(all[from:], more || from > 0)
+		}
+		options.Title, options.Body = one.title, one.body
+		if sizeOf(options, buttons) <= sizeLimit {
+			break
+		}
+	}
+
 	n.mu.Lock()
 	n.shown[options.ID] = target
 	n.mu.Unlock()
 	if kind != KindPlain {
 		withButtons := options
-		withButtons.CategoryID = string(kind)
-		fit(&withButtons, n.needButtons(kind))
+		fit(&withButtons, buttons)
 		err := n.service.SendNotificationWithActions(withButtons)
 		if err == nil {
 			return nil
 		}
+		if errors.As(err, new(notShown)) {
+			return err
+		}
+		options.CategoryID = ""
 		// It can still be read, and pressed.
 		log.Printf("baraza: a notification is shown without its buttons: %v", err)
 	}
@@ -361,9 +405,20 @@ are dismissed.
 */
 func (n *Notifier) TakeDown(server, who string) {
 	n.mu.Lock()
+	n.forget(func(about conversation) bool {
+		return about.server == server && (who == "" || about.who == who)
+	})
+	n.mu.Unlock()
+	n.takeDown(func(target Target) bool {
+		return target.Server == server && (who == "" || target.Who == who)
+	})
+}
+
+func (n *Notifier) takeDown(which func(Target) bool) {
+	n.mu.Lock()
 	var gone []string
 	for id, target := range n.shown {
-		if target.Server == server && (who == "" || target.Who == who) {
+		if which(target) {
 			gone = append(gone, id)
 			delete(n.shown, id)
 		}
@@ -415,12 +470,14 @@ func (n *Notifier) handle(result notifications.NotificationResult) {
 		return
 	}
 
-	do(actionFrom(result.Response, target))
+	action := actionFrom(result.Response, target)
+	do(action)
+	n.answered(action)
 }
 
 /*
 identify names a notification by what it is about, so a later one for the same
-conversation replaces it.
+conversation replaces it. One that offers a reply is named by its message too.
 
 Except a call, which is declined rather than answered and is taken down when it
 stops ringing, and a reply that was not sent, which has to be seen.

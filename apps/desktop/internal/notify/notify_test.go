@@ -300,18 +300,19 @@ func TestTheTargetTravelsWithTheNotification(t *testing.T) {
 }
 
 /*
-A second notification for one conversation replaces the first.
+A second notification with nothing to type in replaces the first.
 
 Somebody away for an hour should not come back to forty banners for the same
-channel.
+channel. One that offers a reply is left alone: see burst_test.go.
 */
-func TestNotificationsForOneConversationShareAnIdentity(t *testing.T) {
+func TestPlainNotificationsForOneConversationShareAnIdentity(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
 	notifier := New(platform)
 
-	target := Target{Server: "https://tdc.or.tz", Room: "general"}
-	_ = notifier.Show("amina", "one", KindMessage, target)
-	_ = notifier.Show("juma", "two", KindMessage, target)
+	target := Target{Server: "https://tdc.or.tz", Room: "general", Message: "m1"}
+	_ = notifier.Show("amina", "New message", KindPlain, target)
+	target.Message = "m2"
+	_ = notifier.Show("juma", "New message", KindPlain, target)
 
 	if platform.sent[0].ID != platform.sent[1].ID {
 		t.Errorf("two notifications for one conversation have ids %q and %q",
@@ -363,9 +364,9 @@ func TestANotificationNeedsATitle(t *testing.T) {
 func TestAWithdrawnNotificationIsTheOneShown(t *testing.T) {
 	platform := &fakePlatform{allowed: true}
 	notifier := New(platform)
-	target := Target{Server: "https://tdc.or.tz", Room: "standup"}
+	target := Target{Server: "https://tdc.or.tz", Room: "standup", Call: "c1"}
 
-	if err := notifier.Show("amina is calling", "In #standup", KindMessage, target); err != nil {
+	if err := notifier.Show("amina is calling", "In #standup", KindCall, target); err != nil {
 		t.Fatalf("showing: %v", err)
 	}
 	if err := notifier.Withdraw(target); err != nil {
