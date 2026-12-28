@@ -60,7 +60,8 @@ test.beforeEach(async ({ baseURL }, { workerIndex }) => {
     // The worker whole and as it is, rather than packed, or not at all because
     // the browser has the one before.
     const { host, cookie } = incoming.headers;
-    const headers = url === "/sw.js" ? { host, cookie } : incoming.headers;
+    // WebKit asks for it with no cookie, and one that is undefined is refused.
+    const headers = url === "/sw.js" ? { host, ...(cookie && { cookie }) } : incoming.headers;
     const onward = ask(
       { host: inside.hostname, port: inside.port, method, path: url, headers },
       (answer) => {
@@ -228,10 +229,28 @@ test("reloads somebody on their first visit too", async ({ page }) => {
   await page.waitForFunction(() => !(window as { old?: boolean }).old);
 });
 
+test("says nothing without words on a first visit, where it may be the first worker", async ({
+  page,
+}) => {
+  await page.goto(`${home}/help`);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
+  expect(await page.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
+  const asked = page.waitForResponse("**/whats-new.json");
+  released = true;
+  await page.evaluate(async () => {
+    await (await navigator.serviceWorker.getRegistration())!.update();
+  });
+  await asked;
+  await page.waitForTimeout(1_000);
+  await expect(strip(page)).toHaveCount(0);
+});
+
 test("reloads into the new version when no worker runs the page and another tab is open", async ({
   page,
   context,
+  browserName,
 }) => {
+  test.skip(browserName !== "chromium", "only here can a page be loaded past its worker");
   await visit(page, `${home}/help`);
   const other = await context.newPage();
   await other.goto(`${home}/help`);
@@ -291,7 +310,12 @@ test("can be put off again when the new version never takes over", async ({ page
   await expect(strip(page)).toHaveCount(0);
 });
 
-test("makes way for another dialog and for somebody calling", async ({ page }) => {
+test("makes way for another dialog and for somebody calling", async ({ page, baseURL }) => {
+  await fetch(new URL("/api/admin/features/calls", baseURL), {
+    method: "PUT",
+    headers: { ...asFounder(), "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled: true }),
+  });
   let say: (type: string, payload: object) => void = () => {};
   await page.routeWebSocket(/\/api\/live/, (socket) => {
     socket.connectToServer();
@@ -299,7 +323,8 @@ test("makes way for another dialog and for somebody calling", async ({ page }) =
   });
   // A microphone that is asked for until the check says otherwise.
   await page.addInitScript(() => {
-    navigator.mediaDevices.getUserMedia = () =>
+    // On the prototype: WebKit may forget what is set on the object itself.
+    MediaDevices.prototype.getUserMedia = () =>
       new Promise((_, refuse) => {
         (window as { refuse?: () => void }).refuse = () => refuse(new Error("refused"));
       });

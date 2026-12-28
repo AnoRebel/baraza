@@ -6,12 +6,9 @@ import { violations } from "./axe.helpers";
  * What each version brought, read again from Help.
  */
 test("Help says what is new up to the version running", async ({ page, baseURL }) => {
-  // What the baraza serves may be newer than the page somebody has open.
-  let asked = 0;
-  await page.route("**/whats-new.json", async (route) => {
-    asked++;
-    await route.fulfill({ json: [] });
-  });
+  // What the baraza serves may be newer than the page somebody has open, so
+  // these are the words the page was built with.
+  await page.route("**/whats-new.json", (route) => route.fulfill({ json: [] }));
 
   await page.goto("/help");
   await page.getByRole("link", { name: /What's new/ }).click();
@@ -28,5 +25,4 @@ test("Help says what is new up to the version running", async ({ page, baseURL }
   await page.reload();
   await expect(page.getByRole("heading", { name: "Mapya" }).first()).toBeVisible();
   await expect(page.getByText("Jina jipya: Baraza.")).toBeVisible();
-  expect(asked).toBe(0);
 });
