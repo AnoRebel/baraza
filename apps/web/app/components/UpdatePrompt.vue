@@ -34,7 +34,7 @@ const updating = ref(false);
 const offering = computed(() => Boolean($pwa?.needRefresh) && !dismissed.value);
 
 const words = shallowRef<{ window: Component; news: VersionNews[] }>();
-/** Whether the words have been looked for, before which nothing is shown. */
+/** Whether to say it without words, once they have been looked for. */
 const looked = ref(false);
 
 watch(
@@ -48,7 +48,10 @@ watch(
     } catch {
       // Out of reach, slow, or none: the strip says it instead.
     }
-    looked.value = true;
+    // Reloading during the very first visit can make the first worker ever look
+    // like a new version. No worker runs that page, so without words nothing is
+    // said: it came from the baraza itself, and so will the next load.
+    looked.value = Boolean(navigator.serviceWorker.controller);
   },
   { immediate: true },
 );
