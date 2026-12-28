@@ -127,6 +127,10 @@ type Service struct {
 	unsent unsentReplies
 	// Told whose notifications no longer belong here. See OnForgotten.
 	forgotten func(server, who string)
+	// Told whether message text is hidden. See OnHidden.
+	hidden func(instead string)
+	// The servers somebody removed in this run, and has not added again.
+	removed map[string]bool
 	// What is in front of somebody. See onscreen.go.
 	onScreen onScreen
 }
@@ -146,7 +150,9 @@ sooner pass their own context.
 func New() *Service {
 	service := &Service{
 		clients:   map[string]*http.Client{},
+		removed:   map[string]bool{},
 		forgotten: func(string, string) {},
+		hidden:    func(string) {},
 	}
 	service.closing, service.endDownloads = context.WithCancel(context.Background())
 
@@ -262,6 +268,13 @@ function rather than a method, so that it is not bound.
 func OnForgotten(s *Service, do func(server, who string)) { s.forgotten = do }
 
 /*
+OnHidden says what to do about messages handed over and not yet shown, when
+somebody chooses to have their text hidden: what to say instead, or empty where
+it may be shown again. A function for the same reason.
+*/
+func OnHidden(s *Service, do func(instead string)) { s.hidden = do }
+
+/*
 clientFor returns the client holding this server's session, making one if this
 is the first time this server has been used.
 
@@ -305,6 +318,7 @@ func (s *Service) UseServer(address string) (Address, error) {
 		s.order = append(s.order, checked.URL)
 	}
 	s.current = checked.URL
+	delete(s.removed, checked.URL)
 
 	return checked, nil
 }
@@ -346,6 +360,7 @@ func (s *Service) ForgetServer(address string) error {
 	defer s.mu.Unlock()
 
 	delete(s.clients, checked.URL)
+	s.removed[checked.URL] = true
 	s.order = slices.DeleteFunc(s.order, func(held string) bool { return held == checked.URL })
 
 	// The stored credential goes with it. Leaving one behind so that re-adding

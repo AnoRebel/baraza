@@ -10,7 +10,8 @@ const go = vi.hoisted(() => ({
   pressed: () => {},
   opening: null as object | null,
   // What the other baraza says, asked from here.
-  there: { added: true, answers: true, who: "" },
+  there: { removed: false, answers: true, who: "" },
+  answered: null as Promise<void> | null,
   asked: [] as string[],
 }));
 vi.mock("@wailsio/runtime", () => ({
@@ -26,6 +27,7 @@ vi.mock("#bindings/api", () => ({
     CurrentServer: async () => go.current,
     async WhoIsAt(server: string) {
       go.asked.push(server);
+      await go.answered;
       return go.there;
     },
   },
@@ -58,13 +60,17 @@ vi.stubGlobal("useServers", () => ({
     steps.push(`use ${url}`);
   },
 }));
+const joining = vue.ref(false);
+const page = vue.ref({ fullPath: "" });
 const calls = vue.ref<Record<string, object>>({});
 vi.stubGlobal("useCall", () => ({
   calls,
-  joining: vue.ref(false),
+  joining,
+  waitingIn: vue.ref(null),
   async leaveAll() {
     calls.value = {};
     steps.push(`leave the call on ${go.current}`);
+    await new Promise((resolve) => setTimeout(resolve));
   },
 }));
 interface Place {
@@ -74,6 +80,7 @@ interface Place {
 }
 vi.stubGlobal("useI18n", () => ({ $localeRoute: (place: Place) => place }));
 vi.stubGlobal("useRouter", () => ({
+  currentRoute: page,
   resolve: (place: Place) => ({ fullPath: `/rooms/${place.params?.id}` }),
   async push(place: Place) {
     steps.push(
@@ -103,7 +110,9 @@ beforeEach(() => {
   steps.length = 0;
   go.current = "https://a.example";
   user.value = { address: "me@a.example" };
-  go.there = { added: true, answers: true, who: "me@b.example" };
+  go.there = { removed: false, answers: true, who: "me@b.example" };
+  go.answered = null;
+  page.value = { fullPath: "/rooms/r0" };
   go.asked = [];
   calls.value = {};
   document.body.innerHTML = "";
@@ -138,7 +147,7 @@ describe("a notification from another baraza", () => {
     ["its person is no longer signed in there", { who: "" }, "signedOut"],
     ["somebody else is", { who: "other@b.example" }, "signedOut"],
     ["it does not answer", { answers: false }, "unreachable"],
-    ["it was removed", { added: false }, "unknown"],
+    ["it was removed", { removed: true, answers: false }, "unknown"],
   ])("changes nothing here where %s, but says so", async (_, says, why) => {
     const { question } = opens();
     Object.assign(go.there, says);
@@ -183,11 +192,77 @@ describe("a notification from another baraza", () => {
     const { question, answer } = opens();
     go.there.answers = false;
     await press(there);
-    go.there.added = false;
+    go.there.removed = true;
     await answer();
     expect([go.asked.length, question.value!.why, steps.length]).toEqual([2, "unknown", 0]);
     await answer();
     expect(steps).toEqual(["go servers  "]);
+  });
+
+  it("goes there from the list too where it would cost something", async () => {
+    const { question, answer } = opens();
+    calls.value = { r9: {} };
+    go.there.removed = true;
+    await press(there);
+    expect(question.value).toMatchObject({ why: "unknown", losing: ["inCall"] });
+    await answer();
+    expect(steps).toEqual(["leave the call on https://a.example", "go servers  "]);
+  });
+
+  it("takes whoever is signed in there where it names nobody", async () => {
+    const { question } = opens();
+    await press({ ...there, who: undefined });
+    expect([question.value, steps.at(-1)]).toEqual([null, "go rooms-id r1 $m"]);
+    steps.length = 0;
+    go.current = "https://a.example";
+    go.there.who = "";
+    await press({ ...there, who: undefined });
+    expect([question.value?.why, steps]).toEqual(["signedOut", []]);
+  });
+
+  it("says that it is being asked, once that takes a while", async () => {
+    vi.useFakeTimers();
+    const { asking } = opens();
+    let reply!: () => void;
+    go.answered = new Promise((resolve) => (reply = resolve));
+    go.opening = there;
+    go.pressed();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(asking.value).toBe(false);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(asking.value).toBe(true);
+    reply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([asking.value, steps.at(-1)]).toEqual([false, "go rooms-id r1 $m"]);
+    vi.useRealTimers();
+  });
+
+  it("leaves somebody alone who has gone on to something else meanwhile", async () => {
+    vi.useFakeTimers();
+    const { question, asking } = opens();
+    let reply!: () => void;
+    go.answered = new Promise((resolve) => (reply = resolve));
+    go.opening = there;
+    go.pressed();
+    await vi.advanceTimersByTimeAsync(600);
+    page.value = { fullPath: "/rooms/r5" };
+    reply();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([question.value, asking.value, steps]).toEqual([null, false, []]);
+    vi.useRealTimers();
+  });
+
+  it("stops going there when another is pressed on the way", async () => {
+    const { answer } = opens();
+    calls.value = { r9: {} };
+    await press(there);
+    const going = answer();
+    await press(message);
+    await going;
+    await flushPromises();
+    expect(go.current).toBe("https://a.example");
+    expect(steps.at(-1)).toBe("go rooms-id r1 $m");
+    expect(steps.filter((step) => step.startsWith("use"))).toEqual([]);
   });
 
   it("gives way to a later press", async () => {

@@ -28,7 +28,7 @@ useAppearanceSync();
  * Here rather than on a screen, because one may be pressed at any time —
  * including while looking at something else entirely.
  */
-const { question: leaving, answer: leave } = useNotificationOpens();
+const { question: leaving, answer: leave, asking: askingThere } = useNotificationOpens();
 
 /*
  * The state those commands act on, shared with the application shell.
@@ -119,6 +119,17 @@ const { about, showingAbout, confirmingQuit, quit } = useAppCommands();
     @cancel="confirmingQuit = false"
     @confirm="quit"
   />
+
+  <!-- The other baraza is taking its time to answer. The live region is always
+       there, so what appears in it is announced. -->
+  <div role="status" class="fixed bottom-6 left-1/2 z-[60] -translate-x-1/2">
+    <p
+      v-if="askingThere"
+      class="rounded-full bg-foreground px-4 py-2 text-xs font-medium whitespace-nowrap text-background shadow-lg"
+    >
+      {{ $t("desktop.otherBaraza.asking") }}
+    </p>
+  </div>
 
   <!-- A notification from another baraza, and what going there would cost. -->
   <LeavingQuestion v-if="leaving" :question="leaving" @cancel="leaving = null" @confirm="leave" />

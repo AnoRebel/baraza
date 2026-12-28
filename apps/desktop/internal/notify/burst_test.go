@@ -193,3 +193,36 @@ func TestWhatWaitsGoesWithItsPerson(t *testing.T) {
 		}
 	})
 }
+
+/*
+Somebody who asks for message text to be hidden means what waits as well, and
+what is only now handed over to be shown.
+*/
+func TestHidingTheWordsReachesWhatWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		platform := &fakePlatform{allowed: true}
+		notifier := New(platform)
+		_ = notifier.Show("amina", "one", KindMessage, message("$1"))
+		_ = notifier.Show("juma", "two", KindMessage, message("$2"))
+		_ = notifier.Show("amina", "three", KindMessage, message("$3"))
+		notifier.HideWords("New message")
+		later(11 * time.Second)
+		_ = notifier.Show("juma", "four", KindMessage, message("$4"))
+		_ = notifier.Show("Go meetup", "Starts soon", KindPlain, Target{Server: "s", Room: "event"})
+		want := []string{"amina|one", "amina|New message", "juma|New message", "Go meetup|Starts soon"}
+		if got := platform.read(); !slices.Equal(got, want) {
+			t.Errorf("it showed %q", got)
+		}
+		// Nor are they to be answered unread.
+		if sent, _ := platform.so(); sent[1].CategoryID != "" || sent[2].CategoryID != "" {
+			t.Error("hidden words can be answered")
+		}
+
+		notifier.HideWords("")
+		later(time.Hour)
+		_ = notifier.Show("juma", "five", KindMessage, message("$5"))
+		if got := platform.read(); got[len(got)-1] != "juma|five" {
+			t.Errorf("shown again they are %q", got)
+		}
+	})
+}

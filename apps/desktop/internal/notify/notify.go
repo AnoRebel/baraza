@@ -93,6 +93,9 @@ type Notifier struct {
 	shown map[string]Target
 	// What waits to be shown together, by conversation. See burst.go.
 	bursts map[conversation]*burst
+	// What messages say in place of their words, or empty where they may say
+	// them. See HideWords.
+	instead string
 
 	// The last answer to one, and when it came. See again.
 	last   notifications.NotificationResponse
@@ -308,8 +311,11 @@ func (n *Notifier) Show(title, body string, kind Kind, target Target) error {
 	}
 
 	one := said{title, body}
-	if kind == KindMessage && n.gathered(one, target) {
-		return nil
+	if target.Message != "" && isMessage(target) {
+		var later bool
+		if one, kind, later = n.gathered(one, kind, target); later {
+			return nil
+		}
 	}
 	return n.show([]said{one}, false, kind, target)
 }

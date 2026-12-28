@@ -37,6 +37,7 @@ func conversationOf(target Target) conversation {
 type said struct{ title, body string }
 
 type burst struct {
+	kind    Kind
 	waiting []said
 	// Whether some were left out, being too many.
 	more bool
@@ -46,22 +47,32 @@ type burst struct {
 	timer *time.Timer
 }
 
-// gathered keeps a message back if another in its conversation was just shown.
-func (n *Notifier) gathered(one said, target Target) bool {
+/*
+gathered keeps a message back if another in its conversation was just shown.
+Otherwise it is to be shown now, as returned: without its words, if they were to
+be hidden after it was handed over.
+*/
+func (n *Notifier) gathered(one said, kind Kind, target Target) (said, Kind, bool) {
 	about := conversationOf(target)
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if n.instead != "" {
+		return said{one.title, n.instead}, KindPlain, false
+	}
+	if kind != KindMessage {
+		return one, kind, false
+	}
 	if b := n.bursts[about]; b != nil {
-		b.waiting, b.last = append(b.waiting, one), target
+		b.waiting, b.last, b.kind = append(b.waiting, one), target, KindMessage
 		if len(b.waiting) > gatherMost {
 			b.waiting, b.more = b.waiting[1:], true
 		}
-		return true
+		return one, kind, true
 	}
-	b := &burst{every: gatherFor}
+	b := &burst{kind: KindMessage, every: gatherFor}
 	n.bursts[about] = b
 	b.timer = time.AfterFunc(b.every, func() { n.showWaiting(about, b) })
-	return false
+	return one, kind, false
 }
 
 func (n *Notifier) showWaiting(about conversation, b *burst) {
@@ -75,12 +86,35 @@ func (n *Notifier) showWaiting(about conversation, b *burst) {
 		n.mu.Unlock()
 		return
 	}
-	all, more, target := b.waiting, b.more, b.last
+	all, more, target, kind := b.waiting, b.more, b.last, b.kind
 	b.waiting, b.more = nil, false
 	b.every = min(2*b.every, gatherForMost)
 	b.timer.Reset(b.every)
 	n.mu.Unlock()
-	_ = n.show(all, more, KindMessage, target)
+	_ = n.show(all, more, kind, target)
+}
+
+/*
+HideWords has messages say something else in place of their words, or their
+words again where it is empty.
+
+What waits to be shown too, whose words were gathered before. Only the last of
+those is told, as the rest would say the same, and with no buttons: it would be
+answered unread.
+*/
+func (n *Notifier) HideWords(instead string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.instead = instead
+	if instead == "" {
+		return
+	}
+	for _, b := range n.bursts {
+		if last := len(b.waiting) - 1; last >= 0 {
+			b.waiting, b.more = []said{{b.waiting[last].title, instead}}, false
+		}
+		b.kind = KindPlain
+	}
 }
 
 // forget drops what waits to be shown. Called with the lock held.

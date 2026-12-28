@@ -41,7 +41,7 @@ export function useDesktopNotifications() {
 /** What has to be said before another baraza is opened from here. */
 export interface LeavingQuestion {
   target: Notify.Target;
-  /** Why it cannot simply be opened: absent where it can. */
+  /** Why it cannot simply be opened: absent where it can. "unknown" is one that was removed. */
   why?: "unknown" | "unreachable" | "signedOut";
   /** What is lost here by going. */
   losing: Array<"inCall" | "filesNotSent">;
@@ -64,6 +64,10 @@ export function useNotificationOpens() {
   const question = ref<LeavingQuestion | null>(null);
   // Counts the presses, since the answer to an earlier one may come later.
   let latest = 0;
+  // Changing baraza, which a later press waits for rather than cutting short.
+  let changing: Promise<unknown> = Promise.resolve();
+  /** The other baraza is being asked, and is taking a while over it. */
+  const asking = ref(false);
 
   /*
    * By name, like every other navigation here: a conversation's own identifier
@@ -82,6 +86,9 @@ export function useNotificationOpens() {
   async function open(target: Notify.Target) {
     const press = ++latest;
     question.value = null;
+    asking.value = false;
+    await changing;
+    if (press !== latest) return;
     if (!target.server || target.server === (await Api.Service.CurrentServer())) {
       await router.push(conversation(target));
       return;
@@ -92,13 +99,24 @@ export function useNotificationOpens() {
      * going there ends a call and leaves what is being uploaded, which is a
      * poor price for a page that says it cannot be reached.
      */
-    const there = await Api.Service.WhoIsAt(target.server);
+    let page = "";
+    const slow = setTimeout(() => {
+      page = router.currentRoute.value.fullPath;
+      asking.value = true;
+    }, 500);
+    const there = await Api.Service.WhoIsAt(target.server).finally(() => clearTimeout(slow));
     if (press !== latest) return;
-    const why = !there.added
+    asking.value = false;
+    // They did not wait for it, and are not to be taken away from what they did
+    // instead.
+    if (page && page !== router.currentRoute.value.fullPath) return;
+
+    const why = there.removed
       ? "unknown"
       : !there.answers
         ? "unreachable"
-        : there.who !== target.who
+        : // Where it names nobody, it is for whoever is signed in there.
+          !there.who || (target.who && there.who !== target.who)
           ? "signedOut"
           : undefined;
     const losing: LeavingQuestion["losing"] = [];
@@ -107,39 +125,52 @@ export function useNotificationOpens() {
     if (document.querySelector("[data-uploads]")) losing.push("filesNotSent");
 
     if (why || losing.length) question.value = { target, why, losing };
-    else await go(target);
+    else await go(target, press);
   }
 
-  const inCall = () => call.joining.value || Object.keys(call.calls.value).length > 0;
+  const inCall = () =>
+    call.joining.value ||
+    call.waitingIn.value?.outcome === "waiting" ||
+    Object.keys(call.calls.value).length > 0;
 
   /*
    * Changed to on the sign-in page, as choosing one from the list is, so that
    * nothing of this one stays on screen; and passed straight through where the
    * session there still holds.
    */
-  async function go(target: Notify.Target) {
+  async function go(target: Notify.Target, press: number) {
     // While its server is still the one being asked.
     if (inCall()) await call.leaveAll();
-    await use(target.server);
-    await router.push(
-      localeRoute({
-        name: "signin",
-        query: { next: router.resolve(conversation(target)).fullPath },
-      }),
-    );
-    await refresh();
-    if (!target.who || user.value?.address !== target.who) return;
+    if (press !== latest) return;
+    const change = async () => {
+      await use(target.server);
+      await router.push(
+        localeRoute({
+          name: "signin",
+          query: { next: router.resolve(conversation(target)).fullPath },
+        }),
+      );
+      await refresh();
+    };
+    const changed = change();
+    changing = changed.catch(() => {});
+    await changed;
+    if (press !== latest || !user.value) return;
+    if (target.who && user.value.address !== target.who) return;
     await router.push(conversation(target));
   }
 
   /** Somebody said yes to what was asked. */
   async function answer() {
     const asked = question.value;
+    const press = latest;
     question.value = null;
     if (!asked) return;
-    if (asked.why === "unknown") await router.push(localeRoute({ name: "servers" }));
-    else if (asked.why === "unreachable") await open(asked.target);
-    else await go(asked.target);
+    if (asked.why === "unreachable") await open(asked.target);
+    else if (asked.why === "unknown") {
+      if (inCall()) await call.leaveAll();
+      if (press === latest) await router.push(localeRoute({ name: "servers" }));
+    } else await go(asked.target, press);
   }
 
   onMounted(() => {
@@ -153,5 +184,5 @@ export function useNotificationOpens() {
     void pressed();
   });
 
-  return { question, answer };
+  return { question, answer, asking };
 }

@@ -13,11 +13,17 @@ const named = computed(() => ({
   server: props.question.target.server.replace(/^https?:\/\//, ""),
   who: props.question.target.who ?? "",
 }));
-/** Lost only by going, which the other two do not. */
+const detail = computed(() => {
+  const { why, target } = props.question;
+  if (!why) return undefined;
+  return say(
+    why === "signedOut" && !target.who ? "signedOutDetailUnnamed" : `${why}Detail`,
+    named.value,
+  );
+});
+/** Lost only by going, and asking again goes nowhere yet. */
 const outcome = computed(() =>
-  props.question.why === "unknown" || props.question.why === "unreachable"
-    ? []
-    : props.question.losing.map((what) => say(what)),
+  props.question.why === "unreachable" ? [] : props.question.losing.map((what) => say(what)),
 );
 const confirmLabel = computed(() => {
   switch (props.question.why) {
@@ -36,8 +42,9 @@ const confirmLabel = computed(() => {
 <template>
   <ConfirmDialog
     :title="say(question.why ? `${question.why}Title` : 'openTitle')"
-    :detail="question.why && say(`${question.why}Detail`, named)"
+    :detail="detail"
     :outcome="outcome"
+    :harmless="!outcome.length"
     :confirm-label="confirmLabel"
     @cancel="emit('cancel')"
     @confirm="emit('confirm')"

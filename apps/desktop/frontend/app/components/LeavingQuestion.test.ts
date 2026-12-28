@@ -17,29 +17,39 @@ vi.stubGlobal("useI18n", () => ({
 }));
 
 const ConfirmDialog = vue.defineComponent({
-  props: ["title", "detail", "outcome", "confirmLabel"],
+  props: ["title", "detail", "outcome", "confirmLabel", "harmless"],
   setup: (props) => () =>
-    [props.title, props.detail, ...props.outcome, props.confirmLabel].filter(Boolean).join(" | "),
+    [
+      props.title,
+      props.detail,
+      ...props.outcome,
+      props.harmless ? props.confirmLabel : `${props.confirmLabel}!`,
+    ]
+      .filter(Boolean)
+      .join(" | "),
 });
 const target = { server: "https://b.example", room: "r1", who: "me@b.example" };
-const said = (why: string | undefined, losing: string[]) =>
+const said = (why: string | undefined, losing: string[], who?: string) =>
   mount(compileComponent(join(import.meta.dirname, "LeavingQuestion.vue")), {
-    props: { question: { target, why, losing } } as never,
+    props: { question: { target: { ...target, who: who ?? target.who }, why, losing } } as never,
     global: { components: { ConfirmDialog } },
   }).text();
 
 it("says what stands in the way, and what going would cost", () => {
   expect(said(undefined, ["inCall"])).toBe(
-    "Open the other baraza? | You are in a call. You will leave it. | Open it",
+    "Open the other baraza? | You are in a call. You will leave it. | Open it!",
   );
   expect(said("signedOut", ["filesNotSent"])).toBe(
-    "You are not signed in there any more | Sign in to b.example as me@b.example to open this conversation. | The files you picked have not been sent. You will have to pick them again. | Sign in",
+    "You are not signed in there any more | Sign in to b.example as me@b.example to open this conversation. | The files you picked have not been sent. You will have to pick them again. | Sign in!",
   );
-  // Neither of these goes anywhere, so nothing is lost by them.
+  expect(said("signedOut", [], "")).toBe(
+    "You are not signed in there any more | Sign in to b.example to open this conversation. | Sign in",
+  );
+  // Asking again goes nowhere yet, so nothing is lost by it.
   expect(said("unreachable", ["inCall"])).toBe(
     "That baraza cannot be reached | b.example did not answer. Nothing has changed here. | Try again",
   );
   expect(said("unknown", ["inCall"])).toBe(
-    "That baraza is not on your list | Add b.example to your list to open this conversation. | See the list",
+    "That baraza is not on your list | Add b.example to your list to open this conversation. | You are in a call. You will leave it. | See the list!",
   );
 });

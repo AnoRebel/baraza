@@ -72,7 +72,7 @@ func bridgeWith(t *testing.T, signedInAs string) (*LiveBridge, *spyNotifier) {
 	t.Helper()
 	service := New()
 	if signedInAs != "" {
-		service.SignedInAs(signedInAs)
+		service.SignedInAs(signedInAs, "")
 	}
 	spy := &spyNotifier{}
 	return NewLiveBridge(service, func(string, ...any) bool { return true }, spy), spy
@@ -140,7 +140,7 @@ func TestWithNobodySignedInNothingIsSuppressed(t *testing.T) {
 // mistaken for the last one.
 func TestSigningOutForgetsWhoItWas(t *testing.T) {
 	service := New()
-	service.SignedInAs("me@example.test")
+	service.SignedInAs("me@example.test", "")
 	if !service.isMe("", "me@example.test") {
 		t.Fatal("the signed-in address was not recorded")
 	}
@@ -291,7 +291,8 @@ func TestAnEventReminderIsAnnounced(t *testing.T) {
 	if spy.count() != 1 {
 		t.Fatalf("a reminder raised %d banners, want 1", spy.count())
 	}
-	if shown := spy.shown[0]; shown.title != "Go meetup" || shown.body != "Starts in 15 minutes" || shown.target.Room != "event-3" {
+	if shown := spy.shown[0]; shown.title != "Go meetup" || shown.body != "Starts in 15 minutes" || shown.target.Room != "event-3" ||
+		shown.target.Who != "me@example.test" {
 		t.Errorf("the reminder's banner reads %+v", shown)
 	}
 }

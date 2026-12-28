@@ -297,6 +297,8 @@ func main() {
 	banners := bannersFor(notifier)
 	api.OnForgotten(apiService, banners.takeDown)
 	api.OnOpened(apiService, banners.read)
+	// At once rather than in turn: what is waiting its turn is to be hidden.
+	api.OnHidden(apiService, notifier.HideWords)
 
 	app := application.New(application.Options{
 		Name:        "Baraza",

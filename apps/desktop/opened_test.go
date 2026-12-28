@@ -65,7 +65,7 @@ func TestAReplyThatIsNotSentKeepsItsWords(t *testing.T) {
 	if _, err := service.UseServer(server.URL); err != nil {
 		t.Fatal(err)
 	}
-	service.SignedInAs("me@a.example")
+	service.SignedInAs("me@a.example", "")
 
 	target := notify.Target{Server: server.URL, Room: "r1", Message: "$m1", Thread: "$t1", Who: "me@a.example"}
 	unsent := target

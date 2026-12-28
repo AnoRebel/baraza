@@ -119,7 +119,7 @@ func signedInAt(t *testing.T, s *Service, stub *barazaStub) Target {
 		t.Fatal(err)
 	}
 	stub.signs(t, s, "mine", "me@first.test")
-	s.SignedInAs("me@first.test")
+	s.SignedInAs("me@first.test", "")
 	return Target{Server: stub.URL, Room: "room-1", Message: "$m/1", Who: "me@first.test"}
 }
 
@@ -140,7 +140,7 @@ func signedInToBoth(t *testing.T) (*Service, *barazaStub, *barazaStub, Target) {
 		if _, err := service.UseServer(step.server); err != nil {
 			t.Fatal(err)
 		}
-		service.SignedInAs(step.who)
+		service.SignedInAs(step.who, "")
 	}
 	return service, first, second, Target{
 		Server: first.URL, Room: "room-1", Message: "$m/1", Who: "me@first.test",
@@ -306,7 +306,7 @@ func TestNothingIsSentAsAnybodyElse(t *testing.T) {
 		"signed out": func(s *Service, _ string) { s.SignedOut() },
 		"signed in as somebody else": func(s *Service, _ string) {
 			s.SignedOut()
-			s.SignedInAs("other@first.test")
+			s.SignedInAs("other@first.test", "")
 		},
 		"removed": func(s *Service, server string) { _ = s.ForgetServer(server) },
 	} {
@@ -371,6 +371,8 @@ func TestWhatIsSaidOfAnAnswerNotSent(t *testing.T) {
 	}{
 		{ErrNotSignedIn, "Your reply wasn't sent", "Open the conversation to try again"},
 		{ErrMaybeSent, "Your reply may not have been sent", "Check the conversation"},
+		{ErrSignedOut, "Your reply wasn't sent", "You are signed out"},
+		{errors.Join(ErrMaybeSent, ErrSignedOut), "Your reply may not have been sent", "You are signed out"},
 	} {
 		if title, body := NotSent(service, c.err); title != c.title || body != c.body {
 			t.Errorf("%v: it says %q, %q", c.err, title, body)
@@ -431,7 +433,7 @@ func TestOnlyACallCanBeDeclined(t *testing.T) {
 	if _, err := bridge.service.UseServer("https://a.example"); err != nil {
 		t.Fatal(err)
 	}
-	bridge.service.SignedInAs("me@a.example")
+	bridge.service.SignedInAs("me@a.example", "")
 	bridge.service.KeepContentPrivate(true, "New message")
 	from := map[string]any{"username": "amina"}
 	for _, frame := range []map[string]any{
@@ -463,11 +465,11 @@ func TestABarazaIsAskedWhoIsSignedInWithoutGoingThere(t *testing.T) {
 	}
 	ask := func(server string) Presence { return service.WhoIsAt(t.Context(), server) }
 
-	if there := ask(first.URL); there != (Presence{Added: true, Answers: true, Who: target.Who}) {
+	if there := ask(first.URL); there != (Presence{Answers: true, Who: target.Who}) {
 		t.Errorf("signed in: %+v", there)
 	}
 	for code, want := range map[int]Presence{
-		http.StatusUnauthorized: {Added: true, Answers: true}, http.StatusBadGateway: {Added: true},
+		http.StatusUnauthorized: {Answers: true}, http.StatusBadGateway: {},
 	} {
 		first.refusesMe = code
 		if there := ask(first.URL); there != want {
@@ -475,14 +477,26 @@ func TestABarazaIsAskedWhoIsSignedInWithoutGoingThere(t *testing.T) {
 		}
 	}
 	first.Close()
-	if there := ask(first.URL); there != (Presence{Added: true}) {
+	if there := ask(first.URL); there != (Presence{}) {
 		t.Errorf("not answering: %+v", there)
 	}
-	if there := ask("https://removed.example"); there != (Presence{}) {
-		t.Errorf("one that was removed: %+v", there)
+	// As after a restart, which forgets the list and not what was shown.
+	if there := ask("https://earlier.example"); there != (Presence{Answers: true}) {
+		t.Errorf("one not heard of in this run: %+v", there)
 	}
 	if service.CurrentServer() != second.URL || len(service.Servers()) != 2 {
 		t.Errorf("it is at %s, of %v", service.CurrentServer(), service.Servers())
+	}
+
+	if err := service.ForgetServer(first.URL); err != nil {
+		t.Fatal(err)
+	}
+	if there := ask(first.URL); there != (Presence{Removed: true}) {
+		t.Errorf("one that was removed: %+v", there)
+	}
+	_, _ = service.UseServer(first.URL)
+	if there := ask(first.URL); there.Removed {
+		t.Errorf("one that was added again: %+v", there)
 	}
 }
 
@@ -493,12 +507,26 @@ func TestLeavingTakesTheNotificationsDown(t *testing.T) {
 	OnForgotten(service, func(server, who string) { gone = append(gone, server+" "+who) })
 
 	service.SignedOut()
-	service.SignedInAs(target.Who)
+	service.SignedInAs(target.Who, "")
 	_, _ = service.Send(t.Context(), Request{Method: http.MethodPost, Path: "/api/auth/signout"})
 	if err := service.ForgetServer(stub.URL); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{stub.URL + " " + target.Who, stub.URL + " "}; !slices.Equal(gone, want) {
 		t.Errorf("forgotten were %q, want %q", gone, want)
+	}
+}
+
+// Told as it is chosen, for what was handed over before and is not shown yet.
+func TestHidingMessageTextIsPassedOn(t *testing.T) {
+	service := New()
+	var told []string
+	OnHidden(service, func(instead string) { told = append(told, instead) })
+	service.KeepContentPrivate(true, "New message")
+	service.KeepContentPrivate(false, "New message")
+	service.KeepContentPrivate(true, "New message")
+	service.SignedOut()
+	if want := []string{"New message", "", "New message", ""}; !slices.Equal(told, want) {
+		t.Errorf("told %q", told)
 	}
 }

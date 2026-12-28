@@ -465,5 +465,7 @@ func (b *LiveBridge) announceReminder(server string, data []byte) {
 	}
 	body := b.service.startsIn(reminder.Payload.Minutes)
 
-	_ = b.notifier.Show(reminder.Payload.Title, body, KindPlain, Target{Server: server, Room: reminder.RoomID})
+	_ = b.notifier.Show(reminder.Payload.Title, body, KindPlain, Target{
+		Server: server, Room: reminder.RoomID, Who: b.service.signedInTo(server),
+	})
 }

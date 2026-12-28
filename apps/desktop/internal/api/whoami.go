@@ -29,6 +29,9 @@ type identity struct {
 	// By server, since each has its own session and a banner may be answered
 	// after another has been chosen.
 	people map[string]person
+	// Who signed out in this run and has not signed in again, which is not the
+	// same as nobody being known.
+	left map[membership]bool
 
 	/*
 		Whether banners keep what was written to themselves, and what they say
@@ -42,7 +45,15 @@ type identity struct {
 }
 
 // person is who signed in to a server, and the session they were given.
-type person struct{ address, session string }
+type person struct {
+	address, session string
+	// before is the address they had until they changed their username, which
+	// what was shown to them until then still names.
+	before string
+}
+
+// membership is one person on one server.
+type membership struct{ server, who string }
 
 /*
 KeepContentPrivate says whether message banners show what was written, and
@@ -50,9 +61,13 @@ what they say in its place when they do not.
 */
 func (s *Service) KeepContentPrivate(private bool, placeholder string) {
 	s.who.mu.Lock()
-	defer s.who.mu.Unlock()
 	s.who.private = private
 	s.who.placeholder = placeholder
+	s.who.mu.Unlock()
+	if !private {
+		placeholder = ""
+	}
+	s.hidden(placeholder)
 }
 
 // bannerBody is what a message's banner says, its words or the placeholder,
@@ -66,11 +81,50 @@ func (s *Service) bannerBody(words string) (string, bool) {
 	return words, s.who.private
 }
 
-// SignedInAs records who the webview signed in as, on the current server.
-func (s *Service) SignedInAs(address string) {
+/*
+SignedInAs records who the webview signed in as, on the current server, and the
+address they had until now if they have just changed it: what they typed and
+could not send is theirs under the new one.
+*/
+func (s *Service) SignedInAs(address, before string) {
 	server := s.CurrentServer()
 	_, session := s.frozen(server)
-	s.who.know(server, person{address, session})
+	s.who.know(server, person{address, session, before})
+	if before == "" {
+		return
+	}
+	s.unsent.change(func(held []UnsentReply) []UnsentReply {
+		for i := range held {
+			if held[i].Server == server && held[i].Who == before {
+				held[i].Who = address
+			}
+		}
+		return held
+	})
+}
+
+// nowAt is the address somebody goes by on a server, given one they may have
+// had before.
+func (s *Service) nowAt(server, who string) string {
+	s.who.mu.RLock()
+	defer s.who.mu.RUnlock()
+	if known := s.who.people[server]; who != "" && known.before == who {
+		return known.address
+	}
+	return who
+}
+
+/*
+hasLeft reports whether somebody said that they are done on a server: signed
+out, or removed it. A session that ended by itself is neither.
+*/
+func (s *Service) hasLeft(server, who string) bool {
+	s.mu.RLock()
+	removed := s.removed[server]
+	s.mu.RUnlock()
+	s.who.mu.RLock()
+	defer s.who.mu.RUnlock()
+	return removed || s.who.left[membership{server, who}]
 }
 
 func (i *identity) know(server string, who person) {
@@ -80,6 +134,7 @@ func (i *identity) know(server string, who person) {
 		i.people = map[string]person{}
 	}
 	i.people[server] = who
+	delete(i.left, membership{server, who.address})
 }
 
 /*
@@ -88,10 +143,8 @@ about what was typed: only signing out does. See signingOut.
 */
 func (s *Service) SignedOut() {
 	s.who.forget(s.CurrentServer())
-	s.who.mu.Lock()
-	defer s.who.mu.Unlock()
 	// The next person at this machine has their own setting.
-	s.who.private = false
+	s.KeepContentPrivate(false, "")
 }
 
 func (i *identity) forget(server string) {
@@ -119,6 +172,14 @@ func (s *Service) signingOut(server string) {
 		return
 	}
 	s.who.forget(server)
+	// Before their words are dropped, so that one being written down now is
+	// dropped by whoever writes it.
+	s.who.mu.Lock()
+	if s.who.left == nil {
+		s.who.left = map[membership]bool{}
+	}
+	s.who.left[membership{server, who}] = true
+	s.who.mu.Unlock()
 	s.unsent.drop(func(reply UnsentReply) bool { return reply.Server == server && reply.Who == who })
 	s.forgotten(server, who)
 }
@@ -192,8 +253,9 @@ func (s *Service) isMe(server, address string) bool {
 
 // Presence is what a server says about who is signed in there.
 type Presence struct {
-	// Added is whether it is one of this person's servers at all.
-	Added bool `json:"added"`
+	// Removed is whether somebody took it off their list. One that is merely
+	// not on it was there in an earlier run, when the notification was shown.
+	Removed bool `json:"removed"`
 	// Answers is whether it could be asked.
 	Answers bool `json:"answers"`
 	// Who is signed in there, or empty for nobody.
@@ -207,7 +269,10 @@ that somebody can stay where they are if it is of no use.
 func (s *Service) WhoIsAt(ctx context.Context, server string) Presence {
 	client, _ := s.frozen(server)
 	if client == nil {
-		return Presence{}
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		// Nobody has a session where there is no client to hold it.
+		return Presence{Removed: s.removed[server], Answers: !s.removed[server]}
 	}
 	// Somebody has pressed something and is waiting.
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -219,9 +284,9 @@ func (s *Service) WhoIsAt(ctx context.Context, server string) Presence {
 	switch {
 	case err != nil:
 	case response.Status == http.StatusUnauthorized, response.Status == http.StatusForbidden:
-		return Presence{Added: true, Answers: true}
+		return Presence{Answers: true}
 	case response.OK && json.Unmarshal(response.Body, &me) == nil && me.Address != "":
-		return Presence{Added: true, Answers: true, Who: me.Address}
+		return Presence{Answers: true, Who: me.Address}
 	}
-	return Presence{Added: true}
+	return Presence{}
 }

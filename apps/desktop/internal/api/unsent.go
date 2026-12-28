@@ -3,12 +3,14 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 )
 
 /*
@@ -71,8 +73,13 @@ func KeepUnsentIn(s *Service, path string) {
 		err = json.Unmarshal(raw, &held)
 	}
 	if err != nil {
-		// Nothing can be got out of it, and the next answer needs the place.
 		log.Printf("baraza: the unsent replies could not be read: %v", err)
+		// Somebody may still get something out of it, and the next answer needs
+		// the place. Where it cannot be moved, nothing is written over it.
+		if err := os.Rename(path, fmt.Sprintf("%s.unreadable-%d", path, time.Now().Unix())); err != nil {
+			log.Printf("baraza: nor moved aside, so new ones last only while the application runs: %v", err)
+			u.path = ""
+		}
 		return
 	}
 	for i := range held {

@@ -27,6 +27,10 @@ var (
 	// for is not signed in to its baraza now.
 	ErrNotSignedIn = errors.New("that person is not signed in there")
 
+	// ErrSignedOut is the same where they signed out themselves, and so want
+	// nothing of theirs kept here.
+	ErrSignedOut = fmt.Errorf("they signed out: %w", ErrNotSignedIn)
+
 	/*
 		ErrMaybeSent is an answer that nobody can say arrived: a connection was
 		lost, or something gave up, after it had left.
@@ -52,6 +56,10 @@ another baraza's.
 */
 //wails:ignore
 func (s *Service) Answer(ctx context.Context, target Target, text string) error {
+	target.Who = s.nowAt(target.Server, target.Who)
+	if s.hasLeft(target.Server, target.Who) {
+		return ErrSignedOut
+	}
 	token := uuid.New().String()
 	body, err := json.Marshal(map[string]string{"body": text, "clientToken": token})
 	if err != nil {
@@ -79,10 +87,16 @@ func (s *Service) Answer(ctx context.Context, target Target, text string) error 
 		s.unsent.drop(func(reply UnsentReply) bool { return reply.Token == token })
 		return nil
 	case maybe:
+		err = errors.Join(ErrMaybeSent, err)
 		s.unsent.settle(token, answerUnsure)
-		return errors.Join(ErrMaybeSent, err)
+	default:
+		s.unsent.settle(token, answerFailed)
 	}
-	s.unsent.settle(token, answerFailed)
+	// They may have signed out while it was on its way.
+	if s.hasLeft(target.Server, target.Who) {
+		s.unsent.drop(func(reply UnsentReply) bool { return reply.Token == token })
+		err = errors.Join(err, ErrSignedOut)
+	}
 	return err
 }
 

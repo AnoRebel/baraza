@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -120,6 +121,13 @@ func TestAFileThatCannotBeReadIsReplaced(t *testing.T) {
 	if raw, _ := os.ReadFile(path); !strings.Contains(string(raw), `"text":"on my way"`) {
 		t.Errorf("the file holds %s", raw)
 	}
+	aside, _ := filepath.Glob(path + ".unreadable-*")
+	if len(aside) != 1 {
+		t.Fatalf("what could not be read is in %v", aside)
+	}
+	if raw, _ := os.ReadFile(aside[0]); string(raw) != `[{"token":` {
+		t.Errorf("it became %s", raw)
+	}
 }
 
 /*
@@ -166,8 +174,62 @@ func TestAnAnswerThatEndsAfterSigningOutIsNotPutBack(t *testing.T) {
 		stub.before(nil)
 		_, _ = service.Send(t.Context(), Request{Method: http.MethodPost, Path: "/api/auth/signout"})
 	})
-	_ = service.Answer(t.Context(), target, "on my way")
+	if err := service.Answer(t.Context(), target, "on my way"); !errors.Is(err, ErrSignedOut) {
+		t.Errorf("it ended with %v", err)
+	}
 	if found := service.UnsentReplies(target.Who, target.Room, target.Thread); len(found) != 0 {
 		t.Errorf("held %v", found)
+	}
+}
+
+// Typed in a notification that outlived the session it was shown in.
+func TestAnAnswerIsKeptUnlessItsWriterSignedOut(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		then      func(*Service, Target)
+		signedOut bool
+		want      string
+	}{
+		{"a session that ended", func(s *Service, _ Target) { s.SignedOut() }, false, "failed on my way"},
+		{"signing out", func(s *Service, _ Target) {
+			_, _ = s.Send(t.Context(), Request{Method: http.MethodPost, Path: "/api/auth/signout"})
+		}, true, ""},
+		{"removing the baraza", func(s *Service, target Target) { _ = s.ForgetServer(target.Server) }, true, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			stub := newBarazaStub(t)
+			service := New()
+			target := signedInAt(t, service, stub)
+			c.then(service, target)
+			err := service.Answer(t.Context(), target, "on my way")
+			if errors.Is(err, ErrSignedOut) != c.signedOut || !errors.Is(err, ErrNotSignedIn) {
+				t.Errorf("it ended with %v", err)
+			}
+			// Nor offered to them later.
+			signedInAt(t, service, stub)
+			if got := texts(service.UnsentReplies(target.Who, target.Room, target.Thread)); got != c.want {
+				t.Errorf("held %q, want %q", got, c.want)
+			}
+			if err := service.Answer(t.Context(), target, "back again"); err != nil {
+				t.Errorf("signed in again, it ended with %v", err)
+			}
+		})
+	}
+}
+
+// With their writer, and so does what they type in a notification from before.
+func TestUnsentAnswersMoveWithAChangeOfUsername(t *testing.T) {
+	stub := newBarazaStub(t)
+	service := New()
+	target := signedInAt(t, service, stub)
+	stub.does(0, http.StatusForbidden)
+	_ = service.Answer(t.Context(), target, "one")
+	service.SignedInAs("new@first.test", target.Who)
+	_ = service.Answer(t.Context(), target, "two")
+	if got := texts(service.UnsentReplies("new@first.test", target.Room, target.Thread)); got != "failed one, failed two" {
+		t.Errorf("under the new name are %q", got)
+	}
+	if left := service.UnsentReplies(target.Who, target.Room, target.Thread); len(left) != 0 {
+		t.Errorf("under the old one are %v", left)
 	}
 }

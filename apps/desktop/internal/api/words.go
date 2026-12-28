@@ -35,6 +35,7 @@ type BannerWords struct {
 	OpenToTryAgain    string `json:"openToTryAgain"`
 	ReplyMaybeNotSent string `json:"replyMaybeNotSent"`
 	CheckConversation string `json:"checkConversation"`
+	SignedOut         string `json:"signedOut"`
 }
 
 var englishBanners = BannerWords{
@@ -54,6 +55,7 @@ var englishBanners = BannerWords{
 	OpenToTryAgain:    "Open the conversation to try again",
 	ReplyMaybeNotSent: "Your reply may not have been sent",
 	CheckConversation: "Check the conversation",
+	SignedOut:         "You are signed out",
 }
 
 type bannerWords struct {
@@ -124,6 +126,10 @@ func NotSent(s *Service, err error) (string, string) {
 	if errors.Is(err, ErrMaybeSent) {
 		title, body = func(w BannerWords) string { return w.ReplyMaybeNotSent },
 			func(w BannerWords) string { return w.CheckConversation }
+	}
+	if errors.Is(err, ErrSignedOut) {
+		// Nothing was kept, so there is nothing to open it for.
+		body = func(w BannerWords) string { return w.SignedOut }
 	}
 	return s.banner(title, nil), s.banner(body, nil)
 }
