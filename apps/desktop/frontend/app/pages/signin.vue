@@ -35,7 +35,6 @@ const router = useRouter();
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();
 useHead({ title: $ts("auth.signIn") });
 
-const server = ref("");
 const remember = ref(false);
 const error = ref<string | null>(null);
 const submitting = ref(false);
@@ -248,13 +247,11 @@ async function waitForKeychain() {
 
 onMounted(async () => {
   try {
-    const current = await Api.Service.CurrentServer();
-    if (!current) {
+    if (!(await Api.Service.CurrentServer())) {
       // No server chosen yet — that screen comes first.
       await router.replace(localeRoute({ name: "servers" }));
       return;
     }
-    server.value = current;
 
     const here = await Api.Service.SessionHere(false);
     if (here.held && (await goIn(here.who))) return;
@@ -364,7 +361,6 @@ const form = useForm({
 
       <div class="mb-6 text-center">
         <h2 class="text-base font-semibold">{{ $t("auth.signIn") }}</h2>
-        <p v-if="server" class="mt-1 truncate text-xs text-muted-foreground">{{ server }}</p>
       </div>
 
       <form class="space-y-4" @submit.prevent="form.handleSubmit()">
