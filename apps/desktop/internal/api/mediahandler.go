@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -20,11 +21,15 @@ itself. The session is not there to go with it, so the server would refuse. The
 address is the application's own instead, and this passes the request on with
 the session and the answer back as it arrives.
 
-Only attachments, and only to be read. The rest of the API is reached through
+Only attachments and the picture behind somebody's own chats, and only to be read. The rest of the API is reached through
 Send, and must not be reachable by anything that can name an address.
 */
 
 const attachmentsPath = "/api/attachments"
+
+// chatPicturePath is an address the server gives that picture. Written out in full,
+// so that what fits it is passed on as it is.
+var chatPicturePath = regexp.MustCompile(`^/api/me/chat-background/[0-9a-f]{24}$`)
 
 /*
 How long the server may take to begin answering, which for a file from another
@@ -51,20 +56,25 @@ var passedOn = []string{
 }
 
 /*
-MediaHandler answers for attachments from the chosen server, and leaves every
+MediaHandler answers for these from the chosen server, and leaves every
 other request to next. A function rather than a method so that it is not offered
 to the webview.
 */
 func MediaHandler(service *Service, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cleaned := path.Clean("/" + r.URL.Path)
-		if cleaned != attachmentsPath && !strings.HasPrefix(cleaned, attachmentsPath+"/") {
+		picture := chatPicturePath.MatchString(cleaned)
+		if !picture && cleaned != attachmentsPath && !strings.HasPrefix(cleaned, attachmentsPath+"/") {
 			next.ServeHTTP(w, r)
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			refuseMedia(w, http.StatusMethodNotAllowed)
+			return
+		}
+		if picture {
+			service.serveMedia(w, r, cleaned)
 			return
 		}
 		asked, ok := attachmentPath(cleaned)

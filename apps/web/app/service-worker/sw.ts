@@ -14,6 +14,7 @@ import { CacheFirst } from "workbox-strategies";
 import {
   attachmentAt,
   attachmentCache,
+  chatPictures,
   dropAttachment,
   forgetAttachment,
   forgetAttachments,
@@ -161,8 +162,12 @@ registerRoute(
    * actually fetched: a plain fetch has no destination, and neither does a
    * prefetch. The path already says what this is, and the endpoint serves
    * nothing else.
+   *
+   * With the picture behind somebody's own chats, which is as private and has
+   * a new address whenever it is another picture.
    */
-  ({ url }) => url.pathname.startsWith("/api/attachments/"),
+  ({ url }) =>
+    url.pathname.startsWith("/api/attachments/") || url.pathname.startsWith(chatPictures),
   new CacheFirst({
     cacheName: attachmentCache,
     /*

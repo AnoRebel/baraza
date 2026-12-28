@@ -1,6 +1,7 @@
 import {
   attachmentCache,
   dropAttachment,
+  dropChatPicturesBut,
   forgetAttachment,
   forgetAttachments,
 } from "~/lib/attachmentCache";
@@ -28,6 +29,11 @@ export async function dropOne(id: string): Promise<void> {
   if (!("caches" in window)) return;
   tellWorker({ type: forgetAttachment, id });
   await dropAttachment(id);
+}
+
+/** Drops the picture that was behind somebody's chats before this one. */
+export async function dropChatPictures(inUse: string): Promise<void> {
+  if ("caches" in window) await dropChatPicturesBut(inUse);
 }
 
 /** Drops what is kept, whoever's it is. */

@@ -23,6 +23,9 @@ are answered with it.
 
 const fileID = "0197f3c2-5b1e-7a44-9c21-3f6d8e2b7a10"
 
+// chatPicture is where the picture behind somebody's own chats is.
+const chatPicture = "/api/me/chat-background/0a1b2c3d4e5f60718293a4b5"
+
 // theApp stands for the application's own files.
 var theApp = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-From", "the app")
@@ -77,6 +80,7 @@ func TestAPictureIsFetchedWithTheSession(t *testing.T) {
 		"/api/attachments/" + fileID + "/preview":                "GET /api/attachments/" + fileID + "/preview",
 		"/api/attachments/" + fileID + "/preview?reveal=1&for=x": "GET /api/attachments/" + fileID + "/preview?reveal=1",
 		"/api//attachments/./" + fileID:                          "GET /api/attachments/" + fileID,
+		chatPicture + "?for=x":                                   "GET " + chatPicture,
 	} {
 		answer := ask(service, http.MethodGet, target)
 		if answer.Code != http.StatusOK || answer.Body.String() != want {
@@ -163,6 +167,14 @@ func TestNothingButAttachmentsIsReached(t *testing.T) {
 		"/api/attachments/%252e%252e/me",
 		"/api/attachments/" + fileID + "%3fa=b",
 		"/api/attachments/..%5cme",
+		"/api/me/chat-background",
+		"/api/me/chat-background/",
+		"/api/me/chat-background/not-a-name",
+		chatPicture + "/more",
+		chatPicture + "0",
+		chatPicture + "/../../../me",
+		"/api/me/chat-background/0A1B2C3D4E5F60718293A4B5",
+		"/api/me/preferences/chats",
 		"//elsewhere.example/api/me",
 		"/index.html",
 	} {

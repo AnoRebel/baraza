@@ -50,7 +50,12 @@ function whoReacted(reaction: Reaction): string {
 </script>
 
 <template>
-  <div v-if="reactions.length || canReact" ref="bar" class="flex flex-wrap items-center gap-1">
+  <div
+    v-if="reactions.length || canReact"
+    ref="bar"
+    class="flex flex-wrap items-center gap-1"
+    data-on-ground
+  >
     <button
       v-for="reaction in reactions"
       :key="reaction.emoji"

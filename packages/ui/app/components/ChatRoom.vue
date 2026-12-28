@@ -162,6 +162,8 @@ const editing = ref<string | null>(null);
 const editDraft = ref("");
 
 const timelineElement = ref<HTMLElement | null>(null);
+/** How this reader has their own chats look, for what scrolls the messages. */
+const { drawn: chatLook } = useChatLook();
 const timelineContent = ref<HTMLElement | null>(null);
 const section = ref<HTMLElement | null>(null);
 /** Where the reader is in it, and going elsewhere: scrolling reads further pages. */
@@ -2071,6 +2073,7 @@ defineExpose({ jumpTo });
         class="flex-1 overflow-y-auto px-4 py-4 outline-none [overflow-anchor:none]"
         tabindex="-1"
         :aria-busy="loading || loadingMore"
+        v-bind="chatLook"
       >
         <!-- Shaped like the messages it stands in for, so the layout does not
              jump when the real thing arrives. -->
@@ -2088,7 +2091,7 @@ defineExpose({ jumpTo });
           v-else-if="grouped.length === 0 && !hasOlder && !hasNewer"
           class="grid h-full place-items-center text-center"
         >
-          <div>
+          <div data-on-ground>
             <span class="mx-auto grid size-10 place-items-center rounded-xl bg-muted">
               <Hash class="size-4 text-muted-foreground" />
             </span>
@@ -2102,8 +2105,8 @@ defineExpose({ jumpTo });
         <div v-else ref="timelineContent" class="space-y-3">
           <!-- The same height either way, so what is below does not shift. -->
           <div class="grid h-6 place-items-center text-xs text-muted-foreground">
-            <Spinner v-if="hasOlder && loadingMore" class="size-4" />
-            <p v-else-if="!hasOlder">{{ $t("room.beginning") }}</p>
+            <Spinner v-if="hasOlder && loadingMore" class="size-4" data-on-ground />
+            <p v-else-if="!hasOlder" data-on-ground>{{ $t("room.beginning") }}</p>
           </div>
 
           <!-- Keyed by the first message, not by place: a page added above
@@ -2125,7 +2128,7 @@ defineExpose({ jumpTo });
                rather than styled like the rest, because a message that looks
                sent and is not is the worse of the two mistakes. -->
           <MessageGroup v-if="waiting.length" :mine="true">
-            <div class="flex flex-row-reverse items-center gap-2 px-0.5">
+            <div class="flex flex-row-reverse items-center gap-2 px-0.5" data-on-ground>
               <Avatar :address="user?.address" :name="user?.address ?? ''" size="sm" />
               <span class="text-xs font-semibold">{{ $t("room.you") }}</span>
               <span class="flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
@@ -2156,7 +2159,7 @@ defineExpose({ jumpTo });
                     <X class="size-3.5" />
                   </Button>
 
-                  <div class="flex w-fit max-w-full flex-col items-end gap-1">
+                  <div class="flex w-fit max-w-full flex-col items-end gap-1" data-on-ground>
                     <Bubble variant="mine" align="end" :continued="position > 0" class="opacity-60">
                       <MessageBody :body="message.body" />
                     </Bubble>

@@ -130,6 +130,7 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
       v-if="!message.removed && context.editing.value !== message.id"
       class="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/row:opacity-100 max-md:opacity-100"
       :class="mine ? 'order-first' : 'order-last'"
+      data-on-ground
     >
       <!-- A touch screen has no hover, so the controls stay visible there and
            this opens the same menu a long press would. Without it, editing and
@@ -207,6 +208,7 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
       <span
         v-if="context.pinnedIds.value.has(message.id)"
         class="flex items-center gap-1 text-[0.6875rem] text-muted-foreground"
+        data-on-ground
       >
         <Pin class="size-3" />
         {{ $t("room.pinned") }}
@@ -272,6 +274,7 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
             :key="reply.id"
             class="mt-2 flex items-start gap-2 rounded-md border border-dashed border-border bg-muted/40 px-2.5 py-1.5 text-sm"
             role="note"
+            data-private-answer
             :aria-label="$ts('integrations.onlyYouCanSee')"
           >
             <EyeOff class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
@@ -344,6 +347,7 @@ function lifetimeExplanation(lifetime: MessageLifetime): string {
         v-if="summary?.replyCount"
         type="button"
         class="flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-xs font-medium text-primary transition hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        data-on-ground
         @click="context.openThread(message.id)"
       >
         <MessageSquareText class="size-3" aria-hidden="true" />

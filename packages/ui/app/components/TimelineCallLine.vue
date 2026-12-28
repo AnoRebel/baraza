@@ -22,7 +22,11 @@ const lasted = computed(() => {
 </script>
 
 <template>
-  <p class="flex items-center justify-center gap-2 py-1 text-xs text-muted-foreground" role="note">
+  <p
+    class="mx-auto flex w-fit items-center justify-center gap-2 py-1 text-xs text-muted-foreground"
+    role="note"
+    data-on-ground
+  >
     <Phone v-if="line.type === 'call.started'" class="size-3.5 text-success" aria-hidden="true" />
     <PhoneOff v-else-if="line.type === 'call.ended'" class="size-3.5" aria-hidden="true" />
     <Circle

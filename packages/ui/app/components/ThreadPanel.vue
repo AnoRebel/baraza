@@ -51,6 +51,8 @@ const typingNow = ref<TypingPerson[]>([]);
 
 const panel = ref<HTMLElement | null>(null);
 const scroller = ref<HTMLElement | null>(null);
+/** How this reader has their own chats look, here as in the conversation. */
+const { drawn: chatLook } = useChatLook();
 /*
  * Whether the reader is at the end is as of their last scroll, as in the
  * channel: a reply or a picture that makes the thread longer has not moved them.
@@ -361,7 +363,7 @@ useIntervalFn(() => {
       {{ error }}
     </p>
 
-    <div ref="scroller" class="flex-1 overflow-y-auto px-3 py-3">
+    <div ref="scroller" class="flex-1 overflow-y-auto px-3 py-3" v-bind="chatLook">
       <div v-if="loading" class="space-y-4">
         <Skeleton class="h-16 rounded-lg" />
         <Skeleton class="h-10 w-3/4" />
@@ -370,7 +372,7 @@ useIntervalFn(() => {
       <div v-else class="space-y-3">
         <!-- The message the thread hangs off, set apart so it reads as the
              subject rather than the first reply. -->
-        <div v-if="rootRun" class="rounded-lg border bg-surface p-2.5">
+        <div v-if="rootRun" class="rounded-lg border bg-surface p-2.5" data-own-ground>
           <TimelineGroup :run="rootRun" in-thread :reactions="reactions" id-prefix="thread-" />
         </div>
 
@@ -386,7 +388,7 @@ useIntervalFn(() => {
           "
         />
         <p v-else class="py-6 text-center text-xs text-muted-foreground">
-          {{ $t("room.noRepliesYet") }}
+          <span data-on-ground>{{ $t("room.noRepliesYet") }}</span>
         </p>
 
         <TimelineGroup
@@ -407,7 +409,7 @@ useIntervalFn(() => {
           :aria-label="$ts('room.newRepliesDivider')"
         >
           <span class="h-px flex-1 bg-primary/40" />
-          {{ $t("room.newRepliesDivider") }}
+          <span data-on-ground>{{ $t("room.newRepliesDivider") }}</span>
           <span class="h-px flex-1 bg-primary/40" />
         </div>
 

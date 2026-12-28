@@ -174,7 +174,7 @@ function choose(action: MessageControl, value: string | undefined) {
     <!-- Said in the row rather than only by disabling: a disabled control
          announces "unavailable" without saying why, which leaves somebody
          guessing whether it is them or the control. -->
-    <p v-if="!props.canPress" class="text-[0.6875rem] text-muted-foreground">
+    <p v-if="!props.canPress" class="text-[0.6875rem] text-muted-foreground" data-quiet>
       {{ $t("room.joinToAnswer") }}
     </p>
   </div>
