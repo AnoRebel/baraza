@@ -2,24 +2,28 @@ import {
   afterFailure,
   afterSending,
   afterUnsending,
+  asLeft,
   belongsTo,
+  onItsWay,
   readFailure,
+  retried,
   sendOrder,
   stillWaiting,
+  whatBecame,
   type Queued,
 } from "#layers/ui/app/lib/outbox";
 
 /*
- * storageKey holds the queue across a restart.
+ * outboxKey holds the queue across a restart.
  *
  * A message composed on a train and then closed is still a message somebody
  * wrote. Losing it because the tab was closed would defeat the point of
  * queueing it at all.
  */
-const storageKey = "baraza.outbox";
+export const outboxKey = "baraza.outbox";
 
 /**
- * Messages waiting for a server that could not be reached.
+ * Messages waiting for a server that could not be reached, and those it refused.
  *
  * Shared across the application rather than per component: the queue is a
  * property of the session, and a message composed in one conversation must not
@@ -36,11 +40,11 @@ export function useOutbox() {
     if (import.meta.server) return;
 
     try {
-      const stored = localStorage.getItem(storageKey);
+      const stored = localStorage.getItem(outboxKey);
       if (!stored) return;
 
       const parsed: unknown = JSON.parse(stored);
-      if (Array.isArray(parsed)) queue.value = parsed as Queued[];
+      if (Array.isArray(parsed)) queue.value = asLeft(parsed as Queued[]);
     } catch {
       /*
        * Unreadable, so discarded. localStorage throws in a private window in
@@ -55,31 +59,21 @@ export function useOutbox() {
     if (import.meta.server) return;
 
     try {
-      localStorage.setItem(storageKey, JSON.stringify(queue.value));
+      localStorage.setItem(outboxKey, JSON.stringify(queue.value));
     } catch {
       // Full, or refused. The queue still works for this session; it simply
       // will not survive a restart, which is better than failing to send.
     }
   }
 
-  /** Adds a message that could not be sent. */
-  function hold(message: Queued) {
-    queue.value = [...queue.value, message];
-    persist();
-  }
-
   /**
-   * Holds a message if the failure was a network one, and says whether it did.
-   *
-   * The decision and the holding are one step so that no caller has to know
-   * the difference between a refusal and an outage. A caller that got them the
-   * wrong way round would either lose messages or retry rejected ones forever.
+   * Keeps a message that could not be sent, to go by itself later or to be shown
+   * as not sent: see whatBecame.
    */
-  function holdIfUnsent(message: Omit<Queued, "composedAt" | "attempts">, cause: unknown): boolean {
-    if (readFailure(cause) !== "unreachable") return false;
-
-    hold({ author: user.value?.address, ...message, composedAt: Date.now(), attempts: 0 });
-    return true;
+  function keep(message: Omit<Queued, "composedAt" | "state" | "status">, cause: unknown) {
+    const kept = { author: user.value?.address, ...message, composedAt: Date.now() };
+    queue.value = afterFailure([...queue.value, kept], message.clientToken, cause);
+    persist();
   }
 
   /** Records that a queued message was sent. */
@@ -100,21 +94,13 @@ export function useOutbox() {
     persist();
   }
 
-  /**
-   * Records that sending failed, and says whether it will be tried again.
-   *
-   * The caller needs the answer to decide what to tell somebody: a message
-   * that is still queued is waiting, and one that is not has been lost.
-   */
-  function failed(clientToken: string, cause: unknown): boolean {
-    const failure = readFailure(cause);
-    queue.value = afterFailure(queue.value, clientToken, failure);
+  /** Lets one that did not go be sent again, with the token it had. */
+  function again(clientToken: string, remote: boolean) {
+    queue.value = retried(queue.value, clientToken, remote);
     persist();
-
-    return queue.value.some((message) => message.clientToken === clientToken);
   }
 
-  /** What is waiting for one conversation, oldest first. */
+  /** What one conversation is holding, waiting or refused, oldest first. */
   function waitingIn(roomId: string): Queued[] {
     return sendOrder(mine().filter((message) => message.roomId === roomId));
   }
@@ -127,34 +113,47 @@ export function useOutbox() {
    * the network settled on.
    */
   async function flush(send: (message: Queued) => Promise<void>) {
+    // One window at a time: another has the same queue, and may see at the same
+    // moment that the server is back.
+    if (!navigator.locks) return sendAll(send);
+    await navigator.locks.request(outboxKey, () => sendAll(send));
+  }
+
+  async function sendAll(send: (message: Queued) => Promise<void>) {
     for (const message of sendOrder(mine())) {
+      const { clientToken, remote } = message;
       /*
        * Asked again, immediately before sending.
        *
        * The list above was read once, and somebody may have withdrawn this
-       * message while an earlier one was in flight. Without this, unsend works
-       * only while nothing is happening — which is exactly when nobody needs
-       * it.
+       * message while an earlier one was in flight, or somebody else have
+       * signed in. Without this, unsend works only while nothing is happening —
+       * which is exactly when nobody needs it.
        */
-      if (!stillWaiting(queue.value, message.clientToken)) continue;
+      if (!stillWaiting(mine(), clientToken)) continue;
+
+      // Written down first: closed in the middle, it may have arrived.
+      if (remote) {
+        queue.value = onItsWay(queue.value, clientToken);
+        persist();
+      }
 
       try {
         await send(message);
-        sent(message.clientToken);
+        sent(clientToken);
       } catch (cause) {
-        failed(message.clientToken, cause);
+        queue.value = afterFailure(queue.value, clientToken, cause);
+        persist();
 
         /*
-         * Stops at the first unreachable one.
-         *
-         * If the network is still down, the rest will fail too — and each
-         * failure counts an attempt, so continuing would burn the whole
-         * queue's retries on a single outage.
+         * Stops at the first that has to wait, or found nobody there: the rest
+         * would meet the same, and go in the order they were written once it is
+         * over. One that was refused holds up nothing.
          */
-        if (readFailure(cause) === "unreachable") return;
+        if (whatBecame(cause, remote) === "waiting" || readFailure(cause) === "unreachable") return;
       }
     }
   }
 
-  return { queue, restore, hold, holdIfUnsent, sent, unsend, failed, waitingIn, flush };
+  return { queue, restore, keep, sent, unsend, again, waitingIn, flush };
 }

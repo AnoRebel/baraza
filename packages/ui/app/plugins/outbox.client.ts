@@ -1,3 +1,5 @@
+import { outboxKey } from "#layers/ui/app/composables/useOutbox";
+
 /**
  * Restores messages that were waiting when the application last closed.
  *
@@ -6,5 +8,10 @@
  * came back still wrote that message, and it should still be waiting.
  */
 export default defineNuxtPlugin(() => {
-  useOutbox().restore();
+  const outbox = useOutbox();
+  outbox.restore();
+  // Sent, refused or deleted in another window: this one must not bring it back.
+  window.addEventListener("storage", ({ key }) => {
+    if (key === outboxKey) outbox.restore();
+  });
 });

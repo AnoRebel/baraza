@@ -249,6 +249,8 @@
     "sendFirstMessage": "Tuma ujumbe wa kwanza.",
     "joinToTakePart": "Jiunge ili ushiriki.",
     "waitingToSend": "Inasubiri kutumwa",
+    "notSent": "Haijatumwa",
+    "maybeNotSent": "Huenda haijatumwa",
     "doNotSend": "Usitume: {body}",
     "showingAsItWas": "Mazungumzo haya kama yalivyokuwa saa {when}",
     "offlineWillLoad": "Hauko mtandaoni. Mazungumzo haya yatafunguka mtandao utakaporudi.",

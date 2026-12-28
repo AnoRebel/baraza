@@ -22,8 +22,16 @@ export interface Queued {
   attachmentIds: string[];
   /** When it was composed, so the timeline can order it against what arrived. */
   composedAt: number;
-  /** How many times sending has been tried and failed. */
-  attempts: number;
+  /**
+   * What became of it, where it does not simply wait to be sent: the server
+   * said no, nobody can say whether it arrived, or it is on its way to another
+   * baraza. None of these is sent by itself.
+   */
+  state?: "refused" | "unsure" | "sending";
+  /** What the server answered when it said no, for saying why. */
+  status?: number;
+  /** For a conversation another baraza hosts, which knows no second try by its token. */
+  remote?: boolean;
   /**
    * Who wrote it, as user@server. A room's identifier means nothing on
    * another server, and a message is its author's to send, so a queue held
@@ -39,46 +47,63 @@ export function belongsTo(queue: Queued[], author: string | undefined): Queued[]
   return queue.filter((message) => !message.author || message.author === author);
 }
 
-/*
- * maxAttempts bounds how long something stays queued.
- *
- * Not for the server's sake: a retry is idempotent and costs one request. It
- * is for the person, who deserves to be told a message is not going to send
- * rather than watching it sit there indefinitely looking like it might.
- */
-export const maxAttempts = 5;
-
 /**
- * Whether a queued message should be tried again.
+ * What became of a message that could not be sent.
  *
- * A refusal never is. An unreachable one is, until it has been tried enough
- * times that continuing would be pretending.
+ * It waits where nobody has said no: the server was not reached, failed, or
+ * asked for time, or its writer has been signed out. Not where another baraza
+ * hosts the conversation, once it may have arrived there: a second try could
+ * post it twice. This server answers 409 there both when that one refused and
+ * when it was not heard from in time.
  */
-export function shouldRetry(message: Queued, failure: Failure): boolean {
-  if (failure === "refused") return false;
-  return message.attempts < maxAttempts;
+export function whatBecame(cause: unknown, remote = false): "waiting" | "refused" | "unsure" {
+  const status = (cause as { status?: unknown } | null)?.status;
+  if (status === 401 || status === 429) return "waiting";
+  const unreachable = readFailure(cause) === "unreachable";
+  if (remote) return unreachable || status === 409 ? "unsure" : "refused";
+  return unreachable ? "waiting" : "refused";
 }
 
 /**
- * The queue after a message failed to send.
+ * The queue with one message changed.
  *
  * Returns a new array rather than mutating, so a caller holding the old one
  * for a render is not changed underneath it.
  */
-export function afterFailure(queue: Queued[], clientToken: string, failure: Failure): Queued[] {
-  const result: Queued[] = [];
+function changed(queue: Queued[], clientToken: string, change: Partial<Queued>): Queued[] {
+  return queue.map((message) =>
+    message.clientToken === clientToken ? { ...message, ...change } : message,
+  );
+}
 
-  for (const message of queue) {
-    if (message.clientToken !== clientToken) {
-      result.push(message);
-      continue;
-    }
+/** The queue after a message failed to send. It is kept, whatever the failure. */
+export function afterFailure(queue: Queued[], clientToken: string, cause: unknown): Queued[] {
+  const remote = queue.find((message) => message.clientToken === clientToken)?.remote;
+  const became = whatBecame(cause, remote);
+  return changed(queue, clientToken, {
+    state: became === "waiting" ? undefined : became,
+    status: became === "refused" ? (cause as { status: number }).status : undefined,
+  });
+}
 
-    const attempted = { ...message, attempts: message.attempts + 1 };
-    if (shouldRetry(attempted, failure)) result.push(attempted);
-  }
+/** The queue once somebody asked for one that did not go to be sent again. */
+export function retried(queue: Queued[], clientToken: string, remote: boolean): Queued[] {
+  return changed(queue, clientToken, { state: undefined, status: undefined, remote });
+}
 
-  return result;
+/** The queue while one is on its way to another baraza. */
+export function onItsWay(queue: Queued[], clientToken: string): Queued[] {
+  return changed(queue, clientToken, { state: "sending" });
+}
+
+/**
+ * A queue as it was left behind. What was on its way to another baraza may have
+ * arrived.
+ */
+export function asLeft(queue: Queued[]): Queued[] {
+  return queue.map((message) =>
+    message.state === "sending" ? { ...message, state: "unsure" } : message,
+  );
 }
 
 /**
@@ -104,14 +129,14 @@ export function afterUnsending(queue: Queued[], clientToken: string): Queued[] {
 }
 
 /**
- * Whether a message is still waiting to be sent.
+ * Whether a message is still waiting to be sent, and has not been refused.
  *
  * Asked immediately before sending, because a queue read at the start of a
  * flush is a queue that may since have had something withdrawn from it. A
  * message somebody unsent while the one before it was in flight must not go.
  */
 export function stillWaiting(queue: Queued[], clientToken: string): boolean {
-  return queue.some((message) => message.clientToken === clientToken);
+  return queue.some((message) => message.clientToken === clientToken && !message.state);
 }
 
 /**

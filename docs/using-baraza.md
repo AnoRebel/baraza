@@ -2131,10 +2131,18 @@ icon, no browser furniture, notifications with the browser closed.
 
 ![The nuxt channel on a phone: the conversation fills the screen, with the sidebar behind the menu button and the message box at the bottom](images/using-baraza/phone.webp)
 
-It tolerates being offline. A message you compose with no connection is queued
-and sent when one returns — or reported as failed, rather than silently
-vanishing — and the queue survives the tab being closed, because a message
-written on a train is still a message somebody wrote.
+It tolerates being offline. A message you compose with no connection is marked
+**Waiting to send** and goes when one returns, however long that takes, and it
+is still there after the tab is closed, because a message written on a train is
+still a message somebody wrote.
+
+One that this baraza refuses is marked **Not sent** and stays at the end of the
+conversation, with the reason where it is known. It is not sent again by itself,
+and does not hold up what you write after it: press **Try again** or **Delete**.
+In a conversation that another baraza hosts, one that was cut off on the way is
+marked **May not have been sent**. Check the conversation before you try that
+again, or it may appear twice. A reply in a thread that cannot be sent stays in
+its message box instead.
 
 You can also read without a connection. Baraza keeps the last 100 messages of the
 20 conversations you opened most recently, and up to 200 of the pictures and

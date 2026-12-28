@@ -15,6 +15,7 @@ import type {
 } from "@baraza/types";
 import { isApiError } from "@baraza/types";
 import { readFailure } from "#layers/ui/app/lib/reachability";
+import type { Queued } from "#layers/ui/app/lib/outbox";
 import type { MenuItem } from "#layers/ui/app/components/ContextMenu.vue";
 import type { HeaderActions } from "#layers/ui/app/lib/conversationmenu";
 import {
@@ -22,6 +23,7 @@ import {
   Check,
   CheckSquare,
   ChevronDown,
+  CircleAlert,
   Clock,
   CloudOff,
   Copy,
@@ -188,7 +190,11 @@ const keepsUnsent = Boolean(useUnsentReplies());
 const translation = useTranslation();
 
 /** What this conversation is still holding, oldest first. */
-const waiting = computed(() => outbox.waitingIn(roomId.value));
+const held = computed(() => outbox.waitingIn(roomId.value));
+const notSent = computed(() =>
+  held.value.filter(({ state }) => state === "refused" || state === "unsure"),
+);
+const waiting = computed(() => held.value.filter((message) => !notSent.value.includes(message)));
 
 const lastSeen = useLastSeen();
 const marks = useSensitiveMarks();
@@ -218,6 +224,32 @@ function unsendWaiting(clientToken: string) {
   // Only into an empty composer: overwriting something half-typed would lose
   // the newer thought to recover the older one.
   composer.value?.restore(message.body);
+}
+
+const labelOf = ({ state }: Queued) =>
+  state === "unsure" ? $ts("room.maybeNotSent") : $ts("room.notSent");
+
+/** Why a message was not sent, in words of our own, or nothing where it is not known. */
+function whyNotSent({ state, status, attachmentIds }: Queued) {
+  if (state === "unsure") return $t("notification.actions.checkConversation");
+  // 404 is a conversation that is gone, or one of the files.
+  const mayNotWrite = room.value?.archived || status === 403;
+  if (mayNotWrite || (status === 404 && !attachmentIds.length)) {
+    return $t("notification.actions.cannotWriteHere");
+  }
+  return "";
+}
+
+function tryAgain(clientToken: string) {
+  outbox.again(clientToken, Boolean(room.value?.homeServer));
+  // The button goes with what it was about.
+  timelineElement.value?.focus({ preventScroll: true });
+  void flushWaiting();
+}
+
+function deleteNotSent(clientToken: string) {
+  outbox.unsend(clientToken);
+  timelineElement.value?.focus({ preventScroll: true });
 }
 
 // Actions are reachable three ways: hover controls with a pointer, a context
@@ -847,6 +879,11 @@ async function flushWaiting() {
   if (!outbox.queue.value.length) return;
 
   await outbox.flush(async (message) => {
+    // What another baraza took comes back from there.
+    if (message.remote) {
+      await roomsApi.sendRemote(message.roomId, message.body, message.attachmentIds);
+      return;
+    }
     const sent = await roomsApi.send(
       message.roomId,
       message.body,
@@ -871,7 +908,8 @@ async function flushWaiting() {
  * which is a weaker claim but arrives when the stronger one does not.
  *
  * Flushing twice costs nothing. The messages carry idempotency tokens, so a
- * resend returns the original rather than posting it again.
+ * resend returns the original rather than posting it again. For what goes to
+ * another baraza, see useOutbox.
  */
 watch(
   () => live.state.value,
@@ -1156,6 +1194,14 @@ const { say } = useNotice();
 /** What a screen reader is told on arriving somewhere in the conversation. */
 const arrivedAt = ref("");
 
+// Once for each, as it is found not to have gone.
+watch([roomId, notSent], ([here, now], [was, before]) => {
+  if (here !== was) return;
+  const known = new Set(before.map(({ clientToken }) => clientToken));
+  const message = now.findLast(({ clientToken }) => !known.has(clientToken));
+  if (message) arrivedAt.value = `${labelOf(message)}: ${plainText(message.body)}`;
+});
+
 function announce(message: { sender: string; senderName?: string; body: string } | undefined) {
   if (message) {
     arrivedAt.value = `${message.senderName || nameAt(message.sender)}: ${plainText(message.body)}`;
@@ -1271,10 +1317,9 @@ function applyEvent(event: Message): boolean {
 /**
  * Sends what the composer holds.
  *
- * A server that could not be reached is not a message that failed: the
- * message is held and goes when the network comes back, which resolves this
- * as a success so the box clears. A refusal — the server read it and said no —
- * rejects, and the composer puts the text back.
+ * One that does not go is kept in the conversation, so the box clears either
+ * way: to go when the server can be reached, or marked as not sent. The box may
+ * hold the next message by then.
  */
 async function sendMessage(message: {
   body: string;
@@ -1287,11 +1332,12 @@ async function sendMessage(message: {
   // somebody else on another server.
   const to = roomId.value;
   const author = user.value?.address;
+  const remote = Boolean(room.value?.homeServer);
 
   try {
     // A room hosted elsewhere assigns the message its position and sends it
     // back, files and all, so nothing is added to the list here.
-    if (room.value?.homeServer) await roomsApi.sendRemote(to, body, attachmentIds);
+    if (remote) await roomsApi.sendRemote(to, body, attachmentIds);
     else {
       const sent = await roomsApi.send(to, body, clientToken, attachmentIds);
       live.markRead(to, sent.sequence);
@@ -1299,15 +1345,14 @@ async function sendMessage(message: {
     }
     // Sending is asking to be where the message is.
     if (to === roomId.value) void backToLatest();
+    // The server is there, so what waited for it can go.
+    void flushWaiting();
   } catch (cause) {
-    const held = outbox.holdIfUnsent(
-      { clientToken, roomId: to, body, attachmentIds, author },
-      cause,
-    );
-    if (!held) throw cause;
+    outbox.keep({ clientToken, roomId: to, body, attachmentIds, author, remote }, cause);
     if (to !== roomId.value) return;
-    // Shown waiting below the latest messages, which an old page does not reach.
-    if (hasNewer.value) say($ts("room.waitingToSend"));
+    // Shown below the latest messages, which an old page does not reach.
+    const kept = notSent.value.find((message) => message.clientToken === clientToken);
+    if (hasNewer.value) say(kept ? labelOf(kept) : $ts("room.waitingToSend"));
     else void scrollToLatest();
   }
 }
@@ -2109,7 +2154,7 @@ defineExpose({ jumpTo });
         </div>
 
         <div
-          v-else-if="grouped.length === 0 && !hasOlder && !hasNewer"
+          v-else-if="grouped.length === 0 && !hasOlder && !hasNewer && !held.length"
           class="grid h-full place-items-center text-center"
         >
           <div data-on-ground>
@@ -2143,6 +2188,47 @@ defineExpose({ jumpTo });
             <TimelineGroup v-else :run="group" :reactions="reactions" />
           </template>
 
+          <!-- What the server refused, or may not have had. It stays until
+               whoever wrote it sends it again or deletes it. -->
+          <MessageGroup v-if="notSent.length" mine class="gap-2">
+            <div
+              v-for="message in notSent"
+              :key="message.clientToken"
+              class="flex max-w-full flex-col items-end gap-1"
+              role="group"
+              :aria-label="`${labelOf(message)}: ${plainText(message.body)}`"
+              data-not-sent
+              data-on-ground
+            >
+              <Bubble variant="mine" align="end">
+                <MessageBody v-if="message.body" :body="message.body" />
+                <span v-if="message.attachmentIds.length" class="flex items-center gap-1 text-xs">
+                  <Paperclip class="size-3" aria-hidden="true" />
+                  {{
+                    message.attachmentIds.length === 1
+                      ? $t("storage.filesOne")
+                      : $t("storage.filesMany", { count: message.attachmentIds.length })
+                  }}
+                </span>
+              </Bubble>
+              <p class="flex items-center gap-1 text-xs font-medium text-destructive">
+                <CircleAlert class="size-3.5 shrink-0" aria-hidden="true" />
+                {{ labelOf(message) }}
+              </p>
+              <p v-if="whyNotSent(message)" class="text-right text-xs text-muted-foreground">
+                {{ whyNotSent(message) }}
+              </p>
+              <div class="flex gap-1.5">
+                <Button variant="outline" size="small" @click="tryAgain(message.clientToken)">
+                  {{ $t("action.retry") }}
+                </Button>
+                <Button variant="outline" size="small" @click="deleteNotSent(message.clientToken)">
+                  {{ $t("action.delete") }}
+                </Button>
+              </div>
+            </div>
+          </MessageGroup>
+
           <!-- Messages written while the server could not be reached.
                Shown rather than hidden: somebody who typed something needs to
                see that it exists and has not gone yet. Marked as waiting
@@ -2172,6 +2258,7 @@ defineExpose({ jumpTo });
                    it back is a deletion other people may already have seen. -->
                 <div class="group/waiting flex items-center gap-1.5">
                   <Button
+                    v-if="!message.state"
                     variant="ghost"
                     class="size-7 shrink-0 p-0 opacity-0 transition-opacity group-hover/waiting:opacity-100 focus-visible:opacity-100"
                     :label="$ts('room.doNotSend', { body: plainText(message.body) })"

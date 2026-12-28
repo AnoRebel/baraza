@@ -249,6 +249,8 @@
     "sendFirstMessage": "Send the first message.",
     "joinToTakePart": "Join to take part.",
     "waitingToSend": "Waiting to send",
+    "notSent": "Not sent",
+    "maybeNotSent": "May not have been sent",
     "doNotSend": "Do not send: {body}",
     "showingAsItWas": "Showing this conversation as it was {when}",
     "offlineWillLoad": "You are offline. This conversation will load when the connection comes back.",

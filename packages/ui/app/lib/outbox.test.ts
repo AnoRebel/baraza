@@ -4,12 +4,13 @@ import {
   afterFailure,
   afterSending,
   afterUnsending,
+  asLeft,
   belongsTo,
-  maxAttempts,
   readFailure,
+  retried,
   sendOrder,
   stillWaiting,
-  shouldRetry,
+  whatBecame,
   type Queued,
 } from "./outbox";
 
@@ -20,7 +21,6 @@ function queued(overrides: Partial<Queued> = {}): Queued {
     body: "Habari",
     attachmentIds: [],
     composedAt: 1000,
-    attempts: 0,
     ...overrides,
   };
 }
@@ -60,54 +60,68 @@ describe("what a failure means", () => {
   });
 });
 
-describe("whether to try again", () => {
-  it("never retries something the server refused", () => {
-    expect(shouldRetry(queued(), "refused")).toBe(false);
+describe("what becomes of a message that did not go", () => {
+  it("waits where the server was not reached, failed, or wants time", () => {
+    for (const cause of [new TypeError("Failed to fetch"), { status: 500 }, { status: 429 }]) {
+      expect(whatBecame(cause)).toBe("waiting");
+    }
   });
 
-  it("retries something it could not reach", () => {
-    expect(shouldRetry(queued(), "unreachable")).toBe(true);
+  // Whoever wrote it may sign in again, and it is theirs to send.
+  it("waits where its writer has been signed out", () => {
+    expect(whatBecame({ status: 401 })).toBe("waiting");
+    expect(whatBecame({ status: 401 }, true)).toBe("waiting");
   });
 
-  /*
-   * A message gives up eventually.
-   *
-   * Not to spare the server — a retry is idempotent and costs one request —
-   * but because somebody deserves to be told a message is not going to send,
-   * rather than watching it sit there looking like it might.
-   */
-  it("gives up after enough attempts", () => {
-    expect(shouldRetry(queued({ attempts: maxAttempts - 1 }), "unreachable")).toBe(true);
-    expect(shouldRetry(queued({ attempts: maxAttempts }), "unreachable")).toBe(false);
+  it("is refused where the server said no", () => {
+    for (const status of [400, 403, 404, 409, 422]) {
+      expect(whatBecame({ status })).toBe("refused");
+    }
+    expect(whatBecame({ status: 403 }, true)).toBe("refused");
+  });
+
+  // Another baraza has nothing to know a second try by. This server says 409
+  // both when that one refused and when it was not heard from in time.
+  it("may have gone where another baraza hosts the conversation", () => {
+    for (const cause of [new TypeError("Failed to fetch"), { status: 502 }, { status: 409 }]) {
+      expect(whatBecame(cause, true)).toBe("unsure");
+    }
   });
 });
 
 describe("the queue after an attempt", () => {
-  it("keeps an unreachable message and counts the attempt", () => {
-    const after = afterFailure([queued()], "token-1", "unreachable");
-
-    expect(after).toHaveLength(1);
-    expect(after[0]!.attempts).toBe(1);
-    // The text is untouched, which is the point of keeping it at all.
-    expect(after[0]!.body).toBe("Habari");
+  it("keeps a waiting message however often it was tried", () => {
+    let queue = [queued()];
+    for (let tries = 0; tries < 50; tries += 1) {
+      queue = afterFailure(queue, "token-1", new TypeError("Failed to fetch"));
+    }
+    expect(queue).toEqual([queued()]);
+    expect(stillWaiting(queue, "token-1")).toBe(true);
   });
 
-  it("drops a message the server refused", () => {
-    expect(afterFailure([queued()], "token-1", "refused")).toHaveLength(0);
+  it("keeps a refused message, and does not send it by itself", () => {
+    const after = afterFailure([queued()], "token-1", { status: 403 });
+    expect(after).toEqual([{ ...queued(), state: "refused", status: 403 }]);
+    expect(stillWaiting(after, "token-1")).toBe(false);
   });
 
-  it("drops a message that has been tried enough", () => {
-    const exhausted = queued({ attempts: maxAttempts - 1 });
-    expect(afterFailure([exhausted], "token-1", "unreachable")).toHaveLength(0);
+  it("sends it again, with the token it had, once somebody asks", () => {
+    const refused = afterFailure([queued()], "token-1", { status: 403 });
+    const after = retried(refused, "token-1", false);
+    expect(after).toEqual([{ ...queued(), remote: false }]);
+    expect(stillWaiting(after, "token-1")).toBe(true);
+  });
+
+  it("does not know about one that was on its way when the application closed", () => {
+    const left = asLeft([queued({ state: "sending", remote: true }), queued({ state: "refused" })]);
+    expect(left.map(({ state }) => state)).toEqual(["unsure", "refused"]);
   });
 
   it("leaves the other messages alone", () => {
     const queue = [queued(), queued({ clientToken: "token-2", body: "Asante" })];
-    const after = afterFailure(queue, "token-1", "refused");
+    const after = afterFailure(queue, "token-1", { status: 403 });
 
-    expect(after).toHaveLength(1);
-    expect(after[0]!.clientToken).toBe("token-2");
-    expect(after[0]!.attempts).toBe(0);
+    expect(after[1]).toBe(queue[1]);
   });
 
   /*
@@ -118,9 +132,9 @@ describe("the queue after an attempt", () => {
    */
   it("does not alter the queue it was given", () => {
     const queue = [queued()];
-    afterFailure(queue, "token-1", "unreachable");
+    afterFailure(queue, "token-1", { status: 403 });
 
-    expect(queue[0]!.attempts).toBe(0);
+    expect(queue[0]!.state).toBeUndefined();
   });
 });
 
