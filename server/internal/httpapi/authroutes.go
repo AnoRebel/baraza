@@ -275,12 +275,19 @@ func (s *Server) handleSignIn(c *echo.Context) error {
 		route would then have to know that this particular session is not
 		finished. The session is issued below, once there is nothing left to
 		ask.
+
+		The address is asked about again as the password's turn comes: others
+		may have used up its limit while this one waited in the line.
 	*/
-	user, err := s.identity.VerifyPasswordOnly(ctx,
-		identity.Credentials{Username: request.Username, Password: request.Password})
+	user, err := s.identity.VerifyPasswordOnly(ctx, identity.Credentials{
+		Username: request.Username, Password: request.Password,
+		InTurn: func() error {
+			return withinRate(c, s.limiter.Check, "signin:address:", signInPerAddress)
+		},
+	})
 	if err != nil {
 		if !errors.Is(err, identity.ErrAuthenticationFailed) {
-			return err
+			return limited(err)
 		}
 		if err := atAddress(s.countAnyway); err != nil {
 			return err

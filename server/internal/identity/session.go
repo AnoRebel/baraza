@@ -42,6 +42,10 @@ type Credentials struct {
 	// reliably remember which they registered with.
 	Username string
 	Password string
+	// InTurn is asked when the turn of the password comes, before it is worked
+	// out, and may refuse: much can have happened while it waited. Asked alike
+	// for a name nobody has. Nil asks nothing.
+	InTurn func() error
 }
 
 // DeviceContext describes where a session is being used, so a person can
@@ -96,15 +100,15 @@ func (s *Service) Authenticate(
 	if storedHash == "" {
 		// Spend comparable effort so that a missing account or credential
 		// cannot be detected by how quickly the request fails.
-		if _, err := VerifyPassword(ctx, creds.Password, dummyPasswordHash); err != nil {
+		if _, err := verifyInTurn(ctx, creds.Password, dummyPasswordHash, creds.InTurn); err != nil {
 			return Session{}, err
 		}
 		return Session{}, ErrAuthenticationFailed
 	}
 
-	match, err := VerifyPassword(ctx, creds.Password, storedHash)
+	match, err := verifyInTurn(ctx, creds.Password, storedHash, creds.InTurn)
 	if err != nil {
-		return Session{}, fmt.Errorf("verify password: %w", err)
+		return Session{}, err
 	}
 	if !match {
 		return Session{}, ErrAuthenticationFailed
@@ -154,15 +158,15 @@ func (s *Service) VerifyPasswordOnly(ctx context.Context, creds Credentials) (db
 	}
 
 	if storedHash == "" {
-		if _, err := VerifyPassword(ctx, creds.Password, dummyPasswordHash); err != nil {
+		if _, err := verifyInTurn(ctx, creds.Password, dummyPasswordHash, creds.InTurn); err != nil {
 			return dbgen.User{}, err
 		}
 		return dbgen.User{}, ErrAuthenticationFailed
 	}
 
-	match, err := VerifyPassword(ctx, creds.Password, storedHash)
+	match, err := verifyInTurn(ctx, creds.Password, storedHash, creds.InTurn)
 	if err != nil {
-		return dbgen.User{}, fmt.Errorf("verify password: %w", err)
+		return dbgen.User{}, err
 	}
 	if !match || isSuspended(user) {
 		return dbgen.User{}, ErrAuthenticationFailed

@@ -105,10 +105,21 @@ func HashPasscode(ctx context.Context, passcode string) (string, error) {
 // It always performs the full comparison, so the time taken does not reveal
 // where a mismatch occurred.
 func VerifyPassword(ctx context.Context, password, encodedHash string) (bool, error) {
+	return verifyInTurn(ctx, password, encodedHash, nil)
+}
+
+// verifyInTurn is VerifyPassword, asking first once its turn has come. What
+// that refuses is returned as it is, with nothing worked out.
+func verifyInTurn(ctx context.Context, password, encodedHash string, first func() error) (bool, error) {
 	if err := takePlace(ctx); err != nil {
 		return false, fmt.Errorf("verify password: %w", err)
 	}
 	defer func() { <-working }()
+	if first != nil {
+		if err := first(); err != nil {
+			return false, err
+		}
+	}
 
 	match, err := argon2id.ComparePasswordAndHash(password, encodedHash)
 	if err != nil {

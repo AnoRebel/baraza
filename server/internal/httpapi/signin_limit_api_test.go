@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -236,6 +237,73 @@ func TestAnAccountHasOneCountForItsNames(t *testing.T) {
 			if code := trySignIn(t, handler, name, testPassword); code != http.StatusTooManyRequests {
 				t.Errorf("%s: one more as %q was answered %d", who, name, code)
 			}
+		}
+	}
+}
+
+// countsWrong counts the wrong passwords that were worked out: each is counted
+// at its address once it has been.
+type countsWrong struct {
+	cache.Rates
+	wrong atomic.Int64
+}
+
+func (c *countsWrong) Allow(ctx context.Context, key string, limit cache.RateLimit) (cache.Decision, error) {
+	if strings.HasPrefix(key, "signin:address:") {
+		c.wrong.Add(1)
+	}
+	return c.Rates.Allow(ctx, key, limit)
+}
+
+// Of many sent at once, those still waiting when the address has used up its
+// thirty are refused without their passwords being worked out.
+func TestPasswordsStillWaitingAreNotWorkedOut(t *testing.T) {
+	counts := &countsWrong{}
+	limiterForTest = func(rates cache.Rates) cache.Rates { counts.Rates = rates; return counts }
+	t.Cleanup(func() { limiterForTest = nil })
+	handler := newTestAPI(t)
+	completeSetup(t, handler)
+	people := make([]string, 299)
+	for person := range people {
+		people[person] = fmt.Sprintf("mtu%d", person)
+	}
+	answers := atOnce(people, func(name string) int { return trySignIn(t, handler, name, "wrong password") })
+	if answers[http.StatusUnauthorized] != 30 || answers[http.StatusTooManyRequests] != 269 {
+		t.Errorf("answered %v", answers)
+	}
+	// Some are being worked out as the thirtieth is counted.
+	if wrong := counts.wrong.Load(); wrong < 30 || wrong > 150 {
+		t.Errorf("%d passwords were worked out, want little more than 30", wrong)
+	}
+	t.Logf("%d of %d were worked out", counts.wrong.Load(), len(people))
+}
+
+// One refused as its turn comes is told the same, whoever it was for and
+// whether it was right.
+func TestARefusalInTheLineSaysNothing(t *testing.T) {
+	first := ""
+	for name, given := range map[string][2]string{
+		"right": {"amina", testPassword}, "wrong": {"amina", "wrong password"}, "nobody's": {"hayupo", "wrong password"},
+	} {
+		handler, meanwhile := newTestAPIGuessedAt(t)
+		counts := &countsWrong{Rates: meanwhile.Rates}
+		meanwhile.Rates = counts
+		completeSetup(t, handler)
+		registerAndSignIn(t, handler, "amina")
+		meanwhile.limit = "signin:address:"
+		before := counts.wrong.Load()
+		recorder := call(t, handler, http.MethodPost, "/api/auth/signin",
+			map[string]any{"username": given[0], "password": given[1]}, "")
+		answer := fmt.Sprint(recorder.Code, recorder.Header(), recorder.Body)
+		if first == "" {
+			first = answer
+		}
+		if recorder.Code != http.StatusTooManyRequests || answer != first {
+			t.Errorf("%s was answered %s, another %s", name, answer, first)
+		}
+		// The thirty used up meanwhile, and none for this one.
+		if counted := counts.wrong.Load() - before; counted != 30 {
+			t.Errorf("%s: %d were counted, want 30", name, counted)
 		}
 	}
 }
