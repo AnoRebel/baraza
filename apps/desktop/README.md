@@ -362,9 +362,10 @@ ended without quitting or the service did not answer within a second.
 
 ## Identity
 
-`net.anorebel.baraza`, everywhere: the bundle identifier, the keychain service
-name, the GTK application id, the Wayland surface's app_id, the name the icons
-are installed under, and the desktop entry's `StartupWMClass`.
+`net.anorebel.baraza`, everywhere: the bundle identifier, the GTK application id,
+the Wayland surface's app_id, the name the icons are installed under, and the
+desktop entry's `StartupWMClass`. Only the keychain has another: its entries are
+under `baraza`, with the server's address.
 
 They have to agree. When they do not, a desktop environment cannot match the
 running window to the entry that launched it — the application shows up as a
