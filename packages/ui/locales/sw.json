@@ -2606,10 +2606,10 @@
       "inCall": "Uko kwenye maongezi ya simu.",
       "signIn": "Ingia ili ujiunge",
       "guestNote": "Au jiunge bila akaunti, kama mgeni wa simu hii pekee.",
-      "guestName": "Jina lako, kama watu kwenye simu watakavyoliona",
+      "guestName": "Jina lako, kama watu walio kwenye maongezi ya simu watakavyoliona",
       "joinAsGuest": "Jiunge kama mgeni",
       "ended": "Simu imekwisha.",
-      "guestNameNeeded": "Toa jina ambalo watu kwenye simu watakuona nalo."
+      "guestNameNeeded": "Toa jina ambalo watu walio kwenye maongezi ya simu watakuona nalo."
     },
     "stage": {
       "share": "Shiriki skrini yako",
