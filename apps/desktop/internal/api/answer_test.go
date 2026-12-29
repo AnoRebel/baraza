@@ -303,9 +303,9 @@ func TestAnAnswerGoesWithTheSessionOfWhoeverWroteIt(t *testing.T) {
 // Only as the person the notification was for.
 func TestNothingIsSentAsAnybodyElse(t *testing.T) {
 	for name, change := range map[string]func(*Service, string){
-		"signed out": func(s *Service, _ string) { s.SignedOut() },
+		"signed out": func(s *Service, _ string) { s.SignedOut("") },
 		"signed in as somebody else": func(s *Service, _ string) {
-			s.SignedOut()
+			s.SignedOut("")
 			s.SignedInAs("other@first.test", "")
 		},
 		"removed": func(s *Service, server string) { _ = s.ForgetServer(server) },
@@ -506,7 +506,7 @@ func TestLeavingTakesTheNotificationsDown(t *testing.T) {
 	var gone []string
 	OnForgotten(service, func(server, who string) { gone = append(gone, server+" "+who) })
 
-	service.SignedOut()
+	service.SignedOut("")
 	service.SignedInAs(target.Who, "")
 	_, _ = service.Send(t.Context(), Request{Method: http.MethodPost, Path: "/api/auth/signout"})
 	if err := service.ForgetServer(stub.URL); err != nil {
@@ -525,7 +525,7 @@ func TestHidingMessageTextIsPassedOn(t *testing.T) {
 	service.KeepContentPrivate(true, "New message")
 	service.KeepContentPrivate(false, "New message")
 	service.KeepContentPrivate(true, "New message")
-	service.SignedOut()
+	service.SignedOut("")
 	if want := []string{"New message", "", "New message", ""}; !slices.Equal(told, want) {
 		t.Errorf("told %q", told)
 	}

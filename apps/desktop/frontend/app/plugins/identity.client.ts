@@ -75,7 +75,7 @@ export default defineNuxtPlugin({
           // so read once they are somebody.
           void privacy.refresh().catch(() => {});
         } else {
-          void Api.Service.SignedOut().catch(() => {});
+          void Api.Service.SignedOut(last!.address).catch(() => {});
         }
       },
       { immediate: true },

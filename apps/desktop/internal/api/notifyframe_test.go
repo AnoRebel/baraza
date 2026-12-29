@@ -159,7 +159,7 @@ func TestSigningOutForgetsWhoItWas(t *testing.T) {
 		t.Fatal("the signed-in address was not recorded")
 	}
 
-	service.SignedOut()
+	service.SignedOut("")
 	if service.isMe("", "me@example.test") {
 		t.Error("the address survived signing out")
 	}

@@ -141,7 +141,7 @@ func TestOnlySigningOutForgetsUnsentAnswers(t *testing.T) {
 		then func(*Service, Target)
 		want string
 	}{
-		{"a session that ended", func(s *Service, _ Target) { s.SignedOut() }, "failed on my way"},
+		{"a session that ended", func(s *Service, _ Target) { s.SignedOut("") }, "failed on my way"},
 		{"signing out", func(s *Service, _ Target) {
 			_, _ = s.Send(t.Context(), Request{Method: http.MethodPost, Path: "/api/auth/signout"})
 		}, ""},
@@ -191,7 +191,7 @@ func TestAnAnswerIsKeptUnlessItsWriterSignedOut(t *testing.T) {
 		signedOut bool
 		want      string
 	}{
-		{"a session that ended", func(s *Service, _ Target) { s.SignedOut() }, false, "failed on my way"},
+		{"a session that ended", func(s *Service, _ Target) { s.SignedOut("") }, false, "failed on my way"},
 		{"signing out", func(s *Service, _ Target) {
 			_, _ = s.Send(t.Context(), Request{Method: http.MethodPost, Path: "/api/auth/signout"})
 		}, true, ""},
@@ -247,7 +247,7 @@ func TestEveryNameSomebodyHadIsTheirs(t *testing.T) {
 	second.Who, now.Who = "second@first.test", "now@first.test"
 	service.SignedInAs(second.Who, first.Who)
 	service.SignedInAs(now.Who, second.Who)
-	service.SignedOut()
+	service.SignedOut("")
 	service.SignedInAs(now.Who, "")
 	stub.signs(t, service, "mine", now.Who)
 	var gone []string
@@ -288,7 +288,7 @@ func TestANameTakenBySomebodyElseIsTheirs(t *testing.T) {
 	service.SignedInAs("new@first.test", old.Who)
 	stub.does(0, http.StatusForbidden)
 	_ = service.Answer(t.Context(), old, "from the first")
-	service.SignedOut()
+	service.SignedOut("")
 	service.SignedInAs(old.Who, "")
 	if found := service.UnsentReplies(old.Who, old.Room, old.Thread); len(found) != 0 {
 		t.Errorf("they were given %v", found)

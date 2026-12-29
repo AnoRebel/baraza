@@ -41,6 +41,12 @@ type Request struct {
 	Method string          `json:"method"`
 	Path   string          `json:"path"`
 	Body   json.RawMessage `json:"body,omitempty"`
+	/*
+		As is the address of whoever this is for, as the window knows them, and
+		empty where it knows nobody. An address names a baraza too, so what is
+		for one is never sent to another. See isFor.
+	*/
+	As string `json:"as,omitempty"`
 }
 
 // Response is what came back, shaped as the shared ApiResponse.
@@ -318,6 +324,14 @@ func (s *Service) Send(ctx context.Context, request Request) (Response, error) {
 	jar, _ := client.Jar.(*sessionJar)
 	session, had, who := jar.justHeld(), jar.holds().Value, jar.whose()
 	path, _, _ := strings.Cut(strings.Trim(request.Path, "/"), "?")
+	if !s.isFor(base, jar, request, path) {
+		// As a server says it, and the window knows it: what waits goes on
+		// waiting.
+		return Response{
+			Status: http.StatusPreconditionFailed,
+			Body:   json.RawMessage(`{"message":"somebody else is signed in"}`),
+		}, nil
+	}
 	guest := strings.HasPrefix(path, "api/call-links/") && strings.HasSuffix(path, "/guest")
 	switch {
 	case path == "api/auth/signout":
@@ -360,6 +374,45 @@ func (s *Service) Send(ctx context.Context, request Request) (Response, error) {
 		}
 	}
 	return response, err
+}
+
+/*
+isFor is whether a request is for the baraza in use and whoever is there, by
+what the server said of them or else the window did. Another may have been chosen
+since it was begun, and then nothing of it may leave.
+
+The window forgets who is here a moment before it goes to another baraza, and
+then knows nobody. What only somebody signed in writes is not sent either.
+*/
+func (s *Service) isFor(server string, jar *sessionJar, request Request, path string) bool {
+	switch {
+	case path == "api/me" && request.Method == http.MethodGet, strings.HasPrefix(path, "api/auth/"):
+		return true
+	case request.As == "":
+		return request.Method == http.MethodGet || !isPersonal(path)
+	}
+	owner, told := jar.whose(), s.signedInTo(server)
+	if owner == "" && told == "" {
+		// There is somebody, and neither has said who yet.
+		return jar.holds().Value != ""
+	}
+	return request.As == owner || request.As == told
+}
+
+// isPersonal is whether a path takes somebody's own words, files, choices or
+// what they have read. A guest of a call has none, and uses the rest.
+func isPersonal(path string) bool {
+	parts := strings.Split(path, "/")
+	if len(parts) < 3 || parts[0] != "api" {
+		return false
+	}
+	switch parts[1] {
+	case "me", "uploads":
+		return true
+	case "rooms":
+		return len(parts) > 3 && slices.Contains([]string{"messages", "read", "threads"}, parts[3])
+	}
+	return false
 }
 
 /*

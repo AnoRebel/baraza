@@ -88,7 +88,11 @@ export default defineNuxtPlugin({
      * handed to Go cannot be recalled; stopping takes effect at the next one.
      */
     const pieces = createApiClient(
-      createWailsTransport(Api.Service, (key, values) => nuxtApp.$ts(key, values)),
+      createWailsTransport(
+        Api.Service,
+        (key, values) => nuxtApp.$ts(key, values),
+        () => user.value?.address ?? "",
+      ),
     );
     nuxtApp.vueApp.provide(uploadTransferKey, async (uploadId, piece, data, onProgress, signal) => {
       if (signal.aborted) throw new Error("stopped");

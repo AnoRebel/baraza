@@ -34,6 +34,7 @@ vi.mock("#bindings/api", () => ({
 for (const name of ["ref", "watch", "nextTick", "onMounted"] as const)
   vi.stubGlobal(name, vue[name]);
 vi.stubGlobal("useState", (_name: string, initial: () => unknown) => vue.ref(initial()));
+vi.stubGlobal("useAuth", () => ({ leave: () => {} }));
 vi.stubGlobal("useServerInfo", () => ({ askAgain: async () => {} }));
 vi.stubGlobal("useHead", () => {});
 vi.stubGlobal("useI18n", () => ({

@@ -59,6 +59,7 @@ export function useServers() {
   // one's until asked again. Not waited for: one that is slow to say so can
   // still be signed in to.
   const { askAgain } = useServerInfo();
+  const { leave } = useAuth();
 
   /** Reads the list back from Go, which is where the truth is. */
   async function refresh() {
@@ -120,8 +121,15 @@ export function useServers() {
     }
   }
 
-  /** Points requests at one already added. */
+  /**
+   * Points requests at one already added.
+   *
+   * Whoever is here is at the one before, so they are let go of first: nothing
+   * of theirs is sent from this moment, and what waits goes on waiting for
+   * them. Signing in there says who is here.
+   */
   async function use(url: string) {
+    leave();
     await Api.Service.UseServer(url);
     void askAgain();
     await refresh();
@@ -130,6 +138,7 @@ export function useServers() {
   /** Removes one, and the session held for it, which may change to another. */
   async function forget(url: string) {
     const before = await Api.Service.CurrentServer();
+    if (before === url) leave();
     await Api.Service.ForgetServer(url);
     if ((await Api.Service.CurrentServer()) !== before) void askAgain();
     await refresh();

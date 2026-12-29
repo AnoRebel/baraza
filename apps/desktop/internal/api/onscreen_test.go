@@ -35,8 +35,9 @@ func TestNotificationsGoWhenTheirConversationIsInFront(t *testing.T) {
 		_ = bridge.Send(json.RawMessage(`{"action":"viewing","room":"` + room + `"}`))
 	}
 	post := func(path string) {
-		_, _ = service.Send(t.Context(), Request{Method: http.MethodPost, Path: path})
+		_, _ = service.Send(t.Context(), Request{Method: http.MethodPost, Path: path, As: "me@one.test"})
 	}
+	service.SignedInAs("me@one.test", "")
 
 	for _, step := range []struct {
 		name string

@@ -295,7 +295,7 @@ func TestWhatIsKeptGoes(t *testing.T) {
 		},
 		"unticking the box": func(_ *testing.T, _ *aBaraza, s *Service) { s.KeepSignedIn(false) },
 		"somebody else signing in without the box": func(t *testing.T, b *aBaraza, s *Service) {
-			s.SignedOut()
+			s.SignedOut("")
 			s.KeepSignedIn(false)
 			b.signIn(t, s, "juma's", "juma@one.test")
 		},
@@ -415,7 +415,7 @@ func TestANewSessionTakesThePlaceOfTheOneKept(t *testing.T) {
 func TestTheSessionOfAGuestIsNotKept(t *testing.T) {
 	baraza, keychain, _, s := aKeptMachine(t)
 	mustSend(t, s, "/api/auth/signout")
-	s.SignedOut()
+	s.SignedOut("")
 	baraza.change(func() { baraza.who["for one call"], baraza.gives = "guest-1@one.test", "for one call" })
 	mustSend(t, s, "/api/call-links/secret/guest")
 	s.SignedInAs("guest-1@one.test", "")
@@ -678,7 +678,7 @@ func TestTheWindowIsNotGivenTheSession(t *testing.T) {
 	baraza.change(func() {
 		baraza.instead = func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"token":"to be copied"}`)) }
 	})
-	answer, err := s.Send(t.Context(), Request{Method: http.MethodPost, Path: "/api/me/tokens"})
+	answer, err := s.Send(t.Context(), Request{Method: http.MethodPost, Path: "/api/me/tokens", As: "asha@one.test"})
 	if err != nil || !strings.Contains(string(answer.Body), "to be copied") {
 		t.Errorf("an API token is answered with %s (%v)", answer.Body, err)
 	}
@@ -688,7 +688,7 @@ func TestTheWindowIsNotGivenTheSession(t *testing.T) {
 func TestASessionFromAProviderIsKept(t *testing.T) {
 	baraza, keychain, _, s := aKeptMachine(t)
 	mustSend(t, s, "/api/auth/signout")
-	s.SignedOut()
+	s.SignedOut("")
 	baraza.change(func() { baraza.noCookie = true })
 	baraza.signIn(t, s, "provider's", "asha@one.test")
 	done(t, s)

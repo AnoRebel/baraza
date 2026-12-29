@@ -242,6 +242,17 @@ export function useAuth() {
     }
   }
 
+  /**
+   * Nobody is here, as before anybody has signed in, though they may still be
+   * signed in at the server that is being left for another. So all that is kept
+   * for them stays.
+   */
+  function leave() {
+    settle();
+    user.value = null;
+    permissions.value = [];
+  }
+
   async function setupStatus(): Promise<SetupStatus> {
     return api.get<SetupStatus>("/api/setup");
   }
@@ -270,6 +281,7 @@ export function useAuth() {
     completeSecondFactor,
     register,
     signOut,
+    leave,
     setupStatus,
     completeSetup,
     listSessions,

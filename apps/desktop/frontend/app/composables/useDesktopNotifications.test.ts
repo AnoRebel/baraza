@@ -25,6 +25,7 @@ vi.mock("@wailsio/runtime", () => ({
 vi.mock("#bindings/api", () => ({
   Service: {
     CurrentServer: async () => go.current,
+    SessionHere: async () => ({ held: Boolean(go.there.who), who: go.there.who }),
     async WhoIsAt(server: string) {
       go.asked.push(server);
       await go.answered;

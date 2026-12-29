@@ -43,6 +43,7 @@ const user = vue.ref<{ id?: string; address: string } | null>(null);
 /** Who is signed in at the other one, where it can be asked. */
 let there: { address: string } | "out of reach" | null = null;
 vi.stubGlobal("useAuth", () => ({
+  leave: () => (user.value = null),
   user,
   // As the real one does when it is out of reach: whoever was here last, unless
   // that is known to be somebody else.

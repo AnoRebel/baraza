@@ -22,6 +22,7 @@ vi.mock("#bindings/api", () => ({
 }));
 
 for (const name of ["ref", "computed"] as const) vi.stubGlobal(name, vue[name]);
+vi.stubGlobal("useAuth", () => ({ leave: () => {} }));
 vi.stubGlobal("useState", (_name: string, initial: () => unknown) => vue.ref(initial()));
 
 /** The questions not yet answered, each with the baraza it went to. */

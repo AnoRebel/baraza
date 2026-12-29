@@ -16,7 +16,7 @@ import type { ApiRequest, ApiResponse } from "@baraza/types";
 
 /** What the generated binding is, as far as this needs to know. */
 export interface Binding {
-  Send(request: { method: string; path: string; body?: unknown }): Promise<{
+  Send(request: { method: string; path: string; body?: unknown; as?: string }): Promise<{
     status?: number;
     body?: unknown;
     ok: boolean;
@@ -64,8 +64,12 @@ function messageFor(cause: unknown): string {
  * against a stand-in: the generated one talks to a native host that does not
  * exist in a test process, and a transport that could only be tested with the
  * application running would not be tested.
+ *
+ * Every request says who it is for, by their address, which names their baraza
+ * too. Go sends it to no other: which one is in use is known only there, and
+ * may have changed since the request was begun.
  */
-export function createWailsTransport(binding: Binding, say: Say) {
+export function createWailsTransport(binding: Binding, say: Say, who: () => string) {
   return async function send(request: ApiRequest): Promise<ApiResponse> {
     let answer;
 
@@ -79,6 +83,7 @@ export function createWailsTransport(binding: Binding, say: Say) {
          * the Go side parsing a string this had just produced.
          */
         body: request.body,
+        as: who(),
       });
     } catch (cause) {
       /*

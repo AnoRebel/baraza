@@ -187,9 +187,22 @@ func (i *identity) know(server string, who person, before string) {
 /*
 SignedOut forgets it. Also when a session ended by itself, so it says nothing
 about what was typed: only signing out does. See signingOut.
+
+Not where somebody has only gone to another baraza, before or after this is
+heard: they are still signed in at theirs, and its notifications are answered as
+them.
 */
-func (s *Service) SignedOut() {
-	s.who.forget(s.CurrentServer())
+func (s *Service) SignedOut(who string) {
+	server := s.CurrentServer()
+	if who != "" {
+		s.mu.RLock()
+		jar := s.jarOf(server)
+		s.mu.RUnlock()
+		if s.signedInTo(server) != who || jar != nil && jar.toKeep(who).Value != "" {
+			return
+		}
+	}
+	s.who.forget(server)
 	// The next person at this machine has their own setting.
 	s.KeepContentPrivate(false, "")
 }

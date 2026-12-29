@@ -163,7 +163,9 @@ export function useNotificationOpens() {
           query: { next: router.resolve(conversation(target)).fullPath },
         }),
       );
-      await refresh();
+      // Out of reach, it is not whoever was at the baraza before.
+      const { who } = await Api.Service.SessionHere(false);
+      await refresh(who || "nobody");
     };
     const changed = change();
     changing = changed.catch(() => {});
