@@ -238,6 +238,9 @@ What to know about the release that follows 0.2.0:
   member of a conversation and does not, a message set to go a while after each
   person reads it waits for it and does not go. How is under
   [Saying what has been read](integrating.md#saying-what-has-been-read).
+- **The desktop application now remembers the barazas somebody added.** After the
+  upgrade the list has those where they had ticked **Keep me signed in on this
+  machine**, and they sign in once more. Any other has to be added again.
 - **The desktop application asks once what closing its window should do**, even if
   this was chosen before.
 - **An invitation now stops while whoever made it may not invite.** That is so

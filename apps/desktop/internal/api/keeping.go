@@ -103,7 +103,8 @@ func keepSessionsIn(s *Service, open func() (keeper, error)) {
 			stale = append(stale, server)
 		}
 	}
-	if current != "" && !tidied {
+	if !tidied {
+		// Also where none is in use, for whoever asks what is on the list.
 		s.keeping.looked[current] = make(chan struct{})
 	}
 	s.mu.Unlock()
@@ -187,7 +188,8 @@ func (s *Service) opened() keeper {
 /*
 tidy goes through what earlier versions left: a password for every baraza, which
 goes, and a username, which stays. A session no note speaks for goes too. What
-is under another spelling of an address is moved to the one there is.
+is under another spelling of an address is moved to the one there is. The first
+versions kept no list of barazas, so one that is only here is put on it.
 
 Every entry is written again until all have been, whatever has happened there
 since: somebody may have made a choice while the keychain was locked. Only what
@@ -247,6 +249,9 @@ func (s *Service) tidy(store keeper) {
 		if s.keeping.notes[server].Entry == entryNone && held.Username != "" {
 			s.keeping.notes[server] = note{Keep: true, Entry: entryKept}
 			s.keeping.wanted[server] = held
+			if !s.removed[server] && !slices.Contains(s.order, server) {
+				s.order = append(s.order, server)
+			}
 		}
 		s.mu.Unlock()
 	}

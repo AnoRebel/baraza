@@ -244,8 +244,18 @@ func (s *Service) UseServer(address string) (Address, error) {
 	return checked, nil
 }
 
-// Servers lists what somebody has added, in the order they added them.
+/*
+Servers lists what somebody has added, in the order they added them. Where there
+are none, it gives the keychain a few seconds to say which an earlier version
+had: see tidy.
+*/
 func (s *Service) Servers() []string {
+	s.mu.RLock()
+	none := len(s.order) == 0
+	s.mu.RUnlock()
+	if none {
+		s.waitForKeychain(context.Background(), "", startsWithin)
+	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 

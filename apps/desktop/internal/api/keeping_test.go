@@ -905,3 +905,40 @@ func TestAnotherSpellingBringsNothingBack(t *testing.T) {
 		})
 	}
 }
+
+/*
+The version before this one kept no list of barazas, and had what was ticked in
+the keychain alone. They are on the list at the first start, asked for while the
+keychain is still being gone through.
+*/
+func TestTheListIsFilledFromTheKeychainOnce(t *testing.T) {
+	keychain := &fakeKeychain{held: map[string]credentials.Credential{
+		"https://one.example": {Username: "asha"},
+		"http://two.example":  {Username: "in the clear"},
+		"something else":      {Username: "not ours"},
+	}}
+	path := filepath.Join(t.TempDir(), "servers.json")
+	locked := make(chan struct{})
+	keychain.set(locked, nil)
+	s := start(t, path, keychain)
+	time.AfterFunc(50*time.Millisecond, func() { close(locked) })
+	if got := s.Servers(); !slices.Equal(got, []string{"https://one.example"}) {
+		t.Errorf("on the list are %v", got)
+	}
+	// None is chosen for them: that would ask it something.
+	if got := s.CurrentServer(); got != "" {
+		t.Errorf("in use is %q", got)
+	}
+	done(t, s)
+
+	// One they remove does not come back.
+	if err := s.ForgetServer("https://one.example"); err != nil {
+		t.Fatal(err)
+	}
+	done(t, s)
+	again := start(t, path, keychain)
+	done(t, again)
+	if got := again.Servers(); len(got) != 0 {
+		t.Errorf("after removing it there are %v", got)
+	}
+}
