@@ -2401,7 +2401,7 @@
       "conversation": "Ndani ya mazungumzo",
       "projects": "Ndani ya mradi",
       "formatting": "Ndani ya kisanduku cha ujumbe",
-      "call": "Kwenye simu"
+      "call": "Kwenye maongezi ya simu"
     },
     "shortcuts": {
       "search": "Tafuta ujumbe, vijiwe na watu",
@@ -2460,7 +2460,7 @@
   "calls": {
     "start": "Anzisha simu",
     "inProgress": "Simu inaendelea",
-    "people": "{count} kwenye simu",
+    "people": "{count} kwenye maongezi ya simu",
     "joinAudio": "Jiunge",
     "joinVideo": "Jiunge na video",
     "metered": "Inaonekana uko kwenye mtandao unaopimwa; simu ya video hutumia data nyingi.",
@@ -3536,7 +3536,7 @@
     },
     "call": {
       "title": "Simu ya tukio",
-      "live": "Kwenye simu sasa: {count}",
+      "live": "Kwenye maongezi ya simu sasa: {count}",
       "answerFirst": "Jibu kwamba utahudhuria au huenda ili ujiunge na simu.",
       "youStart": "Wewe ni mwandaaji: anzisha simu wakati ukifika.",
       "waitingForHost": "Simu inaanza mwandaaji akiianzisha.",
