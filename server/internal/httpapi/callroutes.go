@@ -499,7 +499,7 @@ func (s *Server) sweepCallsPeriodically(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.SweepCalls(ctx)
+			guard.Run(s.log, "sweeping calls", func() { s.SweepCalls(ctx) })
 		}
 	}
 }

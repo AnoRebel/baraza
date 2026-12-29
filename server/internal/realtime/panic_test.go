@@ -2,6 +2,7 @@ package realtime
 
 import (
 	"context"
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"uuid"
 
 	"github.com/coder/websocket"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // failingPresence panics when a connection says it is still there.
@@ -58,5 +60,33 @@ func TestAWriterThatPanicsClosesOnlyItsConnection(t *testing.T) {
 	}
 	if held := hub.Count(); held != 0 {
 		t.Errorf("the hub still holds %d connections", held)
+	}
+}
+
+/*
+Something from another node that cannot be handled is left out. The same
+connection goes on listening, or what came meanwhile would be missed.
+*/
+func TestANotificationThatPanicsIsLeftOut(t *testing.T) {
+	broker := NewPostgresBroker(nil, "here", discardLogger())
+	handled := 0
+	receive := Receivers{
+		Announcement: func(Announcement) {
+			if handled++; handled == 1 {
+				panic("an event that cannot be read")
+			}
+		},
+		Private: func(uuid.UUID, Frame) int { panic("a frame that cannot be passed on") },
+	}
+	frame := base64.StdEncoding.EncodeToString([]byte(`{}`))
+	for _, each := range []pgconn.Notification{
+		{Channel: notifyChannel, Payload: `{}`},
+		{Channel: privateChannel, Payload: `{"i":"a","o":"there","of":1,"d":"` + frame + `"}`},
+		{Channel: notifyChannel, Payload: `{}`},
+	} {
+		broker.receive(&each, receive)
+	}
+	if handled != 2 {
+		t.Errorf("%d of two announcements were handled", handled)
 	}
 }

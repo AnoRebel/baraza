@@ -20,6 +20,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/guard"
 )
 
 // Errors a caller is expected to handle.
@@ -648,12 +649,16 @@ func (s *Service) MaintainPeriodically(ctx context.Context) {
 	for {
 		// Logged rather than fatal: the next pass tries again, and nothing
 		// is lost by either being a minute late.
-		if _, err := s.CloseEndedCycles(ctx, time.Now()); err != nil && ctx.Err() == nil {
-			s.log.Error("closing ended cycles failed", "error", err.Error())
-		}
-		if _, err := s.CompleteStreams(ctx); err != nil && ctx.Err() == nil {
-			s.log.Error("recording project baselines failed", "error", err.Error())
-		}
+		guard.Run(s.log, "closing ended cycles", func() {
+			if _, err := s.CloseEndedCycles(ctx, time.Now()); err != nil && ctx.Err() == nil {
+				s.log.Error("closing ended cycles failed", "error", err.Error())
+			}
+		})
+		guard.Run(s.log, "recording project baselines", func() {
+			if _, err := s.CompleteStreams(ctx); err != nil && ctx.Err() == nil {
+				s.log.Error("recording project baselines failed", "error", err.Error())
+			}
+		})
 		select {
 		case <-ctx.Done():
 			return
