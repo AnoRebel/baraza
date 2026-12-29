@@ -356,6 +356,16 @@ func (s *Server) handleDisableSecondFactor(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusUnauthorized, "sign in first")
 	}
 
+	// Counted before the password is checked, as for changing a username, so
+	// that a stolen session cannot be used to guess it.
+	decision, err := s.limiter.Allow(ctx, "second-factor-off:"+user.ID.String(), usernameChangeAttempts)
+	if err != nil {
+		return err
+	}
+	if !decision.Allowed {
+		return retryAfter(c, decision.RetryAfter)
+	}
+
 	var request disableSecondFactorRequest
 	if err := c.Bind(&request); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")

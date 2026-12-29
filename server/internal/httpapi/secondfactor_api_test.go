@@ -675,3 +675,28 @@ func digitsFromMail(t *testing.T, post *testPostbox) string {
 	t.Fatalf("no six-digit code in the message:\n%s", body)
 	return ""
 }
+
+// Holding a session is not enough to try passwords without end here: five an
+// hour, and then the right one is refused too.
+func TestTurningItOffIsLimited(t *testing.T) {
+	handler := newTestAPI(t)
+	completeSetup(t, handler)
+	token := secondFactorAccount(t, handler, "amina")
+	enrolSecondFactor(t, handler, token)
+	disable := func(password string) *httptest.ResponseRecorder {
+		return call(t, handler, http.MethodPost, "/api/me/second-factor/disable",
+			map[string]string{"password": password}, token)
+	}
+	for try := range 5 {
+		if code := disable("not the password").Code; code != http.StatusUnauthorized {
+			t.Errorf("try %d was answered %d", try+1, code)
+		}
+	}
+	if refused := disable(testPassword); refused.Code != http.StatusTooManyRequests || refused.Header().Get("Retry-After") == "" {
+		t.Errorf("one more was answered %d", refused.Code)
+	}
+	status := decode(t, call(t, handler, http.MethodGet, "/api/me/second-factor", nil, token))
+	if enrolled, _ := status["enrolled"].(bool); !enrolled {
+		t.Error("it was taken off")
+	}
+}
