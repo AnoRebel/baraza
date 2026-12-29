@@ -147,13 +147,6 @@ export default defineNuxtConfig({
        * the one file it needs most.
        */
       maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
-      /*
-       * Not the reader of codes: it is of no use without its program, which is
-       * not here either, and few people scan anything.
-       */
-      manifestTransforms: [
-        (entries) => ({ manifest: entries.filter(({ url }) => !codeReader.has(url)) }),
-      ],
     },
 
     client: {
@@ -209,6 +202,20 @@ export default defineNuxtConfig({
           (at) => !["lib/updateNews.ts", "lib/keptReplies.ts"].includes(at),
         );
       }
+    },
+
+    /*
+     * The worker does not keep the reader of codes: it is of no use without
+     * its program, which is not kept either, and few people scan anything.
+     *
+     * Added to the module's own transform here, since one set under
+     * injectManifest above replaces it: that is what lists the page as "/",
+     * without which the worker cannot start.
+     */
+    "pwa:beforeBuildServiceWorker": ({ injectManifest }) => {
+      injectManifest.manifestTransforms!.push((entries) => ({
+        manifest: entries.filter(({ url }) => !codeReader.has(url)),
+      }));
     },
 
     /*
