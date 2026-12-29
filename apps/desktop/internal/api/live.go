@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -326,8 +327,8 @@ type liveFrame struct {
 		} `json:"content"`
 		Redacted   bool   `json:"redacted"`
 		ThreadRoot string `json:"threadRoot"`
-		// Mentions are the usernames a message names. A server that does not
-		// know to say so leaves them out.
+		// Mentions are the usernames a message names, left out where there are
+		// none, and by a server that does not know to say so.
 		Mentions []string `json:"mentions"`
 	} `json:"payload"`
 }
@@ -341,7 +342,8 @@ for by JavaScript would never be asked for at all. Go is still holding the
 socket, and this is what it is holding it for.
 
 What is decided here is that this is a message, that it has words in it, that
-somebody else wrote it, and that it is not in front of the person already. The
+somebody else wrote it, that it is not in front of the person already, and that
+they want to hear of it. The
 server sends what is said in the conversation they are looking at like anything
 else, since the window has to show it.
 
@@ -399,6 +401,19 @@ func (b *LiveBridge) notify(server string, data []byte) {
 	if inFront && frame.Payload.ThreadRoot == "" {
 		return
 	}
+	me := b.service.signedInTo(server)
+	words := plainText(*frame.Payload.Content.Body)
+	how := How{
+		Mention: names(frame.Payload.Mentions, words, me),
+		Direct:  isDirect(frame.Room),
+		Beside:  inFront,
+	}
+	// As much as they chose to hear of from this conversation. The frame does
+	// not say that a reply is in a thread they follow, so it is one like any
+	// other message there.
+	if !b.service.wants(server, frame.RoomID, how.Mention || how.Direct) {
+		return
+	}
 
 	// Who wrote it is the title: the room's name is not in the frame, and a
 	// person's name says more about whether to look than a channel identifier
@@ -410,8 +425,7 @@ func (b *LiveBridge) notify(server string, data []byte) {
 	if title == "" {
 		title = frame.Payload.Sender
 	}
-	body, hidden := b.service.bannerBody(plainText(*frame.Payload.Content.Body))
-	me := b.service.signedInTo(server)
+	body, hidden := b.service.bannerBody(words)
 
 	// With its words hidden, somebody would be answering or marking as read
 	// what they cannot see. And there is nobody to do either as before the
@@ -427,11 +441,7 @@ func (b *LiveBridge) notify(server string, data []byte) {
 		Thread:          frame.Payload.ThreadRoot,
 		Who:             me,
 		HostedElsewhere: !sameServer(frame.Room, me),
-	}, How{
-		Mention: names(frame.Payload.Mentions, me),
-		Direct:  isDirect(frame.Room),
-		Beside:  inFront,
-	})
+	}, how)
 }
 
 // changed passes on what became of a message there may be a banner about.
@@ -453,9 +463,19 @@ func (b *LiveBridge) changed(server string, frame liveFrame) {
 	}
 }
 
-// names is whether somebody is among those a message names.
-func names(mentions []string, address string) bool {
+// aMention is a username in a message, as the server finds one.
+var aMention = regexp.MustCompile(`(?:^|\s)@([a-zA-Z0-9._-]{1,64})\b`)
+
+// names is whether somebody is among those a message names. Where the server
+// names none, which may be for not knowing how to, its words are looked at. One
+// in a piece of code then counts as well.
+func names(mentions []string, words, address string) bool {
 	username, _, _ := strings.Cut(address, "@")
+	if len(mentions) == 0 {
+		for _, found := range aMention.FindAllStringSubmatch(words, -1) {
+			mentions = append(mentions, found[1])
+		}
+	}
 	return username != "" && slices.ContainsFunc(mentions, func(name string) bool {
 		return strings.EqualFold(name, username)
 	})

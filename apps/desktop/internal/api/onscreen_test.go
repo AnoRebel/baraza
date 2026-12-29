@@ -85,7 +85,7 @@ func TestNothingIsShownForWhatIsInFront(t *testing.T) {
 	in := func(at, room, thread string) (int, bool) {
 		spy.shown = nil
 		bridge.notify(at, messageFrame("someone@example.test", "hello", func(frame map[string]any) {
-			frame["roomId"] = room
+			frame["roomId"], frame["room"] = room, directRoom
 			if thread != "" {
 				payload, _ := frame["payload"].(map[string]any)
 				payload["threadRoot"] = thread

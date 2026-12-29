@@ -88,6 +88,8 @@ func bridgeWith(t *testing.T, signedInAs string) (*LiveBridge, *spyNotifier) {
 	if signedInAs != "" {
 		service.SignedInAs(signedInAs, "")
 	}
+	// So that what a check is about is what decides.
+	service.UseChoices(signedInAs, Choices{Default: Choice{Level: "all"}})
 	spy := &spyNotifier{}
 	return NewLiveBridge(service, func(string, ...any) bool { return true }, spy), spy
 }
@@ -385,18 +387,22 @@ func TestAChangedMessageIsToldToWhatShowsIt(t *testing.T) {
 	}
 }
 
-// The server says who is named. One that does not say so changes nothing.
+// The server says who is named. One that does not know to say so sends the words
+// alone, and a mention in them counts.
 func TestAMentionIsTakenFromTheFrame(t *testing.T) {
 	for name, c := range map[string]struct {
 		mentions any
+		words    string
 		want     bool
 	}{
-		"me":              {[]string{"juma", "asha"}, true},
-		"somebody else":   {[]string{"ash", "juma"}, false},
-		"an older server": {nil, false},
+		"me":                          {[]string{"juma", "asha"}, "@asha @juma", true},
+		"somebody else":               {[]string{"ash", "juma"}, "@ash @juma", false},
+		"me, on an older server":      {nil, "Ask **@asha**, or @juma.", true},
+		"like me, on an older server": {nil, "@ashas and asha@example.test", false},
+		"nobody, on whichever server": {nil, "hello", false},
 	} {
 		bridge, spy := bridgeWith(t, "Asha@example.test")
-		bridge.notify("", messageFrame("someone@example.test", "@asha @juma", func(frame map[string]any) {
+		bridge.notify("", messageFrame("someone@example.test", c.words, func(frame map[string]any) {
 			if c.mentions != nil {
 				payload, _ := frame["payload"].(map[string]any)
 				payload["mentions"] = c.mentions

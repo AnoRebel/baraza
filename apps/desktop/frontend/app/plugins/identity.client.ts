@@ -21,6 +21,7 @@ export default defineNuxtPlugin({
     const { user } = useAuth();
     // Asked for here, in setup, and used whenever somebody signs in.
     const privacy = useBannerPrivacy();
+    const { preferences } = useNotificationPreferences();
     const { $ts, $getLocale } = useI18n();
 
     /*
@@ -64,6 +65,10 @@ export default defineNuxtPlugin({
     watch(
       () => user.value,
       (now, last) => {
+        // The next person has their own, which are read once they are here.
+        if (last && last.id !== now?.id)
+          preferences.value = { default: { level: "mentions", muted: false }, rooms: {} };
+
         const address = now?.address ?? "";
         if (address === (last?.address ?? "")) return;
 
@@ -79,6 +84,16 @@ export default defineNuxtPlugin({
         } else {
           void Api.Service.SignedOut(last!.address).catch(() => {});
         }
+      },
+      { immediate: true },
+    );
+
+    // How much they want to hear of from each conversation, each time that is
+    // read or changed.
+    watch(
+      [() => user.value?.address, preferences],
+      ([address, chosen]) => {
+        if (address) void Api.Service.UseChoices(address, chosen).catch(() => {});
       },
       { immediate: true },
     );

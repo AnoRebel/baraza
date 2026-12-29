@@ -2387,6 +2387,12 @@ they do when you open it. On Windows they stay until you dismiss them.
 **In a conversation you are using**, nothing is shown. A reply in one of its
 threads is, unless you have that thread open.
 
+**What you chose for a conversation** counts here as well: see [How much to hear
+from one conversation](#how-much-to-hear-from-one-conversation). Replies in the
+threads of a channel are the exception, because the desktop application cannot
+tell yet which threads you follow. With **Mentions and replies to me** it shows
+only those that mention you, and with **Every new message** it shows them all.
+
 **When you quit**, notifications you could have answered are taken down where the
 system allows it. Answer before you quit: a reply typed in one that is left over
 may not reach Baraza.

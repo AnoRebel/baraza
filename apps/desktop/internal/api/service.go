@@ -229,6 +229,7 @@ func (s *Service) UseServer(address string) (Address, error) {
 	s.mu.Lock()
 	if s.current != checked.URL {
 		defer s.hangUp()
+		s.who.chooseAgain()
 	}
 	defer s.mu.Unlock()
 

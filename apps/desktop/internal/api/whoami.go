@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -37,6 +38,8 @@ type identity struct {
 		the name they had. What was shown to them until then still names that.
 	*/
 	renamed map[membership]string
+	// How much each wants to hear of, as the webview has read it.
+	choices map[membership]Choices
 
 	/*
 		Whether banners keep what was written to themselves, and what they say
@@ -211,6 +214,55 @@ func (i *identity) forget(server string) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	delete(i.people, server)
+	maps.DeleteFunc(i.choices, func(of membership, _ Choices) bool { return of.server == server })
+}
+
+// Choice is how much somebody wants to hear of one conversation.
+type Choice struct {
+	// Level is "all", "mentions" or "none". Anything else is "mentions".
+	Level string `json:"level"`
+	Muted bool   `json:"muted"`
+}
+
+// Choices are somebody's default, and the conversations they set apart from it.
+type Choices struct {
+	Default Choice            `json:"default"`
+	Rooms   map[string]Choice `json:"rooms"`
+}
+
+/*
+UseChoices records how much somebody wants to hear of on the current server,
+each time they are read or changed. Until then, and after they have gone, it is
+what everybody starts with: mentions, and what is written to them alone.
+*/
+func (s *Service) UseChoices(who string, choices Choices) {
+	server := s.CurrentServer()
+	s.who.mu.Lock()
+	defer s.who.mu.Unlock()
+	if s.who.choices == nil {
+		s.who.choices = map[membership]Choices{}
+	}
+	s.who.choices[membership{server, who}] = choices
+}
+
+// chooseAgain forgets the choices, which are read again wherever somebody goes.
+func (i *identity) chooseAgain() {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	clear(i.choices)
+}
+
+// wants is whether who is signed in to a server wants to hear of a message in
+// one of its conversations: one that is to them, or any.
+func (s *Service) wants(server, room string, toThem bool) bool {
+	s.who.mu.RLock()
+	defer s.who.mu.RUnlock()
+	choices := s.who.choices[membership{server, s.who.people[server].address}]
+	choice, apart := choices.Rooms[room]
+	if !apart {
+		choice = choices.Default
+	}
+	return !choice.Muted && choice.Level != "none" && (toThem || choice.Level == "all")
 }
 
 // signedInTo is who is signed in to a server, or empty for nobody.

@@ -42,6 +42,7 @@ func TestABannerThatPanicsLeavesTheConnection(t *testing.T) {
 	if _, err := service.UseServer(server.URL); err != nil {
 		t.Fatal(err)
 	}
+	service.UseChoices("", Choices{Default: Choice{Level: "all"}})
 	var mu sync.Mutex
 	events := map[string]int{}
 	notifier := &failingOnce{}
