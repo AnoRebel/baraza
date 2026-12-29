@@ -77,11 +77,13 @@ const statusOf = (cause: unknown) => (cause as { status?: unknown } | null)?.sta
  * asked for time, or its writer is not the one signed in. Not where another baraza
  * hosts the conversation, once it may have arrived there: a second try could
  * post it twice. This server answers 409 there both when that one refused and
- * when it was not heard from in time.
+ * when it was not heard from in time. Nor where a server said "see other": it
+ * took the message, or may have.
  */
 export function whatBecame(cause: unknown, remote = false): "waiting" | "refused" | "unsure" {
   const status = statusOf(cause);
   if (aboutWhoAsks.includes(status as number)) return "waiting";
+  if (status === 303) return "unsure";
   const unreachable = readFailure(cause) === "unreachable";
   if (remote) return unreachable || status === 409 ? "unsure" : "refused";
   return unreachable ? "waiting" : "refused";

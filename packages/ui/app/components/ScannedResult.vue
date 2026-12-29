@@ -202,7 +202,12 @@ async function add(url: string, anyway = false) {
     // The same page, at the address it leads to.
     const there = new URL(new URL(url).pathname, outcome.leadsTo);
     problem.value = $ts("scan.leadsTo", { host, other: there.host });
-    offer.value = { label: $ts("scan.add", { host: there.host }), url: there.href, anyway: false };
+    if (outcome.unsure) problem.value += ` ${$ts("scan.unsure", { host: there.host })}`;
+    offer.value = {
+      label: outcome.unsure ? $ts("scan.addAnyway") : $ts("scan.add", { host: there.host }),
+      url: there.href,
+      anyway: outcome.unsure,
+    };
   } else if (outcome !== "stopped") {
     problem.value = $ts(`scan.${outcome}`, { host });
     if (outcome === "unsure") offer.value = { label: $ts("scan.addAnyway"), url, anyway: true };

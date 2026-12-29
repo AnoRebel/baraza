@@ -74,7 +74,7 @@ Each is the ordinary link, drawn as a QR code, with the name in words above it a
 
 For reading codes, one library is used everywhere, loaded only when the scanner opens. Browsers' own readers are missing from some of them.
 - **A baraza that does not say what it is, in the desktop app:** a private or limited one tells a stranger nothing about itself, and so answers like any website. The app says so and offers to add it anyway, for a code, a pasted link and a typed address alike. Nothing is added before that is pressed. Where nothing answers at all, it is not offered.
-- **An address that leads to another, in the desktop app:** where a baraza answers there, the app says "example.org leads to www.example.org." and offers to add that one, under its own address. Only reading follows such an address, and nothing leaves https. A baraza on the list whose address has begun to lead elsewhere is refused with where it leads.
+- **An address that leads to another, in the desktop app:** where a baraza answers there, the app says "example.org leads to www.example.org." and offers to add that one, under its own address. Where that one does not say that it is a baraza either, both are said, and "Add it anyway" adds that one. An address is kept and shown in one form, as a browser writes it, so that a letter of another alphabet is seen (`xn--…`). Only reading follows such an address, and nothing leaves https. A baraza on the list whose address has begun to lead elsewhere is refused with where it leads.
 
 ## Words
 

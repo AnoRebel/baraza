@@ -27,7 +27,7 @@ export interface AddFailure {
    * "unsure" where something answered and did not say that it is a baraza,
    * as a private one does not, and "noAnswer" where nothing did. "stopped"
    * and "busy" are as `held` said. "leads" is where the address leads to
-   * another, which is a baraza. "unencrypted" and "unreadable" are what
+   * another, which is a baraza, and "unsure" may come with one too. "unencrypted" and "unreadable" are what
    * ParseAddress refuses.
    */
   reason:
@@ -108,8 +108,8 @@ export function useServers() {
       const moved = (await Api.Service.CurrentServer()) !== before;
       const reason = held?.() ?? (moved ? "stopped" : undefined);
       if (reason) return { reason, message: "" };
+      if (!found.baraza) return { reason: "unsure", message: "", to: found.leadsTo };
       if (found.leadsTo) return { reason: "leads", message: "", to: found.leadsTo };
-      if (!found.baraza) return { reason: "unsure", message: "" };
       await use(server?.url ?? address);
       return null;
     } catch (error) {

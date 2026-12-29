@@ -50,7 +50,7 @@ const other = {
       _url: string,
       _signal: AbortSignal,
       _anyway?: boolean,
-    ): Promise<string | { leadsTo: string }> => "opened",
+    ): Promise<string | { leadsTo: string; unsure?: boolean }> => "opened",
   ),
 };
 let used = "";
@@ -316,6 +316,24 @@ describe("something on another baraza, on the desktop", () => {
     );
     expect(document.querySelector('[role="alert"]')!.textContent).toMatch(
       /^www\.mybaraza\.org did/,
+    );
+  });
+
+  it("adds that one without asking again, where it does not say what it is either", async () => {
+    other.open.mockResolvedValueOnce({ leadsTo: "https://www.mybaraza.org", unsure: true });
+    await scan(`${THERE}/invite/${secret}`);
+    await press();
+    expect(document.querySelector('[role="alert"]')!.textContent).toMatch(
+      /^mybaraza\.org leads to www\.mybaraza\.org\. www\.mybaraza\.org did not say that/,
+    );
+    const last = [...document.querySelectorAll("button")].at(-1)!;
+    expect(last.textContent!.trim()).toBe("Add it anyway");
+    last.click();
+    await settled();
+    expect(other.open).toHaveBeenLastCalledWith(
+      `https://www.mybaraza.org/invite/${secret}`,
+      expect.any(AbortSignal),
+      true,
     );
   });
 

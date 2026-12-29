@@ -70,6 +70,12 @@ describe("what becomes of a message that did not go", () => {
     }
   });
 
+  // "See other" says that it was taken, or may have been.
+  it("is not sent again by itself where the answer was found elsewhere", () => {
+    expect(whatBecame({ status: 303, code: "unavailable" })).toBe("unsure");
+    expect(whatBecame({ status: 303 })).toBe("unsure");
+  });
+
   // Whoever wrote it may sign in again, and it is theirs to send.
   it("waits where its writer has been signed out, or somebody else is signed in", () => {
     for (const status of [401, 412]) {

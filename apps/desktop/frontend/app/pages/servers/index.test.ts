@@ -137,7 +137,7 @@ it("adds nothing for somebody who types another address instead", async () => {
 });
 
 it("offers the one it leads to instead, and adds that under its own address", async () => {
-  go.answers = async () => ({ baraza: false, leadsTo: "https://www.b.example" });
+  go.answers = async () => ({ baraza: true, leadsTo: "https://www.b.example" });
   await add("b.example");
   expect(said()).toBe('scan.leadsTo {"host":"b.example","other":"www.b.example"}');
   expect(go.servers).toEqual([]);
@@ -152,6 +152,27 @@ it("offers the one it leads to instead, and adds that under its own address", as
   await settled();
   expect(go.asked).toEqual(["b.example", "https://www.b.example"]);
   expect(go.servers).toEqual(["https://www.b.example"]);
+  expect(navigateTo).toHaveBeenCalledExactlyOnceWith("signin");
+});
+
+it("offers the one it leads to where that one does not say what it is either", async () => {
+  go.answers = async () => ({ baraza: false, leadsTo: "https://www.b.example" });
+  await add("b.example");
+  expect(said()).toBe(
+    'scan.leadsTo {"host":"b.example","other":"www.b.example"} scan.unsure {"host":"www.b.example"}',
+  );
+  expect(go.servers).toEqual([]);
+  anyway()!.click();
+  await settled();
+  expect(go.servers).toEqual(["https://www.b.example"]);
+  expect(go.asked).toEqual(["b.example"]);
+});
+
+it("adds one after all when the page was nearly left", async () => {
+  // Settings, with no baraza chosen, leads back here.
+  leave();
+  await add("b.example");
+  expect(go.servers).toEqual(["https://b.example"]);
   expect(navigateTo).toHaveBeenCalledExactlyOnceWith("signin");
 });
 

@@ -28,7 +28,7 @@ export function useAnotherBaraza(): OtherBaraza {
     const now = held();
     if (now) return now;
     const failure = await add(origin, { anyway, held });
-    if (failure?.to) return { leadsTo: failure.to };
+    if (failure?.to) return { leadsTo: failure.to, unsure: failure.reason === "unsure" };
     if (failure) return outcomes[failure.reason];
 
     // By the sign-in page, as from the list, so that nothing of this one stays

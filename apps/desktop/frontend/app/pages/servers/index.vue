@@ -75,6 +75,8 @@ const hostOf = (address: string) =>
 async function addServer(address = typed.value.trim(), anyway = false) {
   refusal.value = "";
   offer.value = null;
+  // Whoever presses this is here: the page may have been nearly left.
+  left = false;
 
   const failure = await add(address, {
     anyway,
@@ -83,14 +85,16 @@ async function addServer(address = typed.value.trim(), anyway = false) {
   if (failure) {
     const { reason, to } = failure;
     const host = hostOf(address);
-    if (reason === "unsure") offer.value = { label: $ts("scan.addAnyway"), address, anyway: true };
-    if (to) {
-      const other = hostOf(to);
-      refusal.value = $ts("scan.leadsTo", { host, other });
-      offer.value = { label: $ts("scan.add", { host: other }), address: to, anyway: false };
-    } else if (reason === "refused") refusal.value = failure.message;
+    // What there is to add: the one it leads to, where it leads to another.
+    const other = to ? hostOf(to) : host;
+    if (reason === "refused") refusal.value = failure.message;
     else if (reason !== "stopped" && reason !== "leads")
-      refusal.value = $ts(`scan.${reason}`, { host });
+      refusal.value = $ts(`scan.${reason}`, { host: other });
+    if (to) refusal.value = `${$ts("scan.leadsTo", { host, other })} ${refusal.value}`.trim();
+    if (reason === "unsure")
+      offer.value = { label: $ts("scan.addAnyway"), address: to || address, anyway: true };
+    if (reason === "leads" && to)
+      offer.value = { label: $ts("scan.add", { host: other }), address: to, anyway: false };
     // The field was shut meanwhile, and the button that was pressed may be gone.
     await nextTick();
     if (document.activeElement === document.body) document.getElementById("address")?.focus();
@@ -178,9 +182,10 @@ async function useAndSignIn(url: string) {
         <li
           v-for="server in servers"
           :key="server.url"
-          class="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2"
+          class="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2"
         >
-          <span class="min-w-0 flex-1 truncate text-sm">{{ server.url }}</span>
+          <!-- Whole: its end says whose it is. -->
+          <span dir="ltr" class="min-w-40 flex-1 text-sm wrap-anywhere">{{ server.url }}</span>
 
           <NuxtLink
             v-if="server.current"

@@ -17,13 +17,15 @@ export interface OtherBaraza {
    * nobody is waiting for it any more. "unsure" is where something answered and
    * did not say that it is a baraza, as a private one does not. Whoever wants it
    * all the same asks with `anyway`. `leadsTo` is another address, which this
-   * one leads to and where there is a baraza.
+   * one leads to, and `unsure` whether what is there did not say either.
    */
   open(
     url: string,
     signal: AbortSignal,
     anyway?: boolean,
-  ): Promise<"opened" | "unsure" | "noAnswer" | "busy" | "stopped" | { leadsTo: string }>;
+  ): Promise<
+    "opened" | "unsure" | "noAnswer" | "busy" | "stopped" | { leadsTo: string; unsure: boolean }
+  >;
 }
 
 export const otherBarazaKey = Symbol("baraza.other") as InjectionKey<OtherBaraza>;

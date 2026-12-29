@@ -154,8 +154,11 @@ describe("one that answers, but does not say that it is a baraza", () => {
 });
 
 it("adds nothing where the address leads to another, and says which", async () => {
-  go.answers = async () => ({ baraza: false, leadsTo: "https://www.b.example" });
-  expect(await open("https://b.example/u/neema")).toEqual({ leadsTo: "https://www.b.example" });
+  go.answers = async () => ({ baraza: true, leadsTo: "https://www.b.example" });
+  expect(await open("https://b.example/u/neema")).toEqual({
+    leadsTo: "https://www.b.example",
+    unsure: false,
+  });
   expect(go.steps).toEqual(["ask https://b.example"]);
   expect(go.servers).toEqual(["https://a.example"]);
 });
