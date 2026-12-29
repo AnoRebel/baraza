@@ -86,8 +86,9 @@ const denylist = [
   /^\/api\//,
   // Anything with an extension, which a browser fetches rather than navigates
   // to. A download answered with the shell is a corrupt file rather than an
-  // error, and a corrupt file is harder to diagnose.
-  /\.[a-z0-9]+$/i,
+  // error, and a corrupt file is harder to diagnose. Not a person's page,
+  // whose username may have a dot in it.
+  /^\/(?!u\/).*\.[a-z0-9]+$/i,
 ];
 
 registerRoute(new NavigationRoute(createHandlerBoundToURL("/"), { denylist }));

@@ -433,5 +433,7 @@ describe("a line of a conversation", () => {
     await settled();
     expect(root.textContent).toBe("besideThis message could not be shown.");
     expect(root.querySelector("[role], button")).toBeNull();
+    // Over somebody's own picture it has the ground the other lines have.
+    expect(root.querySelector("[data-on-ground]")?.textContent).toContain("could not be shown");
   });
 });

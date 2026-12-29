@@ -162,7 +162,11 @@ async function retry() {
 
 <template>
   <Part v-if="!failure || !up" :draw="$slots.default" />
-  <p v-else-if="line" class="px-1 py-1.5 text-center text-sm text-muted-foreground italic">
+  <p
+    v-else-if="line"
+    class="mx-auto w-fit px-1 py-1.5 text-center text-sm text-muted-foreground italic"
+    data-on-ground
+  >
     {{ $t("crash.message") }}
   </p>
   <!-- In both languages, since what failed may be what knows which one. -->
