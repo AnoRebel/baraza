@@ -37,6 +37,13 @@ var (
 	*/
 	ErrMaybeSent = errors.New("the answer may not have been sent")
 
+	/*
+		ErrNotThere is a baraza answering that it has no such thing: the message
+		or the conversation is gone, or the baraza is too old to know of what was
+		asked.
+	*/
+	ErrNotThere = errors.New("there is no such thing there")
+
 	// errNeverLeft is a request that was certainly not received.
 	errNeverLeft = errors.New("the request was not made")
 )
@@ -162,6 +169,9 @@ func (s *Service) act(ctx context.Context, target Target, path string, body json
 func refusal(response Response, err error) error {
 	if err == nil && !response.OK {
 		err = fmt.Errorf("the server answered %d", response.Status)
+		if response.Status == http.StatusNotFound || response.Status == http.StatusMethodNotAllowed {
+			err = errors.Join(err, ErrNotThere)
+		}
 	}
 	return err
 }

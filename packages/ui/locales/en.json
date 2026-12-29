@@ -680,6 +680,8 @@
       "replyMaybeNotSent": "Your reply may not have been sent",
       "checkConversation": "Check the conversation",
       "signedOut": "You are signed out",
+      "notMarkedRead": "The message wasn't marked as read",
+      "openToRead": "Open the conversation to read it",
       "cannotWriteHere": "You can't write here now. You can copy your words, or delete them."
     },
     "reasons": {

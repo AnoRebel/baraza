@@ -680,6 +680,8 @@
       "replyMaybeNotSent": "Jibu lako huenda halijatumwa",
       "checkConversation": "Angalia mazungumzo",
       "signedOut": "Umetoka kwenye akaunti yako",
+      "notMarkedRead": "Ujumbe haukuwekwa alama kuwa umesomwa",
+      "openToRead": "Fungua mazungumzo uusome",
       "cannotWriteHere": "Huwezi kuandika hapa sasa. Unaweza kukopi maneno yako, au kuyafuta."
     },
     "reasons": {

@@ -83,7 +83,9 @@ func TestAReplyThatIsNotSentKeepsItsWords(t *testing.T) {
 			[]any{"Your reply wasn't sent", "Open the conversation to try again", unsent}},
 		{"refused, and nothing can be shown", notify.ActionReply, http.StatusForbidden, errors.New("no notifications"),
 			[]any{"Your reply wasn't sent", "Open the conversation to try again", unsent, "opened", unsent}},
-		{"marking as read refused", notify.ActionRead, http.StatusNotFound, nil, nil},
+		{"marking as read refused", notify.ActionRead, http.StatusForbidden, nil, nil},
+		{"marking as read where the baraza is too old for it", notify.ActionRead, http.StatusNotFound, nil,
+			[]any{"The message wasn't marked as read", "Open the conversation to read it", target}},
 		{"declining refused", notify.ActionDecline, http.StatusNotFound, nil, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -99,7 +101,7 @@ func TestAReplyThatIsNotSentKeepsItsWords(t *testing.T) {
 				t.Errorf("it did %v, want %v", got, c.want)
 			}
 			kept := service.UnsentReplies(target.Who, target.Room, target.Thread)
-			if (len(kept) == 1 && kept[0].Text == "on my way") != (c.want != nil) {
+			if (len(kept) == 1 && kept[0].Text == "on my way") != (c.want != nil && c.kind == notify.ActionReply) {
 				t.Errorf("it kept %+v", kept)
 			}
 			for _, reply := range kept {

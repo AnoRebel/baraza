@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"embed"
+	"errors"
 	"io/fs"
 	"log"
 	"os"
@@ -192,8 +193,9 @@ acted does what a notification's button asked for, with the window left alone.
 
 A reply that was not sent is said so in a notification of its own, and its words
 are kept for the message box. If not even that can be shown, the conversation is
-opened with them instead: nothing typed is lost without a word. The other two
-are not worth interrupting anybody for.
+opened with them instead: nothing typed is lost without a word. A baraza that
+cannot mark a message as read is said too, as an older one never can. The rest
+is not worth interrupting anybody for.
 */
 func acted(
 	action notify.Action,
@@ -222,6 +224,10 @@ func acted(
 	case notify.ActionRead:
 		if err := service.Seen(context.Background(), target); err != nil {
 			log.Printf("baraza: a message was not marked as read from its notification: %v", err)
+			if errors.Is(err, api.ErrNotThere) {
+				title, body := api.NotMarkedRead(service)
+				_ = say(title, body, action.Target)
+			}
 		}
 	case notify.ActionDecline:
 		if err := service.Decline(context.Background(), target); err != nil {

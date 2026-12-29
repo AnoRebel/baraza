@@ -36,6 +36,10 @@ type BannerWords struct {
 	ReplyMaybeNotSent string `json:"replyMaybeNotSent"`
 	CheckConversation string `json:"checkConversation"`
 	SignedOut         string `json:"signedOut"`
+
+	// A message that could not be marked as read from its banner.
+	NotMarkedRead string `json:"notMarkedRead"`
+	OpenToRead    string `json:"openToRead"`
 }
 
 var englishBanners = BannerWords{
@@ -56,6 +60,9 @@ var englishBanners = BannerWords{
 	ReplyMaybeNotSent: "Your reply may not have been sent",
 	CheckConversation: "Check the conversation",
 	SignedOut:         "You are signed out",
+
+	NotMarkedRead: "The message wasn't marked as read",
+	OpenToRead:    "Open the conversation to read it",
 }
 
 type bannerWords struct {
@@ -116,6 +123,13 @@ func UpdateReady(s *Service, version string) string {
 	}
 	return s.banner(func(w BannerWords) string { return w.UpdateReady },
 		map[string]string{"version": version})
+}
+
+// NotMarkedRead is what the banner says about a message that a baraza could not
+// mark as read. A function for the reason UpdateReady is.
+func NotMarkedRead(s *Service) (string, string) {
+	return s.banner(func(w BannerWords) string { return w.NotMarkedRead }, nil),
+		s.banner(func(w BannerWords) string { return w.OpenToRead }, nil)
 }
 
 // NotSent is what the banner about an answer that failed says: a title, and

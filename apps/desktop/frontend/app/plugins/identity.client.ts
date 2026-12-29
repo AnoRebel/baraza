@@ -48,6 +48,8 @@ export default defineNuxtPlugin({
         replyMaybeNotSent: $ts("notification.actions.replyMaybeNotSent"),
         checkConversation: $ts("notification.actions.checkConversation"),
         signedOut: $ts("notification.actions.signedOut"),
+        notMarkedRead: $ts("notification.actions.notMarkedRead"),
+        openToRead: $ts("notification.actions.openToRead"),
       }).catch(() => {});
       // And on their buttons.
       void Notify.Service.UseWords({
