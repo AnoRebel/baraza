@@ -81,6 +81,10 @@ type LiveBridge struct {
 	emit     func(name string, data ...any) bool
 	notifier Notifier
 
+	// How often the server is asked whether it is there, and for how long an
+	// answer is waited for.
+	pingEvery, pingWithin time.Duration
+
 	// Held while one is opened, so that there are never two.
 	opening sync.Mutex
 
@@ -114,7 +118,10 @@ The notifier may be nil, which is how a build without one behaves rather than a
 special case to test for: no banners, everything else unchanged.
 */
 func NewLiveBridge(service *Service, emit func(name string, data ...any) bool, notifier Notifier) *LiveBridge {
-	b := &LiveBridge{service: service, emit: emit, notifier: notifier}
+	b := &LiveBridge{
+		service: service, emit: emit, notifier: notifier,
+		pingEvery: 30 * time.Second, pingWithin: 10 * time.Second,
+	}
 	service.hangUp = b.hangUp
 	return b
 }
@@ -198,7 +205,36 @@ func (b *LiveBridge) Connect() error {
 
 	b.emit(LiveOpenEvent)
 	go b.pump(pumpCtx, conn, base)
+	go b.keepAsking(pumpCtx, conn)
 	return nil
+}
+
+/*
+keepAsking asks the server now and then whether it is still there, and closes
+the connection when nothing answers. One that died without a word, as after
+sleep or on another network, looks open for minutes otherwise. The pump then
+says that it is gone, as for any other loss, and the webview connects again.
+*/
+func (b *LiveBridge) keepAsking(ctx context.Context, conn *websocket.Conn) {
+	next := time.NewTicker(b.pingEvery)
+	defer next.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-next.C:
+		}
+		asked, done := context.WithTimeout(ctx, b.pingWithin)
+		err := conn.Ping(asked)
+		done()
+		if err != nil {
+			// Not one that is being closed already, and properly.
+			if ctx.Err() == nil {
+				_ = conn.CloseNow()
+			}
+			return
+		}
+	}
 }
 
 // pump reads frames until the connection closes, forwarding each to the webview.

@@ -2,11 +2,15 @@ package api
 
 import (
 	"context"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -242,3 +246,100 @@ func TestTheConnectionStaysWhereNothingChanges(t *testing.T) {
 	}
 	server.settles(t, 1)
 }
+
+/*
+A server that stopped answering without a word, as after sleep or on another
+network, is noticed: the window hears that the connection closed, and connects
+again. Nobody reads what comes in there, so no ping is answered.
+*/
+func TestAConnectionThatDiedWithoutAWordIsClosed(t *testing.T) {
+	gone := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if conn, err := websocket.Accept(w, r, nil); err == nil {
+			<-gone
+			_ = conn.CloseNow()
+		}
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(gone) })
+	service := New()
+	mustUse(t, service, server.URL)
+	closed := make(chan struct{}, 2)
+	bridge := NewLiveBridge(service, func(name string, _ ...any) bool {
+		if name == LiveCloseEvent {
+			closed <- struct{}{}
+		}
+		return true
+	}, nil)
+	bridge.pingEvery, bridge.pingWithin = 20*time.Millisecond, 50*time.Millisecond
+	if err := bridge.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("nobody was told")
+	}
+	if err := bridge.Send([]byte(`{}`)); !errors.Is(err, ErrNotConnected) {
+		t.Errorf("it can still be sent to: %v", err)
+	}
+}
+
+// One that answers stays, and once it is closed nobody goes on asking.
+func TestAConnectionThatAnswersStays(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		here, there := net.Pipe()
+		var pings atomic.Int32
+		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+				OnPingReceived: func(context.Context, []byte) bool { pings.Add(1); return true },
+			})
+			if err == nil {
+				_, _, _ = conn.Read(context.Background())
+			}
+		})
+		server := &http.Server{Handler: handler, ReadHeaderTimeout: time.Second}
+		listener := &onlyOne{conn: make(chan net.Conn, 1), closed: make(chan struct{})}
+		listener.conn <- there
+		go func() { _ = server.Serve(listener) }()
+		client := &http.Client{Transport: &http.Transport{
+			DialContext: func(context.Context, string, string) (net.Conn, error) { return here, nil },
+		}}
+		conn, _, err := websocket.Dial(t.Context(), "ws://one.test/api/live", &websocket.DialOptions{HTTPClient: client})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var events []string
+		bridge := NewLiveBridge(New(), func(name string, _ ...any) bool { events = append(events, name); return true }, nil)
+		ctx, cancel := context.WithCancel(context.Background())
+		bridge.conn, bridge.cancel = conn, cancel
+		go bridge.pump(ctx, conn, "")
+		go bridge.keepAsking(ctx, conn)
+
+		time.Sleep(5*time.Minute + time.Second)
+		if got := pings.Load(); got != 10 || len(events) != 0 {
+			t.Errorf("it was asked %d times in five minutes, and the window told %v", got, events)
+		}
+		bridge.Close()
+		_ = server.Close()
+		// What is still running when this returns fails the check.
+	})
+}
+
+// onlyOne is a listener that has one connection to give.
+type onlyOne struct {
+	conn   chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (l *onlyOne) Accept() (net.Conn, error) {
+	select {
+	case conn := <-l.conn:
+		return conn, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+func (l *onlyOne) Close() error   { l.once.Do(func() { close(l.closed) }); return nil }
+func (l *onlyOne) Addr() net.Addr { return &net.TCPAddr{} }
