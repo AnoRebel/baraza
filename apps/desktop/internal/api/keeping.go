@@ -64,6 +64,10 @@ type keeping struct {
 	chain sync.Mutex
 	open  func() (keeper, error)
 	store keeper
+	// Closed when what was last given to the keychain to do is over, which is
+	// when the next begins.
+	turns sync.Mutex
+	last  chan struct{}
 
 	// The rest is guarded by the service's lock.
 
@@ -129,7 +133,8 @@ func keepSessionsIn(s *Service, open func() (keeper, error)) {
 }
 
 /*
-inKeychain does something with the keychain in its own time, one after another.
+inKeychain does something with the keychain in its own time, one after another
+and in the order asked for.
 There is no store where there is no keychain, or somebody did not unlock it: that
 is asked once, so that nobody is asked for the same password again and again.
 */
@@ -137,8 +142,17 @@ func (s *Service) inKeychain(do func(store keeper)) {
 	// Given a moment to finish when the application closes, and no more: what is
 	// left undone is done at the next start.
 	s.downloads.Add(1)
+	over := make(chan struct{})
+	s.keeping.turns.Lock()
+	before := s.keeping.last
+	s.keeping.last = over
+	s.keeping.turns.Unlock()
 	go func() {
 		defer s.downloads.Done()
+		defer close(over)
+		if before != nil {
+			<-before
+		}
 		s.keeping.chain.Lock()
 		defer s.keeping.chain.Unlock()
 		guard.Run("using the keychain", func() { do(s.opened()) })
