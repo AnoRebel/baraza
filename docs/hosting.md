@@ -1700,7 +1700,8 @@ decision first.
 from elsewhere on the server to a conversation's call without joining the
 conversation. Links are stored hashed; a protected link's passcode is stored as
 a password is, and guessing is limited per address and per link and recorded in
-the audit log.
+the audit log. One person can make 60 links with a passcode an hour; links
+without one are not limited.
 
 **Guests in calls.** `calls.guests` (off by default) lets people without an
 account join a call through a link made to allow them. A guest gets an account
