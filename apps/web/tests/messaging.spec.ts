@@ -2,6 +2,7 @@ import { expect, request, test } from "@playwright/test";
 
 import { keepReply, keptReplies } from "./notifications.helpers";
 import { becomes, founderAgain, sessionOf } from "./people";
+import { asFounder } from "./stored-session";
 
 /*
  * The messaging cycle, between two clients at once.
@@ -285,4 +286,20 @@ test("only a conversation in use keeps its notices back", async ({ page, baseURL
   expect(said.ok()).toBeTruthy();
   await isTold("elsewhere");
   await outside.dispose();
+});
+
+test("a direct conversation is named after the other person alone", async ({ page, baseURL }) => {
+  const outside = await request.newContext({ baseURL: baseURL!, extraHTTPHeaders: asFounder() });
+  await sessionOf(baseURL!, "neighbour");
+  const opened = await outside.post("/api/direct", { data: { usernames: ["neighbour"] } });
+  expect(opened.ok(), await opened.text()).toBeTruthy();
+  const { id } = await opened.json();
+  await outside.dispose();
+
+  await page.goto(`/rooms/${id}`);
+  await expect(page.getByRole("textbox", { name: "Message neighbour", exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("neighbour");
+  await expect(page).toHaveTitle(/^(\(\d+\) )?neighbour( |$)/);
 });

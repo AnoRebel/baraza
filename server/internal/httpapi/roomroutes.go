@@ -287,25 +287,17 @@ func (s *Server) handleListRooms(c *echo.Context) error {
 		member[room.ID] = true
 	}
 
-	// The other person in each conversation between two, by room.
-	others, err := s.queries.DirectCounterparts(ctx, user.ID)
+	others, err := s.counterparts(ctx, user.ID)
 	if err != nil {
 		return err
-	}
-	counterparts := make(map[uuid.UUID][]string, len(others))
-	for _, other := range others {
-		address := other.Address
-		if address == "" {
-			address = s.rooms.UserAddress(other.Username)
-		}
-		counterparts[other.RoomID] = append(counterparts[other.RoomID], address)
 	}
 
 	response := make([]roomResponse, 0, len(discoverable))
 	for _, room := range discoverable {
-		entry := s.roomResponse(room, member[room.ID])
-		if people := counterparts[room.ID]; len(people) == 1 {
-			entry.Counterpart = people[0]
+		people := others[room.ID]
+		entry := s.roomResponse(namedAfter(room, people), member[room.ID])
+		if len(people) == 1 {
+			entry.Counterpart = people[0].Address
 		}
 		response = append(response, entry)
 	}
@@ -376,7 +368,58 @@ func (s *Server) handleGetRoom(c *echo.Context) error {
 	}
 
 	_, membershipErr := s.rooms.RequireMembership(ctx, roomID, user.ID)
+	if room, err = s.namedFor(ctx, room, user.ID); err != nil {
+		return err
+	}
 	return c.JSON(http.StatusOK, s.openedRoomResponse(c, room, membershipErr == nil))
+}
+
+// counterparts is everybody else in each direct conversation somebody is in,
+// by room, each with their address.
+func (s *Server) counterparts(ctx context.Context, userID uuid.UUID) (map[uuid.UUID][]dbgen.DirectCounterpartsRow, error) {
+	others, err := s.queries.DirectCounterparts(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	rooms := make(map[uuid.UUID][]dbgen.DirectCounterpartsRow, len(others))
+	for _, other := range others {
+		if other.Address == "" {
+			other.Address = s.rooms.UserAddress(other.Username)
+		} else {
+			other.Username, _, _ = strings.Cut(other.Address, "@")
+		}
+		rooms[other.RoomID] = append(rooms[other.RoomID], other)
+	}
+	return rooms, nil
+}
+
+/*
+namedAfter calls a direct conversation by the others in it, as they are called now.
+
+The name it is stored with is of everybody, the reader too, as they were called
+when it was opened. It stays where nobody else is left, and on an enquiry, whose
+name is what it is about.
+*/
+func namedAfter(room dbgen.Room, others []dbgen.DirectCounterpartsRow) dbgen.Room {
+	enquiry := room.ParticipantKey != nil && strings.HasPrefix(*room.ParticipantKey, "enquiry:")
+	if room.Kind != "direct" || enquiry || len(others) == 0 {
+		return room
+	}
+	names := make([]string, 0, len(others))
+	for _, other := range others {
+		names = append(names, identity.NameOf(other.Username, other.DisplayName))
+	}
+	room.Name = strings.Join(names, ", ")
+	return room
+}
+
+// namedFor is one room, called what this reader calls it.
+func (s *Server) namedFor(ctx context.Context, room dbgen.Room, userID uuid.UUID) (dbgen.Room, error) {
+	if room.Kind != "direct" {
+		return room, nil
+	}
+	others, err := s.counterparts(ctx, userID)
+	return namedAfter(room, others[room.ID]), err
 }
 
 // openedRoomResponse is roomResponse with what the requester may do there.

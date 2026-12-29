@@ -420,6 +420,7 @@ type Querier interface {
 	DequeueStorageDeletions(ctx context.Context, keys []string) error
 	// For each direct conversation somebody is in, everybody else in it: a
 	// username here (address empty), or the address of somebody elsewhere.
+	// The same order each time, since they are what the conversation is called.
 	DirectCounterparts(ctx context.Context, userID uuid.UUID) ([]DirectCounterpartsRow, error)
 	// Only an active one, so the owner is told once rather than at every failure
 	// that follows.

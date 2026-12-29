@@ -68,6 +68,9 @@ func (s *Server) originOf(ctx context.Context, c *echo.Context, access projects.
 		// the same, and says only that there was a conversation.
 		return &originResponse{Disclosed: false}, nil
 	}
+	if room, err = s.namedFor(ctx, room, user.ID); err != nil {
+		return nil, err
+	}
 
 	response := &originResponse{
 		Disclosed: true,

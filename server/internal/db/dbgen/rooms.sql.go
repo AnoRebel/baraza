@@ -123,28 +123,31 @@ func (q *Queries) CreateRoom(ctx context.Context, arg CreateRoomParams) (Room, e
 }
 
 const directCounterparts = `-- name: DirectCounterparts :many
-SELECT others.room_id, others.username, others.address
+SELECT others.room_id, others.username, others.display_name, others.address
 FROM (
-    SELECT room_members.room_id, users.username, ''::TEXT AS address
+    SELECT room_members.room_id, users.username, users.display_name, ''::TEXT AS address
     FROM room_members
     JOIN users ON users.id = room_members.user_id
     WHERE room_members.user_id <> $1
     UNION ALL
-    SELECT remote_members.room_id, ''::TEXT AS username, remote_members.address
+    SELECT remote_members.room_id, ''::TEXT AS username, ''::TEXT AS display_name, remote_members.address
     FROM remote_members
 ) AS others
 JOIN rooms ON rooms.id = others.room_id AND rooms.kind = 'direct'
 JOIN room_members AS mine ON mine.room_id = others.room_id AND mine.user_id = $1
+ORDER BY others.room_id, lower(others.display_name), others.username, others.address
 `
 
 type DirectCounterpartsRow struct {
-	RoomID   uuid.UUID
-	Username string
-	Address  string
+	RoomID      uuid.UUID
+	Username    string
+	DisplayName string
+	Address     string
 }
 
 // For each direct conversation somebody is in, everybody else in it: a
 // username here (address empty), or the address of somebody elsewhere.
+// The same order each time, since they are what the conversation is called.
 func (q *Queries) DirectCounterparts(ctx context.Context, userID uuid.UUID) ([]DirectCounterpartsRow, error) {
 	rows, err := q.db.Query(ctx, directCounterparts, userID)
 	if err != nil {
@@ -154,7 +157,12 @@ func (q *Queries) DirectCounterparts(ctx context.Context, userID uuid.UUID) ([]D
 	items := []DirectCounterpartsRow{}
 	for rows.Next() {
 		var i DirectCounterpartsRow
-		if err := rows.Scan(&i.RoomID, &i.Username, &i.Address); err != nil {
+		if err := rows.Scan(
+			&i.RoomID,
+			&i.Username,
+			&i.DisplayName,
+			&i.Address,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

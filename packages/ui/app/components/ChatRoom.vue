@@ -115,7 +115,10 @@ const directTransferOffered = computed(
     serverOffers("direct-transfers"),
 );
 
-/** Who the conversation is with, for a direct one: everybody but the reader. */
+/**
+ * What the reader calls the conversation: a direct one by who it is with. An
+ * older server names the reader as well, so otherParticipants takes that out.
+ */
 const title = computed(() => {
   if (!room.value) return $ts("room.loading");
   return room.value.kind === "direct"
@@ -409,11 +412,8 @@ watch(reported, (done) => {
  */
 useHead({
   title: computed(() => {
-    const name = room.value?.name;
-    if (!name) return $ts("room.loading");
-
-    const waiting = unreadHere.value;
-    return waiting > 0 ? `(${waiting}) ${name}` : name;
+    const waiting = room.value ? unreadHere.value : 0;
+    return waiting > 0 ? `(${waiting}) ${title.value}` : title.value;
   }),
 });
 
@@ -2178,7 +2178,7 @@ defineExpose({ jumpTo });
             <span class="mx-auto grid size-10 place-items-center rounded-xl bg-muted">
               <Hash class="size-4 text-muted-foreground" />
             </span>
-            <p class="mt-3 text-sm font-medium">{{ $t("room.startOf") }} {{ room?.name }}</p>
+            <p class="mt-3 text-sm font-medium">{{ $t("room.startOf") }} {{ title }}</p>
             <p class="mt-0.5 text-xs text-muted-foreground">
               {{ room?.member ? $t("room.sendFirstMessage") : $t("room.joinToTakePart") }}
             </p>
@@ -2404,7 +2404,7 @@ defineExpose({ jumpTo });
           :placeholder="
             room.archived
               ? $ts('room.archivedPlaceholder')
-              : $ts('room.messagePlaceholder', { room: room.name })
+              : $ts('room.messagePlaceholder', { room: title })
           "
           :disabled="Boolean(room.archived)"
           :send="sendMessage"
@@ -2432,7 +2432,7 @@ defineExpose({ jumpTo });
       >
         <span class="flex items-center gap-2">
           <Paperclip class="size-4" aria-hidden="true" />
-          {{ $t("room.dropToAttach", { room: room.name }) }}
+          {{ $t("room.dropToAttach", { room: title }) }}
         </span>
       </div>
     </section>
