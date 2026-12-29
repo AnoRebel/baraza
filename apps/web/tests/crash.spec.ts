@@ -171,6 +171,16 @@ test("the first page failing still opens the rest", async ({ page }) => {
   await expect(page.locator("#splash")).toHaveCount(0);
 });
 
+test("on a phone the sidebar can be opened from beside a page that failed", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 720 });
+  await canFail(page, "settings");
+  await page.goto("/settings");
+  await panel(page).getByRole("button", { name: "Channels" }).click();
+  await sidebar(page).getByRole("link", { name: "Projects" }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("heading").first()).toBeInViewport();
+});
+
 test("a panel whose file cannot be fetched says so, and can be had again", async ({
   page,
   request,

@@ -32,7 +32,7 @@ const lastSeenRoomsKey = "baraza.lastseen.rooms";
 const roomsApi = useRooms();
 const api = useApi();
 const router = useRouter();
-const { $ts, $localeRoute: localeRoute } = useI18n();
+const { $t, $ts, $localeRoute: localeRoute } = useI18n();
 const { can } = useAuth();
 
 /*
@@ -565,7 +565,20 @@ provide("openSearch", () => {
     </Button>
 
     <main class="flex min-w-0 flex-1 flex-col">
-      <CrashGuard :reset="address" @failed="arrive"><slot /></CrashGuard>
+      <CrashGuard :reset="address" @failed="arrive">
+        <slot />
+        <!-- What opens the sidebar on a phone is in the page that is not there. -->
+        <template #more>
+          <Button
+            variant="outline"
+            class="md:hidden pointer-coarse:h-11"
+            @click="navigationOpen = true"
+          >
+            <Icon name="lucide:menu" class="size-4" aria-hidden="true" />
+            {{ $t("nav.channels") }}
+          </Button>
+        </template>
+      </CrashGuard>
     </main>
 
     <!-- A call goes on whatever page somebody moves to. -->
