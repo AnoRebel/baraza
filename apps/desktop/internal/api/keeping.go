@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/AnoRebel/baraza/apps/desktop/internal/credentials"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/guard"
 )
 
 /*
@@ -105,15 +106,18 @@ func keepSessionsIn(s *Service, open func() (keeper, error)) {
 
 	if !tidied {
 		s.inKeychain(func(store keeper) {
+			// However the tidying went, or whoever waits would do so in vain.
+			defer func() {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				if waited := s.keeping.looked[current]; waited != nil {
+					// Whoever waits goes on waiting if there is one to ask for.
+					delete(s.keeping.looked, current)
+					s.look(current)
+					close(waited)
+				}
+			}()
 			s.tidy(store)
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			if waited := s.keeping.looked[current]; waited != nil {
-				// Whoever waits goes on waiting if there is one to ask for.
-				delete(s.keeping.looked, current)
-				s.look(current)
-				close(waited)
-			}
 		})
 	}
 	s.mu.Lock()
@@ -137,7 +141,7 @@ func (s *Service) inKeychain(do func(store keeper)) {
 		defer s.downloads.Done()
 		s.keeping.chain.Lock()
 		defer s.keeping.chain.Unlock()
-		do(s.opened())
+		guard.Run("using the keychain", func() { do(s.opened()) })
 	}()
 }
 

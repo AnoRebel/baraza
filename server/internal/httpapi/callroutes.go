@@ -19,6 +19,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/cache"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/guard"
 	"github.com/AnoRebel/baraza/server/internal/identity"
 	"github.com/AnoRebel/baraza/server/internal/notify"
 	"github.com/AnoRebel/baraza/server/internal/push"
@@ -668,13 +669,13 @@ func (s *Server) pushRing(target uuid.UUID, from string, room dbgen.Room, call u
 	if room.Kind != "direct" && room.Name != "" {
 		where = "In #" + room.Name
 	}
-	go func() {
+	go guard.Run(s.log, "pushing a ring", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		_ = s.push.Send(ctx, target, push.Payload{
 			Title: from + " is calling", Body: where, Room: room.ID.String(), Call: call.String(),
 		})
-	}()
+	})
 }
 
 // mayRing is whether somebody may be rung into a conversation's call by another.
@@ -701,27 +702,40 @@ in several ways and maybe on another node.
 func (s *Server) missedIfUnanswered(target uuid.UUID, caller dbgen.User, call rooms.Call) {
 	deadline := time.Now().Add(ringTimeout)
 	go func() {
-		ctx, cancel := context.WithDeadline(context.Background(), deadline.Add(10*time.Second))
-		defer cancel()
-		for {
-			time.Sleep(min(time.Second, time.Until(deadline)))
-			if _, in := s.rooms.CallRoomOf(ctx, call.ID, target); in {
-				return
-			}
-			record, err := s.rooms.CallRecord(ctx, call.ID)
-			over := err == nil && record.EndedAt != nil
-			if !over && time.Now().Before(deadline) {
-				continue
-			}
-			s.endRinging(ctx, target, call.ID)
-			if err != nil || record.StartedEvent == nil || s.notify == nil {
-				return
-			}
-			s.notify.About(ctx, target, caller.ID, s.rooms.UserAddress(caller.Username),
-				record.RoomID, *record.StartedEvent, notify.ReasonMissedCall, "")
+		if guard.Run(s.log, "waiting for a ring's answer", func() { s.awaitAnswer(target, caller, call, deadline) }) {
 			return
 		}
+		// Their devices ring until they are told to stop.
+		time.Sleep(time.Until(deadline))
+		guard.Run(s.log, "ending a ring", func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			s.endRinging(ctx, target, call.ID)
+		})
 	}()
+}
+
+func (s *Server) awaitAnswer(target uuid.UUID, caller dbgen.User, call rooms.Call, deadline time.Time) {
+	ctx, cancel := context.WithDeadline(context.Background(), deadline.Add(10*time.Second))
+	defer cancel()
+	for {
+		time.Sleep(min(time.Second, time.Until(deadline)))
+		if _, in := s.rooms.CallRoomOf(ctx, call.ID, target); in {
+			return
+		}
+		record, err := s.rooms.CallRecord(ctx, call.ID)
+		over := err == nil && record.EndedAt != nil
+		if !over && time.Now().Before(deadline) {
+			continue
+		}
+		s.endRinging(ctx, target, call.ID)
+		if err != nil || record.StartedEvent == nil || s.notify == nil {
+			return
+		}
+		s.notify.About(ctx, target, caller.ID, s.rooms.UserAddress(caller.Username),
+			record.RoomID, *record.StartedEvent, notify.ReasonMissedCall, "")
+		return
+	}
 }
 
 // endRinging tells all of somebody's devices to stop ringing for a call.

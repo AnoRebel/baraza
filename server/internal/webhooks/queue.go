@@ -15,6 +15,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/cache"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/delivery"
+	"github.com/AnoRebel/baraza/server/internal/guard"
 	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
@@ -98,7 +99,7 @@ func (s *Service) Run(ctx context.Context) {
 					mid-attempt still records how the attempt went, rather than
 					leaving a claimed row for the sweep to find minutes later.
 				*/
-				s.attempt(context.WithoutCancel(ctx), job)
+				s.deliver(context.WithoutCancel(ctx), job)
 				finished <- struct{}{}
 			}
 		})
@@ -133,31 +134,18 @@ func (s *Service) dispatch(ctx context.Context, jobs chan<- dbgen.WebhookDeliver
 		}
 
 		if idle > 0 && ctx.Err() == nil {
-			want := idle
-			perSecond := s.deliveriesPerSecond(ctx)
-			if perSecond > 0 {
-				pace.SetLimit(rate.Limit(perSecond))
-				// Only as many as the pace has already earned, and none until
-				// it has earned one.
-				earned := pace.Tokens()
-				if earned < 1 {
-					wait := time.Duration((1 - earned) / perSecond * float64(time.Second))
-					select {
-					case <-ctx.Done():
-						return
-					case <-time.After(wait):
-					}
-					continue
+			var claimed []dbgen.WebhookDelivery
+			var wait time.Duration
+			guard.Run(s.log, "claiming webhook deliveries", func() {
+				claimed, wait = s.claim(ctx, idle, pace)
+			})
+			if wait > 0 {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(wait):
 				}
-				want = min(idle, int(earned))
-			}
-
-			claimed, err := s.store.ClaimWebhookDeliveries(ctx, int32(want))
-			if err != nil && ctx.Err() == nil {
-				s.log.Error("cannot claim webhook deliveries", "error", err)
-			}
-			if perSecond > 0 {
-				pace.AllowN(time.Now(), len(claimed))
+				continue
 			}
 			for _, job := range claimed {
 				jobs <- job
@@ -180,26 +168,69 @@ func (s *Service) dispatch(ctx context.Context, jobs chan<- dbgen.WebhookDeliver
 	}
 }
 
-func (s *Service) attempt(ctx context.Context, claimed dbgen.WebhookDelivery) {
-	if claimed.ApplicationID != nil {
-		s.attemptInvocation(ctx, claimed)
-		return
+// claim takes due deliveries for idle workers off the queue, or says how long
+// to wait where the pace allows none yet.
+func (s *Service) claim(ctx context.Context, idle int, pace *rate.Limiter) ([]dbgen.WebhookDelivery, time.Duration) {
+	want := idle
+	perSecond := s.deliveriesPerSecond(ctx)
+	if perSecond > 0 {
+		pace.SetLimit(rate.Limit(perSecond))
+		// Only as many as the pace has already earned, and none until it has
+		// earned one.
+		earned := pace.Tokens()
+		if earned < 1 {
+			return nil, time.Duration((1 - earned) / perSecond * float64(time.Second))
+		}
+		want = min(idle, int(earned))
 	}
+
+	claimed, err := s.store.ClaimWebhookDeliveries(ctx, int32(want))
+	if err != nil && ctx.Err() == nil {
+		s.log.Error("cannot claim webhook deliveries", "error", err)
+	}
+	if perSecond > 0 {
+		pace.AllowN(time.Now(), len(claimed))
+	}
+	return claimed, 0
+}
+
+/*
+deliver makes one attempt and records how it went.
+
+One that panics is a try that failed, and is retried or given up on as any other
+is: left as it was, it would hold its target back until the sweep, and then be
+tried again for ever.
+*/
+func (s *Service) deliver(ctx context.Context, claimed dbgen.WebhookDelivery) {
+	attempt, finish := s.attempt, s.finish
+	if claimed.ApplicationID != nil {
+		attempt, finish = s.attemptInvocation, s.finishInvocation
+	}
+	outcome, tried := delivery.Outcome{Error: "something went wrong on this server"}, true
+	guard.Run(s.log, "webhook delivery", func() { outcome, tried = attempt(ctx, claimed) })
+	if tried {
+		guard.Run(s.log, "recording a webhook delivery", func() { finish(ctx, claimed, outcome) })
+	}
+}
+
+// attempt sends one delivery, or reports that it was not tried: cancelled, or
+// held back.
+func (s *Service) attempt(ctx context.Context, claimed dbgen.WebhookDelivery) (outcome delivery.Outcome, tried bool) {
 	if claimed.SubscriptionID == nil {
 		// Neither a webhook's nor an application's: nothing here knows where
 		// to send it.
 		s.complete(ctx, claimed.ID, "cancelled")
-		return
+		return outcome, false
 	}
 
 	subscription, err := s.store.GetWebhookSubscription(ctx, *claimed.SubscriptionID)
 	if err != nil {
 		s.complete(ctx, claimed.ID, "cancelled")
-		return
+		return outcome, false
 	}
 	if subscription.State != "active" {
 		s.complete(ctx, claimed.ID, "cancelled")
-		return
+		return outcome, false
 	}
 
 	/*
@@ -212,25 +243,32 @@ func (s *Service) attempt(ctx context.Context, claimed dbgen.WebhookDelivery) {
 	if !s.entitled(ctx, subscription, claimed) {
 		s.recordAccessLost(ctx, subscription.ID)
 		s.complete(ctx, claimed.ID, "cancelled")
-		return
+		return outcome, false
 	}
 
 	if s.throttled(ctx, subscription, claimed) {
-		return
+		return outcome, false
 	}
 
-	outcome := s.config.Send(ctx, subscription.Url, claimed.ID.String(), claimed.Kind,
-		claimed.Payload, []byte(subscription.Secret))
+	return s.config.Send(ctx, subscription.Url, claimed.ID.String(), claimed.Kind,
+		claimed.Payload, []byte(subscription.Secret)), true
+}
 
-	/*
-		What happens next, decided before anything is written so it can all be
-		written at once.
+/*
+finish records an attempt and decides what happens next, before anything is
+written so it can all be written at once.
 
-		The run of failures is read from the subscription rather than returned
-		by the write: a target has one delivery in flight, so nothing else
-		changes the count between the read at the start of this attempt and the
-		write at its end.
-	*/
+The run of failures is read from the subscription rather than returned by the
+write: a target has one delivery in flight, so nothing else changes the count
+between the two.
+*/
+func (s *Service) finish(ctx context.Context, claimed dbgen.WebhookDelivery, outcome delivery.Outcome) {
+	subscription, err := s.store.GetWebhookSubscription(ctx, *claimed.SubscriptionID)
+	if err != nil {
+		// What was sent is still recorded, without the run of failures.
+		subscription = dbgen.WebhookSubscription{ID: *claimed.SubscriptionID}
+	}
+
 	limit := int32(s.setting(ctx, settings.WebhookMaxAttempts, 12))
 	threshold := int32(s.setting(ctx, settings.WebhookDisableAfterFailures, 24))
 	failures := subscription.ConsecutiveFailures + 1
@@ -440,22 +478,26 @@ func (s *Service) sweep(ctx context.Context) {
 	defer ticker.Stop()
 
 	for {
-		cutoff := time.Now().Add(-staleAfter)
-		if released, err := s.store.ReleaseStaleWebhookDeliveries(ctx, &cutoff); err == nil && released > 0 {
-			s.log.Warn("put back webhook deliveries a worker never finished", "count", released)
-			s.Wake()
-		}
-
-		days := s.setting(ctx, settings.DeliveryHistoryDays, 30)
-		if pruned, err := s.store.PruneWebhookDeliveries(ctx, time.Now().AddDate(0, 0, -int(days))); err == nil && pruned > 0 {
-			s.log.Info("pruned webhook history", "deliveries", pruned, "olderThanDays", days)
-		}
+		guard.Run(s.log, "webhook sweep", func() { s.sweepOnce(ctx) })
 
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
+	}
+}
+
+func (s *Service) sweepOnce(ctx context.Context) {
+	cutoff := time.Now().Add(-staleAfter)
+	if released, err := s.store.ReleaseStaleWebhookDeliveries(ctx, &cutoff); err == nil && released > 0 {
+		s.log.Warn("put back webhook deliveries a worker never finished", "count", released)
+		s.Wake()
+	}
+
+	days := s.setting(ctx, settings.DeliveryHistoryDays, 30)
+	if pruned, err := s.store.PruneWebhookDeliveries(ctx, time.Now().AddDate(0, 0, -int(days))); err == nil && pruned > 0 {
+		s.log.Info("pruned webhook history", "deliveries", pruned, "olderThanDays", days)
 	}
 }
 

@@ -255,6 +255,29 @@ func TestAReplyIsTypedInTheNotification(t *testing.T) {
 	}
 }
 
+// A press that cannot be handled is one press lost: the next is heard.
+func TestAPressThatPanicsIsNotTheLast(t *testing.T) {
+	ownBus(t)
+	desk := serve(t, &standIn{caps: everything})
+	notifier := atOnce(NewPlatform())
+	asked := make(chan Action, 10)
+	first := true
+	notifier.OnAction(func(action Action) {
+		if first {
+			first = false
+			panic("a press that cannot be handled")
+		}
+		asked <- action
+	})
+	show(t, notifier, KindMessage, about)
+	shown := desk.one(t)
+	desk.says(t, "NotificationReplied", shown.ID, "one")
+	desk.says(t, "NotificationReplied", shown.ID, "two")
+	if got := next(t, asked); got.Text != "two" {
+		t.Errorf("it was asked for %+v", got)
+	}
+}
+
 func TestEachButtonAsksForItsOwn(t *testing.T) {
 	ownBus(t)
 	desk := serve(t, &standIn{caps: everything})

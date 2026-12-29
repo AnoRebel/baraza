@@ -9,6 +9,7 @@ import (
 
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/guard"
 	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
 
@@ -39,7 +40,7 @@ func (s *Server) RunScheduled(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.DeliverScheduled(ctx)
+			guard.Run(s.log, "scheduled messages", func() { s.DeliverScheduled(ctx) })
 		}
 	}
 }

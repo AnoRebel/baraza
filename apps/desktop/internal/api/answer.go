@@ -69,6 +69,7 @@ func (s *Service) Answer(ctx context.Context, target Target, text string) error 
 		Token: token, Who: target.Who, Server: target.Server, Room: target.Room, Thread: target.Thread,
 		Text: text, State: answerSending,
 	})
+	defer s.unsent.cutShort(token)
 
 	path := messagePath(target) + "/answer"
 	response, err := s.act(ctx, target, path, body)

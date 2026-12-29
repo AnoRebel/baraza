@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/guard"
 )
 
 var (
@@ -227,7 +228,8 @@ func (s *Service) sendClaimed(
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), claimedLimit)
 	defer cancel()
 
-	event, err := s.deliver(ctx, row, delivery)
+	event, err := dbgen.Event{}, errors.New("something went wrong on this server")
+	guard.Run(log, "sending a scheduled message", func() { event, err = s.deliver(ctx, row, delivery) })
 	if err != nil {
 		// Recorded rather than retried forever. The sender can see why.
 		if markErr := s.store.MarkScheduledMessageFailed(ctx,
@@ -252,7 +254,7 @@ func (s *Service) sendClaimed(
 			"id", row.ID, "eventId", event.ID, "error", err)
 	}
 	if delivery.Sent != nil {
-		delivery.Sent(ctx, event, row)
+		guard.Run(log, "telling of a scheduled message", func() { delivery.Sent(ctx, event, row) })
 	}
 	return event, nil
 }

@@ -329,6 +329,66 @@ func TestEachReceiverGetsTheCopyItAskedFor(t *testing.T) {
 	}
 }
 
+/*
+Media that cannot be handled ends one person's connection, as an ordinary error
+does, and nobody else's. Their client sees it close and connects again.
+*/
+func TestMediaThatPanicsEndsOnlyItsSendersConnection(t *testing.T) {
+	clients := map[uuid.UUID]*testClient{}
+	var mu sync.Mutex
+	unit := testUnit(t, clients, &mu)
+	callID := uuid.New()
+	unit.Own(callID)
+
+	var people []*testClient
+	for range 3 {
+		client := newTestClient(t, unit, callID, false)
+		mu.Lock()
+		clients[client.user] = client
+		mu.Unlock()
+		people = append(people, client)
+		client.offer()
+	}
+	for _, person := range people {
+		eventually(t, 20*time.Second, "everybody receives the other two", func() bool {
+			return person.receiving("video") == 2 && person.receiving("audio") == 2
+		})
+	}
+
+	unit.mu.Lock()
+	forwarded := unit.calls[callID]
+	unit.mu.Unlock()
+	forwarded.mu.Lock()
+	failing, other := forwarded.peers[people[0].user], forwarded.peers[people[1].user]
+	forwarded.mu.Unlock()
+	failing.mu.Lock()
+	camera := failing.published["camera"]
+	failing.mu.Unlock()
+	// Without a track to write to, the next packet panics.
+	camera.mu.Lock()
+	camera.subscribers[&forwarder{receiver: other, from: camera}] = true
+	camera.mu.Unlock()
+
+	eventually(t, 10*time.Second, "the failing sender's connection is closed", func() bool {
+		forwarded.mu.Lock()
+		defer forwarded.mu.Unlock()
+		return forwarded.peers[people[0].user] == nil && failing.pc.ConnectionState() == webrtc.PeerConnectionStateClosed
+	})
+	stream := people[2].user.String() + ":camera/video"
+	before := people[1].count(stream)
+	eventually(t, 10*time.Second, "the other two still have each other", func() bool {
+		return people[1].count(stream) > before+20
+	})
+
+	// Nothing is left locked: they can be in the call again.
+	again := newTestClient(t, unit, callID, false)
+	mu.Lock()
+	clients[again.user] = again
+	mu.Unlock()
+	again.offer()
+	eventually(t, 20*time.Second, "somebody can still join", func() bool { return again.receiving("video") == 2 })
+}
+
 func TestLayersFitTheBudget(t *testing.T) {
 	all := []Layer{LayerQuarter, LayerHalf, LayerFull}
 	for _, example := range []struct {

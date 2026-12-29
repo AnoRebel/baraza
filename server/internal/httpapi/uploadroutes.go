@@ -17,6 +17,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/AnoRebel/baraza/server/internal/attachments"
+	"github.com/AnoRebel/baraza/server/internal/guard"
 	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
@@ -304,7 +305,7 @@ func (s *Server) RunFileSweeps(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.SweepFiles(ctx)
+			guard.Run(s.log, "file sweep", func() { s.SweepFiles(ctx) })
 		}
 	}
 }

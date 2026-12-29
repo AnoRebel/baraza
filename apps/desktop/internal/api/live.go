@@ -11,6 +11,8 @@ import (
 	"uuid"
 
 	"github.com/coder/websocket"
+
+	"github.com/AnoRebel/baraza/apps/desktop/internal/guard"
 )
 
 /*
@@ -203,7 +205,9 @@ func (b *LiveBridge) pump(ctx context.Context, conn *websocket.Conn, server stri
 			return
 		}
 		b.emit(LiveFrameEvent, string(data))
-		b.notify(server, data)
+		// By itself: a banner that cannot be made is no reason to lose the
+		// connection, or the application.
+		guard.Run("a banner for what the server sent", func() { b.notify(server, data) })
 	}
 }
 

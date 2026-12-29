@@ -105,6 +105,19 @@ func (u *unsentReplies) settle(token, state string) {
 	})
 }
 
+// cutShort is for one whose sending stopped before it was settled, by a panic:
+// it may have arrived, and what was typed is not to wait for the next start.
+func (u *unsentReplies) cutShort(token string) {
+	u.mu.Lock()
+	sending := slices.ContainsFunc(u.held, func(reply UnsentReply) bool {
+		return reply.Token == token && reply.State == answerSending
+	})
+	u.mu.Unlock()
+	if sending {
+		u.settle(token, answerUnsure)
+	}
+}
+
 func (u *unsentReplies) drop(gone func(UnsentReply) bool) {
 	u.change(func(held []UnsentReply) []UnsentReply { return slices.DeleteFunc(held, gone) })
 }

@@ -16,6 +16,8 @@ import (
 	"github.com/pion/rtcp"
 	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4"
+
+	"github.com/AnoRebel/baraza/server/internal/guard"
 )
 
 /*
@@ -247,7 +249,9 @@ func (c *call) connect(user uuid.UUID) (*peer, error) {
 		init := candidate.ToJSON()
 		p.signal(Signal{Candidate: &init})
 	})
-	pc.OnTrack(p.onTrack)
+	pc.OnTrack(func(remote *webrtc.TrackRemote, receiver *webrtc.RTPReceiver) {
+		p.guarded("taking a call's track", func() { p.onTrack(remote, receiver) })
+	})
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		if state == webrtc.PeerConnectionStateFailed || state == webrtc.PeerConnectionStateClosed {
 			c.removePeer(p)
@@ -285,7 +289,19 @@ func (c *call) admit(p *peer) {
 			p.subscribe(each)
 		}
 	}
-	go p.chooseLayersPeriodically()
+	go p.guarded("choosing a call's pictures", p.chooseLayersPeriodically)
+}
+
+/*
+guarded does one participant's work, and closes their connection if it panics,
+as losing it does: nobody is left in a call hearing nothing, and their client
+connects again. Never called with a lock held, and what it does must let go of
+its own by defer.
+*/
+func (p *peer) guarded(work string, do func()) {
+	if !guard.Run(p.call.unit.log, work, do) {
+		p.call.removePeer(p)
+	}
 }
 
 func (p *peer) signal(signal Signal) {
@@ -408,6 +424,7 @@ func (p *peer) onTrack(remote *webrtc.TrackRemote, receiver *webrtc.RTPReceiver)
 	if !ok {
 		return
 	}
+	codec, layer := remote.Codec().RTPCodecCapability, Layer(remote.RID())
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
@@ -417,7 +434,7 @@ func (p *peer) onTrack(remote *webrtc.TrackRemote, receiver *webrtc.RTPReceiver)
 	fresh := pub == nil
 	if fresh {
 		pub = &publication{
-			owner: p, slot: slot, codec: remote.Codec().RTPCodecCapability,
+			owner: p, slot: slot, codec: codec,
 			layers: map[Layer]*webrtc.TrackRemote{}, subscribers: map[*forwarder]bool{}, lastPLI: map[Layer]time.Time{},
 		}
 		p.published[slot] = pub
@@ -425,7 +442,7 @@ func (p *peer) onTrack(remote *webrtc.TrackRemote, receiver *webrtc.RTPReceiver)
 	p.mu.Unlock()
 
 	pub.mu.Lock()
-	pub.layers[Layer(remote.RID())] = remote
+	pub.layers[layer] = remote
 	pub.mu.Unlock()
 
 	if fresh {
@@ -437,7 +454,7 @@ func (p *peer) onTrack(remote *webrtc.TrackRemote, receiver *webrtc.RTPReceiver)
 			other.chooseLayers()
 		}
 	}
-	go pub.read(remote)
+	go p.guarded("forwarding a call's media", func() { pub.read(remote) })
 }
 
 func (c *call) others(p *peer) []*peer {
@@ -460,11 +477,15 @@ func (pub *publication) read(remote *webrtc.TrackRemote) {
 		if err != nil {
 			return
 		}
-		pub.mu.RLock()
-		for each := range pub.subscribers {
-			each.write(packet, layer)
-		}
-		pub.mu.RUnlock()
+		pub.forward(packet, layer)
+	}
+}
+
+func (pub *publication) forward(packet *rtp.Packet, layer Layer) {
+	pub.mu.RLock()
+	defer pub.mu.RUnlock()
+	for each := range pub.subscribers {
+		each.write(packet, layer)
 	}
 }
 
@@ -519,14 +540,14 @@ func (p *peer) subscribe(pub *publication) {
 	}
 	f := &forwarder{receiver: p, from: pub, track: track, sender: transceiver.Sender(), current: noLayer, target: LayerSingle}
 	p.receiving[pub] = f
-	go f.readFeedback()
+	go p.guarded("reading a call's feedback", f.readFeedback)
 	pub.mu.Lock()
 	pub.subscribers[f] = true
 	pub.mu.Unlock()
 	p.negotiate()
-	go p.chooseLayers()
+	go p.guarded("choosing a call's pictures", p.chooseLayers)
 	if pub.codec.MimeType == webrtc.MimeTypeVP8 {
-		go pub.requestKeyframe(LayerSingle)
+		go p.guarded("asking for a whole picture", func() { pub.requestKeyframe(LayerSingle) })
 	}
 }
 
@@ -627,7 +648,17 @@ func (p *peer) chooseLayersPeriodically() {
 // chooseLayers picks, for every camera this participant receives, the copy
 // their wishes and their bandwidth allow.
 func (p *peer) chooseLayers() {
+	forwarders, choices, budget, voices := p.choices()
+	for index, layer := range pickLayers(budget, voices, choices) {
+		forwarders[index].setTarget(layer)
+	}
+}
+
+// choices is what there is to choose between, and the bandwidth and voices to
+// choose within.
+func (p *peer) choices() ([]*forwarder, []choice, int, int) {
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	var forwarders []*forwarder
 	var choices []choice
 	voices := 0
@@ -650,10 +681,7 @@ func (p *peer) chooseLayers() {
 	if p.estimator != nil {
 		budget = p.estimator.GetTargetBitrate()
 	}
-	p.mu.Unlock()
-	for index, layer := range pickLayers(budget, voices, choices) {
-		forwarders[index].setTarget(layer)
-	}
+	return forwarders, choices, budget, voices
 }
 
 // keepOnly disconnects everybody not listed.

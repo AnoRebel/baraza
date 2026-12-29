@@ -12,6 +12,8 @@ import (
 	"github.com/godbus/dbus/v5"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
+
+	"github.com/AnoRebel/baraza/apps/desktop/internal/guard"
 )
 
 /*
@@ -284,7 +286,7 @@ func (d *desktop) reach(ctx context.Context, again string) error {
 		bus.Signal(signals)
 		go func() {
 			for signal := range signals {
-				d.hear(signal)
+				guard.Run("a press on a notification", func() { d.hear(signal) })
 			}
 		}()
 		d.bus, d.owner = bus, ""

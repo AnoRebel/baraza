@@ -14,6 +14,7 @@ import (
 
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/guard"
 	"github.com/AnoRebel/baraza/server/internal/identity"
 	"github.com/AnoRebel/baraza/server/internal/mail"
 	"github.com/AnoRebel/baraza/server/internal/notify"
@@ -230,7 +231,7 @@ func (s *Server) RunDigests(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.DeliverDigests(ctx)
+			guard.Run(s.log, "notification summaries", func() { s.DeliverDigests(ctx) })
 		}
 	}
 }
@@ -256,7 +257,11 @@ func (s *Server) DeliverDigests(ctx context.Context) int {
 
 	sent := 0
 	for _, row := range due {
-		if s.deliverDigest(ctx, row) {
+		went := false
+		if !guard.Run(s.log, "a notification summary", func() { went = s.deliverDigest(ctx, row) }) {
+			s.postponeDigest(ctx, row.UserID)
+		}
+		if went {
 			sent++
 		}
 	}
@@ -264,6 +269,17 @@ func (s *Server) DeliverDigests(ctx context.Context) int {
 		s.log.Info("sent notification summaries", "count", sent)
 	}
 	return sent
+}
+
+// postponeDigest has a summary that could not go now tried again in a while.
+func (s *Server) postponeDigest(ctx context.Context, userID uuid.UUID) {
+	later := time.Now().Add(digestRetryAfter)
+	if err := s.queries.PostponeNotificationDigest(ctx, dbgen.PostponeNotificationDigestParams{
+		UserID:    userID,
+		NextDueAt: &later,
+	}); err != nil {
+		s.log.Error("cannot postpone a summary", "userId", userID, "error", err)
+	}
 }
 
 // deliverDigest sends one person's summary, reporting whether a message went.
@@ -296,15 +312,7 @@ func (s *Server) deliverDigest(ctx context.Context, row dbgen.NotificationDigest
 			s.log.Error("cannot record a summary as done", "userId", row.UserID, "error", err)
 		}
 	}
-	postpone := func() {
-		later := now.Add(digestRetryAfter)
-		if err := s.queries.PostponeNotificationDigest(ctx, dbgen.PostponeNotificationDigestParams{
-			UserID:    row.UserID,
-			NextDueAt: &later,
-		}); err != nil {
-			s.log.Error("cannot postpone a summary", "userId", row.UserID, "error", err)
-		}
-	}
+	postpone := func() { s.postponeDigest(ctx, row.UserID) }
 
 	user, err := s.queries.GetUserByID(ctx, row.UserID)
 	if err != nil || !user.EmailVerified || user.Email == nil || *user.Email == "" {

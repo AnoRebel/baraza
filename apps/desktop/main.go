@@ -18,6 +18,7 @@ import (
 
 	"github.com/AnoRebel/baraza/apps/desktop/internal/api"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/credentials"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/guard"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/notify"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/shell"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/updater"
@@ -203,7 +204,10 @@ func acted(
 	target := asReceived(action.Target)
 	switch action.Kind {
 	case notify.ActionReply:
-		err := service.Answer(context.Background(), target, action.Text)
+		err := api.ErrMaybeSent
+		guard.Run("answering from a notification", func() {
+			err = service.Answer(context.Background(), target, action.Text)
+		})
 		if err == nil {
 			return
 		}
@@ -589,10 +593,12 @@ func main() {
 			open(action.Target)
 			return
 		}
-		go acted(action, apiService, func(title, body string, target notify.Target) error {
-			app.Event.Emit(shell.EventReplyNotSent)
-			return notifier.Show(title, body, notify.KindPlain, target)
-		}, open)
+		go guard.Run("a notification's button", func() {
+			acted(action, apiService, func(title, body string, target notify.Target) error {
+				app.Event.Emit(shell.EventReplyNotSent)
+				return notifier.Show(title, body, notify.KindPlain, target)
+			}, open)
+		})
 	})
 
 	/*

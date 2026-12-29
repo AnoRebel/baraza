@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/AnoRebel/baraza/apps/desktop/internal/buildinfo"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/guard"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/whatsnew"
 	wails "github.com/wailsapp/wails/v3/pkg/updater"
 	"github.com/wailsapp/wails/v3/pkg/updater/providers/endpoint"
@@ -586,7 +587,13 @@ func (s *Service) Start(ctx context.Context) {
 				// Checking sooner, because the settings were just saved, is the
 				// check after starting too.
 				settled.Stop()
-				s.checkAndMaybeDownload(ctx)
+				if !guard.Run("checking for a new version", func() { s.checkAndMaybeDownload(ctx) }) {
+					// Not still checking, and not due again at the next look.
+					s.mu.Lock()
+					s.state.Checking = false
+					s.mu.Unlock()
+					s.store.MarkChecked(time.Now())
+				}
 			}
 		}
 	}()

@@ -15,6 +15,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/audit"
 	"github.com/AnoRebel/baraza/server/internal/calendar"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/guard"
 	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
@@ -383,7 +384,7 @@ func (s *Server) RunCalendarSubscriptions(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.RefreshDueSubscriptions(ctx)
+			guard.Run(s.log, "followed calendars", func() { s.RefreshDueSubscriptions(ctx) })
 		}
 	}
 }

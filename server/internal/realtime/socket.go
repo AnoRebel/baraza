@@ -11,6 +11,8 @@ import (
 	"uuid"
 
 	"github.com/coder/websocket"
+
+	"github.com/AnoRebel/baraza/server/internal/guard"
 )
 
 // clientMessage is what a client sends.
@@ -174,7 +176,11 @@ func (s *Server) Handle(w http.ResponseWriter, r *http.Request, conn *Connection
 
 	// The writer runs separately so that a slow network cannot block the
 	// reader, and so keepalives continue while the client is idle.
-	go s.writeLoop(ctx, cancel, socket, conn)
+	go func() {
+		if !guard.Run(s.log, "writing to a live connection", func() { s.writeLoop(ctx, cancel, socket, conn) }) {
+			conn.Close()
+		}
+	}()
 
 	s.hub.SendTo(conn, Frame{Type: FrameReady})
 
