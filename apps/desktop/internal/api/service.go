@@ -138,6 +138,8 @@ type Service struct {
 	unsent unsentReplies
 	// Told whose notifications no longer belong here. See OnForgotten.
 	forgotten func(server, who string)
+	// Ends the live connection, which is one person's at one server. See live.go.
+	hangUp func()
 	// Told whether message text is hidden. See OnHidden.
 	hidden func(instead string)
 	// The servers somebody removed in this run, and has not added again.
@@ -164,6 +166,7 @@ func New() *Service {
 		removed:   map[string]bool{},
 		forgotten: func(string, string) {},
 		hidden:    func(string) {},
+		hangUp:    func() {},
 		keeping: keeping{
 			notes:  map[string]note{},
 			wanted: map[string]credentials.Credential{},
@@ -224,6 +227,9 @@ func (s *Service) UseServer(address string) (Address, error) {
 	}
 
 	s.mu.Lock()
+	if s.current != checked.URL {
+		defer s.hangUp()
+	}
 	defer s.mu.Unlock()
 
 	s.clientFor(checked.URL)
@@ -272,6 +278,9 @@ func (s *Service) ForgetServer(address string) error {
 	defer s.forgotten(checked.URL, "")
 
 	s.mu.Lock()
+	if s.current == checked.URL {
+		defer s.hangUp()
+	}
 	defer s.mu.Unlock()
 
 	delete(s.clients, checked.URL)
@@ -339,6 +348,7 @@ func (s *Service) Send(ctx context.Context, request Request) (Response, error) {
 		// whatever the server says, or if it says nothing.
 		client, _ = s.frozen(base)
 		jar.drop(session)
+		s.hangUp()
 		s.signingOut(base)
 	case guest:
 		asGuest := *client

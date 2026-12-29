@@ -80,7 +80,11 @@ type LiveBridge struct {
 	emit     func(name string, data ...any) bool
 	notifier Notifier
 
-	mu     sync.Mutex
+	// Held while one is opened, so that there are never two.
+	opening sync.Mutex
+
+	mu sync.Mutex
+	// The connection, once it is open, and what ends it, from before then.
 	conn   *websocket.Conn
 	cancel context.CancelFunc
 
@@ -109,7 +113,9 @@ The notifier may be nil, which is how a build without one behaves rather than a
 special case to test for: no banners, everything else unchanged.
 */
 func NewLiveBridge(service *Service, emit func(name string, data ...any) bool, notifier Notifier) *LiveBridge {
-	return &LiveBridge{service: service, emit: emit, notifier: notifier}
+	b := &LiveBridge{service: service, emit: emit, notifier: notifier}
+	service.hangUp = b.hangUp
+	return b
 }
 
 // ErrNotConnected is what sending before the socket is open reports.
@@ -121,23 +127,19 @@ Connect opens the socket to the current server and starts pumping frames.
 Idempotent in the sense that opening a second time closes the first: the webview
 reconnects by calling this again, and two sockets to one server would deliver
 every frame twice.
+
+Closing it, or leaving the server or the session it is for, ends one that is
+only being opened as well.
 */
 func (b *LiveBridge) Connect() error {
-	s := b.service
-	s.mu.RLock()
-	base, client := s.current, s.clients[s.current]
-	s.mu.RUnlock()
-
-	if base == "" || client == nil {
-		return ErrNoServer
-	}
+	b.opening.Lock()
+	defer b.opening.Unlock()
 
 	// Any previous connection goes first, so a reconnection does not leave two.
 	b.Close()
 	// The webview says again what is in front, if something still is.
+	s := b.service
 	LookAway(s)
-
-	url := strings.Replace(base, "http", "ws", 1) + "/api/live"
 
 	/*
 		The connection's own context, not the call's.
@@ -151,6 +153,19 @@ func (b *LiveBridge) Connect() error {
 		This one lives as long as the connection, and Close is what ends it.
 	*/
 	pumpCtx, cancel := context.WithCancel(context.Background())
+	b.mu.Lock()
+	b.cancel = cancel
+	b.mu.Unlock()
+
+	// Read only now, when whoever changes it ends this.
+	s.mu.RLock()
+	base, client := s.current, s.clients[s.current]
+	s.mu.RUnlock()
+	if base == "" || client == nil {
+		cancel()
+		return ErrNoServer
+	}
+	url := strings.Replace(base, "http", "ws", 1) + "/api/live"
 
 	// Bounded only for the handshake: dialling should not hang forever, but
 	// what follows must outlive it.
@@ -170,9 +185,15 @@ func (b *LiveBridge) Connect() error {
 	conn.SetReadLimit(mediaLimit)
 
 	b.mu.Lock()
-	b.conn = conn
-	b.cancel = cancel
+	ended := pumpCtx.Err()
+	if ended == nil {
+		b.conn = conn
+	}
 	b.mu.Unlock()
+	if ended != nil {
+		_ = conn.CloseNow()
+		return ended
+	}
 
 	b.emit(LiveOpenEvent)
 	go b.pump(pumpCtx, conn, base)
@@ -202,6 +223,10 @@ func (b *LiveBridge) pump(ctx context.Context, conn *websocket.Conn, server stri
 				cancel()
 				b.emit(LiveCloseEvent)
 			}
+			return
+		}
+		if !b.isOpen(conn) {
+			// Read just before it was closed, and nobody's to be shown now.
 			return
 		}
 		b.emit(LiveFrameEvent, string(data))
@@ -238,8 +263,25 @@ func (b *LiveBridge) Send(message json.RawMessage) error {
 	return conn.Write(ctx, websocket.MessageText, message)
 }
 
+func (b *LiveBridge) isOpen(conn *websocket.Conn) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.conn == conn
+}
+
+// hangUp ends the connection because whose it was is not here any more. The
+// webview did not ask for that, and is told.
+func (b *LiveBridge) hangUp() {
+	if b.close() {
+		b.emit(LiveCloseEvent)
+	}
+}
+
 // Close ends the connection if one is open. Safe to call when none is.
-func (b *LiveBridge) Close() {
+func (b *LiveBridge) Close() { b.close() }
+
+// close ends the connection, or the opening of one, and says whether it was open.
+func (b *LiveBridge) close() bool {
 	b.mu.Lock()
 	conn, cancel := b.conn, b.cancel
 	b.conn, b.cancel = nil, nil
@@ -252,6 +294,7 @@ func (b *LiveBridge) Close() {
 		// Normal closure; the webview asked, or is replacing this connection.
 		_ = conn.Close(websocket.StatusNormalClosure, "")
 	}
+	return conn != nil
 }
 
 /*

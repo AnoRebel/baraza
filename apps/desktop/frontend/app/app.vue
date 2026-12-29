@@ -22,6 +22,7 @@ useHead({
  * of them and not the other.
  */
 useAppearanceSync();
+const { signedIn } = useAuth();
 
 /*
  * Pressing a system notification opens what it was about.
@@ -111,6 +112,7 @@ function closeQuestions() {
   <NuxtLayout>
     <NuxtPage />
   </NuxtLayout>
+  <StaysConnected v-if="signedIn" />
 
   <!-- A new version, asked about on every page, signed in or not. -->
   <CrashGuard away><UpdateOffer /></CrashGuard>

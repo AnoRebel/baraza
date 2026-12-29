@@ -413,6 +413,7 @@ func (s *Service) keepSignedIn(server, address string) {
 // sessionOver takes a session away that the server says is over, and leaves who
 // had it.
 func (s *Service) sessionOver(server, value string) {
+	defer s.hangUp()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if jar := s.jarOf(server); jar != nil {
