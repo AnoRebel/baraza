@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ChartHandle, ChartSpec } from "@baraza/types";
+import { lookOf } from "#layers/ui/app/lib/charts/svg";
 
 /**
  * A chart, drawn by whichever adapter this application provided.
@@ -70,8 +71,37 @@ onUnmounted(() => {
 <template>
   <!-- A size of its own, because an SVG asked to fill a parent with no height
        fills nothing and draws an invisible chart. -->
-  <div v-show="!failed" ref="host" class="h-40 w-full" />
-  <div v-if="failed" data-chart-fallback>
-    <slot name="fallback" />
+  <div class="relative">
+    <!-- Which is which, where there is more than one. -->
+    <ul
+      v-if="!failed && props.spec.series.length > 1"
+      class="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"
+      data-chart-key
+    >
+      <li
+        v-for="(series, index) in props.spec.series"
+        :key="series.name"
+        class="flex items-center gap-1.5"
+      >
+        <svg class="h-2 w-7 shrink-0" aria-hidden="true">
+          <line
+            x1="0"
+            x2="28"
+            y1="4"
+            y2="4"
+            stroke-width="2"
+            :stroke="lookOf(series, index).colour"
+            :stroke-dasharray="lookOf(series, index).dashes"
+          />
+        </svg>
+        {{ series.name }}
+      </li>
+    </ul>
+    <div v-show="!failed" ref="host" class="h-40 w-full" />
+    <!-- Beside a chart that is drawn too, for whoever cannot see it: its one
+         sentence says what it is of, and the figures are here. -->
+    <div :class="!failed && 'sr-only'" :data-chart-fallback="failed || undefined">
+      <slot name="fallback" />
+    </div>
   </div>
 </template>

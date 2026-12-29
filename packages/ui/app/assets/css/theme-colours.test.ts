@@ -40,6 +40,8 @@ const NOT_UTILITIES = new Set([
   "accent-refusal", // an element id on the settings page
   "stroke-width", // SVG attributes the charts set
   "stroke-linejoin",
+  "stroke-dasharray",
+  "text-anchor",
   "from-image", // how a photo is turned upright, in chat-picture.ts
 ]);
 

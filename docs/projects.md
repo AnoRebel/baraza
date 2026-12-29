@@ -437,10 +437,13 @@ Which states count as done is the project's present answer, for the trend as
 for the figures: making a state mean done changes the past days too, which is
 what lets the two be compared exactly.
 
-The trend is drawn as a chart, and the figures are always written out beside
-it. If the chart cannot be drawn — an old browser, a charting library that has
-broken — the same numbers are shown as a table instead, built from the same
-rows the chart would have drawn.
+The trend is drawn as a chart: an unbroken line for the issues that are done,
+and a dashed one for all of them, with the number of issues up the side and the
+days along the bottom. The figures are always written out beside it, and a
+screen reader is given each day's numbers as a table. If the chart cannot be
+drawn — an old browser, a charting library that has broken — the same numbers
+are shown as a table instead, built from the same rows the chart would have
+drawn.
 
 The API: `GET /api/projects/:key/progress`, `GET
 /api/projects/:key/cycles/:cycle/progress` and `GET
