@@ -757,7 +757,7 @@
     "language": "Language",
     "languageHint": "What this application speaks to you in.",
     "gettingAround": "Getting around",
-    "gettingAroundHint": "Short introductions to your conversations and to files, if you would like them again. The one to files comes when you open a conversation.",
+    "gettingAroundHint": "Short introductions to your conversations, to files and to codes, if you would like them again. The ones to files and to codes come as you open other conversations.",
     "showMeAround": "Show me around",
     "privacy": "Privacy",
     "privacyHint": "Who may start a conversation with you. Existing conversations are unaffected by narrowing this.",
@@ -865,6 +865,16 @@
     },
     "yours": {
       "body": "Files, in Settings, shows what you have shared and how much space it takes up."
+    },
+    "scan": {
+      "body": "When somebody shows you a code, open this and point your camera at it. It takes you to a person, a channel or an invitation."
+    },
+    "code": {
+      "body": "Open this menu and choose My code. Anybody who scans it can message you."
+    },
+    "look": {
+      "title": "How your chats look",
+      "body": "In Settings, under Appearance, choose the colours and background of your chats. Only you see them."
     }
   },
   "error": {

@@ -8,9 +8,9 @@
  */
 
 /** A tour this application knows how to give. */
-export type TourName = "chat" | "files";
+export type TourName = "chat" | "files" | "codes";
 
-const names: string[] = ["chat", "files"] satisfies TourName[];
+const names: string[] = ["chat", "files", "codes"] satisfies TourName[];
 
 /** What somebody has been shown, and how far they reached. */
 export interface Progress {
@@ -45,20 +45,21 @@ export function shouldOffer(progress: Progress, tour: TourName): boolean {
 /**
  * Which introduction to offer on arriving at a screen, if any.
  *
- * One at a time, and in order: the one to files waits for the first to be
- * finished or skipped, and then for the next conversation opened, so the two
- * never come one straight after the other.
+ * One at a time, and in order: each waits for the one before to be finished or
+ * skipped, and then for the next screen opened, so two never come one straight
+ * after the other. The one to files needs a conversation.
  *
- * Decided by the screen rather than by whether the targets are there. The
- * first one's are all in the sidebar, which settings and administration have
- * beside them too.
+ * Decided by the screen rather than by whether the targets are there. Those of
+ * the first and the last are all in the sidebar, which settings and
+ * administration have beside them too.
  */
 export function nextOffered(progress: Progress, path: string): TourName | undefined {
   const inConversation = path.startsWith("/rooms/");
   if (path !== "/" && !inConversation) return undefined;
 
   if (shouldOffer(progress, "chat")) return "chat";
-  return inConversation && shouldOffer(progress, "files") ? "files" : undefined;
+  if (shouldOffer(progress, "files")) return inConversation ? "files" : undefined;
+  return shouldOffer(progress, "codes") ? "codes" : undefined;
 }
 
 /** Whether all of what a step points at can be seen, and not only found. */

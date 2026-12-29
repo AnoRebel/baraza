@@ -354,22 +354,29 @@ async function introduce(path: string) {
 
   const name = await tour.next(path);
   if (!name) return;
-  const { appears, busy, chatTour, filesTour } = await import("#layers/ui/app/lib/introductions");
+  const { appears, busy, chatTour, codesTour, filesTour } =
+    await import("#layers/ui/app/lib/introductions");
 
-  // The first is all in the sidebar, which on a phone is a drawer.
-  const first = name === "chat";
+  // All but the one to files are in the sidebar, which on a phone is a drawer.
+  const inSidebar = name !== "files";
   const wanted = () =>
-    route.path === path && !busy() && (wide.value || navigationOpen.value === first);
+    route.path === path && !busy() && (wide.value || navigationOpen.value === inSidebar);
   if (busy() || route.path !== path) return;
-  if (first && !wide.value) {
+  if (inSidebar && !wide.value) {
     // Not over the conversation somebody has just chosen in it.
     if (chosenInDrawer) return;
     navigationOpen.value = true;
   }
 
-  const steps = first ? chatTour($ts) : filesTour($ts);
-  if (await appears(first ? "[data-tour='channels']" : "[data-tour~='options']", wanted))
-    await tour.give(name, steps, wanted);
+  const [steps, target] = {
+    chat: [chatTour, "[data-tour='channels']"] as const,
+    files: [filesTour, "[data-tour~='options']"] as const,
+    codes: [codesTour, "[data-tour='settings']"] as const,
+  }[name];
+  if (!(await appears(target, wanted))) return;
+  // Below many channels it may have to be brought into sight.
+  if (name === "codes") document.querySelector("[data-scan]")?.scrollIntoView({ block: "nearest" });
+  await tour.give(name, steps($ts), wanted);
 }
 watch(() => route.path, introduce, { immediate: true });
 

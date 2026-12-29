@@ -121,13 +121,14 @@ test("the introduction is not given on a page it cannot describe", async ({ page
 });
 
 /*
-The second introduction, to files.
+The introductions after the first: to files, and to codes.
 
 Given to the founder, whose stored session the suite has already, with the
 account's record set to what each check starts from and put back afterwards.
 */
-test.describe("the introduction to files", () => {
-  test.use({ storageState: SESSION });
+test.describe("the later introductions", () => {
+  // No service worker, so that the baraza's address given below is what is used.
+  test.use({ storageState: SESSION, serviceWorkers: "block" });
 
   const progress = "/api/me/preferences/tours";
   /** What a version that knew one introduction left behind. */
@@ -196,9 +197,46 @@ test.describe("the introduction to files", () => {
     await expect
       .poll(async () => (await (await page.request.get(progress)).json()).seen)
       .toEqual(["chat", "files"]);
+
+    // The one to codes with the next conversation, and then no more. Somebody
+    // has a code of their own only where the baraza has an address.
+    await page.route("**/api/server", async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({
+        json: { ...(await response.json()), canonicalAddress: "chat.example.org" },
+      });
+    });
     await page.goto(`/rooms/${rooms[1]}`);
+    await expect(title(page)).toHaveText("Scan a code");
+    await expect(pointedAt(page)).toHaveAccessibleName("Scan a code");
+    expect(await violations(page, ".driver-popover")).toEqual([]);
+    await next(page).click();
+    await expect(title(page)).toHaveText("My code");
+    await expect(pointedAt(page)).toHaveAttribute("data-user-menu", "");
+    await next(page).click();
+    await expect(title(page)).toHaveText("How your chats look");
+    await expect(pointedAt(page)).toHaveAccessibleName("Settings");
+    await next(page).click();
+    await expect(popover(page)).toHaveCount(0);
+    await expect
+      .poll(async () => (await (await page.request.get(progress)).json()).seen)
+      .toEqual(["chat", "files", "codes"]);
+    await page.goto(`/rooms/${rooms[0]}`);
     await loaded(page);
     await neverAppears(page);
+  });
+
+  test("the one to codes opens the sidebar on a phone, and the scanner when used", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await starting(page, { seen: ["chat", "files"], reached: {} });
+    await page.goto("/");
+    await expect(title(page)).toHaveText("Scan a code");
+    await expect(pointedAt(page)).toBeInViewport();
+    await pointedAt(page).click();
+    await expect(popover(page)).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Scan a code" })).toBeVisible();
   });
 
   test("can be read with the pointer on its button", async ({ page }) => {

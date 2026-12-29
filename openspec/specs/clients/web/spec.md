@@ -451,7 +451,7 @@ The application SHALL provide guided tours introducing its main areas, since use
 
 Tours MUST be skippable, resumable, and MUST NOT block use of the application. Which tours an account has finished or skipped, and how far it read in one it left, SHALL be kept on the account, so that every device answers the same.
 
-There SHALL be two: a first tour of the main areas, and a second, of at most three steps, to the files of a conversation. The second SHALL be offered on opening a conversation, to every account whose first tour is finished or skipped, whenever that was, and MUST NOT follow the first until another conversation is opened. Neither SHALL be offered while a message is being written, during a call, or while a dialog, menu or panel is open. A step whose target is not on the screen SHALL be passed over. The first SHALL wait for a sidebar somebody has put away, and be offered when they bring it back. Something opened by using what a tour points at SHALL keep the keyboard.
+There SHALL be three: a first tour of the main areas, a second, of at most three steps, to the files of a conversation, and a third, of at most three steps, to scanning a code, one's own code and how chats look. The second SHALL be offered on opening a conversation, to every account whose first tour is finished or skipped, whenever that was, and MUST NOT follow the first until another conversation is opened. The third SHALL be offered to every account whose first two are finished or skipped, and MUST NOT follow the second until another screen is opened. None SHALL be offered while a message is being written, during a call, or while a dialog, menu or panel is open. A step whose target is not on the screen SHALL be passed over. The first SHALL wait for a sidebar somebody has put away, and be offered when they bring it back. Something opened by using what a tour points at SHALL keep the keyboard.
 
 #### Scenario: First-time user is oriented
 
@@ -467,6 +467,11 @@ There SHALL be two: a first tour of the main areas, and a second, of at most thr
 
 - **WHEN** a user whose first tour was finished or skipped in an earlier version opens a conversation
 - **THEN** they are offered the tour to files, once, and not the first again
+
+#### Scenario: Somebody who had the first two tours before there was a third
+
+- **WHEN** a user whose first two tours were finished or skipped in an earlier version opens Baraza
+- **THEN** they are offered the tour to codes, once, and neither of the others again
 
 #### Scenario: Something is going on
 

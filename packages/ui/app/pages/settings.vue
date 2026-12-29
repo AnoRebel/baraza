@@ -63,10 +63,10 @@ async function confirmUnblock() {
  * Forgotten first, so they start at step one rather than resuming wherever
  * they were last left — somebody asking to be shown around wants the whole
  * thing, not the tail of it. Leaving settings so the first has something to
- * point at; the one to files follows in the next conversation opened.
+ * point at; the others follow in the next conversations opened.
  */
 async function showTourAgain() {
-  tour.forget("chat", "files");
+  tour.forget("chat", "files", "codes");
   await navigateTo(localeRoute({ name: "index" }));
 }
 

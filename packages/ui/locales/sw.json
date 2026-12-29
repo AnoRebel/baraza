@@ -757,7 +757,7 @@
     "language": "Lugha",
     "languageHint": "Lugha ambayo programu hii inakuzungumzia.",
     "gettingAround": "Kujua mahali",
-    "gettingAroundHint": "Utangulizi mfupi wa mazungumzo yako na wa mafaili, ikiwa ungependa kuuona tena. Ule wa mafaili utauona ukifungua mazungumzo.",
+    "gettingAroundHint": "Utangulizi mfupi wa mazungumzo yako, wa mafaili na wa code, ikiwa ungependa kuuona tena. Wa mafaili na wa code utauona ukifungua mazungumzo mengine.",
     "showMeAround": "Nionyeshe",
     "privacy": "Usiri",
     "privacyHint": "Nani anaweza kuanzisha mazungumzo nawe. Mazungumzo yaliyopo hayaathiriwi na kubana huku.",
@@ -865,6 +865,16 @@
     },
     "yours": {
       "body": "Mafaili, kwenye Mipangilio, inaonyesha ulichotuma na nafasi kinayochukua."
+    },
+    "scan": {
+      "body": "Mtu akikuonyesha code, fungua hapa kisha elekeza kamera kwenye code hiyo. Itakupeleka kwa mtu, kwenye kijiwe au kwenye mwaliko."
+    },
+    "code": {
+      "body": "Fungua menyu hii kisha chagua Code yangu. Yeyote anayeiskani anaweza kukutumia ujumbe."
+    },
+    "look": {
+      "title": "Muonekano wa mazungumzo yako",
+      "body": "Kwenye Mipangilio, chini ya Muonekano, chagua rangi na mandhari ya mazungumzo yako. Ni wewe tu unayeziona."
     }
   },
   "error": {

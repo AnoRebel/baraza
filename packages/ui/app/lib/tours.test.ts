@@ -8,6 +8,7 @@ import {
   readProgress,
   resumeAt,
   shouldOffer,
+  type TourName,
 } from "./tours";
 
 describe("whether a tour is offered", () => {
@@ -53,7 +54,7 @@ describe("whether a tour is offered", () => {
 });
 
 describe("which introduction is next", () => {
-  const seen = (...tours: ("chat" | "files")[]) => ({ seen: tours, reached: {} });
+  const seen = (...tours: TourName[]) => ({ seen: tours, reached: {} });
 
   it("is the first, for a new account, wherever they are", () => {
     expect(nextOffered(nothingSeen(), "/")).toBe("chat");
@@ -69,14 +70,21 @@ describe("which introduction is next", () => {
     expect(nextOffered(afterReaching(nothingSeen(), "chat", 2), "/rooms/1")).toBe("chat");
   });
 
-  it("is neither once both were seen", () => {
-    expect(nextOffered(seen("chat", "files"), "/rooms/1")).toBeUndefined();
+  it("is the one to codes once both of those were, in a conversation or not", () => {
+    expect(nextOffered(seen("chat", "files"), "/rooms/1")).toBe("codes");
+    expect(nextOffered(seen("chat", "files"), "/")).toBe("codes");
   });
 
-  it("is neither on a screen they are not about", () => {
+  it("is none once all were seen", () => {
+    expect(nextOffered(seen("chat", "files", "codes"), "/rooms/1")).toBeUndefined();
+    expect(nextOffered(seen("chat", "files", "codes"), "/")).toBeUndefined();
+  });
+
+  it("is none on a screen they are not about", () => {
     for (const path of ["/settings", "/admin", "/events", "/projects/WEB"]) {
       expect(nextOffered(nothingSeen(), path)).toBeUndefined();
       expect(nextOffered(seen("chat"), path)).toBeUndefined();
+      expect(nextOffered(seen("chat", "files"), path)).toBeUndefined();
     }
   });
 });

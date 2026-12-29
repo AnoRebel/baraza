@@ -459,6 +459,7 @@ function isCurrent(roomId: string): boolean {
         class="-m-1 flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg p-1 text-left transition-colors hover:bg-accent"
         aria-haspopup="menu"
         data-user-menu
+        :data-tour="info?.canonicalAddress ? 'code' : undefined"
         :title="statusLine ?? undefined"
         @click="openUserMenu"
       >
