@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -93,6 +94,9 @@ type Config struct {
 	// another origin. Empty is correct when the web app is served from the
 	// same origin as the API, which is the normal deployment.
 	AllowedOrigins []string
+	// TrustedProxies are the addresses whose X-Forwarded-For is believed.
+	// Empty believes nobody's.
+	TrustedProxies []netip.Prefix
 
 	// SecureCookies marks session cookies Secure, so a browser sends them
 	// only over TLS. Off only for local development over plain HTTP.
@@ -210,6 +214,9 @@ type Server struct {
 	// background counts work detached from requests — notifications and search
 	// indexing — so shutdown can wait for it rather than cutting it off.
 	background inFlight
+
+	// ignoredHeader is for saying once that X-Forwarded-For is not used.
+	ignoredHeader sync.Once
 }
 
 // Services are the collaborators the HTTP layer needs.
@@ -326,6 +333,8 @@ func New(cfg Config, pool *db.Pool, services Services, log *slog.Logger) *Server
 			warnings:      cfg.ConfigurationWarnings,
 		},
 	}
+
+	e.IPExtractor = addressBehind(cfg.TrustedProxies, s.noteIgnoredHeader)
 
 	if s.node == "" {
 		s.node = realtime.NodeID()

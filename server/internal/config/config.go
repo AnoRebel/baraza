@@ -399,6 +399,10 @@ type ServerConfig struct {
 	// different port.
 	AllowedOrigins []string
 
+	// TrustedProxies are whose X-Forwarded-For is believed: addresses, ranges,
+	// and the words loopback and private. See ProxyRanges.
+	TrustedProxies []string
+
 	// SecureCookies marks session cookies Secure, so a browser sends them only
 	// over TLS. It defaults to on: a deployment served over plain HTTP has to
 	// say so explicitly rather than silently weakening its cookies.
@@ -492,6 +496,7 @@ func Default() Config {
 			SessionLifetime: 30 * 24 * time.Hour,
 			Keepalive:       45 * time.Second,
 			RestartMethod:   "auto",
+			TrustedProxies:  []string{"loopback"},
 		},
 		Database: DatabaseConfig{
 			URL:             "",

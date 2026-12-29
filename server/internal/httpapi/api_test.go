@@ -375,6 +375,7 @@ func newTestAPIConfigured(
 		// plain HTTP.
 		SecureCookies:  false,
 		AllowedOrigins: origins,
+		TrustedProxies: trustedProxiesForTest,
 	}, pool, httpapi.Services{
 		Identity:  peopleForTest,
 		Authz:     authz.NewService(queries),

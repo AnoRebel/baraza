@@ -65,11 +65,8 @@ func currentPermissions(c *echo.Context) authz.Permissions {
 	return permissions
 }
 
-// requestIP returns the client's address.
-//
-// Echo's extractor is used because it applies the operator's configured trust
-// policy: taking a forwarded header at face value would let any caller forge
-// their address and so evade a per-address rate limit.
+// requestIP returns the client's address: the one a trusted proxy gives, and
+// otherwise the one the connection comes from. See addressBehind.
 func requestIP(c *echo.Context) netip.Addr {
 	address, err := netip.ParseAddr(c.RealIP())
 	if err != nil {
@@ -83,5 +80,5 @@ func requestIP(c *echo.Context) netip.Addr {
 		}
 		return netip.Addr{}
 	}
-	return address
+	return address.Unmap()
 }

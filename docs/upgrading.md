@@ -243,6 +243,12 @@ What to know about the release that follows 0.2.0:
 - **An invitation now stops while whoever made it may not invite.** That is so
   for invitations made before the upgrade too. The list of a channel's codes says
   which ones do not work, and why.
+- **Name your reverse proxy.** The server now tells people behind a proxy apart,
+  for its limits, the audit log and the list of sessions, once it trusts the proxy.
+  With Docker, publish the port as `127.0.0.1:8080:8080` and set
+  `BARAZA_TRUSTED_PROXIES` to `private` in your compose file; a proxy on the same
+  machine as a server without Docker needs nothing. Other cases are under
+  [Whose address the server sees](hosting.md#whose-address-the-server-sees).
 - **Take a new application backup afterwards**, as described
   [above](#and-a-new-one-afterwards).
 

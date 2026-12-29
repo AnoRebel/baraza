@@ -79,7 +79,8 @@ port on the database — the server reaches it over the compose network and
 nothing outside the host needs to. And decide what to do about the server's own
 port: with a reverse proxy in front, bind it to loopback with
 `127.0.0.1:8080:8080` so that nothing reaches the server except through the
-proxy.
+proxy, and set `BARAZA_TRUSTED_PROXIES` to `private`, so that the server tells
+people apart: see [Whose address the server sees](#whose-address-the-server-sees).
 
 ## Configuring it
 
@@ -111,6 +112,7 @@ The settings an operator is most likely to touch:
 | `server.session_lifetime`  | `720h`               | How long a session lasts unrenewed                   |
 | `server.keepalive`         | `45s`                | How often an idle live connection is pinged          |
 | `server.allowed_origins`   | —                    | Browser origins allowed to call the API cross-origin |
+| `trusted_proxies`          | `loopback`           | [Proxies to believe](#whose-address-the-server-sees) |
 | `server.default_language`  | `en`                 | Interface language for somebody who has not chosen   |
 | `database.url`             | —                    | Required; `postgres://…`                             |
 | `database.auto_migrate`    | `true`               | Apply pending migrations at startup                  |
@@ -646,12 +648,10 @@ is no setting for them. Whoever meets one is told to try again later.
 invitation, as a link or as a code to scan. If everybody types the short code,
 twenty mistakes in the room stop the rest from using it for 15 minutes.
 
-**Behind a reverse proxy everybody shares one address too.** The server counts by
-the address that connects to it, and that is the proxy's. It does not read
-`X-Forwarded-For`. So with a proxy in front, the limits above for one internet
-address are for the whole baraza together. On a large one, open the doors with an
-invitation rather than leaving registration open: at five accounts an hour, a
-busy first day would stop. The limits for one account are not changed by this.
+**Behind a reverse proxy, name the proxy.** The server then counts by the address
+of each person, as the proxy gives it. A proxy it has not been told about counts
+as one address for everybody behind it. See
+[Whose address the server sees](#whose-address-the-server-sees).
 
 #### Changing usernames
 
@@ -1918,9 +1918,74 @@ Once TLS is in front, remove `BARAZA_SERVER_SECURE_COOKIES: "false"` from the
 compose file, and bind the server's port to loopback so that the plain-HTTP port
 is not reachable from anywhere else.
 
-The server sees every request as coming from the proxy, which changes what its
-limits by internet address mean: see
-[Limits on signing in and joining](#limits-on-signing-in-and-joining).
+### Whose address the server sees
+
+With a proxy in front, every connection comes from the proxy. The proxy says in
+the `X-Forwarded-For` header who a request is really from. The server reads that
+header only from proxies you trust, named in `BARAZA_TRUSTED_PROXIES`, and ignores
+it from everybody else. The address it arrives at is the one it uses everywhere:
+for the [limits on signing in and joining](#limits-on-signing-in-and-joining), in
+the audit log, and in each person's list of sessions.
+
+The value is a list with commas between: addresses (`203.0.113.7`), ranges
+(`10.0.5.0/24`), and two words. `loopback` is the machine or container the server
+itself runs in, and is the default. `private` is every private address (`10.x`,
+`172.16.x` to `172.31.x`, `192.168.x`, and `fc00::/7`). `none` trusts nobody. The
+server does not start with a value it cannot read. A change needs a restart, and
+with several nodes each one needs the same value.
+
+| Where the proxy is                                                | What to set                                                                                        |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| On the same machine, the server run without Docker                | Nothing; `loopback` is the default                                                                 |
+| On the same machine, the server in Docker, as with `compose.yaml` | Publish the port as `127.0.0.1:8080:8080`, and `BARAZA_TRUSTED_PROXIES: "private"`                 |
+| In another container on the same Docker network                   | Remove the server's port 8080 from `ports`, and `BARAZA_TRUSTED_PROXIES: "private"`                |
+| On another machine                                                | That machine's address, `BARAZA_TRUSTED_PROXIES: "203.0.113.7"`, and a firewall for everybody else |
+
+**Trust `private` only where nobody but the proxy can reach the port.** Docker
+hands some connections on with an address of its own, so with the port published
+as `8080:8080` the server cannot always tell your proxy from somebody outside.
+That is why `compose.yaml` does not come with `private` already set: change both
+lines together.
+
+**Let the proxy give one address, the visitor's.** Caddy does that by itself. In
+nginx, write:
+
+```nginx
+proxy_set_header X-Forwarded-For $remote_addr;
+```
+
+**Cloudflare in front of your own proxy.** Your proxy then has to work out the
+visitor first, and pass only that on; Baraza's own setting stays as in the table
+above. Cloudflare publishes [its ranges](https://www.cloudflare.com/ips/). With
+Caddy:
+
+```
+{
+    servers {
+        trusted_proxies static 173.245.48.0/20 103.21.244.0/22  # and the rest
+        client_ip_headers Cf-Connecting-Ip
+    }
+}
+
+chat.example.org {
+    reverse_proxy localhost:8080 {
+        header_up X-Forwarded-For {client_ip}
+    }
+}
+```
+
+With nginx, beside the line above:
+
+```nginx
+set_real_ip_from 173.245.48.0/20;  # one line for each range
+real_ip_header CF-Connecting-IP;
+```
+
+**To see whether it is right,** sign in from a phone on mobile data and look at
+your sessions, or at the audit log: the address there should be the phone's, and
+not one that begins with `172.` or `10.`. When the server ignores the header it
+says so once in its log after each start, naming the setting. Without a proxy, that
+line can be left alone: somebody sent the header themselves.
 
 ## Backup
 
