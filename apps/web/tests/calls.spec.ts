@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { SESSION } from "../playwright.config";
 
+import { canFail, failNow } from "./crash.helpers";
 import { pageOf } from "./people";
 
 /*
@@ -81,6 +82,7 @@ function callWindow(page: Page) {
 }
 
 test("two people call, see each other, mute, and leave", async ({ browser, baseURL }) => {
+  test.slow();
   // Chromium and Firefox answer from their launch flags; WebKit only from
   // granted permissions.
   const permissions = test.info().project.name === "calls-webkit" ? ["camera", "microphone"] : [];
@@ -88,8 +90,11 @@ test("two people call, see each other, mute, and leave", async ({ browser, baseU
     baseURL,
     storageState: SESSION,
     permissions,
+    // Its answers would not pass through what makes a part of the page fail.
+    serviceWorkers: "block",
   });
   const founder = await founderContext.newPage();
+  await canFail(founder);
   await founder.goto("/");
   const toggled = await inPage(founder, "PUT", "/api/admin/features/calls", { enabled: true });
   expect(toggled.status, "turning calls on").toBe(204);
@@ -135,6 +140,35 @@ test("two people call, see each other, mute, and leave", async ({ browser, baseU
   await callWindow(other).getByRole("button", { name: "Mute", exact: true }).click();
   const calleeTile = callWindow(founder).locator("li", { hasText: callee });
   await expect(calleeTile.locator('[aria-label="Muted"]')).toBeVisible();
+
+  // A page that cannot be drawn does not touch the call.
+  await failNow(founder, "settings");
+  await founder.locator('aside[data-chrome] a[href="/settings"]').first().click();
+  const failed = founder.locator("[data-crash]");
+  await expect(failed).toBeVisible();
+  await hearsTheOther(founder);
+
+  // Nor does its own window failing end it: what the other says still plays,
+  // it can be left from there, and the window can be had again.
+  await failNow(founder, "CallTiles");
+  await founder.locator('aside[data-chrome] a[href="/projects"]').first().click();
+  await expect(failed).toHaveCount(0);
+  await callWindow(founder).getByRole("button", { name: "Expand" }).click();
+  await expect(failed.getByRole("button", { name: "Leave", exact: true })).toBeVisible();
+  await expect
+    .poll(() =>
+      failed.locator("audio").evaluate((audio: HTMLAudioElement) => {
+        const heard = (audio.srcObject as MediaStream | null)?.getAudioTracks() ?? [];
+        return !audio.paused && heard.some((track) => track.readyState === "live");
+      }),
+    )
+    .toBe(true);
+  await expect(callWindow(other).locator("li")).toHaveCount(2);
+  await failNow(founder);
+  await failed.getByRole("button", { name: "Try again" }).click();
+  await hearsTheOther(founder);
+  await founder.goBack();
+  await founder.goBack();
 
   // Leaving: the last one out ends the call, and its end is a line in the
   // conversation.
