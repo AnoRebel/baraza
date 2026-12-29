@@ -60,14 +60,17 @@ const joining = computed(() => c.joining.value || c.waitingIn.value?.outcome ===
         <PhoneOff class="size-3.5" aria-hidden="true" />
         {{ $t("calls.leave") }}
       </Button>
-      <!-- The window's own pictures of people are what plays their sound. -->
+      <!-- The window's own pictures of people are what plays their sound, so
+           here it is played by the same, unseen. -->
       <!-- eslint-disable-next-line vuejs-accessibility/media-has-caption -->
-      <audio
+      <video
         v-for="[person, stream] in c.remote.value"
         :key="person"
         :srcObject.prop="stream"
         :muted="c.onHold.value"
         autoplay
+        playsinline
+        class="invisible absolute size-px"
       />
     </template>
   </CrashGuard>

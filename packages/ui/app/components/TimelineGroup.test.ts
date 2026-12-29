@@ -9,8 +9,9 @@ import { compileComponent, settled } from "../lib/testing/compile";
 
 /* A message that cannot be drawn leaves a line, and every other its place. */
 
-for (const name of ["nextTick", "onErrorCaptured", "ref"] as const) vi.stubGlobal(name, vue[name]);
-vi.stubGlobal("useI18n", () => ({ $t: (key: string) => key }));
+for (const name of ["h", "nextTick", "onErrorCaptured", "shallowRef"] as const)
+  vi.stubGlobal(name, vue[name]);
+vi.stubGlobal("useI18n", () => ({ $t: (key: string) => key, $ts: (key: string) => key }));
 vi.spyOn(console, "error").mockImplementation(() => {});
 
 /** Fails in a part of itself, as a link's card or a file would. */

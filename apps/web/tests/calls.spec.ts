@@ -96,6 +96,8 @@ test("two people call, see each other, mute, and leave", async ({ browser, baseU
   const founder = await founderContext.newPage();
   await canFail(founder);
   await founder.goto("/");
+  // Arrived for good, or WebKit has this page's own navigation stop the next.
+  await founder.locator("aside[data-chrome]").waitFor();
   const toggled = await inPage(founder, "PUT", "/api/admin/features/calls", { enabled: true });
   expect(toggled.status, "turning calls on").toBe(204);
   // A channel of its own, so the call lines it leaves are nobody else's.
@@ -157,9 +159,9 @@ test("two people call, see each other, mute, and leave", async ({ browser, baseU
   await expect(failed.getByRole("button", { name: "Leave", exact: true })).toBeVisible();
   await expect
     .poll(() =>
-      failed.locator("audio").evaluate((audio: HTMLAudioElement) => {
-        const heard = (audio.srcObject as MediaStream | null)?.getAudioTracks() ?? [];
-        return !audio.paused && heard.some((track) => track.readyState === "live");
+      failed.locator("video").evaluate((video: HTMLVideoElement) => {
+        const heard = (video.srcObject as MediaStream | null)?.getAudioTracks() ?? [];
+        return !video.paused && heard.some((track) => track.readyState === "live");
       }),
     )
     .toBe(true);

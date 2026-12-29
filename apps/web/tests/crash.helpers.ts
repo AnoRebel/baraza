@@ -27,11 +27,15 @@ export async function canFail(page: Page, ...from: string[]) {
   }, from);
   await page.route("**/_nuxt/*.js", async (route) => {
     const url = route.request().url();
-    if (!changed.has(url)) {
-      const body = await (await route.fetch()).text();
-      changed.set(url, body.replace(SETUP, "$1window.failIfAsked?.(`$2`);"));
+    try {
+      if (!changed.has(url)) {
+        const body = await (await route.fetch()).text();
+        changed.set(url, body.replace(SETUP, "$1window.failIfAsked?.(`$2`);"));
+      }
+      await route.fulfill({ contentType: "text/javascript", body: changed.get(url) });
+    } catch {
+      // The check is over, and the page with it, before all of it had come.
     }
-    await route.fulfill({ contentType: "text/javascript", body: changed.get(url) });
   });
 }
 

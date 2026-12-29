@@ -22,7 +22,7 @@ const props = defineProps<{
   idPrefix?: string;
 }>();
 
-const { $t } = useI18n();
+const { $t, $ts } = useI18n();
 
 /*
  * The messages that could not be drawn, which leave a line where they stood.
@@ -30,7 +30,7 @@ const { $t } = useI18n();
  * nothing more to draw. The line is read in its place and never announced: a
  * hundred of them would be.
  */
-const failed = ref(new Set<string>());
+const failed = shallowRef<ReadonlySet<string>>(new Set());
 onErrorCaptured((error, instance, info) => {
   if (crashOf(info) !== "part") return;
   const at = crashedIn(instance, ({ type }) => type === TimelineMessage);
@@ -38,7 +38,7 @@ onErrorCaptured((error, instance, info) => {
   console.error(error);
   const { id } = at.props.message as { id: string };
   const held = !focusLost();
-  failed.value.add(id);
+  failed.value = new Set([...failed.value, id]);
   void nextTick(() => {
     if (held && focusLost()) document.getElementById(rowId(id))?.focus({ preventScroll: true });
   });
@@ -46,6 +46,20 @@ onErrorCaptured((error, instance, info) => {
 });
 
 const rowId = (id: string) => `${props.idPrefix ?? ""}message-${id}`;
+
+/** Chosen with :is below, since a v-if there would wrap every message once more. */
+const FailedLine = ({ message }: { message: { id: string } }) =>
+  h(
+    "p",
+    {
+      id: rowId(message.id),
+      "data-message-id": message.id,
+      "data-on-ground": "",
+      tabindex: -1,
+      class: "px-1 py-1.5 text-sm text-muted-foreground italic outline-none",
+    },
+    $ts("crash.message"),
+  );
 
 /**
  * The program a run came from, when it was not a person — read from the
@@ -95,28 +109,18 @@ function senderOf(run: MessageRun): string {
 
     <!-- Replaced by the sample chat in settings, which has nothing to act on. -->
     <slot>
-      <template v-for="(message, position) in run.items" :key="message.id">
-        <p
-          v-if="failed.has(message.id)"
-          :id="rowId(message.id)"
-          :data-message-id="message.id"
-          tabindex="-1"
-          class="px-1 py-1.5 text-sm text-muted-foreground italic outline-none"
-          data-on-ground
-        >
-          {{ $t("crash.message") }}
-        </p>
-        <TimelineMessage
-          v-else
-          :message="message"
-          :mine="run.mine"
-          :sender="run.sender"
-          :position="position"
-          :in-thread="inThread"
-          :reactions="reactions!"
-          :id-prefix="idPrefix"
-        />
-      </template>
+      <component
+        :is="failed.has(message.id) ? FailedLine : TimelineMessage"
+        v-for="(message, position) in run.items"
+        :key="message.id"
+        :message="message"
+        :mine="run.mine"
+        :sender="run.sender"
+        :position="position"
+        :in-thread="inThread"
+        :reactions="reactions!"
+        :id-prefix="idPrefix"
+      />
     </slot>
   </MessageGroup>
 </template>
