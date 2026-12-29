@@ -291,6 +291,9 @@ func (s *Service) sessionOf(ctx context.Context, server, who string) (*http.Clie
 	if err != nil {
 		return nil, err
 	}
+	if response.Leads != nil {
+		return nil, response.Leads
+	}
 	var me struct {
 		Address string `json:"address"`
 	}

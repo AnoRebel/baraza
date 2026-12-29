@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 // Leads is where a server's address leads, when nothing was sent on there.
@@ -29,7 +30,8 @@ of an address holds for wherever it leads too.
 Nothing goes from https to anything else. And only reading goes on to another
 address, as a file does that is kept somewhere else: what is sent, a password or
 a message, is for the server somebody chose. Which session goes along is the
-jar's to say, and that is none.
+jar's to say, and that is none. Nor is another address told which one led there:
+there may be a secret in it.
 
 Every client that asks a server for anything has it.
 */
@@ -42,6 +44,9 @@ func mayFollow(next *http.Request, via []*http.Request) error {
 	if last.URL.Scheme == "https" && next.URL.Scheme != "https" ||
 		!reading && originOf(next.URL) != originOf(first.URL) {
 		return leadsTo(first.URL, next.URL)
+	}
+	if originOf(next.URL) != originOf(last.URL) {
+		next.Header.Del("Referer")
 	}
 	return nil
 }
@@ -56,7 +61,8 @@ func mayFollowHome(next *http.Request, via []*http.Request) error {
 }
 
 func leadsTo(from, to *url.URL) *Leads {
-	address := (&url.URL{Scheme: to.Scheme, Host: to.Host}).String()
+	address := originOf(to)
 	_, err := ParseAddress(address)
-	return &Leads{From: from.Host, To: address, Exposed: err != nil}
+	_, host, _ := strings.Cut(originOf(from), "://")
+	return &Leads{From: host, To: address, Exposed: err != nil}
 }

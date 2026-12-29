@@ -68,6 +68,7 @@ func KeepUnsentIn(s *Service, path string) {
 		return
 	}
 	for i := range held {
+		held[i].Server = Spelled(held[i].Server)
 		if held[i].State == answerSending {
 			held[i].State = answerUnsure
 		}

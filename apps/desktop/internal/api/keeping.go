@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -165,7 +164,8 @@ func (s *Service) opened() keeper {
 
 /*
 tidy goes through what earlier versions left: a password for every baraza, which
-goes, and a username, which stays. A session no note speaks for goes too.
+goes, and a username, which stays. A session no note speaks for goes too. What
+is under another spelling of an address is moved to the one there is.
 
 Every entry is written again until all have been, whatever has happened there
 since: somebody may have made a choice while the keychain was locked. Only what
@@ -180,21 +180,38 @@ func (s *Service) tidy(store keeper) {
 		return
 	}
 	done := true
-	for _, server := range servers {
+	for _, from := range servers {
+		checked, err := ParseAddress(from)
+		if err != nil {
+			continue
+		}
+		server := checked.URL
 		s.mu.RLock()
 		entry := s.keeping.notes[server].Entry
 		s.mu.RUnlock()
-		if checked, err := ParseAddress(server); entry == entryStale || err != nil || checked.URL != server {
+		if from != server && (entry == entryStale || slices.Contains(servers, server)) {
+			// The same one in an earlier spelling, and of no more use.
+			if err := store.Forget(from); err != nil {
+				log.Printf("baraza: what was kept for %s could not be taken away: %v", server, err)
+				done = false
+			}
 			continue
 		}
-		held, _, err := store.Load(server)
+		if entry == entryStale {
+			continue
+		}
+		held, _, err := store.Load(from)
 		if errors.Is(err, credentials.ErrUnreadable) {
-			err = store.Forget(server)
+			err = store.Forget(from)
 		} else if err == nil {
 			if entry != entryKept {
 				held.Session = nil
 			}
 			err = store.Save(server, held)
+			if err == nil && from != server {
+				servers = append(servers, server)
+				err = store.Forget(from)
+			}
 		}
 		if err != nil {
 			log.Printf("baraza: what is kept for %s could not be written again: %v", server, err)
@@ -525,16 +542,19 @@ func (s *Service) SessionHere(ctx context.Context, patiently bool) Here {
 	return Here{Held: true, Who: who}
 }
 
-// notesOf are those of a list read from disk that make sense.
+// notesOf are those of a list read from disk that make sense, by the one form
+// an address has.
 func notesOf(kept map[string]note) map[string]note {
-	notes := maps.Clone(kept)
-	maps.DeleteFunc(notes, func(server string, note note) bool {
+	notes := map[string]note{}
+	for server, note := range kept {
 		checked, err := ParseAddress(server)
-		return err != nil || checked.URL != server ||
-			!slices.Contains([]entry{entryNone, entryKept, entryStale}, note.Entry)
-	})
-	if notes == nil {
-		notes = map[string]note{}
+		if err != nil || !slices.Contains([]entry{entryNone, entryKept, entryStale}, note.Entry) {
+			continue
+		}
+		if _, there := kept[checked.URL]; there && checked.URL != server {
+			continue
+		}
+		notes[checked.URL] = note
 	}
 	return notes
 }

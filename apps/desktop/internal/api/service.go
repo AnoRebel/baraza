@@ -415,6 +415,20 @@ func (r Response) saysOver() bool {
 		refusal.Code == "" && refusal.Message == "authentication is required"
 }
 
+/*
+refusedWith is the status of an answer that is not a yes. "See other" after
+something was sent says that it was taken, or may have been, and that is what
+counts, whatever is found at the other place.
+*/
+func refusedWith(answer *http.Response) int {
+	for at := answer; at != nil; at = at.Request.Response {
+		if at.StatusCode == http.StatusSeeOther {
+			return at.StatusCode
+		}
+	}
+	return answer.StatusCode
+}
+
 // send makes one request to a server, with the session its client holds.
 func send(ctx context.Context, client *http.Client, base string, request Request) (Response, error) {
 	var body io.Reader
@@ -437,7 +451,7 @@ func send(ctx context.Context, client *http.Client, base string, request Request
 	var leads *Leads
 	if errors.As(err, &leads) {
 		// An answer, though of no use: the interface says where it leads.
-		return Response{Status: incoming.StatusCode, Leads: leads}, nil
+		return Response{Status: refusedWith(incoming), Leads: leads}, nil
 	}
 	if err != nil {
 		// Unreachable, not refused. The interface says "offline" for this.
@@ -470,6 +484,13 @@ func send(ctx context.Context, client *http.Client, base string, request Request
 		response.Body = raw
 	}
 	response.own = originOf(incoming.Request.URL) == originOf(outgoing.URL)
+	if !response.OK && !response.own {
+		// Not this server's word, least of all that nobody is signed in.
+		return Response{Status: http.StatusBadGateway, Leads: leadsTo(outgoing.URL, incoming.Request.URL)}, nil
+	}
+	if !response.OK {
+		response.Status = refusedWith(incoming)
+	}
 	for _, cookie := range incoming.Cookies() {
 		if response.own && cookie.Name == sessionCookie && cookie.MaxAge >= 0 {
 			response.gave = cookie.Value

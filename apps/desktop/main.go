@@ -583,6 +583,8 @@ func main() {
 		}, app.Event.Emit)
 	}
 	notifier.OnAction(func(action notify.Action) {
+		// It may be one from before an address had one form.
+		action.Target.Server = api.Spelled(action.Target.Server)
 		if action.Kind == notify.ActionOpen {
 			open(action.Target)
 			return

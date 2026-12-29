@@ -37,6 +37,10 @@ func KeepServersIn(s *Service, path string) {
 		return
 	}
 	s.keeping.notes, s.keeping.tidied = notesOf(kept.Notes), kept.Tidied
+	for server := range kept.Notes {
+		// Tidied again, which moves what the keychain has under the old spelling.
+		s.keeping.tidied = s.keeping.tidied && Spelled(server) == server
+	}
 	for _, address := range kept.Servers {
 		checked, err := ParseAddress(address)
 		if err != nil {

@@ -120,7 +120,7 @@ func mayHaveArrived(response Response, err error) bool {
 		neverLeft := errors.Is(err, errNeverLeft) || errors.As(err, &dial) && dial.Op == "dial"
 		return !neverLeft
 	}
-	if response.Leads != nil {
+	if response.Leads != nil && response.Status != http.StatusSeeOther {
 		return false
 	}
 	return response.Status < http.StatusBadRequest || response.Status >= http.StatusInternalServerError

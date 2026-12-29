@@ -849,3 +849,59 @@ func TestASessionInAnAnswerIsOnlySentEncryptedWhereItCameSo(t *testing.T) {
 		}
 	}
 }
+
+/*
+An address was once kept as it was typed. It is the same baraza, and what was
+kept for it is still there, under the one form an address has now.
+*/
+func TestABarazaKeptInAnotherSpellingIsTheSame(t *testing.T) {
+	const old, now = "https://B\u0430raza.example:443", "https://xn--braza-4ve.example"
+	for name, address := range map[string]string{"as typed": old, "as Go wrote it": "https://B%D0%B0raza.example:443"} {
+		t.Run(name, func(t *testing.T) {
+			keychain := &fakeKeychain{held: map[string]credentials.Credential{
+				address: {Username: "asha", Address: "asha@one.example", Session: &credentials.Session{Value: "kept", Secure: true}},
+			}}
+			path := writeServers(t, `{"servers": ["`+address+`", "`+now+`/"], "current": "`+address+
+				`", "notes": {"`+address+`": {"keep": true, "entry": "kept"}}, "tidied": true}`)
+			for range 2 {
+				s := start(t, path, keychain)
+				if here := s.SessionHere(t.Context(), true); here != (Here{Held: true, Who: "asha@one.example"}) {
+					t.Errorf("signed in with %+v", here)
+				}
+				done(t, s)
+				if servers := s.Servers(); !slices.Equal(servers, []string{now}) || s.CurrentServer() != now {
+					t.Errorf("the list is %q, at %q", servers, s.CurrentServer())
+				}
+				holdsFor(t, keychain, now, "asha", "kept")
+				holdsFor(t, keychain, address, "", "")
+			}
+		})
+	}
+}
+
+// Of two spellings of one baraza the one in use now is right, and nothing that
+// was to go comes back.
+func TestAnotherSpellingBringsNothingBack(t *testing.T) {
+	const old, now = "https://one.example:443", "https://one.example"
+	session := func(value string) *credentials.Session { return &credentials.Session{Value: value, Secure: true} }
+	for name, given := range map[string]struct{ held, notes, session string }{
+		"both kept":  {now, `"` + old + `": {"keep": true, "entry": "kept"}, "` + now + `": {"keep": true, "entry": "kept"}`, "new"},
+		"signed out": {"", `"` + old + `": {"entry": "stale"}`, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			keychain := &fakeKeychain{held: map[string]credentials.Credential{old: {Username: "asha", Session: session("old")}}}
+			if given.held != "" {
+				keychain.held[given.held] = credentials.Credential{Username: "asha", Session: session("new")}
+			}
+			path := writeServers(t, `{"servers": ["`+old+`"], "current": "`+old+`", "notes": {`+given.notes+`}, "tidied": true}`)
+			s := start(t, path, keychain)
+			done(t, s)
+			who := "asha"
+			if given.session == "" {
+				who = ""
+			}
+			holdsFor(t, keychain, now, who, given.session)
+			holdsFor(t, keychain, old, "", "")
+		})
+	}
+}

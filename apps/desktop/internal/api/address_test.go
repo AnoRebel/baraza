@@ -218,3 +218,40 @@ func TestARefusalIsKnownByItsWords(t *testing.T) {
 		}
 	}
 }
+
+/*
+One form, which is the one a browser shows: a letter of another alphabet that
+looks like ours has to be seen, and an address written in two ways is one.
+*/
+func TestAnAddressHasOneForm(t *testing.T) {
+	for typed, want := range map[string]string{
+		"https://b\u0430raza.or.tz":      "https://xn--braza-4ve.or.tz",
+		"https://b%D0%B0raza.or.tz":      "https://xn--braza-4ve.or.tz",
+		"https://xn--braza-4ve.or.tz/":   "https://xn--braza-4ve.or.tz",
+		"HTTPS://Baraza.OR.TZ:443/x":     "https://baraza.or.tz",
+		"baraza.or.tz:0443":              "https://baraza.or.tz",
+		"baraza.or.tz:":                  "https://baraza.or.tz",
+		"baraza.or.tz:8443":              "https://baraza.or.tz:8443",
+		"http://LOCALHOST:80":            "http://localhost",
+		"https://[2001:DB8:0:0::1]:443":  "https://[2001:db8::1]",
+		"http://[::ffff:127.0.0.1]:8080": "http://[::ffff:7f00:1]:8080",
+		"https://stra\u00dfe.example":    "https://xn--strae-oqa.example",
+		"https://my_baraza.example":      "https://my_baraza.example",
+		"https://my--baraza-.example":    "https://my--baraza-.example",
+		"\uff42\uff41raza.or.tz":         "https://baraza.or.tz",
+		"https://baraza\u3002or.tz":      "https://baraza.or.tz",
+	} {
+		if address, err := ParseAddress(typed); err != nil || address.URL != want {
+			t.Errorf("%q became %q, %v; want %q", typed, address.URL, err, want)
+		}
+	}
+	// What becomes another address once it is written so, or none.
+	for _, typed := range []string{
+		"https://evil.example\uff0f.or.tz", "https://a\uff20b.example", "https://a b.example",
+		"https://xn--a.example", "https://baraza.or.tz:99999", "https://[fe80::1%25en0]",
+	} {
+		if address, err := ParseAddress(typed); err == nil {
+			t.Errorf("%q was read as %q", typed, address.URL)
+		}
+	}
+}

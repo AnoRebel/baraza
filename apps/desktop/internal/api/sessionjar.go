@@ -1,11 +1,9 @@
 package api
 
 import (
-	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
-	"strings"
 	"sync"
 	"time"
 
@@ -47,17 +45,6 @@ func newSessionJar(server string) *sessionJar {
 		jar.server, jar.home = address, originOf(address)
 	}
 	return jar
-}
-
-// originOf spells an address in one way. A live connection is asked for as any
-// other request is, over http or https.
-func originOf(address *url.URL) string {
-	scheme := strings.ToLower(address.Scheme)
-	port := address.Port()
-	if port == "" {
-		port = map[string]string{"http": "80", "https": "443"}[scheme]
-	}
-	return scheme + "://" + net.JoinHostPort(strings.ToLower(address.Hostname()), port)
 }
 
 // at is the jar of one address. Called with the lock held.
