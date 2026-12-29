@@ -364,7 +364,7 @@ describe("what somebody opened", () => {
   });
 
   it("stays away until the page changes where nobody can close it", async () => {
-    const { root, given } = show(SettingUp, { away: true, reset: "/a" });
+    const { root, given } = show(Drawing, { away: true, reset: "/a" });
     await settled();
     await settled();
     expect(root.textContent).toBe("beside");
@@ -377,6 +377,10 @@ describe("what somebody opened", () => {
     given.reset = "/c";
     await settled();
     expect(root.textContent).toBe("besidedrawn");
+    // Drawn since, it is something new that fails: another call, another file.
+    broken.value = true;
+    await settled();
+    expect(said).toHaveLength(2);
   });
 });
 

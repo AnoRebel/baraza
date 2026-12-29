@@ -74,9 +74,11 @@ function clear() {
 }
 watch(
   () => props.reset,
-  () => {
+  async () => {
     missed.value = 0;
     clear();
+    await nextTick();
+    if (!failure.value) told = false;
   },
 );
 
@@ -112,16 +114,22 @@ onErrorCaptured((error, instance, info) => {
 
 /** Whether it is being drawn again, closed: failing even so, it stays away. */
 let closed = false;
-/** Whether what nobody asked for has been mentioned: once is enough. */
+/*
+ * Whether what nobody asked for has been mentioned. Once is enough, until it has
+ * been drawn: failing after that it is another call or another file, which
+ * nobody should miss. A file that is not there fails too late to tell.
+ */
 let told = false;
+let toldOfFile = false;
 async function leave(missing: boolean) {
   if (closed) return;
   // What nobody can close, nobody opened.
-  if (!props.quiet && (props.onFailed || !told)) {
+  if (!props.quiet && (props.onFailed || !(missing ? toldOfFile : told))) {
     if (missing) say($ts("crash.notFetched"));
     else if (props.onFailed) say($ts("crash.notOpened"));
     else say(`${$ts("crash.title")}. ${$ts("crash.restWorks")}`);
-    told = true;
+    if (missing) toldOfFile = true;
+    else told = true;
   }
   if (!props.onFailed) return;
   closed = true;
