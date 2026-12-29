@@ -55,7 +55,7 @@ async function remove() {
   removing.value = true;
   problem.value = "";
   try {
-    await api.delete("/api/me/avatar");
+    await api.delete(`/api/me/avatar?from=${user.value?.id ?? ""}`);
     if (user.value) avatars.setOwn(user.value.address, "");
   } catch (cause) {
     problem.value = isApiError(cause) ? cause.message : $ts("avatar.couldNotSave");

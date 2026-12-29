@@ -26,6 +26,8 @@ let account: ChatLook | undefined;
 const sent: ChatLook[] = [];
 const pictures: string[] = [];
 let removed = 0;
+/** Whose the page said each of those was. */
+const from = new Set<unknown>();
 /** What an answer waits for, for the checks where it takes its time. */
 let answers: Promise<unknown>;
 let save: (look: ChatLook) => Promise<unknown>;
@@ -37,7 +39,9 @@ const reached = async () => {
 };
 vi.stubGlobal("useApi", () => ({
   get: async () => ({ ...(await reached()) }),
-  put: async (path: string, body: ChatLook & { image: string }) => {
+  put: async (path: string, asked: ChatLook & { image: string; from: string }) => {
+    const { from: whose, ...body } = asked;
+    from.add(whose);
     if (path.endsWith("/chat-background")) {
       const held = await reached();
       if (body.image === btoa("broken")) throw refusal();
@@ -50,7 +54,8 @@ vi.stubGlobal("useApi", () => ({
     if (body.background === "picture" && !account?.picture) throw refusal();
     account = { ...body, picture: account?.picture ?? "" };
   },
-  delete: async () => {
+  delete: async (path: string) => {
+    from.add(new URL(path, "https://b.example").searchParams.get("from"));
     const held = await reached();
     removed++;
     held.picture = "";
@@ -98,6 +103,28 @@ beforeEach(() => {
 });
 
 describe("how somebody's own chats look", () => {
+  it("is kept for whoever chose it, with somebody else signed in there since", async () => {
+    save = async () => {
+      throw new ApiError({ code: "invalid", message: "somebody else is signed in" }, 412);
+    };
+    const { look, set } = useChatLook();
+    set({ mine: "#14213d" });
+    await settled();
+    expect(look.value.mine).toBe("#14213d");
+    expect(JSON.parse(kept()).unsent, "for when they are back").toEqual({ mine: "#14213d" });
+  });
+
+  it("says whose it is with everything it changes", async () => {
+    from.clear();
+    const { set, setPicture, removePicture } = useChatLook();
+    set({ mine: "#14213d" });
+    await setPicture(new Blob(["one"]));
+    await removePicture();
+    await settled();
+    expect([sent.length > 0, pictures.length, removed]).toEqual([true, 1, 1]);
+    expect([...from]).toEqual(["amina"]);
+  });
+
   it("draws nothing where nothing was chosen", async () => {
     const { drawn, look } = useChatLook();
     await settled();

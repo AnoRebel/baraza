@@ -281,6 +281,7 @@
     "why": {
       "tooLong": "This message is too long.",
       "words": "This baraza does not allow some of these words.",
+      "somebodyElse": "Somebody else is signed in here now. Reload the page.",
       "fileGone": "An attached file is no longer there. Edit the message, then attach the file again.",
       "onlyFileGone": "An attached file is no longer there: {files}"
     },

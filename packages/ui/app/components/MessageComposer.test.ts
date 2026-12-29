@@ -2,10 +2,12 @@
 import { join } from "node:path";
 
 import * as vue from "vue";
+import { ApiError, isApiError } from "@baraza/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { compileComponent, settled, showComponent } from "#layers/ui/app/lib/testing/compile";
 import * as keys from "#layers/ui/app/lib/composer-keys";
+import * as notSent from "#layers/ui/app/lib/not-sent";
 import * as timeline from "#layers/ui/app/lib/timeline";
 import { useDrafts } from "#layers/ui/app/composables/useDraft";
 
@@ -51,7 +53,8 @@ const icons = new Proxy({}, { get: () => part("i") });
 const MessageComposer = compileComponent(join(import.meta.dirname, "MessageComposer.vue"), {
   "@vueuse/core": { useElementSize: () => ({ width: vue.ref(0) }) },
   "#layers/ui/app/lib/names": { nameOf: () => "" },
-  "@baraza/types": { isApiError: () => false },
+  "@baraza/types": { isApiError },
+  "#layers/ui/app/lib/not-sent": notSent,
   "lucide-vue-next": icons,
   "#layers/ui/app/components/ui/avatar": { Avatar: part("i") },
   "#layers/ui/app/components/ui/button": { Button: part("button") },
@@ -77,14 +80,16 @@ interface Sent {
 /** A message box, and how whatever it sends ends. */
 function box(draftKey = "room") {
   const sent: Sent[] = [];
-  let end = { yes: () => {}, no: () => {} };
+  let end = { yes: () => {}, no: (_ = new Error("no")) => {} };
   const send = (message: Sent) => {
     sent.push(message);
-    return new Promise<void>((yes, no) => (end = { yes, no: () => no(new Error("no")) }));
+    return new Promise<void>((yes, no) => (end = { yes, no: (why = new Error("no")) => no(why) }));
   };
+  const said: string[] = [];
+  const onError = (words: string) => said.push(words);
   const { root, given, close } = showComponent(
     MessageComposer,
-    { roomId: draftKey, draftKey, placeholder: "Message", send },
+    { roomId: draftKey, draftKey, placeholder: "Message", send, onError },
     parts,
   );
   shown.push(close);
@@ -104,8 +109,10 @@ function box(draftKey = "room") {
       root.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
       await settled();
     },
-    async ends(how: "yes" | "no") {
-      end[how]();
+    said,
+    async ends(how: "yes" | "no", why?: Error) {
+      if (how === "yes") end.yes();
+      else end.no(why);
       await settled();
     },
   };
@@ -206,6 +213,34 @@ describe("words added from outside", () => {
 });
 
 describe("words that are refused", () => {
+  const refusal = (status: number) =>
+    new ApiError({ code: "invalid", message: "in the server's English" }, status);
+
+  it("are said to be, in the words of whoever wrote them", async () => {
+    const { said, write, submit, ends } = box();
+    for (const status of [422, 412, 418]) {
+      await write("first");
+      await submit();
+      await ends("no", refusal(status));
+    }
+    expect(said).toEqual(["room.why.words", "room.why.somebodyElse", "room.couldNotSend"]);
+  });
+
+  it("are said to be when they were for later, too", async () => {
+    const { root, said, write } = box();
+    for (const status of [403, 400]) {
+      scheduled = async () => {
+        throw refusal(status);
+      };
+      await write("first");
+      root.querySelector<HTMLElement>('[title="room.sendLater"]')!.click();
+      await settled();
+      root.querySelector<HTMLElement>("#tomorrow")!.click();
+      await settled();
+    }
+    expect(said).toEqual(["notification.actions.cannotWriteHere", "room.couldNotSchedule"]);
+  });
+
   it("go back where they came from, whatever is open by then", async () => {
     const { given, words, write, submit, ends } = box();
     await write("first");

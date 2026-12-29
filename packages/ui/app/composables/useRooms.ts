@@ -20,8 +20,8 @@ export function useRooms() {
   const api = useApi();
   const { user } = useAuth();
   /*
-   * Which account a message is from. The browser may have signed somebody else
-   * in since, in another window, and the server then refuses it.
+   * Which account what is written here is from. The browser may have signed
+   * somebody else in since, in another window, and the server then refuses it.
    */
   const from = () => user.value?.id;
 
@@ -174,7 +174,7 @@ export function useRooms() {
   ): Promise<Message> {
     return api.post<Message>(
       `/api/rooms/${roomId}/messages/${encodeURIComponent(eventId)}/forward`,
-      { to, comment, clientToken: crypto.randomUUID() },
+      { from: from(), to, comment, clientToken: crypto.randomUUID() },
     );
   }
 
@@ -197,7 +197,7 @@ export function useRooms() {
   ): Promise<Message> {
     return api.post<Message>(
       `/api/rooms/${roomId}/messages/${encodeURIComponent(eventId)}/actions/${encodeURIComponent(action)}`,
-      press,
+      { from: from(), ...press },
     );
   }
 
@@ -246,6 +246,7 @@ export function useRooms() {
     threadRoot?: string,
   ): Promise<ScheduledMessage> {
     return api.post<ScheduledMessage>(`/api/rooms/${roomId}/scheduled`, {
+      from: from(),
       body,
       sendAt: sendAt.toISOString(),
       attachments,

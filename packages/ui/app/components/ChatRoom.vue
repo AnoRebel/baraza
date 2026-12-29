@@ -745,7 +745,10 @@ async function forwardTo(destination: string) {
     }
     clearSelection();
   } catch (cause) {
-    error.value = isApiError(cause) ? cause.message : $ts("room.couldNotForward");
+    error.value =
+      isApiError(cause) && cause.status !== 412
+        ? cause.message
+        : $ts(isApiError(cause) ? "room.why.somebodyElse" : "room.couldNotForward");
   }
 }
 

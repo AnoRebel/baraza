@@ -266,8 +266,8 @@
     "rooms": "Vijiwe",
     "noPublishedRooms": "Baraza hili halichapishi vijiwe unavyoweza kuvinjari.",
     "keyboardShortcuts": "Njia za mkato za kibodi",
-    "darkAppearance": "Mwonekano wa giza",
-    "lightAppearance": "Mwonekano wa mwangaza"
+    "darkAppearance": "Muonekano wa giza",
+    "lightAppearance": "Muonekano wa mwangaza"
   },
   "room": {
     "hostedElsewhereHint": "Mazungumzo haya yapo kwenye {server}. Baraza hilo lisipopatikana, mazungumzo haya pia hayatapatikana.",
@@ -276,11 +276,12 @@
     "sendFirstMessage": "Tuma ujumbe wa kwanza.",
     "joinToTakePart": "Jiunge ili ushiriki.",
     "waitingToSend": "Inasubiri kutumwa",
-    "notSent": "Haijatumwa",
-    "maybeNotSent": "Huenda haijatumwa",
+    "notSent": "Haujatumwa",
+    "maybeNotSent": "Huenda haujatumwa",
     "why": {
       "tooLong": "Ujumbe huu ni mrefu mno.",
       "words": "Baraza hili haliruhusu baadhi ya maneno haya.",
+      "somebodyElse": "Sasa mtu mwingine ameingia hapa kwa akaunti yake. Fungua upya ukurasa.",
       "fileGone": "Faili lililoambatishwa halipo tena. Hariri ujumbe, kisha uliambatishe tena.",
       "onlyFileGone": "Faili lililoambatishwa halipo tena: {files}"
     },
@@ -1936,27 +1937,27 @@
     },
     "saved": {
       "title": "Mionekano",
-      "save": "Hifadhi mwonekano",
-      "name": "Jina la mwonekano",
+      "save": "Hifadhi muonekano",
+      "name": "Jina la muonekano",
       "namePlaceholder": "Hitilafu za kupanga",
-      "nameRequired": "Mwonekano unahitaji jina.",
-      "nameTooLong": "Jina la mwonekano lisizidi herufi sitini.",
+      "nameRequired": "Muonekano unahitaji jina.",
+      "nameTooLong": "Jina la muonekano lisizidi herufi sitini.",
       "share": "Shiriki na kila anayeweza kuona hiki",
       "shareHint": "Wanafungua vichujio vilevile na kuona masuala wanayoruhusiwa kuona tu.",
-      "couldNotSave": "Mwonekano haukuweza kuhifadhiwa.",
-      "couldNotDelete": "Mwonekano haukuweza kufutwa.",
-      "couldNotOpen": "Mwonekano haukuweza kufunguliwa.",
+      "couldNotSave": "Muonekano haukuweza kuhifadhiwa.",
+      "couldNotDelete": "Muonekano haukuweza kufutwa.",
+      "couldNotOpen": "Muonekano haukuweza kufunguliwa.",
       "none": "Bado hakuna mionekano iliyohifadhiwa.",
       "shared": "Umeshirikiwa",
       "by": "wa {owner}",
-      "delete": "Futa mwonekano {name}",
-      "notFound": "Hakuna mwonekano kama huo, au haujashirikiwa nawe.",
+      "delete": "Futa muonekano {name}",
+      "notFound": "Hakuna muonekano kama huo, au haujashirikiwa nawe.",
       "allViews": "Mionekano yote",
       "acrossProjects": "Mionekano ya miradi yote",
       "inProjects": "Mionekano ya mradi",
       "asks": "Inaonyesha",
       "everything": "kila suala",
-      "openedAs": "Inaonyesha unachoruhusiwa kuona. Mtu mwingine akifungua mwonekano huu ataona anachoruhusiwa kuona.",
+      "openedAs": "Inaonyesha unachoruhusiwa kuona. Mtu mwingine akifungua muonekano huu ataona anachoruhusiwa kuona.",
       "filterLabel": "lebo {value}",
       "filterState": "hali {value}",
       "filterPriority": "kipaumbele {value}",
@@ -2181,7 +2182,7 @@
       "offWhenAsked": "Haitumiki ukiwa umechagua “Ninapoomba tu”."
     },
     "appearance": {
-      "window": "Mwonekano wa Baraza",
+      "window": "Muonekano wa Baraza",
       "windowHint": "Kiasi cha kilicho nyuma ya Baraza kinachoonekana. Nafasi tupu pekee ndiyo huonyesha kupitia — ujumbe na menyu hubaki juu ya kitu kisichopenyeza.",
       "opacity": "Ukolezi wa skrini ya Baraza",
       "perCentSolid": "asilimia {value} isiyopenyeza",
@@ -3462,7 +3463,7 @@
       "invite": "Walioalikwa tu"
     },
     "views": {
-      "label": "Mwonekano",
+      "label": "Muonekano",
       "agenda": "Orodha",
       "month": "Mwezi",
       "week": "Wiki"
@@ -3695,7 +3696,7 @@
     "changeInSettings": "Badilisha kwenye mipangilio"
   },
   "appearance": {
-    "command": "Mwonekano: rangi, malighafi na utofautishaji",
+    "command": "Muonekano: rangi, malighafi na utofautishaji",
     "more": "Rangi na malighafi zaidi…",
     "lightOrDark": "Mwanga au giza",
     "materials": "Malighafi za Crystal Neuo",
@@ -3768,7 +3769,7 @@
     "noPictures": "Baraza hili haliwezi kuhifadhi picha.",
     "notRemoved": "Tumeshindwa kuondoa picha hii. Angalia mtandao wako kisha ujaribu tena.",
     "notRemovedYet": "Tumeshindwa kuondoa picha hii. Jaribu tena baadaye kidogo.",
-    "reset": "Rudisha mwonekano wa kawaida",
+    "reset": "Rudisha muonekano wa kawaida",
     "sample": {
       "label": "Mfano wa jinsi mazungumzo yako yatakavyoonekana",
       "name": "Neema",

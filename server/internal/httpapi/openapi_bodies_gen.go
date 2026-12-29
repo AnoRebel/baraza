@@ -145,6 +145,7 @@ var routeBodies = map[string]routeBodySet{
 		},
 	},
 	"DELETE /api/me/avatar": {
+		Query: []string{"from"},
 		Responses: []responseBody{
 			{Status: 204, Type: nil},
 		},
@@ -160,6 +161,7 @@ var routeBodies = map[string]routeBodySet{
 		},
 	},
 	"DELETE /api/me/chat-background": {
+		Query: []string{"from"},
 		Responses: []responseBody{
 			{Status: 204, Type: nil},
 		},
@@ -829,6 +831,7 @@ var routeBodies = map[string]routeBodySet{
 		},
 	},
 	"GET /api/me/preferences/chats": {
+		Query: []string{"from"},
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[chatLook]()},
 		},
@@ -2512,7 +2515,10 @@ var routeBodies = map[string]routeBodySet{
 		},
 	},
 	"PUT /api/me/preferences/chats": {
-		Request: reflect.TypeFor[chatLook](),
+		Request: reflect.TypeFor[struct {
+			forAccount
+			chatLook
+		}](),
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[chatLook]()},
 		},

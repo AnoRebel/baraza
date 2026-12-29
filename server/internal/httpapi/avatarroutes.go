@@ -74,13 +74,14 @@ func (s *Server) handleSetAvatar(c *echo.Context) error {
 
 /*
 pictureSent is a picture's bytes, up to one more than most: as the body, or as
-base64 in {"image": …}. The desktop client sends through Go, whose request
+base64 in {"image": …}, which may name the account it is for. The desktop client sends through Go, whose request
 carries JSON, so both clients can use the API client they already have.
 */
 func pictureSent(c *echo.Context, most int64) (io.Reader, error) {
 	answerWhenDrawn(c)
 	if strings.HasPrefix(c.Request().Header.Get("Content-Type"), "application/json") {
 		var request struct {
+			forAccount
 			Image string `json:"image"`
 		}
 		limited := http.MaxBytesReader(c.Response(), c.Request().Body, most*4/3+1024)
@@ -90,6 +91,10 @@ func pictureSent(c *echo.Context, most int64) (io.Reader, error) {
 				return nil, pictureTooLarge(most)
 			}
 			return nil, echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
+		}
+		user, _ := currentUser(c)
+		if err := request.refuse(user); err != nil {
+			return nil, err
 		}
 		decoded, err := base64.StdEncoding.DecodeString(request.Image)
 		if err != nil {
@@ -118,6 +123,9 @@ func pictureTooLarge(most int64) error {
 // handleRemoveAvatar goes back to initials.
 func (s *Server) handleRemoveAvatar(c *echo.Context) error {
 	user, _ := currentUser(c)
+	if err := (forAccount{From: c.QueryParam("from")}).refuse(user); err != nil {
+		return err
+	}
 	if _, err := s.queries.SetUserAvatar(c.Request().Context(), dbgen.SetUserAvatarParams{ID: user.ID}); err != nil {
 		return err
 	}

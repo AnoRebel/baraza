@@ -8,10 +8,16 @@ const longest = 8000;
  * not known. Never in the server's words, which are for programs.
  */
 export function whyNotSent(
-  { state, status, body, attachmentIds }: Queued,
+  {
+    state,
+    status,
+    body,
+    attachmentIds,
+  }: Pick<Queued, "state" | "status" | "body" | "attachmentIds">,
   room: { archived?: boolean } | null | undefined,
 ) {
   if (state === "unsure") return "notification.actions.checkConversation";
+  if (status === 412) return "room.why.somebodyElse";
   if (status === 422) return "room.why.words";
   if ((status === 400 || status === 413) && new TextEncoder().encode(body).length > longest) {
     return "room.why.tooLong";

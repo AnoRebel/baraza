@@ -88,10 +88,17 @@ export function useChatLook() {
     }
   }
 
+  /*
+   * Whose it is goes with everything asked of the account. Somebody else may
+   * have signed in here in another window, where the server refuses it: they
+   * are not to have this look, nor this page theirs.
+   */
+  const whose = ({ who }: Chats) => new URLSearchParams({ from: who ?? "" });
+
   /** Reads what the account holds, and says whether it answered while its owner was here. */
   async function read(mine: Chats): Promise<boolean> {
     try {
-      const held = await api.get<ChatLook>(LOOK);
+      const held = await api.get<ChatLook>(`${LOOK}?${whose(mine)}`);
       if (!isHere(mine)) return false;
       hold(mine, { ...UNCHOSEN, ...held });
       return (mine.known = true);
@@ -121,11 +128,11 @@ export function useChatLook() {
       // take the rest of what was chosen with it.
       if (whole.background === "picture" && !whole.picture) whole.background = "";
       try {
-        await api.put(LOOK, whole);
+        await api.put(LOOK, { ...whole, from: mine.who });
         mine.held = { ...whole, picture: mine.held.picture };
       } catch (cause) {
-        // Unreachable, or only for now.
-        if (!isApiError(cause) || cause.code !== "invalid") return;
+        // Unreachable, or only for now, as while somebody else is signed in.
+        if (!isApiError(cause) || cause.code !== "invalid" || cause.status === 412) return;
         // The account may have changed between the two, so it is asked once
         // more. A look it still will not have is not offered again, and what
         // it holds instead is what is shown.
@@ -198,7 +205,7 @@ export function useChatLook() {
     return inTurn(async (mine) => {
       const image = await read;
       if (!isHere(mine)) return;
-      const { url } = await api.put<{ url: string }>(PICTURE, { image });
+      const { url } = await api.put<{ url: string }>(PICTURE, { image, from: mine.who });
       if (!isHere(mine)) return;
       hold(mine, { ...mine.held, picture: url });
       if (mine.turns === turns) choose(mine, { background: "picture" });
@@ -210,7 +217,7 @@ export function useChatLook() {
     return inTurn(async (mine) => {
       await read(mine);
       if (!isHere(mine) || !mine.held.picture) return;
-      await api.delete(PICTURE);
+      await api.delete(`${PICTURE}?${whose(mine)}`);
       if (!isHere(mine)) return;
       hold(mine, { ...mine.held, picture: "" });
       if (look.value.background === "picture") choose(mine, { background: "" });

@@ -104,6 +104,9 @@ func (s *Server) chatLookNow(ctx context.Context, user dbgen.User) (chatLook, er
 // handleGetChatLook reports what this person chose.
 func (s *Server) handleGetChatLook(c *echo.Context) error {
 	user, _ := currentUser(c)
+	if err := (forAccount{From: c.QueryParam("from")}).refuse(user); err != nil {
+		return err
+	}
 	look, err := s.chatLookNow(c.Request().Context(), user)
 	if err != nil {
 		return err
@@ -116,7 +119,10 @@ func (s *Server) handleSetChatLook(c *echo.Context) error {
 	user, _ := currentUser(c)
 	ctx := c.Request().Context()
 
-	request := unchosenChatLook
+	request := struct {
+		forAccount
+		chatLook
+	}{chatLook: unchosenChatLook}
 	c.Request().Body = http.MaxBytesReader(c.Response(), c.Request().Body, chatLookLimit)
 	if err := c.Bind(&request); err != nil {
 		var tooBig *http.MaxBytesError
@@ -124,6 +130,9 @@ func (s *Server) handleSetChatLook(c *echo.Context) error {
 			return echo.NewHTTPError(http.StatusRequestEntityTooLarge, "that is more than this holds")
 		}
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
+	}
+	if err := request.refuse(user); err != nil {
+		return err
 	}
 	request.Mine = strings.TrimSpace(request.Mine)
 	request.Others = strings.TrimSpace(request.Others)
@@ -133,7 +142,7 @@ func (s *Server) handleSetChatLook(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	}
 
-	kept, err := json.Marshal(request)
+	kept, err := json.Marshal(request.chatLook)
 	if err != nil {
 		return err
 	}
@@ -222,6 +231,9 @@ func (s *Server) handleSetChatBackground(c *echo.Context) error {
 // handleRemoveChatBackground goes back to a plain background.
 func (s *Server) handleRemoveChatBackground(c *echo.Context) error {
 	user, _ := currentUser(c)
+	if err := (forAccount{From: c.QueryParam("from")}).refuse(user); err != nil {
+		return err
+	}
 	if err := s.queries.RemoveChatBackground(c.Request().Context(), user.ID); err != nil {
 		return err
 	}

@@ -20,6 +20,7 @@ import { Button } from "#layers/ui/app/components/ui/button";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";
 import { formatField, messageKeys } from "#layers/ui/app/lib/composer-keys";
 import type { Format } from "#layers/ui/app/lib/formatting";
+import { whyNotSent } from "#layers/ui/app/lib/not-sent";
 import { completeMention, mentionAt, type MentionQuery } from "#layers/ui/app/lib/timeline";
 import { readableSize } from "#layers/ui/app/lib/sizes";
 
@@ -342,10 +343,19 @@ async function submit() {
   } catch (cause) {
     // The text is restored, so a refusal does not lose what was typed.
     putBack();
-    emit("error", isApiError(cause) ? cause.message : $ts("room.couldNotSend"));
+    sayWhy(cause, body, ready, "room.couldNotSend");
   } finally {
     sending.value = false;
   }
+}
+
+/** Says why something was refused, or only that it was where that is not known. */
+function sayWhy(cause: unknown, body: string, files: Attachment[], otherwise: string) {
+  const attachmentIds = files.map((file) => file.id);
+  const status = isApiError(cause) ? cause.status : 0;
+  const why = whyNotSent({ state: "refused", status, body, attachmentIds }, { archived: false });
+  const names = files.map((file) => file.filename).join(", ");
+  emit("error", $ts(why ?? otherwise, { files: names }));
 }
 
 let closed = false;
@@ -377,13 +387,14 @@ async function scheduleDraft(sendAt: Date) {
   // A message may be nothing but its files, later as much as now.
   if (!body && uploads.completed.value.length === 0) return;
 
+  const files = uploads.completed.value;
   const putBack = takeWords();
   try {
     await roomsApi.schedule(
       props.roomId,
       body,
       sendAt,
-      uploads.completed.value.map((file) => file.id),
+      files.map((file) => file.id),
       props.threadRoot,
     );
     uploads.clearFinished();
@@ -391,7 +402,7 @@ async function scheduleDraft(sendAt: Date) {
     void scheduledMessages.refresh();
   } catch (cause) {
     putBack();
-    emit("error", isApiError(cause) ? cause.message : $ts("room.couldNotSchedule"));
+    sayWhy(cause, body, files, "room.couldNotSchedule");
   }
 }
 

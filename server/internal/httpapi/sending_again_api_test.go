@@ -1,7 +1,10 @@
 package httpapi_test
 
 import (
+	"encoding/base64"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -87,6 +90,65 @@ func TestAMessageIsSentOnlyFromTheAccountItNames(t *testing.T) {
 	for _, path := range []string{"/messages", "/threads/" + said + "/replies"} {
 		mustCall(t, b.handler, http.MethodPost, "/api/rooms/"+b.roomID+path,
 			map[string]any{"body": "yes", "clientToken": "one" + path, "from": asha}, b.asha, http.StatusCreated)
+	}
+}
+
+// A page left open under one name, once somebody else has signed in there.
+func TestNothingIsDoneAsAnotherAccountThanTheOneItNames(t *testing.T) {
+	b := newBlockingChannel(t)
+	said := sendMessage(t, b.handler, b.juma, b.roomID, "are you coming?")
+	juma, asha := accountID(t, b.handler, b.juma), accountID(t, b.handler, b.asha)
+	picture := base64.StdEncoding.EncodeToString(aPicture(t, 20))
+	kept := func() []int {
+		t.Helper()
+		return []int{
+			countOf(t, "SELECT count(*) FROM events WHERE room_id = $1", b.roomID),
+			countOf(t, "SELECT count(*) FROM scheduled_messages"),
+			countOf(t, "SELECT count(*) FROM users WHERE avatar_key <> '' OR chat_background_key IS NOT NULL"),
+		}
+	}
+	before := kept()
+
+	for _, write := range []struct {
+		method, path string
+		body         map[string]any
+		done         int
+	}{
+		{http.MethodPost, "/api/rooms/" + b.roomID + "/scheduled", map[string]any{"body": "later", "sendAt": whenSoon()}, http.StatusCreated},
+		{http.MethodPost, "/api/rooms/" + b.roomID + "/messages/" + said + "/forward", map[string]any{"to": b.roomID}, http.StatusCreated},
+		// There is nothing to press on it, which is only said to whoever asks as themselves.
+		{http.MethodPost, "/api/rooms/" + b.roomID + "/messages/" + said + "/actions/yes", map[string]any{}, http.StatusNotFound},
+		{http.MethodPut, "/api/rooms/" + b.roomID + "/messages/" + said + "/reactions", map[string]any{"emoji": "👍"}, http.StatusNoContent},
+		{http.MethodPut, chatBackgroundPath, map[string]any{"image": picture}, http.StatusOK},
+		{http.MethodPut, chatLookPath, map[string]any{"mine": "#4f46e5", "strength": 40}, http.StatusOK},
+		{http.MethodGet, chatLookPath, nil, http.StatusOK},
+		{http.MethodDelete, chatBackgroundPath, nil, http.StatusNoContent},
+		{http.MethodPut, "/api/me/avatar", map[string]any{"image": picture}, http.StatusOK},
+		{http.MethodDelete, "/api/me/avatar", nil, http.StatusNoContent},
+	} {
+		as := func(from string) int {
+			t.Helper()
+			path := write.path
+			if write.body == nil {
+				return call(t, b.handler, write.method, path+"?from="+from, nil, b.asha).Code
+			}
+			body := map[string]any{"from": from}
+			maps.Copy(body, write.body)
+			return call(t, b.handler, write.method, path, body, b.asha).Code
+		}
+		now := kept()
+		if got := as(juma); got != http.StatusPreconditionFailed {
+			t.Errorf("%s %s from somebody else returned %d, want 412", write.method, write.path, got)
+		}
+		if after := kept(); !slices.Equal(after, now) {
+			t.Errorf("%s %s was refused and changed what is kept from %v to %v", write.method, write.path, now, after)
+		}
+		if got := as(asha); got != write.done {
+			t.Errorf("%s %s from themselves returned %d, want %d", write.method, write.path, got, write.done)
+		}
+	}
+	if slices.Equal(kept(), before) {
+		t.Error("nothing was done from themselves either")
 	}
 }
 

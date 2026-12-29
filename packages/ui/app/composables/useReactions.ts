@@ -12,6 +12,7 @@ const askLimit = 100;
  */
 export function useReactions(roomId: Ref<string>, threadRoot?: Ref<string | undefined>) {
   const api = useApi();
+  const { user } = useAuth();
 
   const byEvent = ref<Record<string, Reaction[]>>({});
 
@@ -72,7 +73,8 @@ export function useReactions(roomId: Ref<string>, threadRoot?: Ref<string | unde
       } else {
         await api.put(
           `/api/rooms/${roomId.value}/messages/${encodeURIComponent(eventId)}/reactions`,
-          { emoji },
+          // Refused once somebody else has signed in here, in another window.
+          { from: user.value?.id, emoji },
         );
       }
     } catch {
