@@ -24,8 +24,9 @@ email domains, or closed entirely, in which case the operator makes accounts.
 
 ![The sign-in page: a username or email and a password, a Sign in button, and a Create one link for somebody without an account](images/using-baraza/sign-in.webp)
 
-If you were sent an invitation, it is either a link or a short code. Open the
-link and choose **Create an account**, or **Sign in** if you have one: either way
+If you were invited, you have a link, a square code to scan or a short code to
+type. Scan the square one with your phone's camera: it opens the same link. Open
+the link and choose **Create an account**, or **Sign in** if you have one: either way
 you come back to the invitation. The short code is for a baraza that needs an
 invitation to join: its page for creating an account has a box for the code,
 which takes the whole link too. Signing up with a channel's invitation puts you
@@ -36,7 +37,7 @@ bound to one email address so that forwarding it to somebody else does not work.
 
 If an invitation does not work, you see "This invitation can't be used. Ask for
 a new one.", and the server will not tell you why. Expired,
-already used up, revoked, meant for somebody else and never having existed all
+already used up, cancelled, meant for somebody else and never having existed all
 produce the same refusal, because a response that distinguished them would tell
 somebody guessing codes when they had guessed right.
 
@@ -1049,9 +1050,16 @@ notification goes away.
 
 **Where you can type.** That depends on your browser or, in the desktop
 application, on your system. Where there is a box, write in it and send. Where
-there is none, **Reply** opens the conversation so that you can write there. Some
-browsers, Safari among them, show no buttons. Pressing the notification itself
-opens the conversation everywhere.
+there is none, **Reply** opens the conversation so that you can write there. Pressing the
+notification itself opens the conversation everywhere.
+
+| Where                                     | What you get                                       |
+| ----------------------------------------- | -------------------------------------------------- |
+| Desktop application, on Windows and a Mac | A box to write in                                  |
+| Desktop application, on Linux             | A box in KDE. In most others, a button             |
+| Chrome and Edge                           | A box where the system has one, otherwise a button |
+| Firefox, version 152 and later            | A button                                           |
+| Safari, and older versions of Firefox     | No buttons                                         |
 
 **When a reply is not sent.** A new notification says so, and your words are
 kept on that device. Press it, or open the conversation yourself, and they are
@@ -1166,21 +1174,97 @@ write produces an error.
 
 ## Invitations
 
-Inviting somebody to a channel takes a permission, and being a member of that
-channel is not enough on its own — an invitation admits somebody to a
-conversation, and that is treated as the channel's decision rather than any
-member's. The permission is granted at server level, so on most servers this is
-something moderators and administrators do.
+A link brings somebody to you, to a channel or to the baraza. For each there is
+also a **code**: a square picture that a phone reads with its camera. The code
+holds the link and nothing more, so send the link to somebody far away and show
+the code to somebody beside you.
 
-An invitation is a link, a short code, or both. The code is opt-in, and exists
-for reading aloud.
+### Your own code
 
-Every invitation can carry an expiry, a limit on how many times it may be used,
-and a binding to one person so that forwarding it achieves nothing.
+Press your name at the foot of the sidebar and choose **My code**.
 
-Revoking one takes effect immediately. Somebody already holding the link cannot
-be un-sent it, so the only withdrawal that means anything is the server refusing
-to honour it.
+![My code: the name, a square code to scan, the link it holds, and Copy link and Save picture below](images/using-baraza/my-code.webp)
+
+Whoever scans it comes to your page and presses **Message** to write to you.
+They need an account on the same baraza, and
+[who may write to you](#direct-messages) is still your choice. **Copy link** and **Save picture** are for sending or printing it.
+
+Your code has no end. If you change your username, take a new one: the old one
+leads to you only until somebody else takes the old name.
+
+### The code of a channel
+
+Open the channel, then **⋯** at the top.
+
+**A public channel** has **Show the code**, for every member. It leads to the
+channel, where people press **Join**. It has no end, and stops letting people in
+only if the channel is made private.
+
+**A private channel** has **Invite with a code**, for members who may invite
+there. Choose how long the code works, from one day to no end, and press **Make a
+code**.
+
+![An invitation to the private channel organisers: a square code, until when anyone with it can join, that it is shown only once, and its link](images/using-baraza/channel-code.webp)
+
+Anyone who has the code can join until then, so show it only to people you want
+there. It is shown once: save the picture or copy the link before you close it,
+or make another.
+
+**Codes already made** lists them, with who made each and how many times it was
+used. Anybody who may invite to the channel can press **Cancel invitation** there.
+The code stops at once, and people who already joined stay.
+
+Members can usually invite to the channels they are in. The operator may keep
+that for some people, or for some channels. There is no code for a conversation
+between two people, for one about an event, for an archived channel, or for a
+channel that lives on another baraza.
+
+### Inviting somebody to the baraza
+
+People who may invite to the baraza itself, usually its administrators, do it
+under **Settings → More → Administration → People**. **Invite** makes a link, a
+code to scan and a short code to type. They work for seven days and are shown
+once, so save them before you leave the page. **Cancel invitation** beside one in
+the list stops it.
+
+**At a meetup, show the code on a screen or send the link.** The short code is for
+reading out to one person, on the phone for example. If a whole room types it,
+the mistakes add up: a baraza stops taking codes for a while from an internet
+connection that has sent many wrong ones.
+
+### Scanning a code
+
+Press the scan button beside **Direct messages** in the sidebar, or press
+`Ctrl K` and choose **Scan a code**. Then point the camera at the code.
+
+![Scan a code: the camera's picture of a printed notice with a code on it, and below it Choose a picture and Paste a link](images/using-baraza/scan.webp)
+
+There are two other ways, if you have no camera or do not want to use it:
+
+- **Choose a picture**: a photo or screenshot with the code in it.
+- **Paste a link**: the link itself, if somebody sent you that.
+
+Baraza first shows what it found, such as a person or a channel, with a button.
+Nothing opens and you join nothing until you press it. If the code has nothing to
+do with Baraza, you see what it says and nothing is opened. The camera's picture
+and the pictures you choose are read on your own device: they are not sent or
+kept.
+
+A code may be from **another baraza**. In a browser it opens in a new tab; in the
+desktop application that baraza is added to your list. Go on only if you trust
+whoever gave you the code. To message a person there you need an account on that
+baraza, or a channel you are both in. For a channel, if your baraza is connected
+to that one, you can ask to join from here.
+
+Your phone's own camera reads these codes too, and opens them in the browser.
+
+### When an invitation stops working
+
+An invitation ends when its time is over, when it has been used as often as it
+may be, or when somebody cancels it. It also stops while the person who made it
+may not invite: when they are suspended, when they lose the permission to invite,
+or when they were banned or taken out of the channel. It works again if that is
+put right. If they left the channel themselves, it goes on working.
 
 A channel invitation admits somebody to that channel and nothing else, and once
 only: somebody removed from the channel cannot return with an invitation they
@@ -1190,11 +1274,9 @@ Opening an invitation's link shows who sent it and which channel it is for, and
 joins only when you press **Join**. If you are in the channel already, it takes
 you straight there. Until you sign in, it names only the baraza.
 
-Pasting an invitation link somewhere that renders previews shows an invitation
-to the server and never names the channel — an invitation posted into a group
-chat is previewed for everybody in it, not only the person being invited. It
-also previews identically whether it is valid, revoked or invented, so nobody
-can test invitations by pasting them.
+An invitation link pasted into another chat never names the channel in its
+preview. The preview looks the same whether the invitation works or not, so
+nobody can test invitations by pasting them.
 
 ## The directory
 
@@ -1996,6 +2078,8 @@ the command palette (`Ctrl K`).
 A small chat above the choices shows what each one does. With high contrast on,
 none of it is used.
 
+![Chats in the appearance settings: a small chat with teal messages of your own over a woven pattern, and below it the colours and backgrounds to choose from](images/using-baraza/chats.webp)
+
 **Your choice is stored on your account**, so it follows you to another browser
 or to the desktop client rather than living in one browser's storage. Your
 operator sets the server's default, and clearing your own choice returns you to
@@ -2108,21 +2192,23 @@ cannot drift from the real behaviour.
 
 ### Getting started
 
-Two short tours show you around. The first is about your conversations: where
+Three short tours show you around. The first is about your conversations: where
 they are, how to search, how to start a channel and where notifications gather.
 The second is about files, and comes when you open a conversation after you have
 finished or skipped the first, even if that was long ago. It shows where the
 photos and files shared there are, where to choose whether they download by
-themselves, and where your own files are.
+themselves, and where your own files are. The third comes after that, when you
+open another conversation. It shows where to scan a code, where your own code is
+and where to change how your chats look.
 
 You can leave either at any time with `Esc`, or by pressing anywhere outside it.
 One you finished or left does not come back. If you close the page half-way, it
 carries on from the same step next time. Your account remembers this, so what
-you saw in the browser is not shown again in the desktop application. Neither
+you saw in the browser is not shown again in the desktop application. None of them
 starts while you are writing, in a call, or have something else open.
 
 To see them again, press **Settings → More → Show me around**. The first starts
-at once, and the one about files when you open a conversation.
+at once, and the others as you open conversations.
 
 ## On a phone
 
@@ -2144,10 +2230,10 @@ One that this baraza refuses is marked **Not sent** and stays at the end of the
 conversation, with the reason where it is known. It is not sent again by itself,
 and does not hold up what you write after it. **Try again** sends it as it is,
 **Edit** moves its words and files back to the message box, after anything you
-are writing there, and **Delete** removes it. In a conversation that another baraza hosts, one that was cut off on the way is
-marked **May not have been sent**. Check the conversation before you try that
-again, or it may appear twice. A reply in a thread that cannot be sent stays in
-its message box instead.
+are writing there, and **Delete** removes it. In a conversation that another baraza hosts, one that was
+cut off on the way is marked **May not have been sent**. Check the conversation
+before you try that again, or it may appear twice. A reply in a thread that
+cannot be sent stays in its message box instead.
 
 You can also read without a connection. Baraza keeps the last 100 messages of the
 20 conversations you opened most recently, and up to 200 of the pictures and
@@ -2190,15 +2276,34 @@ baraza takes its session with it.
 
 The application remembers the addresses you added and opens on the one you used
 last, where you sign in. If that one does not answer within a few seconds, the
-sign-in page opens all the same, and leads to your other barazas. You hear only from the baraza you have open: being on
-the list does not connect you to the others.
+sign-in page opens all the same, and leads to your other barazas. You hear only
+from the baraza you have open: being on the list does not connect you to the
+others.
 
-A server reached over plain HTTP must be on your own machine. Everything you
-send travels over that connection, and on a network somebody else can see, plain
-HTTP hands all of it to anybody on the same wire. Typing a bare hostname gets
-`https://`; an address written explicitly as `http://` is never silently
-upgraded, because quietly changing what somebody asked for is how people end up
-trusting the wrong thing.
+#### Adding a baraza
+
+Type its address, such as `chat.example.org`, and press **Add**, or press **Scan a
+code**. **Use only an address or a code from somebody you trust.** You will type
+your password there, and whoever runs a baraza can read what is written on it.
+
+Baraza asks the address whether it is a baraza. It may tell you one of these:
+
+- **It did not answer as a baraza.** Check the address and your connection.
+- **It did not say that it is a baraza.** A private one does not tell strangers,
+  or the address may be wrong. If you are sure of whoever gave it to you, press
+  **Add it anyway**.
+- **It leads to another address.** The button names the other one. Press it only
+  if you know that address too.
+- **It would send your password where others on the same network could read it.**
+  That is an address that begins with `http://`, which is taken only for a baraza
+  on your own computer.
+
+An address in which you see `xn--` has letters outside plain a to z. Some of those
+look just like ordinary ones and are used to imitate an address, so Baraza shows
+them this way. If you did not expect it, do not go on.
+
+If a baraza moves to a new address, you can still read under the old one, but not
+send or sign in there. Add the new address, sign in, and then remove the old one.
 
 **Everything the web client has is here too**: conversations, projects and
 issues, the directory where your server offers one, integrations, the

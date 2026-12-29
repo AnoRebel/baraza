@@ -54,8 +54,8 @@ matter when planning a move:
 - `channel.create` — creating channels.
 - `message.pin` — pinning speaks for the channel rather than for the person, so
   it takes a permission where reading what is pinned does not.
-- `channel.invite` and `user.invite` — admitting somebody to a channel, and to
-  the server. Being a member of a channel does not let you invite to it.
+- `channel.invite` and `user.invite` — admitting somebody to a channel you are
+  in, and to the server.
 - `moderation.review` and `moderation.restrict` — handling reports, and
   restricting somebody from posting.
 - `server.configure` and `server.administer` — changing policy and granting
@@ -118,23 +118,30 @@ nothing to give and a great deal to omit.
 
 ### Invitations
 
-An invitation is a link, a short code, or both — the code exists for reading
-aloud, which matters when the person you are inviting is standing in front of
-you or on a phone call.
+An invitation is a link, a square code that a phone reads with its camera, and a
+short code to type. The link and the square one are the same thing: send the
+link, show or print the code. The short one is for reading out to one person, on
+a phone call for example.
 
-Each one can carry an expiry, a limit on how many times it may be used, and a
-binding to one email address so that forwarding it achieves nothing. Revoking
-one takes effect immediately, which is the only withdrawal that means anything:
-somebody already holding a link cannot be un-sent it.
+**Invite** on the People page makes an invitation that works for seven days. One
+made [through the API](integrating.md#invitations) can last for another time, be
+used a set number of times, or be for one email address, so that forwarding it
+achieves nothing. **Cancel invitation** stops one at once, which is all that can
+be done about a link somebody already has.
 
-![Invitations on the People page: one bound to an email address and used 0 of 1 times, one for anybody with the link used 0 of 40 times, each with Withdraw, and an Invite button](images/moving-from-telegram-and-whatsapp/invitations.webp)
+**If you move at a meetup, show the code on a screen or send the link.** Do not
+ask the room to type the short code. Everybody there shares one internet
+connection, and mistyped codes from one connection
+[are limited](hosting.md#limits-on-signing-in-and-joining).
+
+![Invitations on the People page: one bound to an email address and used 0 of 1 times, one for anybody with the link used 0 of 40 times, each with Cancel invitation, and an Invite button](images/moving-from-telegram-and-whatsapp/invitations.webp)
 
 An invitation admits somebody to the server, or to a single channel and nothing
 else. They are separate things.
 
 Two behaviours worth knowing before you field the support questions:
 
-- **A refusal never says why.** Expired, used up, revoked, meant for somebody
+- **A refusal never says why.** Expired, used up, cancelled, meant for somebody
   else and never having existed all produce the same message, because a response
   that distinguished them would tell somebody guessing codes when they had
   guessed right. When a member says "it doesn't work", the answer is to issue a
@@ -153,8 +160,8 @@ people, the realistic approach is one multi-use invitation posted where the
 community already is, with an expiry, rather than individual invitations issued
 to each person.
 
-That is a trade: a multi-use link is a link anybody who sees it can use. Bind it
-to a channel and give it an expiry rather than leaving one open for ever.
+That is a trade: a multi-use link is a link anybody who sees it can use. Give it an
+end rather than leaving one open for ever.
 
 ### What a member does
 

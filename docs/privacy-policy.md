@@ -309,6 +309,16 @@ After you sign out, a browser also keeps the identifier of your account, so that
 a reply typed in an old notification is neither sent nor kept. That goes when you
 sign in there again.
 
+**Removing a baraza from the desktop application** takes its address, your session
+and replies from notifications that were not sent. What you had started writing
+there, and messages that were not sent, stay on the device, and so do files you
+saved. Sign out before you remove it, and what you had started writing goes too,
+with the messages and pictures kept for reading without a connection.
+
+**The camera** is used when you scan a code and in video calls, when you turn it on.
+What it sees while you scan, and a picture you choose to find a code in, is read
+on your device. It is not kept and not sent to this server or anybody else.
+
 ## What leaves this server
 
 By default, almost nothing. Every item below is a feature the operator chose to

@@ -488,8 +488,9 @@ enrolled against, so one made at `chat.example.org` works only there — which i
 the point, since it is what makes a passkey unphishable. It also means the
 hostname must be right and must stay right: **changing your canonical address
 invalidates every passkey already enrolled**, and everybody who relied on one
-will need their password to get back in and enrol again. Decide the address
-before people start using it.
+will need their password to get back in and enrol again. Links and printed codes
+hold the old address too, and people using the desktop application must add the
+server again under its new one. Decide the address before people start using it.
 
 A server with no canonical address offers none rather than binding them to a
 guess, and says so in `/api/server` so clients do not draw a button that cannot
@@ -614,20 +615,43 @@ Switching `invitations` off also stops the invitations already given out,
 including for somebody signing up with one. With `registration.policy` set to
 `invitation`, that means nobody new can join until it is switched on again.
 
-One internet address can make five accounts an hour. Signing up with an
-invitation that works does not count towards those five, so everybody at a
-meeting can join over the same connection: how many may come is then the
-invitation's own number of uses, up to 200 an hour from one address, those who
-sign up through a provider included. Invitations that do not work are limited
-whichever way they are tried, 20 codes or 300 links an hour from one address.
-
-Signing in is limited in the same spirit. Thirty wrong passwords in 15 minutes
-stop everybody at that address from signing in for five minutes, and those who
-sign in with the right one are not counted. A sign-in that still waits for a
-second factor is. At most 300 sign-ins in 15 minutes are taken from one
-address, right ones included.
-
 ![Server settings: what the server holds against its limits, then each capability it offers with a switch, those changed from the default marked changed](images/hosting/server-settings.webp)
+
+#### Limits on signing in and joining
+
+These protect passwords and invitations from being guessed. They are fixed: there
+is no setting for them. Whoever meets one is told to try again later.
+
+| What                                                           | How many                              | Then                        |
+| -------------------------------------------------------------- | ------------------------------------- | --------------------------- |
+| Signing in to one account                                      | 8 tries in 15 minutes                 | That account waits 15 min   |
+| Wrong passwords from one internet address                      | 30 in 15 minutes                      | That address waits 5 min    |
+| Signing in from one internet address, right passwords included | 300 in 15 minutes                     | Until the 15 minutes are up |
+| New accounts from one internet address, without an invitation  | 5 an hour                             | Until the hour is up        |
+| New accounts from one internet address, in all                 | 200 an hour                           | Until the hour is up        |
+| Invitations that do not work, from one internet address        | 20 short codes, or 300 links, an hour | Codes: wait 15 min          |
+| Turning off two-step sign-in, for one account                  | 5 tries an hour                       | That account waits an hour  |
+
+- **The right password is not counted** among the 30, so people who
+  sign in without a mistake do not use it up. A sign-in that still waits for
+  its second step does count.
+- **An invitation that works is not counted** either, whether it is a link or a
+  code, and neither is the account made with it among the five. How many may come
+  is then the invitation's own number of uses, up to the 200. Those who sign up
+  through a provider are part of the 200.
+- **Calls have limits of their own**, for links with a passcode and for guests:
+  see [Who may do what in a call](#who-may-do-what-in-a-call).
+
+**People at a meetup share one internet address.** Let them join with one
+invitation, as a link or as a code to scan. If everybody types the short code,
+twenty mistakes in the room stop the rest from using it for 15 minutes.
+
+**Behind a reverse proxy everybody shares one address too.** The server counts by
+the address that connects to it, and that is the proxy's. It does not read
+`X-Forwarded-For`. So with a proxy in front, the limits above for one internet
+address are for the whole baraza together. On a large one, open the doors with an
+invitation rather than leaving registration open: at five accounts an hour, a
+busy first day would stop. The limits for one account are not changed by this.
 
 #### Changing usernames
 
@@ -1894,14 +1918,9 @@ Once TLS is in front, remove `BARAZA_SERVER_SECURE_COOKIES: "false"` from the
 compose file, and bind the server's port to loopback so that the plain-HTTP port
 is not reachable from anywhere else.
 
-One thing to know about client addresses behind a proxy. Rate limiting on
-sign-in and registration is per source address, and the server takes that
-address from the forwarded headers a trusted proxy sets rather than believing
-any caller that sends one — taking a forwarded header at face value would let
-anybody forge an address and evade the limit entirely. The consequence for you
-is that the proxy has to set `X-Forwarded-For`. One that does not leaves every
-request looking as though it came from the proxy itself, and one noisy client's
-allowance becomes everybody's.
+The server sees every request as coming from the proxy, which changes what its
+limits by internet address mean: see
+[Limits on signing in and joining](#limits-on-signing-in-and-joining).
 
 ## Backup
 

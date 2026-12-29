@@ -240,6 +240,9 @@ What to know about the release that follows 0.2.0:
   [Saying what has been read](integrating.md#saying-what-has-been-read).
 - **The desktop application asks once what closing its window should do**, even if
   this was chosen before.
+- **An invitation now stops while whoever made it may not invite.** That is so
+  for invitations made before the upgrade too. The list of a channel's codes says
+  which ones do not work, and why.
 - **Take a new application backup afterwards**, as described
   [above](#and-a-new-one-afterwards).
 

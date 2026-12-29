@@ -399,10 +399,11 @@ A refusal for rate is 429 with a `Retry-After` header in seconds. There are no
 `X-RateLimit-*` headers; read `Retry-After` and wait.
 
 Signing in is limited per account (8 attempts in 15 minutes, then a 15-minute
-lockout) and per source address (30 in 15 minutes, then 5 minutes). The
+lockout) and per source address (30 wrong ones in 15 minutes, then 5 minutes). The
 per-account limit is keyed on a normalised username, so varying the case does
-not buy a fresh allowance. A successful sign-in resets it. Registration is
-limited to 5 per hour per address.
+not buy a fresh allowance. A successful sign-in resets it. Registration without
+a working invitation is limited to 5 per hour per address. The rest are under
+[Limits on signing in and joining](hosting.md#limits-on-signing-in-and-joining).
 
 Filing a report is limited too, and is the one case that answers 429 without a
 `Retry-After` header.
@@ -489,6 +490,27 @@ topic 500; longer answers 400.
 caller holding `message.edit.any` in that channel. The edit is the caller's
 event, its content carries `"byModerator": true`, and a deleted message cannot
 be edited.
+
+### Invitations
+
+| Route                                | Permission                       | Does                                                                          |
+| ------------------------------------ | -------------------------------- | ----------------------------------------------------------------------------- |
+| `POST /api/rooms/:id/invitations`    | `channel.invite`, and membership | Make one to a channel                                                         |
+| `GET /api/rooms/:id/invitations`     | `channel.invite`, and membership | List them                                                                     |
+| `POST`, `GET /api/admin/invitations` | `user.invite`                    | The same, to the server itself                                                |
+| `POST /api/invitations/look`         | —                                | `{"token"}` or `{"code"}`: who it is from and what it leads to, using nothing |
+| `POST /api/invitations/redeem`       | —                                | The same body: join                                                           |
+| `DELETE /api/invitations/:id`        | As for making it                 | Cancel it, at once                                                            |
+
+Making one takes `{"expiresInHours", "maxUses", "boundTo", "withCode"}`, all
+optional: an hour to a year, how many times it may be used, the one email address
+it is for, and whether to make a short code too. Without `expiresInHours` it has
+no end. `token`, `code` and `url` are in that answer and never again. A QR code in
+the application holds the `url`.
+
+`usable` says whether it would be accepted now. `makerStopped` says that it is not
+because whoever made it may no longer invite; it works again if they may. A
+room's `mayInvite` says whether the caller may make one there.
 
 ### Reading a timeline
 
@@ -1798,6 +1820,11 @@ An empty `q` matches nothing rather than everything.
 Nothing you can put in `q` produces a syntax error. The text is treated as words
 to find rather than as a query language, so a caller passing through whatever a
 user typed does not need to sanitise it.
+
+`GET /api/people/:username` finds one person by their exact username, for a link
+such as `/u/amina`. It answers as people search does, or 404 where search would
+not find them. A username somebody gave up leads to them until somebody else takes
+it. One caller may ask 60 times in 5 minutes.
 
 Issues and their discussions have a search of their own,
 `GET /api/issues/search`, described in [Projects and issues](projects.md).
