@@ -186,18 +186,26 @@ func (u *Unit) Handle(callID, from uuid.UUID, raw json.RawMessage) error {
 	if err := json.Unmarshal(raw, &signal); err != nil {
 		return fmt.Errorf("read signal: %w", err)
 	}
-	u.mu.Lock()
-	if !u.owned[callID] {
-		u.mu.Unlock()
+	forwarded := u.callHere(callID)
+	if forwarded == nil {
 		return errors.New("this node does not forward that call")
+	}
+	return forwarded.handle(from, signal)
+}
+
+// callHere is a call this node forwards, begun if need be, or nil.
+func (u *Unit) callHere(callID uuid.UUID) *call {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if !u.owned[callID] {
+		return nil
 	}
 	forwarded := u.calls[callID]
 	if forwarded == nil {
 		forwarded = &call{id: callID, unit: u, peers: map[uuid.UUID]*peer{}}
 		u.calls[callID] = forwarded
 	}
-	u.mu.Unlock()
-	return forwarded.handle(from, signal)
+	return forwarded
 }
 
 /*
@@ -206,16 +214,21 @@ is disconnected and stops receiving at once, not when their connection times
 out. An empty list ends the call here.
 */
 func (u *Unit) Reconcile(callID uuid.UUID, present []uuid.UUID) {
+	if forwarded := u.underway(callID, len(present) == 0); forwarded != nil {
+		forwarded.keepOnly(present)
+	}
+}
+
+// underway is a call begun here, or nil, forgotten if it is over.
+func (u *Unit) underway(callID uuid.UUID, over bool) *call {
 	u.mu.Lock()
+	defer u.mu.Unlock()
 	forwarded := u.calls[callID]
-	if len(present) == 0 {
+	if over {
 		delete(u.calls, callID)
 		delete(u.owned, callID)
 	}
-	u.mu.Unlock()
-	if forwarded != nil {
-		forwarded.keepOnly(present)
-	}
+	return forwarded
 }
 
 // Close disconnects everybody and releases the port.

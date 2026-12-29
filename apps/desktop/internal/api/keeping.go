@@ -153,7 +153,11 @@ func (s *Service) opened() keeper {
 	s.keeping.open = nil
 	s.mu.Unlock()
 	if open != nil {
-		store, err := open()
+		// One that cannot even be asked is no store, or whoever waits for its
+		// answer would do so in vain.
+		var store keeper
+		err := errors.New("it could not be opened")
+		guard.Run("opening the keychain", func() { store, err = open() })
 		if err != nil {
 			log.Printf("baraza: nobody can be kept signed in on this machine: %v", err)
 		} else {

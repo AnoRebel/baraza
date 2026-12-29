@@ -244,15 +244,17 @@ func (s *Service) sendClaimed(
 		return dbgen.Event{}, err
 	}
 
-	if err := s.store.MarkScheduledMessageSent(ctx, dbgen.MarkScheduledMessageSentParams{
-		ID:          row.ID,
-		SentEventID: &event.ID,
-	}); err != nil {
-		// The message is out. Failing to record that is worth logging
-		// loudly, since a pass after the claim expires would send it again.
-		log.Error("a scheduled message was sent but not recorded as sent",
-			"id", row.ID, "eventId", event.ID, "error", err)
-	}
+	guard.Run(log, "recording a scheduled message as sent", func() {
+		if err := s.store.MarkScheduledMessageSent(ctx, dbgen.MarkScheduledMessageSentParams{
+			ID:          row.ID,
+			SentEventID: &event.ID,
+		}); err != nil {
+			// The message is out. Failing to record that is worth logging
+			// loudly, since a pass after the claim expires would send it again.
+			log.Error("a scheduled message was sent but not recorded as sent",
+				"id", row.ID, "eventId", event.ID, "error", err)
+		}
+	})
 	if delivery.Sent != nil {
 		guard.Run(log, "telling of a scheduled message", func() { delivery.Sent(ctx, event, row) })
 	}
@@ -407,9 +409,11 @@ func (s *Service) deliver(
 	// failure here leaves the message sent without its files rather than
 	// unsent, which is the better of the two: the words arrived.
 	if delivery.Bind != nil && len(row.AttachmentIds) > 0 {
-		if _, bindErr := delivery.Bind(ctx, event.ID, row.RoomID, row.SenderID, row.AttachmentIds); bindErr != nil {
-			return event, nil
-		}
+		guard.Run(s.log, "tying a scheduled message's files to it", func() {
+			if _, err := delivery.Bind(ctx, event.ID, row.RoomID, row.SenderID, row.AttachmentIds); err != nil {
+				s.log.Warn("a scheduled message was sent without its files", "id", row.ID, "error", err)
+			}
+		})
 	}
 
 	return event, nil

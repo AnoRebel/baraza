@@ -120,7 +120,7 @@ posting, since prompt receivers free a worker almost as soon as it starts.
 Read on every claim, so a change takes effect without a restart.
 */
 func (s *Service) dispatch(ctx context.Context, jobs chan<- dbgen.WebhookDelivery, finished <-chan struct{}, workers int) {
-	idle := workers
+	idle, panicked := workers, 0
 	pace := rate.NewLimiter(rate.Inf, workers)
 	for {
 		// Workers that finished since the last look are idle again.
@@ -136,9 +136,15 @@ func (s *Service) dispatch(ctx context.Context, jobs chan<- dbgen.WebhookDeliver
 		if idle > 0 && ctx.Err() == nil {
 			var claimed []dbgen.WebhookDelivery
 			var wait time.Duration
-			guard.Run(s.log, "claiming webhook deliveries", func() {
+			if guard.Run(s.log, "claiming webhook deliveries", func() {
 				claimed, wait = s.claim(ctx, idle, pace)
-			})
+			}) {
+				panicked = 0
+			} else {
+				// Longer each time, up to the sweep's own interval.
+				panicked = min(panicked+1, 8)
+				wait = min(pollInterval<<panicked, sweepInterval)
+			}
 			if wait > 0 {
 				select {
 				case <-ctx.Done():
@@ -199,7 +205,8 @@ deliver makes one attempt and records how it went.
 
 One that panics is a try that failed, and is retried or given up on as any other
 is: left as it was, it would hold its target back until the sweep, and then be
-tried again for ever.
+tried again. That happens still where the recording fails, so what has had all
+its tries, which are counted as they are claimed, is given up on here.
 */
 func (s *Service) deliver(ctx context.Context, claimed dbgen.WebhookDelivery) {
 	attempt, finish := s.attempt, s.finish
@@ -207,9 +214,20 @@ func (s *Service) deliver(ctx context.Context, claimed dbgen.WebhookDelivery) {
 		attempt, finish = s.attemptInvocation, s.finishInvocation
 	}
 	outcome, tried := delivery.Outcome{Error: "something went wrong on this server"}, true
-	guard.Run(s.log, "webhook delivery", func() { outcome, tried = attempt(ctx, claimed) })
-	if tried {
-		guard.Run(s.log, "recording a webhook delivery", func() { finish(ctx, claimed, outcome) })
+	guard.Run(s.log, "webhook delivery", func() {
+		if claimed.Attempts > s.maxAttempts(ctx) {
+			s.complete(ctx, claimed.ID, "abandoned")
+			tried = false
+			return
+		}
+		outcome, tried = attempt(ctx, claimed)
+	})
+	if !tried {
+		return
+	}
+	recorded := guard.Run(s.log, "recording a webhook delivery", func() { finish(ctx, claimed, outcome) })
+	if !recorded && outcome.Delivered {
+		guard.Run(s.log, "ending a webhook delivery", func() { s.complete(ctx, claimed.ID, "delivered") })
 	}
 }
 
@@ -269,7 +287,7 @@ func (s *Service) finish(ctx context.Context, claimed dbgen.WebhookDelivery, out
 		subscription = dbgen.WebhookSubscription{ID: *claimed.SubscriptionID}
 	}
 
-	limit := int32(s.setting(ctx, settings.WebhookMaxAttempts, 12))
+	limit := s.maxAttempts(ctx)
 	threshold := int32(s.setting(ctx, settings.WebhookDisableAfterFailures, 24))
 	failures := subscription.ConsecutiveFailures + 1
 
@@ -509,6 +527,11 @@ func (s *Service) setting(ctx context.Context, key settings.Key, fallback int64)
 		return value
 	}
 	return fallback
+}
+
+// maxAttempts is how many tries a delivery may have.
+func (s *Service) maxAttempts(ctx context.Context) int32 {
+	return int32(s.setting(ctx, settings.WebhookMaxAttempts, 12))
 }
 
 // deliveriesPerSecond is the pace deliveries are started at, or 0 for none.

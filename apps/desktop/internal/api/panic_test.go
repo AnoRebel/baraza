@@ -106,3 +106,17 @@ func TestAnAnswerCutShortByAPanicIsKept(t *testing.T) {
 		t.Errorf("kept: %+v", kept)
 	}
 }
+
+// Whoever waits for the keychain is told there is nothing in it.
+func TestAKeychainThatPanicsOnOpeningKeepsNobodyWaiting(t *testing.T) {
+	service := New()
+	if _, err := service.UseServer("https://baraza.example"); err != nil {
+		t.Fatal(err)
+	}
+	keepSessionsIn(service, func() (keeper, error) { panic("a keychain that cannot be opened") })
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if here := service.SessionHere(ctx, true); here.Held || ctx.Err() != nil {
+		t.Errorf("%+v, %v", here, ctx.Err())
+	}
+}

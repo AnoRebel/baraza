@@ -13,7 +13,6 @@ import (
 
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/delivery"
-	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
 /*
@@ -159,7 +158,7 @@ func (s *Service) attemptInvocation(ctx context.Context, claimed dbgen.WebhookDe
 
 // finishInvocation records an attempt and what happens next.
 func (s *Service) finishInvocation(ctx context.Context, claimed dbgen.WebhookDelivery, outcome delivery.Outcome) {
-	limit := int32(s.setting(ctx, settings.WebhookMaxAttempts, 12))
+	limit := s.maxAttempts(ctx)
 	state := "delivered"
 	var next *time.Time
 	switch {

@@ -26,11 +26,15 @@ type oneDelivery struct {
 	sweeps       int
 
 	claimPanics, sweepPanics, readPanics int
+	claims                               int
+	recordPanics                         bool
+	completed                            []string
 }
 
 func (o *oneDelivery) ClaimWebhookDeliveries(context.Context, int32) ([]dbgen.WebhookDelivery, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	o.claims++
 	if o.claimPanics > 0 {
 		o.claimPanics--
 		panic("a claim that cannot be read")
@@ -60,11 +64,22 @@ func (o *oneDelivery) GetEventByID(context.Context, string) (dbgen.Event, error)
 func (o *oneDelivery) FinishWebhookAttempt(_ context.Context, attempt dbgen.FinishWebhookAttemptParams) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if o.recordPanics {
+		panic("an attempt that cannot be recorded")
+	}
 	o.attempts = append(o.attempts, attempt)
 	o.job.State = attempt.State
 	if attempt.NextAttemptAt != nil {
 		o.job.NextAttemptAt = *attempt.NextAttemptAt
 	}
+	return nil
+}
+
+func (o *oneDelivery) CompleteWebhookDelivery(_ context.Context, end dbgen.CompleteWebhookDeliveryParams) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.completed = append(o.completed, end.State)
+	o.job.State = end.State
 	return nil
 }
 
@@ -197,5 +212,60 @@ func TestAPassThatPanicsIsFollowedByTheNext(t *testing.T) {
 		store.mu.Unlock()
 		stop()
 		<-ended
+	})
+}
+
+/*
+What was sent and cannot be recorded in full is still marked as sent, and what
+has had every try it may have is not sent again: left as claimed, it would be put
+back and sent every few minutes for ever.
+*/
+func TestADeliveryThatCannotBeRecordedIsNotSentForEver(t *testing.T) {
+	for name, example := range map[string]struct {
+		tries int32
+		sent  int
+		ended string
+	}{
+		"sent":          {0, 1, "delivered"},
+		"tried already": {12, 0, "abandoned"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				store, sent := newOneDelivery(), 0
+				store.recordPanics, store.job.Attempts = true, example.tries
+				service := queueOf(store, func() delivery.Outcome {
+					sent++
+					return delivery.Outcome{Delivered: true}
+				})
+				ctx, stop := context.WithCancel(context.Background())
+				ended := make(chan struct{})
+				go func() { defer close(ended); service.Run(ctx) }()
+				time.Sleep(time.Hour)
+				stop()
+				<-ended
+				if sent != example.sent || !slices.Equal(store.completed, []string{example.ended}) {
+					t.Errorf("sent %d times and ended %q, want %d and %q",
+						sent, store.completed, example.sent, example.ended)
+				}
+			})
+		})
+	}
+}
+
+// Claiming that always panics is tried less and less often, but goes on.
+func TestClaimingThatAlwaysPanicsSlowsDown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := newOneDelivery()
+		store.claimPanics = 1 << 30
+		service := queueOf(store, func() delivery.Outcome { return delivery.Outcome{Delivered: true} })
+		ctx, stop := context.WithCancel(context.Background())
+		ended := make(chan struct{})
+		go func() { defer close(ended); service.Run(ctx) }()
+		time.Sleep(time.Hour)
+		stop()
+		<-ended
+		if store.claims < 50 || store.claims > 80 {
+			t.Errorf("claimed %d times in an hour, want about once a minute", store.claims)
+		}
 	})
 }

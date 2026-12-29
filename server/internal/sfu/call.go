@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -122,9 +123,7 @@ func (c *call) handle(from uuid.UUID, signal Signal) error {
 		delete(c.early, from)
 		return nil
 	}
-	c.mu.Lock()
-	p := c.peers[from]
-	c.mu.Unlock()
+	p := c.peerOf(from)
 
 	switch {
 	case signal.Description != nil && signal.Description.Type == webrtc.SDPTypeOffer:
@@ -135,13 +134,20 @@ func (c *call) handle(from uuid.UUID, signal Signal) error {
 		if err != nil {
 			return err
 		}
+		// However this ends without them in the call, a panic included.
+		admitted := false
+		defer func() {
+			if !admitted {
+				created.letGo()
+			}
+		}()
 		created.candidates = c.early[from]
 		delete(c.early, from)
 		if err := created.onOffer(*signal.Description); err != nil {
-			_ = created.pc.Close()
 			return err
 		}
 		c.admit(created)
+		admitted = true
 		return nil
 	case p == nil && signal.Candidate != nil:
 		if c.early == nil {
@@ -247,14 +253,14 @@ func (c *call) connect(user uuid.UUID) (*peer, error) {
 			return
 		}
 		init := candidate.ToJSON()
-		p.signal(Signal{Candidate: &init})
+		p.guarded("passing on a call's candidate", func() { p.signal(Signal{Candidate: &init}) })
 	})
 	pc.OnTrack(func(remote *webrtc.TrackRemote, receiver *webrtc.RTPReceiver) {
 		p.guarded("taking a call's track", func() { p.onTrack(remote, receiver) })
 	})
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		if state == webrtc.PeerConnectionStateFailed || state == webrtc.PeerConnectionStateClosed {
-			c.removePeer(p)
+			p.letGo()
 		}
 	})
 	return p, nil
@@ -264,32 +270,36 @@ func (c *call) connect(user uuid.UUID) (*peer, error) {
 // everything already being sent. Somebody connecting again replaces their
 // last connection.
 func (c *call) admit(p *peer) {
-	c.mu.Lock()
-	previous := c.peers[p.user]
-	c.peers[p.user] = p
-	others := make([]*peer, 0, len(c.peers))
-	for _, each := range c.peers {
-		if each != p {
-			others = append(others, each)
-		}
+	if previous := c.place(p); previous != nil {
+		previous.letGo()
 	}
-	c.mu.Unlock()
-	if previous != nil {
-		c.removePeer(previous)
-	}
-
-	for _, other := range others {
-		other.mu.Lock()
-		publications := make([]*publication, 0, len(other.published))
-		for _, each := range other.published {
-			publications = append(publications, each)
-		}
-		other.mu.Unlock()
-		for _, each := range publications {
+	for _, other := range c.others(p) {
+		for _, each := range other.publications() {
 			p.subscribe(each)
 		}
 	}
 	go p.guarded("choosing a call's pictures", p.chooseLayersPeriodically)
+}
+
+// place has somebody be in the call, and says what connection they had.
+func (c *call) place(p *peer) *peer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	previous := c.peers[p.user]
+	c.peers[p.user] = p
+	return previous
+}
+
+func (c *call) peerOf(user uuid.UUID) *peer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.peers[user]
+}
+
+func (p *peer) publications() []*publication {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Collect(maps.Values(p.published))
 }
 
 /*
@@ -300,8 +310,13 @@ its own by defer.
 */
 func (p *peer) guarded(work string, do func()) {
 	if !guard.Run(p.call.unit.log, work, do) {
-		p.call.removePeer(p)
+		p.letGo()
 	}
+}
+
+// letGo closes their connection. Whatever that comes to, the call goes on.
+func (p *peer) letGo() {
+	guard.Run(p.call.unit.log, "closing a call's connection", func() { p.call.removePeer(p) })
 }
 
 func (p *peer) signal(signal Signal) {
@@ -447,11 +462,11 @@ func (p *peer) onTrack(remote *webrtc.TrackRemote, receiver *webrtc.RTPReceiver)
 
 	if fresh {
 		for _, other := range p.call.others(p) {
-			other.subscribe(pub)
+			other.guarded("taking a call's track", func() { other.subscribe(pub) })
 		}
 	} else {
 		for _, other := range p.call.others(p) {
-			other.chooseLayers()
+			other.guarded("choosing a call's pictures", other.chooseLayers)
 		}
 	}
 	go p.guarded("forwarding a call's media", func() { pub.read(remote) })
@@ -481,26 +496,57 @@ func (pub *publication) read(remote *webrtc.TrackRemote) {
 	}
 }
 
+// forward passes a packet on. Whoever it cannot be written to is let go of, and
+// neither its sender nor anybody else.
 func (pub *publication) forward(packet *rtp.Packet, layer Layer) {
-	pub.mu.RLock()
-	defer pub.mu.RUnlock()
-	for each := range pub.subscribers {
-		each.write(packet, layer)
+	for _, each := range pub.write(packet, layer) {
+		pub.drop(each)
+		each.receiver.letGo()
 	}
 }
 
-// requestKeyframe asks the sender for a key frame of one copy, so a receiver
-// starting or switching to it has a picture.
-func (pub *publication) requestKeyframe(layer Layer) {
+// write is forward's part under the lock, which letting go of somebody takes.
+func (pub *publication) write(packet *rtp.Packet, layer Layer) (failed []*forwarder) {
+	pub.mu.RLock()
+	defer pub.mu.RUnlock()
+	for each := range pub.subscribers {
+		if !guard.Run(pub.owner.call.unit.log, "forwarding a call's media", func() { each.write(packet, layer) }) {
+			failed = append(failed, each)
+		}
+	}
+	return failed
+}
+
+func (pub *publication) drop(f *forwarder) {
 	pub.mu.Lock()
-	remote := pub.layers[layer]
-	if remote == nil || time.Since(pub.lastPLI[layer]) < keyframeInterval {
-		pub.mu.Unlock()
+	defer pub.mu.Unlock()
+	delete(pub.subscribers, f)
+}
+
+// requestKeyframe asks the sender for a key frame of one copy, so a receiver
+// starting or switching to it has a picture. The work of the sender's connection,
+// whoever wants it. Never called with a lock held.
+func (pub *publication) requestKeyframe(layer Layer) {
+	remote := pub.toAsk(layer)
+	if remote == nil {
 		return
 	}
+	pub.owner.guarded("asking for a whole picture", func() {
+		_ = pub.owner.pc.WriteRTCP([]rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(remote.SSRC())}})
+	})
+}
+
+// toAsk is the copy to ask a key frame of, or nil if there is none or it was
+// asked just now.
+func (pub *publication) toAsk(layer Layer) *webrtc.TrackRemote {
+	pub.mu.Lock()
+	defer pub.mu.Unlock()
+	remote := pub.layers[layer]
+	if remote == nil || time.Since(pub.lastPLI[layer]) < keyframeInterval {
+		return nil
+	}
 	pub.lastPLI[layer] = time.Now()
-	pub.mu.Unlock()
-	_ = pub.owner.pc.WriteRTCP([]rtcp.Packet{&rtcp.PictureLossIndication{MediaSSRC: uint32(remote.SSRC())}})
+	return remote
 }
 
 func (pub *publication) available() []Layer {
@@ -547,7 +593,7 @@ func (p *peer) subscribe(pub *publication) {
 	p.negotiate()
 	go p.guarded("choosing a call's pictures", p.chooseLayers)
 	if pub.codec.MimeType == webrtc.MimeTypeVP8 {
-		go p.guarded("asking for a whole picture", func() { pub.requestKeyframe(LayerSingle) })
+		go pub.requestKeyframe(LayerSingle)
 	}
 }
 
@@ -622,14 +668,18 @@ func (f *forwarder) write(packet *rtp.Packet, layer Layer) {
 }
 
 func (p *peer) setWants(wants map[string]Layer) {
+	p.noteWants(wants)
+	p.chooseLayers()
+}
+
+func (p *peer) noteWants(wants map[string]Layer) {
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	for raw, layer := range wants {
 		if user, err := uuid.Parse(raw); err == nil && (layer == LayerOff || rank(layer) >= 0) {
 			p.wants[user] = layer
 		}
 	}
-	p.mu.Unlock()
-	p.chooseLayers()
 }
 
 func (p *peer) chooseLayersPeriodically() {
@@ -686,63 +736,67 @@ func (p *peer) choices() ([]*forwarder, []choice, int, int) {
 
 // keepOnly disconnects everybody not listed.
 func (c *call) keepOnly(present []uuid.UUID) {
-	c.mu.Lock()
-	var gone []*peer
-	for user, each := range c.peers {
-		if !slices.Contains(present, user) {
-			gone = append(gone, each)
+	for _, each := range c.others(nil) {
+		if !slices.Contains(present, each.user) {
+			each.letGo()
 		}
-	}
-	c.mu.Unlock()
-	for _, each := range gone {
-		c.removePeer(each)
 	}
 }
 
 func (c *call) remove(user uuid.UUID) {
-	c.mu.Lock()
-	p := c.peers[user]
-	c.mu.Unlock()
-	if p != nil {
-		c.removePeer(p)
+	if p := c.peerOf(user); p != nil {
+		p.letGo()
 	}
 }
 
 // removePeer closes somebody's connection and stops sending what they sent.
 func (c *call) removePeer(p *peer) {
+	c.displace(p)
+	published, receiving, open := p.end()
+	if !open {
+		return
+	}
+	defer func() { _ = p.pc.Close() }()
+	for pub, f := range receiving {
+		pub.drop(f)
+	}
+	for _, pub := range published {
+		for _, f := range pub.end() {
+			f.receiver.guarded("ending a call's track", func() { f.receiver.unsubscribe(pub, f) })
+		}
+	}
+}
+
+// displace takes a connection out of the call, unless its place has been taken.
+func (c *call) displace(p *peer) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.peers[p.user] == p {
 		delete(c.peers, p.user)
 	}
-	c.mu.Unlock()
+}
 
+// end marks a connection as closed and hands over what is left to stop, once.
+func (p *peer) end() (published []*publication, receiving map[*publication]*forwarder, open bool) {
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.closed {
-		p.mu.Unlock()
-		return
+		return nil, nil, false
 	}
 	p.closed = true
 	close(p.done)
-	published := p.published
-	receiving := p.receiving
+	receiving = p.receiving
 	p.receiving = map[*publication]*forwarder{}
-	p.mu.Unlock()
+	return slices.Collect(maps.Values(p.published)), receiving, true
+}
 
-	for pub, f := range receiving {
-		pub.mu.Lock()
-		delete(pub.subscribers, f)
-		pub.mu.Unlock()
-	}
-	for _, pub := range published {
-		pub.mu.Lock()
-		subscribers := pub.subscribers
-		pub.subscribers = map[*forwarder]bool{}
-		pub.mu.Unlock()
-		for f := range subscribers {
-			f.receiver.unsubscribe(pub, f)
-		}
-	}
-	_ = p.pc.Close()
+// end has nobody receive a track any longer, and says who did.
+func (pub *publication) end() []*forwarder {
+	pub.mu.Lock()
+	defer pub.mu.Unlock()
+	receiving := slices.Collect(maps.Keys(pub.subscribers))
+	pub.subscribers = map[*forwarder]bool{}
+	return receiving
 }
 
 func (p *peer) unsubscribe(pub *publication, f *forwarder) {
