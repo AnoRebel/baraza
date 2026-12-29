@@ -186,6 +186,8 @@ func (s *Server) handleRedeemRecovery(c *echo.Context) error {
 	// which may have to wait. So this is finished though the page is closed.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), redeemTimeout)
 	defer cancel()
+	// And answered however long it took, with a little over to write it in.
+	_ = http.NewResponseController(c.Response()).SetWriteDeadline(time.Now().Add(redeemTimeout + 30*time.Second))
 
 	user, err := s.recovery.Redeem(ctx, request.Token, request.Password, s.identity)
 	switch {

@@ -94,6 +94,22 @@ func (s *Server) requirePosting() echo.MiddlewareFunc {
 	}
 }
 
+// requireSameAccount refuses what was meant for another account than the one
+// signed in, before anything is asked about the one signed in.
+func requireSameAccount(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		user, _ := currentUser(c)
+		message, err := peekPosted(c)
+		if err != nil {
+			return err
+		}
+		if err := message.refuse(user); err != nil {
+			return err
+		}
+		return next(c)
+	}
+}
+
 // postedMessage is what requirePosting has to know of what is posted.
 type postedMessage struct {
 	forAccount

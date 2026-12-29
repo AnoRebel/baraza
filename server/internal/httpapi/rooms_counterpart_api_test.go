@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -90,5 +91,34 @@ func TestADirectConversationIsCalledByTheOthers(t *testing.T) {
 		if one["name"] != want["pair"] {
 			t.Errorf("opened, it is called %q, not %q", one["name"], want["pair"])
 		}
+	}
+}
+
+// They stand in the list by the name the reader sees, whichever way it is written.
+func TestDirectConversationsStandByTheNameShown(t *testing.T) {
+	handler := newTestAPI(t)
+	admin := completeSetup(t, handler)
+	for _, name := range []string{"juma", "baraka", "chausiku"} {
+		registerAndSignIn(t, handler, name)
+	}
+	zuhura := registerAndSignIn(t, handler, "zuhura")
+	makeRoom(t, handler, admin, "dodoma", "public")
+	for _, other := range []string{"juma", "baraka", "chausiku"} {
+		mustCall(t, handler, http.MethodPost, "/api/direct",
+			map[string]any{"usernames": []string{other}}, zuhura, http.StatusOK)
+	}
+	// Stored as "baraka, zuhura" and shown as what he is called today.
+	baraka := signIn(t, handler, "baraka", testPassword)
+	mustCall(t, handler, http.MethodPut, "/api/me/display-name",
+		map[string]any{"displayName": "Said"}, baraka, http.StatusOK)
+
+	var rooms []map[string]any
+	decodeInto(t, mustCall(t, handler, http.MethodGet, "/api/rooms", nil, zuhura, http.StatusOK), &rooms)
+	names := []any{}
+	for _, room := range rooms {
+		names = append(names, room["name"])
+	}
+	if got, want := fmt.Sprint(names), "[chausiku dodoma juma Said]"; got != want {
+		t.Errorf("listed as %s, want %s", got, want)
 	}
 }

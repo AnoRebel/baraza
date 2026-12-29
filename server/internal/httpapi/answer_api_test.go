@@ -571,6 +571,31 @@ func TestActingAsSomebodyElseIsRefused(t *testing.T) {
 	}
 }
 
+// Whose it was is asked before what whoever is signed in may do: another account
+// that may not read the channel is still told that it is another account.
+func TestAnotherAccountIsToldApartBeforeItsPermissions(t *testing.T) {
+	handler := newTestAPI(t)
+	admin := completeSetup(t, handler)
+	room := makeRoom(t, handler, admin, "general", "public")
+	amina := registerAndSignIn(t, handler, "amina")
+	mustCall(t, handler, http.MethodPost, "/api/rooms/"+room+"/join", nil, amina, http.StatusOK)
+	said := sendMessage(t, handler, admin, room, "are you coming?")
+	withdraw(t, handler, admin, "channel.read", room)
+
+	for _, act := range []string{"answer", "seen"} {
+		for from, want := range map[string]int{
+			accountID(t, handler, admin): http.StatusPreconditionFailed,
+			accountID(t, handler, amina): http.StatusForbidden,
+		} {
+			got := call(t, handler, http.MethodPost, "/api/rooms/"+room+"/messages/"+said+"/"+act,
+				map[string]any{"from": from, "body": "yes"}, amina)
+			if got.Code != want {
+				t.Errorf("%s returned %d, want %d", act, got.Code, want)
+			}
+		}
+	}
+}
+
 // watchPushes has the handler built next push to a test, and returns the next
 // push to somebody.
 func watchPushes(t *testing.T) func(userID string) push.Payload {

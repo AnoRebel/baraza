@@ -351,10 +351,12 @@ func (s *Server) routes() {
 	rooms.POST("/:id/read", s.handleMarkRead)
 
 	// Answering a message, or having read it, from a notification that names
-	// it. Both say whether the message is there, so both take reading it.
+	// it. Both say whether the message is there, so both take reading it. Whose
+	// it was is asked first, by requirePosting for an answer.
 	rooms.POST("/:id/messages/:eventId/answer", s.handleAnswer,
-		requireChannelPermission(authz.PermChannelRead), s.requirePosting())
-	rooms.POST("/:id/messages/:eventId/seen", s.handleSeen, requireChannelPermission(authz.PermChannelRead))
+		s.requirePosting(), requireChannelPermission(authz.PermChannelRead))
+	rooms.POST("/:id/messages/:eventId/seen", s.handleSeen,
+		requireSameAccount, requireChannelPermission(authz.PermChannelRead))
 	rooms.GET("/:id/presence", s.handleRoomPresence, requireChannelPermission(authz.PermChannelRead))
 	rooms.POST("/:id/typing", s.handleStartTyping)
 	rooms.GET("/:id/typing", s.handleListTyping, requireChannelPermission(authz.PermChannelRead))

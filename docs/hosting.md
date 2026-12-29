@@ -624,17 +624,18 @@ including for somebody signing up with one. With `registration.policy` set to
 These protect passwords and invitations from being guessed. They are fixed: there
 is no setting for them. Whoever meets one is told to try again later.
 
-| What                                                           | How many                              | Then                        |
-| -------------------------------------------------------------- | ------------------------------------- | --------------------------- |
-| Signing in to one account                                      | 8 tries in 15 minutes                 | That account waits 15 min   |
-| Wrong passwords from one internet address                      | 30 in 15 minutes                      | That address waits 5 min    |
-| Signing in from one internet address, right passwords included | 300 in 15 minutes                     | Until the 15 minutes are up |
-| New accounts from one internet address, without an invitation  | 5 an hour                             | Until the hour is up        |
-| New accounts from one internet address, in all                 | 200 an hour                           | Until the hour is up        |
-| Invitations that do not work, from one internet address        | 20 short codes, or 300 links, an hour | Codes: wait 15 min          |
-| Turning off two-step sign-in, for one account                  | 5 tries an hour                       | That account waits an hour  |
+| What                                                          | How many                              | Then                        |
+| ------------------------------------------------------------- | ------------------------------------- | --------------------------- |
+| Signing in to one account with a password                     | 8 tries in 15 minutes                 | That account waits 15 min   |
+| Wrong passwords or passkeys from one internet address         | 30 in 15 minutes                      | That address waits 5 min    |
+| Signing in from one internet address, right ones included     | 300 in 15 minutes                     | Until the 15 minutes are up |
+| New accounts from one internet address, without an invitation | 5 an hour                             | Until the hour is up        |
+| New accounts from one internet address, in all                | 200 an hour                           | Until the hour is up        |
+| Invitations that do not work, from one internet address       | 20 short codes, or 300 links, an hour | Codes: wait 15 min          |
+| Asking for a recovery link, from one internet address         | 5 an hour                             | That address waits an hour  |
+| Turning off two-step sign-in, for one account                 | 5 tries an hour                       | That account waits an hour  |
 
-- **The right password is not counted** among the 30, so people who
+- **The right password or passkey is not counted** among the 30, so people who
   sign in without a mistake do not use it up. A sign-in that still waits for
   its second step does count.
 - **An invitation that works is not counted** either, whether it is a link or a

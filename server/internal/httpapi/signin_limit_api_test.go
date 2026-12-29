@@ -307,3 +307,67 @@ func TestARefusalInTheLineSaysNothing(t *testing.T) {
 		}
 	}
 }
+
+// A passkey has the limits a password has, and shares its counts: what fails,
+// and whatever is sent.
+func TestPasskeysHaveTheLimitsOfPasswords(t *testing.T) {
+	wrong := cache.RateLimit{Attempts: 30, Window: 15 * time.Minute, LockoutAfter: 5 * time.Minute}
+	all := cache.RateLimit{Attempts: 300, Window: 15 * time.Minute}
+	const begin, finish = "/api/auth/passkey/signin/begin", "/api/auth/passkey/signin/finish"
+	start := func(t *testing.T) (http.Handler, cache.Rates, func() int) {
+		var limits cache.Rates
+		limiterForTest = func(rates cache.Rates) cache.Rates { limits = rates; return rates }
+		t.Cleanup(func() { limiterForTest = nil })
+		handler := withPasskeys(t)
+		completeSetup(t, handler)
+		token := registerAndSignIn(t, handler, "amina")
+		authenticator, credential := enrolPasskey(t, handler, token, "Phone")
+		handle := webauthnHandle(t, handler, token)
+		return handler, limits, func() int {
+			return signInWithPasskey(t, handler, authenticator, credential, handle).Code
+		}
+	}
+	status := func(t *testing.T, handler http.Handler, path string) int {
+		return call(t, handler, http.MethodPost, path, map[string]any{}, "").Code
+	}
+
+	t.Run("right ones are not counted as wrong", func(t *testing.T) {
+		_, limits, signIn := start(t)
+		useUp(t, limits, "signin:address:192.0.2.1", 29, wrong)
+		for person := range 25 {
+			if code := signIn(); code != http.StatusOK {
+				t.Fatalf("person %d was answered %d", person+1, code)
+			}
+		}
+	})
+	t.Run("wrong ones are", func(t *testing.T) {
+		handler, limits, _ := start(t)
+		useUp(t, limits, "signin:address:192.0.2.1", 29, wrong)
+		if code := status(t, handler, finish); code != http.StatusUnauthorized {
+			t.Errorf("the thirtieth was answered %d", code)
+		}
+		if code := status(t, handler, finish); code != http.StatusTooManyRequests {
+			t.Errorf("one more was answered %d", code)
+		}
+		if code := status(t, handler, begin); code != http.StatusTooManyRequests {
+			t.Errorf("beginning after it was answered %d", code)
+		}
+		if code := trySignIn(t, handler, "amina", testPassword); code != http.StatusTooManyRequests {
+			t.Errorf("a password after it was answered %d", code)
+		}
+	})
+	t.Run("all of them have an end", func(t *testing.T) {
+		handler, limits, _ := start(t)
+		used, err := limits.Check(t.Context(), "signin:any:192.0.2.1", all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		useUp(t, limits, "signin:any:192.0.2.1", used.Remaining-1, all)
+		if code := status(t, handler, begin); code != http.StatusOK {
+			t.Errorf("the last one was answered %d", code)
+		}
+		if code := status(t, handler, begin); code != http.StatusTooManyRequests {
+			t.Errorf("one more was answered %d", code)
+		}
+	})
+}

@@ -188,6 +188,20 @@ func TestAPageClosedMeanwhileStillChangesThePassword(t *testing.T) {
 	}
 }
 
+// The answer may be written for as long as the change may take.
+func TestALateNewPasswordIsStillAnswered(t *testing.T) {
+	handler, _ := withMail(t)
+	completeSetup(t, handler)
+	request := httptest.NewRequest(http.MethodPost, "/api/auth/recover/redeem",
+		strings.NewReader(`{"token":"none","password":"a completely different passphrase"}`))
+	request.Header.Set("Content-Type", "application/json")
+	answer := &deadlines{ResponseRecorder: httptest.NewRecorder()}
+	handler.ServeHTTP(answer, request)
+	if len(answer.set) != 1 || time.Until(answer.set[0]) < 2*time.Minute || time.Until(answer.set[0]) > 3*time.Minute {
+		t.Errorf("returned %d, and may be written until %v", answer.Code, answer.set)
+	}
+}
+
 /*
 TestRedeemingIssuesNoSession.
 

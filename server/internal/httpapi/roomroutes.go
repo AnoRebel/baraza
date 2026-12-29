@@ -301,6 +301,10 @@ func (s *Server) handleListRooms(c *echo.Context) error {
 		}
 		response = append(response, entry)
 	}
+	// Again, as a direct conversation is stored under another name than is shown.
+	slices.SortStableFunc(response, func(a, b roomResponse) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
 
 	return c.JSON(http.StatusOK, response)
 }

@@ -52,8 +52,8 @@ func (r roomReplayer) CanSubscribe(ctx context.Context, conn *realtime.Connectio
 		And allowed to read it, which membership alone does not settle: an
 		operator can withdraw channel.read for one channel, and a program may
 		have been given less than its account. The live connection honours it as
-		the timeline does. Checked when the subscription is made, so a permission withdrawn later takes effect on
-		the next connection rather than mid-stream.
+		the timeline does. Checked when the subscription is made, so a permission
+		withdrawn later takes effect on the next connection rather than mid-stream.
 	*/
 	permissions, err := conn.Rights(ctx)
 	if err != nil {

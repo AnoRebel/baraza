@@ -168,6 +168,9 @@ func answerWhenDrawn(c *echo.Context) {
 	_ = http.NewResponseController(c.Response()).SetWriteDeadline(time.Time{})
 }
 
+// coverReadTimeout is how long a cover may take to be read once it is drawn.
+const coverReadTimeout = 5 * time.Minute
+
 // handleUploadAttachment accepts a file for a room.
 //
 // Uploaded before the message that carries it, so that a refusal costs the
@@ -766,6 +769,7 @@ func (s *Server) streamObscured(
 
 	answerWhenDrawn(c)
 	obscured, err := attachments.GenerateObscured(ctx, reader)
+	_ = http.NewResponseController(c.Response()).SetWriteDeadline(time.Now().Add(coverReadTimeout))
 	if err != nil {
 		// Somebody who left while it waited its turn is not a fault.
 		if ctx.Err() == nil {
