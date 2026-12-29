@@ -214,6 +214,7 @@ func TestCodesTriedAtOnceKeepToTheLimit(t *testing.T) {
 			working := issueInvitation(t, handler, owner, roomID, map[string]any{"withCode": true})
 			amina := registerAndSignIn(t, handler, "amina")
 
+			setSetting(t, handler, owner, "registration.policy", "invitation")
 			meanwhile.limit = "redeem-code:"
 			var answer int
 			if way == "register" {
@@ -364,5 +365,20 @@ func TestSigningUpThroughAProviderKeepsToTheLimits(t *testing.T) {
 				t.Errorf("%d uses by %d people", uses, people)
 			}
 		})
+	}
+}
+
+// With no links left to try, somebody who needs no invitation still signs up,
+// with a password as through a provider, and is told of no limit.
+func TestSigningUpNeedsNoLinkToTry(t *testing.T) {
+	handler, limits := newTestAPIWithLimits(t)
+	owner := completeSetup(t, handler)
+	issued := issueServerInvitation(t, handler, owner, nil)
+	useUp(t, limits, "redeem-link:192.0.2.1", 300, cache.RateLimit{Attempts: 300, Window: time.Hour})
+	recorder := call(t, handler, http.MethodPost, "/api/auth/register", map[string]any{
+		"username": "neema", "password": testPassword, "invitation": issued.Token,
+	}, "")
+	if recorder.Code != http.StatusCreated || recorder.Header().Get("Retry-After") != "" {
+		t.Errorf("answered %d, to come back in %q", recorder.Code, recorder.Header().Get("Retry-After"))
 	}
 }

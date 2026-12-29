@@ -110,6 +110,10 @@ func (s *Server) invitationFor(
 		}
 	}
 	switch {
+	case isRateLimited(err) && !required:
+		// They go back to the invitation, which says the same if it is still so.
+		c.Response().Header().Del("Retry-After")
+		return nil, nil
 	case !errors.Is(err, invitations.ErrNotUsable):
 		return nil, err
 	case required:

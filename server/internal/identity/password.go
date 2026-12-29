@@ -2,6 +2,7 @@
 package identity
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"runtime"
@@ -41,15 +42,39 @@ const (
 // ErrWeakPassword reports a password rejected as too weak to accept.
 var ErrWeakPassword = errors.New("password is too weak")
 
+// working has a place for each password being hashed or checked. One takes
+// memory on purpose, and any number may be sent at the same moment, so no more
+// are worked on together than there are processors to do it: the rest wait.
+var working = make(chan struct{}, runtime.GOMAXPROCS(0))
+
+// takePlace waits for a place, and gives up when nobody waits for the answer
+// any more. Whoever got one gives it back with <-working.
+func takePlace(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case working <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // HashPassword returns an argon2id hash of the password, having first checked
 // that it is acceptable.
 //
 // The encoded hash carries its own parameters and salt, so raising the cost
 // later does not invalidate existing hashes.
-func HashPassword(password string) (string, error) {
+func HashPassword(ctx context.Context, password string) (string, error) {
 	if err := CheckPasswordStrength(password); err != nil {
 		return "", err
 	}
+
+	if err := takePlace(ctx); err != nil {
+		return "", fmt.Errorf("hash password: %w", err)
+	}
+	defer func() { <-working }()
 
 	hash, err := argon2id.CreateHash(password, passwordParams)
 	if err != nil {
@@ -62,7 +87,12 @@ func HashPassword(password string) (string, error) {
 // the way a password is hashed but without a password's strength rules: it
 // guards one link, its guessing is limited where it is used, and the people
 // sharing it have to be able to say it aloud.
-func HashPasscode(passcode string) (string, error) {
+func HashPasscode(ctx context.Context, passcode string) (string, error) {
+	if err := takePlace(ctx); err != nil {
+		return "", fmt.Errorf("hash passcode: %w", err)
+	}
+	defer func() { <-working }()
+
 	hash, err := argon2id.CreateHash(passcode, passwordParams)
 	if err != nil {
 		return "", fmt.Errorf("hash passcode: %w", err)
@@ -70,18 +100,15 @@ func HashPasscode(passcode string) (string, error) {
 	return hash, nil
 }
 
-// checking has a place for each password being checked. One takes memory on
-// purpose, and any number may be sent at the same moment, so no more are checked
-// together than there are processors to do it: the rest wait.
-var checking = make(chan struct{}, runtime.GOMAXPROCS(0))
-
 // VerifyPassword reports whether the password matches the encoded hash.
 //
 // It always performs the full comparison, so the time taken does not reveal
 // where a mismatch occurred.
-func VerifyPassword(password, encodedHash string) (bool, error) {
-	checking <- struct{}{}
-	defer func() { <-checking }()
+func VerifyPassword(ctx context.Context, password, encodedHash string) (bool, error) {
+	if err := takePlace(ctx); err != nil {
+		return false, fmt.Errorf("verify password: %w", err)
+	}
+	defer func() { <-working }()
 
 	match, err := argon2id.ComparePasswordAndHash(password, encodedHash)
 	if err != nil {

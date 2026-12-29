@@ -96,11 +96,13 @@ func (s *Service) Authenticate(
 	if storedHash == "" {
 		// Spend comparable effort so that a missing account or credential
 		// cannot be detected by how quickly the request fails.
-		_, _ = VerifyPassword(creds.Password, dummyPasswordHash)
+		if _, err := VerifyPassword(ctx, creds.Password, dummyPasswordHash); err != nil {
+			return Session{}, err
+		}
 		return Session{}, ErrAuthenticationFailed
 	}
 
-	match, err := VerifyPassword(creds.Password, storedHash)
+	match, err := VerifyPassword(ctx, creds.Password, storedHash)
 	if err != nil {
 		return Session{}, fmt.Errorf("verify password: %w", err)
 	}
@@ -152,11 +154,13 @@ func (s *Service) VerifyPasswordOnly(ctx context.Context, creds Credentials) (db
 	}
 
 	if storedHash == "" {
-		_, _ = VerifyPassword(creds.Password, dummyPasswordHash)
+		if _, err := VerifyPassword(ctx, creds.Password, dummyPasswordHash); err != nil {
+			return dbgen.User{}, err
+		}
 		return dbgen.User{}, ErrAuthenticationFailed
 	}
 
-	match, err := VerifyPassword(creds.Password, storedHash)
+	match, err := VerifyPassword(ctx, creds.Password, storedHash)
 	if err != nil {
 		return dbgen.User{}, fmt.Errorf("verify password: %w", err)
 	}
@@ -167,31 +171,39 @@ func (s *Service) VerifyPasswordOnly(ctx context.Context, creds Credentials) (db
 	return user, nil
 }
 
+/*
+SignsInAs finds whose account a username or email address signs in to, for
+counting what is tried at it. What it returns is not for the person signing in:
+whether there is such an account is not theirs to know.
+*/
+func (s *Service) SignsInAs(ctx context.Context, identifier string) (id uuid.UUID, found bool, err error) {
+	user, found, err := s.lookupForAuthentication(ctx, identifier)
+	return user.ID, found, err
+}
+
 // lookupForAuthentication finds an account by username or email address.
 //
 // A miss is reported as found=false rather than an error, because the caller
-// must treat it exactly like a wrong password.
+// must treat it exactly like a wrong password. Both are always looked for, so
+// that the time it takes does not say which of them there is.
 func (s *Service) lookupForAuthentication(ctx context.Context, identifier string) (dbgen.User, bool, error) {
-	folded := NormaliseUsername(identifier)
-
-	user, err := s.store.GetUserByUsername(ctx, folded)
-	switch {
-	case err == nil:
-		return user, true, nil
-	case !errors.Is(err, pgx.ErrNoRows):
+	named, err := s.store.GetUserByUsername(ctx, NormaliseUsername(identifier))
+	isName := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return dbgen.User{}, false, fmt.Errorf("look up user: %w", err)
 	}
 
 	email := NormaliseEmail(identifier)
-	user, err = s.store.GetUserByEmail(ctx, &email)
-	switch {
-	case err == nil:
-		return user, true, nil
-	case errors.Is(err, pgx.ErrNoRows):
-		return dbgen.User{}, false, nil
-	default:
+	addressed, err := s.store.GetUserByEmail(ctx, &email)
+	isEmail := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return dbgen.User{}, false, fmt.Errorf("look up user by email: %w", err)
 	}
+
+	if isName {
+		return named, true, nil
+	}
+	return addressed, isEmail, nil
 }
 
 // IsSuspended reports whether an account is suspended now, for what answers
@@ -322,7 +334,7 @@ func (s *Service) RevokeOtherSessions(ctx context.Context, userID, keepSessionID
 }
 
 func (s *Service) ChangePassword(ctx context.Context, userID uuid.UUID, newPassword string, keepSessionID uuid.UUID) error {
-	hash, err := HashPassword(newPassword)
+	hash, err := HashPassword(ctx, newPassword)
 	if err != nil {
 		return err
 	}
@@ -389,7 +401,7 @@ func mustHashDummy() string {
 		// server cannot issue sessions either.
 		panic("identity: cannot initialise dummy password hash: " + err.Error())
 	}
-	hash, err := HashPassword(token + token)
+	hash, err := HashPassword(context.Background(), token+token)
 	if err != nil {
 		panic("identity: cannot initialise dummy password hash: " + err.Error())
 	}

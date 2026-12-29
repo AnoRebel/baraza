@@ -1,9 +1,16 @@
 package httpapi_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/AnoRebel/baraza/server/internal/cache"
 )
 
 func trySignIn(t *testing.T, handler http.Handler, username, password string) int {
@@ -94,5 +101,141 @@ func TestAPasswordAwaitingItsSecondFactorIsCounted(t *testing.T) {
 	}
 	if code := trySignIn(t, handler, "amina", testPassword); code != http.StatusTooManyRequests {
 		t.Errorf("one more was answered %d", code)
+	}
+}
+
+// newTestAPIWithLimits builds a server and hands back its limiter, to use up a
+// limit without the hundreds of requests that would take.
+func newTestAPIWithLimits(t *testing.T) (http.Handler, cache.Rates) {
+	t.Helper()
+	var limits cache.Rates
+	limiterForTest = func(rates cache.Rates) cache.Rates { limits = rates; return rates }
+	t.Cleanup(func() { limiterForTest = nil })
+	return newTestAPI(t), limits
+}
+
+func useUp(t *testing.T, limits cache.Rates, key string, attempts int, limit cache.RateLimit) {
+	t.Helper()
+	for range attempts {
+		if _, err := limits.Allow(t.Context(), key, limit); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Three hundred an address may send in 15 minutes, right or wrong, given up or
+// not, together or one after the other. They are counted before the password is
+// checked, and the limit ends with the 15 minutes.
+func TestAnAddressSignsInThreeHundredTimes(t *testing.T) {
+	limit := cache.RateLimit{Attempts: 300, Window: 15 * time.Minute}
+	start := func(t *testing.T, used int) http.Handler {
+		handler, limits := newTestAPIWithLimits(t)
+		completeSetup(t, handler)
+		mustCall(t, handler, http.MethodPost, "/api/auth/register",
+			map[string]string{"username": "amina", "password": testPassword}, "", http.StatusCreated)
+		// Setting the server up signed somebody in.
+		if err := limits.Reset(t.Context(), "signin:any:192.0.2.1"); err != nil {
+			t.Fatal(err)
+		}
+		useUp(t, limits, "signin:any:192.0.2.1", used, limit)
+		return handler
+	}
+	t.Run("right ones", func(t *testing.T) {
+		handler := start(t, 299)
+		if code := trySignIn(t, handler, "amina", testPassword); code != http.StatusOK {
+			t.Errorf("the last one was answered %d", code)
+		}
+		refused := call(t, handler, http.MethodPost, "/api/auth/signin",
+			map[string]any{"username": "amina", "password": testPassword}, "")
+		wait, _ := strconv.Atoi(refused.Header().Get("Retry-After"))
+		if refused.Code != http.StatusTooManyRequests || wait < 1 || wait > 900 {
+			t.Errorf("one more was answered %d, to come back in %d", refused.Code, wait)
+		}
+	})
+	t.Run("many at once", func(t *testing.T) {
+		handler := start(t, 290)
+		people := make([]string, 40)
+		for person := range people {
+			people[person] = fmt.Sprintf("mtu%d", person)
+		}
+		answers := atOnce(people, func(name string) int { return trySignIn(t, handler, name, "wrong password") })
+		if answers[http.StatusUnauthorized] != 10 || answers[http.StatusTooManyRequests] != 30 {
+			t.Errorf("forty at once were answered %v", answers)
+		}
+	})
+	t.Run("given up", func(t *testing.T) {
+		handler := start(t, 299)
+		gone, leave := context.WithCancel(t.Context())
+		leave()
+		handler.ServeHTTP(httptest.NewRecorder(), signInRequestIn(gone, "amina", testPassword))
+		if code := trySignIn(t, handler, "amina", testPassword); code != http.StatusTooManyRequests {
+			t.Errorf("one more was answered %d", code)
+		}
+	})
+}
+
+func signInRequestIn(ctx context.Context, username, password string) *http.Request {
+	request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/auth/signin",
+		strings.NewReader(fmt.Sprintf(`{"username":%q,"password":%q}`, username, password)))
+	request.Header.Set("Content-Type", "application/json")
+	return request
+}
+
+// givesUp is a limiter like the shared one, which does nothing for a request
+// nobody waits for, under which one is given up as its wrong password is counted.
+type givesUp struct {
+	cache.Rates
+	leave context.CancelFunc
+}
+
+func (g *givesUp) Allow(ctx context.Context, key string, limit cache.RateLimit) (cache.Decision, error) {
+	if g.leave != nil && strings.HasPrefix(key, "signin:address:") {
+		g.leave()
+	}
+	if ctx.Err() != nil {
+		return cache.Decision{}, ctx.Err()
+	}
+	return g.Rates.Allow(ctx, key, limit)
+}
+
+func TestAWrongPasswordIsCountedThoughNobodyWaits(t *testing.T) {
+	limits := &givesUp{}
+	limiterForTest = func(rates cache.Rates) cache.Rates { limits.Rates = rates; return limits }
+	t.Cleanup(func() { limiterForTest = nil })
+	handler := newTestAPI(t)
+	completeSetup(t, handler)
+	for guess := range 30 {
+		request, leave := context.WithCancel(t.Context())
+		limits.leave = leave
+		handler.ServeHTTP(httptest.NewRecorder(), signInRequestIn(request, fmt.Sprintf("mtu%d", guess), "wrong password"))
+		leave()
+	}
+	limits.leave = nil
+	if code := trySignIn(t, handler, "mwingine", "wrong password"); code != http.StatusTooManyRequests {
+		t.Errorf("one more was answered %d", code)
+	}
+}
+
+// An account has eight tries, by whichever of its names. A name nobody has gets
+// the same eight.
+func TestAnAccountHasOneCountForItsNames(t *testing.T) {
+	handler := newTestAPI(t)
+	completeSetup(t, handler)
+	mustCall(t, handler, http.MethodPost, "/api/auth/register", map[string]string{
+		"username": "amina", "email": "amina@example.test", "password": testPassword,
+	}, "", http.StatusCreated)
+	for who, names := range map[string][]string{
+		"an account": {"amina", "Amina@Example.test"}, "nobody": {"hayupo", " HAYUPO"},
+	} {
+		for try := range 8 {
+			if code := trySignIn(t, handler, names[try%2], "wrong password"); code != http.StatusUnauthorized {
+				t.Errorf("%s: try %d was answered %d", who, try+1, code)
+			}
+		}
+		for _, name := range names {
+			if code := trySignIn(t, handler, name, testPassword); code != http.StatusTooManyRequests {
+				t.Errorf("%s: one more as %q was answered %d", who, name, code)
+			}
+		}
 	}
 }

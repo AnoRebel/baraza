@@ -36,6 +36,13 @@ var (
 		Window:       15 * time.Minute,
 		LockoutAfter: 5 * time.Minute,
 	}
+	// Whatever comes of them, so that one address cannot fill the line in which
+	// everybody's passwords wait to be checked. No lockout: it ends with the
+	// window.
+	anySignInPerAddress = cache.RateLimit{
+		Attempts: 300,
+		Window:   15 * time.Minute,
+	}
 	// Without an invitation that works. With one, the invitation's own limits
 	// decide: people at a meeting share an address.
 	registrationPerAddress = cache.RateLimit{
@@ -217,33 +224,46 @@ func (s *Server) handleSignIn(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
 
-	// The account key is normalised, so varying the case of an identifier
-	// cannot be used to get a fresh allowance.
-	accountKey := "signin:account:" + identity.NormaliseUsername(request.Username)
-
-	decision, err := s.limiter.Allow(ctx, accountKey, signInPerAccount)
-	if err != nil {
-		return err
-	}
-	if !decision.Allowed {
-		s.recordRateLimited(ctx, c, request.Username, address)
-		return retryAfter(c, decision.RetryAfter)
-	}
-
 	/*
-		What an address may get wrong. Asked before the password is checked, and
-		again once it has been: a wrong one is counted then, and a right one is
-		refused if others sent at the same moment have used up the limit.
+		Two limits for the address. What it may send at all is counted before
+		anything is done for it. What it may get wrong is asked before the
+		password is checked, and again once it has been: a wrong one is counted
+		then, and a right one is refused if others sent at the same moment have
+		used up the limit.
 	*/
-	atAddress := func(ask askLimit) error {
-		err := withinRate(c, ask, "signin:address:", signInPerAddress)
+	limited := func(err error) error {
 		if isRateLimited(err) {
 			s.recordRateLimited(ctx, c, request.Username, address)
 		}
 		return err
 	}
+	if err := limited(withinRate(c, s.countAnyway, "signin:any:", anySignInPerAddress)); err != nil {
+		return err
+	}
+	atAddress := func(ask askLimit) error {
+		return limited(withinRate(c, ask, "signin:address:", signInPerAddress))
+	}
 	if err := atAddress(s.limiter.Check); err != nil {
 		return err
+	}
+
+	// By the account and not by what was typed: a username and an email address
+	// share one count. A name nobody has is counted alike, normalised so that
+	// varying its case gives no fresh allowance.
+	accountKey := "signin:name:" + identity.NormaliseUsername(request.Username)
+	id, found, err := s.identity.SignsInAs(ctx, request.Username)
+	if err != nil {
+		return err
+	}
+	if found {
+		accountKey = "signin:account:" + id.String()
+	}
+	decision, err := s.limiter.Allow(ctx, accountKey, signInPerAccount)
+	if err != nil {
+		return err
+	}
+	if !decision.Allowed {
+		return limited(retryAfter(c, decision.RetryAfter))
 	}
 
 	/*
@@ -262,8 +282,8 @@ func (s *Server) handleSignIn(c *echo.Context) error {
 		if !errors.Is(err, identity.ErrAuthenticationFailed) {
 			return err
 		}
-		if limited := atAddress(s.limiter.Allow); limited != nil {
-			return limited
+		if err := atAddress(s.countAnyway); err != nil {
+			return err
 		}
 
 		// The attempted identifier is recorded, not the password.
@@ -277,6 +297,10 @@ func (s *Server) handleSignIn(c *echo.Context) error {
 		}
 
 		return echo.NewHTTPError(http.StatusUnauthorized, "the username or password is incorrect")
+	}
+
+	if err := atAddress(s.limiter.Check); err != nil {
+		return err
 	}
 
 	/*
@@ -293,12 +317,10 @@ func (s *Server) handleSignIn(c *echo.Context) error {
 
 	// One not finished yet is counted too. Each allows some codes to be tried,
 	// so without that there would be no end to them.
-	settle := s.limiter.Check
 	if owed {
-		settle = s.limiter.Allow
-	}
-	if err := atAddress(settle); err != nil {
-		return err
+		if err := atAddress(s.countAnyway); err != nil {
+			return err
+		}
 	}
 
 	// A right password clears the account's count, so earlier failures do
@@ -406,6 +428,15 @@ func withinRate(
 		return retryAfter(c, decision.RetryAfter)
 	}
 	return nil
+}
+
+// countAnyway is the limiter's Allow for what has to count even where nobody
+// waits for the answer any more: a limiter shared by several servers does
+// nothing for a request that was given up.
+func (s *Server) countAnyway(ctx context.Context, key string, limit cache.RateLimit) (cache.Decision, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	return s.limiter.Allow(ctx, key, limit)
 }
 
 // isRateLimited reports a refusal that retryAfter made.

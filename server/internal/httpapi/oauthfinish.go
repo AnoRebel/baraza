@@ -468,11 +468,6 @@ func (s *Server) createAccountFromIdentity(
 	// Somebody who came from an invitation's link is on their way back to it,
 	// which is how this knows they hold one.
 	invited, err := s.invitationFor(c, invitationFrom(detail.RedirectTo), email, needsInvitation)
-	if isRateLimited(err) && !needsInvitation {
-		// They go back to the invitation, which says the same if it is still so.
-		c.Response().Header().Del("Retry-After")
-		err = nil
-	}
 	if err != nil {
 		return policyRefusal(c, err)
 	}

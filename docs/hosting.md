@@ -624,7 +624,8 @@ whichever way they are tried, 20 codes or 300 links an hour from one address.
 Signing in is limited in the same spirit. Thirty wrong passwords in 15 minutes
 stop everybody at that address from signing in for five minutes, and those who
 sign in with the right one are not counted. A sign-in that still waits for a
-second factor is.
+second factor is. At most 300 sign-ins in 15 minutes are taken from one
+address, right ones included.
 
 ![Server settings: what the server holds against its limits, then each capability it offers with a switch, those changed from the default marked changed](images/hosting/server-settings.webp)
 
