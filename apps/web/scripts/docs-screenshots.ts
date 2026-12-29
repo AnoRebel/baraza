@@ -179,7 +179,7 @@ async function startServer(
       BARAZA_TRANSLATION_LIBRETRANSLATE_URL: `http://127.0.0.1:${PORT + 1}`,
     },
   });
-  for (let attempt = 0; attempt < 100; attempt++) {
+  for (let attempt = 0; attempt < 600; attempt++) {
     try {
       if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) return server;
     } catch {
