@@ -22,6 +22,8 @@ const props = defineProps<{
    * so does what stands there.
    */
   away?: boolean;
+  /** Without the notice, where whoever hears @failed answers it at once. */
+  quiet?: boolean;
   /** Leaves one line, for one of many. It is read in its place, and not announced. */
   line?: boolean;
   /**
@@ -110,16 +112,17 @@ onErrorCaptured((error, instance, info) => {
 
 /** Whether it is being drawn again, closed: failing even so, it stays away. */
 let closed = false;
-/** Whether a file that nobody asked for has been missed aloud: once is enough. */
+/** Whether what nobody asked for has been mentioned: once is enough. */
 let told = false;
 async function leave(missing: boolean) {
   if (closed) return;
   // What nobody can close, nobody opened.
-  if (missing) {
-    if (props.onFailed || !told) say($ts("crash.notFetched"));
+  if (!props.quiet && (props.onFailed || !told)) {
+    if (missing) say($ts("crash.notFetched"));
+    else if (props.onFailed) say($ts("crash.notOpened"));
+    else say(`${$ts("crash.title")}. ${$ts("crash.restWorks")}`);
     told = true;
-  } else if (props.onFailed) say($ts("crash.notOpened"));
-  else say(`${$ts("crash.title")}. ${$ts("crash.restWorks")}`);
+  }
   if (!props.onFailed) return;
   closed = true;
   props.onFailed();

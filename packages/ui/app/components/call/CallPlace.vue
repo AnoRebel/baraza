@@ -18,17 +18,26 @@ defineProps<{
 const { $t } = useI18n();
 /** The conversation of the call somebody is in, as useCall keeps it. */
 const room = useState<string | null>("call.room", () => null);
+/** What says that calls could not be loaded may be over what somebody came for. */
+const putAway = ref(false);
 
 // Asked for only now, so that the layout does not carry all of it.
 async function leave() {
-  const { useCall } = await import("#layers/ui/app/composables/useCall");
-  await useCall().leave();
+  try {
+    const { useCall } = await import("#layers/ui/app/composables/useCall");
+    await useCall().leave();
+  } catch (error) {
+    // A page opened anew is in no call.
+    console.error(error);
+    reloadNuxtApp({ force: true });
+  }
 }
 </script>
 
 <template>
   <CrashGuard
-    :away="!always && !room"
+    :away="!room && (!always || putAway)"
+    :on-close="room ? undefined : () => (putAway = true)"
     fetched
     class="fixed right-4 bottom-4 z-40 w-[min(24rem,calc(100vw-2rem))] rounded-xl border bg-background shadow-xl"
   >

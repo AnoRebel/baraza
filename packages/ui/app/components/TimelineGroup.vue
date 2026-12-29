@@ -34,8 +34,11 @@ const { $t, $ts } = useI18n();
  * else. Not by the message itself: every event makes them all anew.
  */
 const failed = shallowRef<ReadonlyMap<string, string>>(new Map());
-const asItIs = ({ body, removed, controlsVersion }: ShownMessage) =>
-  JSON.stringify([body, removed, controlsVersion]);
+const asItIs = (message: ShownMessage) => {
+  const { id, body, removed, controlsVersion, attachments, removedFiles } = message;
+  const reactions = props.reactions?.forEvent(id);
+  return JSON.stringify([body, removed, controlsVersion, attachments, removedFiles, reactions]);
+};
 const hasFailed = (message: ShownMessage) =>
   failed.value.has(message.id) && failed.value.get(message.id) === asItIs(message);
 

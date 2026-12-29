@@ -19,9 +19,14 @@ const Card = vue.defineComponent({
   props: ["words"],
   setup: (props) => () => vue.h("b", (props.words as string).toUpperCase()),
 });
+/** Whether what is not in its words cannot be drawn. */
+const broken = vue.ref(false);
 const TimelineMessage = vue.defineComponent({
   props: ["message"],
-  setup: (props) => () => vue.h("p", [vue.h(Card, { words: props.message.body })]),
+  setup: (props) => () => {
+    if (broken.value) throw new Error("drawing");
+    return vue.h("p", [vue.h(Card, { words: props.message.body })]);
+  },
 });
 const TimelineGroup = compileComponent(join(import.meta.dirname, "TimelineGroup.vue"), {
   "#layers/ui/app/components/TimelineMessage.vue": TimelineMessage,
@@ -68,10 +73,10 @@ it("leaves a line for each message that cannot be drawn, and announces none", as
   expect(escaped).not.toHaveBeenCalled();
 });
 
-function show(run: Record<string, unknown>) {
+function show(run: Record<string, unknown>, reactions?: unknown) {
   const root = document.createElement("div");
   const escaped = vi.fn();
-  app = vue.createApp(() => vue.h(TimelineGroup, { run }));
+  app = vue.createApp(() => vue.h(TimelineGroup, { run, reactions }));
   app.config.errorHandler = escaped;
   app.config.warnHandler = () => {};
   app.mount(root);
@@ -89,6 +94,30 @@ it("tries a message again when it is not what it was", async () => {
   await settled();
   expect(root.textContent).toContain("crash.message");
   items[0] = { id: "a", body: "habari", removed: false };
+  await settled();
+  expect(root.textContent).toContain("HABARI");
+});
+
+it("tries a message again when its files or its reactions are not what they were", async () => {
+  const given = vue.reactive<Record<string, { emoji: string }[]>>({});
+  const items = vue.reactive([{ id: "a", body: "habari", attachments: [{ id: "f" }] }]);
+  broken.value = true;
+  const { root } = show(
+    { sender: "", at: "", items },
+    { forEvent: (id: string) => given[id] ?? [] },
+  );
+  await settled();
+  expect(root.textContent).toContain("crash.message");
+  broken.value = false;
+  given.a = [{ emoji: "👍" }];
+  await settled();
+  expect(root.textContent).toContain("HABARI");
+
+  broken.value = true;
+  await settled();
+  expect(root.textContent).toContain("crash.message");
+  broken.value = false;
+  items[0]!.attachments = [];
   await settled();
   expect(root.textContent).toContain("HABARI");
 });

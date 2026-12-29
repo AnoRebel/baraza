@@ -120,7 +120,7 @@ function closeQuestions() {
     Go sends the request and waits; nothing ends until this answers. So where
     the question cannot be shown, whoever chose to quit does.
   -->
-  <CrashGuard away @failed="quit">
+  <CrashGuard away quiet @failed="quit">
     <ConfirmDialog
       v-if="confirmingQuit"
       :title="$ts('desktop.quitTitle')"

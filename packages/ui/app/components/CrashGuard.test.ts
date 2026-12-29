@@ -355,15 +355,26 @@ describe("what somebody opened", () => {
     expect(root.textContent).toBe("besidedrawn");
   });
 
+  it("says nothing where whoever hears of it answers it at once", async () => {
+    const onFailed = vi.fn();
+    show(SettingUp, { away: true, quiet: true, onFailed });
+    await settled();
+    expect(onFailed).toHaveBeenCalled();
+    expect(said).toEqual([]);
+  });
+
   it("stays away until the page changes where nobody can close it", async () => {
     const { root, given } = show(SettingUp, { away: true, reset: "/a" });
     await settled();
     await settled();
     expect(root.textContent).toBe("beside");
-    // Nobody opened it, so it is not said to have been.
+    // Nobody opened it, so it is not said to have been; and once, on however
+    // many pages it fails.
+    given.reset = "/b";
+    await settled();
     expect(said).toEqual(["Something went wrong here. The rest of Baraza still works."]);
     broken.value = false;
-    given.reset = "/b";
+    given.reset = "/c";
     await settled();
     expect(root.textContent).toBe("besidedrawn");
   });

@@ -257,6 +257,11 @@ test("a call link says when calls could not be loaded, and has them tried again"
   await page.goto("/call/haipo");
   await expect(panel(page)).toContainText("Check your connection");
   await expect(page.getByRole("main").getByRole("heading").first()).toBeVisible();
+  // It may be over what somebody came for, so it can be put away.
+  await panel(page).getByRole("button", { name: "Close" }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await page.reload();
+  await expect(panel(page)).toContainText("Check your connection");
   offline = false;
   await panel(page).getByRole("button", { name: "Try again" }).click();
   // Some engines keep the refusal for as long as the page is open.
