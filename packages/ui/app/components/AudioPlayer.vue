@@ -146,7 +146,8 @@ function clock(seconds: number): string {
       @canplay="buffering = false"
     />
 
-    <div class="flex items-center gap-3">
+    <!-- In two rows where a phone leaves too little room for one. -->
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
       <Button
         class="size-9 shrink-0 px-0"
         :label="playing ? $ts('attachment.pause') : $ts('attachment.play')"
@@ -164,7 +165,7 @@ function clock(seconds: number): string {
       <!-- A slider role rather than a bare div: someone using a keyboard or a
            screen reader needs to be able to seek too. -->
       <div
-        class="group/bar relative h-6 flex-1 cursor-pointer"
+        class="group/bar relative h-6 min-w-10 flex-1 cursor-pointer"
         role="slider"
         tabindex="0"
         :aria-valuenow="Math.round(currentTime)"

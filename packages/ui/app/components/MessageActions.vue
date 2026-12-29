@@ -120,6 +120,7 @@ function choose(action: MessageControl, value: string | undefined) {
         type="button"
         variant="outline"
         size="small"
+        class="h-auto min-h-6 max-w-full py-0.5 text-left whitespace-normal"
         :disabled="unavailable(action)"
         :label="
           expired(action)

@@ -15,10 +15,11 @@ const props = defineProps<{ issues: IssueFromMessage[] }>();
 
 <template>
   <ul v-if="props.issues.length" class="mt-1.5 flex flex-wrap gap-1.5">
-    <li v-for="issue in props.issues" :key="issue.key">
+    <!-- Never wider than the message, which on a phone is narrower than the card. -->
+    <li v-for="issue in props.issues" :key="issue.key" class="max-w-[min(18rem,100%)]">
       <NuxtLink
         :to="localeRoute({ name: 'issues-ref', params: { ref: issue.key } })"
-        class="inline-flex max-w-72 items-center gap-1.5 rounded-md border bg-surface px-1.5 py-0.5 text-[0.75rem] text-foreground transition-colors hover:bg-accent"
+        class="flex items-center gap-1.5 rounded-md border bg-surface px-1.5 py-0.5 text-[0.75rem] text-foreground transition-colors hover:bg-accent"
         :aria-label="
           $ts('projects.fromMessage.trackedAs', { issue: issue.key, title: issue.title })
         "
@@ -35,7 +36,7 @@ const props = defineProps<{ issues: IssueFromMessage[] }>();
           class="size-3 shrink-0 text-muted-foreground"
           aria-hidden="true"
         />
-        <span class="font-mono font-semibold">{{ issue.key }}</span>
+        <span class="shrink-0 font-mono font-semibold whitespace-nowrap">{{ issue.key }}</span>
         <span class="truncate text-muted-foreground">{{ issue.title }}</span>
       </NuxtLink>
     </li>
