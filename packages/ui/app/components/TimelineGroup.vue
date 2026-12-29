@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import type { MessageVia } from "@baraza/types";
 import { Avatar } from "#layers/ui/app/components/ui/avatar";
+import TimelineMessage from "#layers/ui/app/components/TimelineMessage.vue";
 import { MessageGroup } from "#layers/ui/app/components/ui/message";
+import { crashOf, crashedIn, focusLost } from "#layers/ui/app/lib/crash";
 import { atTime } from "#layers/ui/app/lib/dates";
 import { nameAt } from "#layers/ui/app/lib/names";
 import type { MessageRun } from "#layers/ui/app/lib/timeline";
@@ -12,7 +14,7 @@ import type { useReactions } from "#layers/ui/app/composables/useReactions";
  * message. Shared by a channel and a thread, so a reply from a program is
  * labelled as one in a thread exactly as it is in the channel.
  */
-defineProps<{
+const props = defineProps<{
   run: MessageRun;
   inThread?: boolean;
   /** What its messages are reacted to with; not needed where the slot draws them. */
@@ -21,6 +23,29 @@ defineProps<{
 }>();
 
 const { $t } = useI18n();
+
+/*
+ * The messages that could not be drawn, which leave a line where they stood.
+ * Caught here for all of them, whatever in one failed, so that a message costs
+ * nothing more to draw. The line is read in its place and never announced: a
+ * hundred of them would be.
+ */
+const failed = ref(new Set<string>());
+onErrorCaptured((error, instance, info) => {
+  if (crashOf(info) !== "part") return;
+  const at = crashedIn(instance, ({ type }) => type === TimelineMessage);
+  if (!at) return;
+  console.error(error);
+  const { id } = at.props.message as { id: string };
+  const held = !focusLost();
+  failed.value.add(id);
+  void nextTick(() => {
+    if (held && focusLost()) document.getElementById(rowId(id))?.focus({ preventScroll: true });
+  });
+  return false;
+});
+
+const rowId = (id: string) => `${props.idPrefix ?? ""}message-${id}`;
 
 /**
  * The program a run came from, when it was not a person — read from the
@@ -70,17 +95,28 @@ function senderOf(run: MessageRun): string {
 
     <!-- Replaced by the sample chat in settings, which has nothing to act on. -->
     <slot>
-      <TimelineMessage
-        v-for="(message, position) in run.items"
-        :key="message.id"
-        :message="message"
-        :mine="run.mine"
-        :sender="run.sender"
-        :position="position"
-        :in-thread="inThread"
-        :reactions="reactions!"
-        :id-prefix="idPrefix"
-      />
+      <template v-for="(message, position) in run.items" :key="message.id">
+        <p
+          v-if="failed.has(message.id)"
+          :id="rowId(message.id)"
+          :data-message-id="message.id"
+          tabindex="-1"
+          class="px-1 py-1.5 text-sm text-muted-foreground italic outline-none"
+          data-on-ground
+        >
+          {{ $t("crash.message") }}
+        </p>
+        <TimelineMessage
+          v-else
+          :message="message"
+          :mine="run.mine"
+          :sender="run.sender"
+          :position="position"
+          :in-thread="inThread"
+          :reactions="reactions!"
+          :id-prefix="idPrefix"
+        />
+      </template>
     </slot>
   </MessageGroup>
 </template>

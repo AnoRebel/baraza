@@ -240,6 +240,33 @@ watchEffect(() => {
 });
 const { notice } = useNotice();
 
+/** Puts all of them away, one of which could not be shown, to be opened anew. */
+function closeOpened() {
+  for (const open of [
+    searching,
+    showingShortcuts,
+    showingInterface,
+    showingAppearance,
+    showingStatus,
+    scanning,
+    creating,
+  ])
+    open.value = false;
+  newMessage.state.value = { open: false };
+  showingScheduled.value = { open: false };
+  for (const name of Object.keys(opened) as (keyof typeof opened)[]) opened[name] = false;
+}
+
+/*
+ * Where the address says somebody is, for what is drawn anew on another page.
+ * The router's own: Nuxt's waits for the page to have been drawn, which one
+ * that failed never is.
+ */
+const address = computed(() => router.currentRoute.value.fullPath);
+const nuxt = useNuxtApp();
+/** Has the sidebar mark, and the drawer close for, a page that failed on the way in. */
+const arrive = () => (nuxt._route as { sync?: () => void }).sync?.();
+
 // The pictures people chose, read once for every face this layout draws, and
 // again on coming back to the window after a while, so a picture somebody else
 // changed in the meantime shows without a reload.
@@ -258,6 +285,13 @@ watch(focused, (now) => {
  */
 const sidebarHidden = useLocalStorage("baraza-sidebar-hidden", false, { writeDefaults: false });
 const wide = useMediaQuery("(min-width: 768px)");
+
+/** Where the sidebar goes, and what stands there if it cannot be shown. */
+const sidebarPlace = computed(() => [
+  "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:transition-transform max-md:duration-(--motion-duration-slow) max-md:ease-(--motion-ease-out)",
+  navigationOpen.value ? "max-md:translate-x-0" : "max-md:-translate-x-full",
+  sidebarHidden.value && "md:hidden",
+]);
 
 function toggleSidebar() {
   if (wide.value) sidebarHidden.value = !sidebarHidden.value;
@@ -480,21 +514,23 @@ provide("openSearch", () => {
       390-pixel screen is most of the screen — beside the messages there would
       be room for about four words a line.
     -->
-    <AppSidebar
-      :rooms="joined"
-      :direct="direct"
-      :available="available"
-      :unread="unread"
-      :can-create="can('channel.create')"
-      :servers="servers"
-      class="max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:transition-transform max-md:duration-(--motion-duration-slow) max-md:ease-(--motion-ease-out)"
-      :class="[
-        navigationOpen ? 'max-md:translate-x-0' : 'max-md:-translate-x-full',
-        sidebarHidden && 'md:hidden',
-      ]"
-      @create="creating = true"
-      @search="searching = true"
-    />
+    <CrashGuard
+      class="w-60 border-r bg-surface-sunken md:flex-none"
+      :class="sidebarPlace"
+      @retry="refresh"
+    >
+      <AppSidebar
+        :rooms="joined"
+        :direct="direct"
+        :available="available"
+        :unread="unread"
+        :can-create="can('channel.create')"
+        :servers="servers"
+        :class="sidebarPlace"
+        @create="creating = true"
+        @search="searching = true"
+      />
+    </CrashGuard>
 
     <!--
       The backdrop that dismisses the drawer.
@@ -529,35 +565,40 @@ provide("openSearch", () => {
     </Button>
 
     <main class="flex min-w-0 flex-1 flex-col">
-      <slot />
+      <CrashGuard :reset="address" @failed="arrive"><slot /></CrashGuard>
     </main>
 
     <!-- A call goes on whatever page somebody moves to. -->
-    <LazyCallHost v-if="callsOffered" />
-    <LazyTransferHost v-if="transfersOffered" />
+    <CrashGuard away :reset="address"><LazyCallHost v-if="callsOffered" /></CrashGuard>
+    <CrashGuard away :reset="address"><LazyTransferHost v-if="transfersOffered" /></CrashGuard>
     <!-- Reminders of events, at the corner of whatever page this is. -->
-    <LazyEventsReminderToast v-if="eventsOffered" />
+    <CrashGuard away :reset="address">
+      <LazyEventsReminderToast v-if="eventsOffered" />
+    </CrashGuard>
 
-    <LazySearchPalette
-      v-if="opened.search"
-      v-model="searching"
-      @shortcuts="showingShortcuts = true"
-      @create-channel="creating = true"
-    />
+    <CrashGuard away @failed="closeOpened">
+      <LazySearchPalette
+        v-if="opened.search"
+        v-model="searching"
+        @shortcuts="showingShortcuts = true"
+        @create-channel="creating = true"
+      />
 
-    <!-- Loaded when first opened: neither is part of what somebody needs to
+      <!-- Loaded when first opened: neither is part of what somebody needs to
          see the application, so neither belongs in its first download. -->
-    <LazyShortcutReference
-      v-if="opened.shortcuts"
-      v-model="showingShortcuts"
-      @preferences="showingInterface = true"
-    />
-    <LazyInterfacePreferencesDialog v-if="opened.interface" v-model="showingInterface" />
-    <LazyAppearanceDialog v-if="opened.appearance" v-model="showingAppearance" />
-    <LazyNewMessageDialog v-if="opened.newMessage" />
-    <LazyScanDialog v-if="scanning" @close="scanning = false" />
-    <LazyStatusDialog v-if="opened.status" v-model="showingStatus" />
-    <LazyScheduledList v-if="opened.scheduled" :rooms="[...joined, ...direct]" />
+      <LazyShortcutReference
+        v-if="opened.shortcuts"
+        v-model="showingShortcuts"
+        @preferences="showingInterface = true"
+      />
+      <LazyInterfacePreferencesDialog v-if="opened.interface" v-model="showingInterface" />
+      <LazyAppearanceDialog v-if="opened.appearance" v-model="showingAppearance" />
+      <LazyNewMessageDialog v-if="opened.newMessage" />
+      <LazyScanDialog v-if="scanning" @close="scanning = false" />
+      <LazyStatusDialog v-if="opened.status" v-model="showingStatus" />
+      <LazyScheduledList v-if="opened.scheduled" :rooms="[...joined, ...direct]" />
+      <LazyNewChannelPanel v-if="opened.newChannel" v-model="creating" />
+    </CrashGuard>
 
     <!-- What a menu that has already closed did, or could not do. The live
          region is always there, so what appears in it is announced. -->
@@ -566,13 +607,11 @@ provide("openSearch", () => {
         <p
           v-if="notice"
           :key="notice.at"
-          class="rounded-full bg-foreground px-4 py-2 text-xs font-medium whitespace-nowrap text-background shadow-lg"
+          class="w-max max-w-[calc(100vw-2rem)] rounded-[1.25rem] bg-foreground px-4 py-2 text-center text-xs font-medium text-background shadow-lg"
         >
           {{ notice.text }}
         </p>
       </Transition>
     </div>
-
-    <LazyNewChannelPanel v-if="opened.newChannel" v-model="creating" />
   </div>
 </template>

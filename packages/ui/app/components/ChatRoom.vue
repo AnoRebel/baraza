@@ -325,6 +325,20 @@ function returnFocus(button: { $el?: HTMLElement } | null = null) {
   void nextTick(() => (narrow.value ? menuButton.value : button)?.$el?.focus());
 }
 
+/** Puts away whatever was opened over the conversation, one of which could not be shown. */
+function closeDialogs() {
+  contextMenu.close();
+  issueLinks.filing.value = null;
+  pendingDelete.value = null;
+  fileDeletion.asking.value = null;
+  blocking.value = null;
+  banning.value = null;
+  forwarding.value = [];
+  reporting.value = null;
+  expiring.value = null;
+  showingCode.value = false;
+}
+
 function goToFile(eventId: string) {
   if (narrow.value) closeFiles();
   void jumpTo(eventId);
@@ -1958,14 +1972,16 @@ defineExpose({ jumpTo });
           <TranslationRoomToggle v-if="!narrow" :room-id="roomId" />
 
           <Teleport :to="statusLine" :disabled="!narrow || !statusLine">
-            <ChannelSettings
-              ref="channelSettings"
-              :room="room"
-              :events="messages"
-              :hide-button="narrow"
-              @changed="room = $event"
-              @closed="narrow && returnFocus()"
-            />
+            <CrashGuard away @failed="returnFocus()">
+              <ChannelSettings
+                ref="channelSettings"
+                :room="room"
+                :events="messages"
+                :hide-button="narrow"
+                @changed="room = $event"
+                @closed="narrow && returnFocus()"
+              />
+            </CrashGuard>
           </Teleport>
 
           <!-- The reader's own choices about this conversation: pinning it,
@@ -2418,128 +2434,137 @@ defineExpose({ jumpTo });
       </div>
     </section>
 
-    <ContextMenu
-      v-if="contextMenu.open.value"
-      :items="contextMenu.items.value"
-      :x="contextMenu.position.value.x"
-      :y="contextMenu.position.value.y"
-      @close="contextMenu.close"
-    />
+    <CrashGuard away :reset="roomId" @failed="closeDialogs">
+      <ContextMenu
+        v-if="contextMenu.open.value"
+        :items="contextMenu.items.value"
+        :x="contextMenu.position.value.x"
+        :y="contextMenu.position.value.y"
+        @close="contextMenu.close"
+      />
 
-    <IssueFromMessage
-      v-if="issueLinks.filing.value"
-      :room-id="roomId"
-      :message="issueLinks.filing.value"
-      @close="issueLinks.filing.value = null"
-      @filed="issueLinks.refresh()"
-    />
+      <IssueFromMessage
+        v-if="issueLinks.filing.value"
+        :room-id="roomId"
+        :message="issueLinks.filing.value"
+        @close="issueLinks.filing.value = null"
+        @filed="issueLinks.refresh()"
+      />
 
-    <DeleteMessageDialog
-      v-if="pendingDelete"
-      :text="plainText(pendingDelete.body)"
-      :replies="threadSummaries[pendingDelete.id]?.replyCount ?? 0"
-      :may-delete-replies="mayDeleteAny"
-      @cancel="pendingDelete = null"
-      @confirm="(withReplies) => remove(pendingDelete!.id, withReplies)"
-    />
+      <DeleteMessageDialog
+        v-if="pendingDelete"
+        :text="plainText(pendingDelete.body)"
+        :replies="threadSummaries[pendingDelete.id]?.replyCount ?? 0"
+        :may-delete-replies="mayDeleteAny"
+        @cancel="pendingDelete = null"
+        @confirm="(withReplies) => remove(pendingDelete!.id, withReplies)"
+      />
 
-    <DeleteFileDialog
-      v-if="fileDeletion.asking.value"
-      v-bind="fileDeletion.asking.value"
-      :room-id="roomId"
-      :shared="room?.federated"
-      @cancel="fileDeletion.asking.value = null"
-      @done="fileDeletion.done"
-    />
+      <DeleteFileDialog
+        v-if="fileDeletion.asking.value"
+        v-bind="fileDeletion.asking.value"
+        :room-id="roomId"
+        :shared="room?.federated"
+        @cancel="fileDeletion.asking.value = null"
+        @done="fileDeletion.done"
+      />
 
-    <ConfirmDialog
-      v-if="blocking"
-      :title="$ts('room.blockThisPerson')"
-      :detail="$ts('room.blockDetail', { name: nameAt(blocking.sender) })"
-      :confirm-label="$ts('room.block')"
-      @cancel="blocking = null"
-      @confirm="blockSender(blocking.sender)"
-    />
+      <ConfirmDialog
+        v-if="blocking"
+        :title="$ts('room.blockThisPerson')"
+        :detail="$ts('room.blockDetail', { name: nameAt(blocking.sender) })"
+        :confirm-label="$ts('room.block')"
+        @cancel="blocking = null"
+        @confirm="blockSender(blocking.sender)"
+      />
 
-    <p
-      v-if="blocked"
-      class="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-full bg-foreground px-4 py-2 text-xs font-medium text-background shadow-lg"
-      role="status"
-    >
-      {{ $t("room.blockedNotTold") }}
-    </p>
-
-    <BanDialog
-      v-if="banning"
-      :name="nameAt(banning.sender)"
-      @cancel="banning = null"
-      @ban="(reason, hours) => banSender(banning!.sender, reason, hours)"
-    />
-
-    <Transition name="motion-toast">
       <p
-        v-if="reported"
+        v-if="blocked"
         class="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-full bg-foreground px-4 py-2 text-xs font-medium text-background shadow-lg"
         role="status"
       >
-        {{ $t("room.reportedToModerator") }}
+        {{ $t("room.blockedNotTold") }}
       </p>
-    </Transition>
 
-    <ForwardDialog
-      v-if="forwarding.length"
-      :count="forwarding.length"
-      :rooms="forwardableRooms"
-      @cancel="forwarding = []"
-      @forward="forwardTo"
-    />
+      <BanDialog
+        v-if="banning"
+        :name="nameAt(banning.sender)"
+        @cancel="banning = null"
+        @ban="(reason, hours) => banSender(banning!.sender, reason, hours)"
+      />
 
-    <ReportDialog
-      v-if="reporting"
-      :body="plainText(reporting.body)"
-      @cancel="reporting = null"
-      @report="submitReport"
-    />
+      <Transition name="motion-toast">
+        <p
+          v-if="reported"
+          class="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-full bg-foreground px-4 py-2 text-xs font-medium text-background shadow-lg"
+          role="status"
+        >
+          {{ $t("room.reportedToModerator") }}
+        </p>
+      </Transition>
 
-    <LifetimeDialog
-      v-if="expiring"
-      :current="expiring.current"
-      @cancel="expiring = null"
-      @choose="(lifetime) => setLifetime(expiring!.id, lifetime)"
-    />
+      <ForwardDialog
+        v-if="forwarding.length"
+        :count="forwarding.length"
+        :rooms="forwardableRooms"
+        @cancel="forwarding = []"
+        @forward="forwardTo"
+      />
 
-    <LazyChannelInvitations
-      v-if="showingCode && room"
-      :room="room"
-      @close="
-        showingCode = false;
-        returnFocus(menuButton);
-      "
-    />
+      <ReportDialog
+        v-if="reporting"
+        :body="plainText(reporting.body)"
+        @cancel="reporting = null"
+        @report="submitReport"
+      />
 
-    <!-- One after the other, so that a change of panel is never two wide. -->
-    <Transition name="motion-panel" mode="out-in">
-      <ThreadPanel
-        v-if="openThreadId && user"
-        ref="threadPanel"
-        :room-id="roomId"
-        :root-id="openThreadId"
+      <LifetimeDialog
+        v-if="expiring"
+        :current="expiring.current"
+        @cancel="expiring = null"
+        @choose="(lifetime) => setLifetime(expiring!.id, lifetime)"
+      />
+
+      <LazyChannelInvitations
+        v-if="showingCode && room"
         :room="room"
-        :highlight="threadHighlight"
-        @close="openThreadId = null"
-        @replied="refreshThreadCounts"
-        @read="countRepliesSoon"
+        @close="
+          showingCode = false;
+          returnFocus(menuButton);
+        "
       />
-      <LazyFilesPanel
-        v-else-if="filesOpen"
-        ref="filesPanel"
-        :room-id="roomId"
-        :shared="room?.federated"
-        @close="closeFiles"
-        @go="goToFile"
-        @reply="openThread"
-      />
-    </Transition>
+    </CrashGuard>
+
+    <CrashGuard
+      fetched
+      :reset="`${roomId} ${openThreadId} ${filesOpen}`"
+      class="border-l bg-surface-sunken max-md:fixed max-md:inset-0 max-md:z-30 md:w-96 md:flex-none"
+      @close="openThreadId ? (openThreadId = null) : closeFiles()"
+    >
+      <!-- One after the other, so that a change of panel is never two wide. -->
+      <Transition name="motion-panel" mode="out-in">
+        <ThreadPanel
+          v-if="openThreadId && user"
+          ref="threadPanel"
+          :room-id="roomId"
+          :root-id="openThreadId"
+          :room="room"
+          :highlight="threadHighlight"
+          @close="openThreadId = null"
+          @replied="refreshThreadCounts"
+          @read="countRepliesSoon"
+        />
+        <LazyFilesPanel
+          v-else-if="filesOpen"
+          ref="filesPanel"
+          :room-id="roomId"
+          :shared="room?.federated"
+          @close="closeFiles"
+          @go="goToFile"
+          @reply="openThread"
+        />
+      </Transition>
+    </CrashGuard>
   </div>
 </template>
 

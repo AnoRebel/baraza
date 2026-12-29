@@ -504,7 +504,9 @@ function isCurrent(roomId: string): boolean {
         :label="$ts('status.menu')"
         @close="userMenu.close"
       />
-      <LazyMyCode v-if="showingCode" v-model:open="showingCode" />
+      <CrashGuard away @failed="showingCode = false">
+        <LazyMyCode v-if="showingCode" v-model:open="showingCode" />
+      </CrashGuard>
       <LazyContextMenu
         v-if="rowMenu.open.value"
         :items="rowMenu.items.value"
@@ -540,7 +542,9 @@ function isCurrent(roomId: string): boolean {
         </span>
       </Button>
 
-      <NotificationPanel v-model="showNotifications" @open="goToNotification" />
+      <CrashGuard away @failed="showNotifications = false">
+        <NotificationPanel v-model="showNotifications" @open="goToNotification" />
+      </CrashGuard>
 
       <!-- Beside the bell rather than only in settings: somebody trying
            colours wants to see the result immediately. -->

@@ -36,6 +36,13 @@
     "create": "Fungua",
     "moreDetails": "Maelezo zaidi"
   },
+  "crash": {
+    "message": "Ujumbe huu haukuweza kuonyeshwa.",
+    "title": "Kuna hitilafu hapa",
+    "restWorks": "Sehemu nyingine za Baraza bado zinafanya kazi.",
+    "notOpened": "Hiyo haikuweza kufunguka. Jaribu tena.",
+    "notFetched": "Sehemu hii haikuweza kufunguka. Angalia mtandao wako kisha ujaribu tena."
+  },
   "auth": {
     "signIn": "Ingia",
     "signingIn": "Inaingia",

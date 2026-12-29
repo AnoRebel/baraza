@@ -32,6 +32,7 @@ useHead({
  * reloaded.
  */
 useAppearanceSync();
+useLastGuard();
 </script>
 
 <template>
@@ -46,5 +47,6 @@ useAppearanceSync();
     here rather than in the shared layout so that the layout carries nothing a
     desktop webview cannot run.
   -->
-  <UpdatePrompt />
+  <!-- Fetched on its own: named plainly here, it made the first load 7 KB larger. -->
+  <LazyCrashGuard away><UpdatePrompt /></LazyCrashGuard>
 </template>

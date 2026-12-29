@@ -36,6 +36,13 @@
     "create": "Create",
     "moreDetails": "More details"
   },
+  "crash": {
+    "message": "This message could not be shown.",
+    "title": "Something went wrong here",
+    "restWorks": "The rest of Baraza still works.",
+    "notOpened": "That could not be opened. Try again.",
+    "notFetched": "This part could not be loaded. Check your connection and try again."
+  },
   "auth": {
     "signIn": "Sign in",
     "signingIn": "Signing in",

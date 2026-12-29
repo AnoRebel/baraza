@@ -96,6 +96,16 @@ const { asking: askingCloseBehaviour, choose: chooseCloseBehaviour } = useCloseB
  * from any screen, so a listener on one page would hear nothing from the rest.
  */
 const { about, showingAbout, confirmingQuit, quit } = useAppCommands();
+
+useLastGuard();
+
+/** Puts away whichever of these could not be shown, which answers none of them. */
+function closeQuestions() {
+  leaving.value = null;
+  showingAbout.value = false;
+  confirmingQuit.value = false;
+  askingCloseBehaviour.value = false;
+}
 </script>
 
 <template>
@@ -104,93 +114,95 @@ const { about, showingAbout, confirmingQuit, quit } = useAppCommands();
   </NuxtLayout>
 
   <!-- A new version, asked about on every page, signed in or not. -->
-  <UpdateOffer />
+  <CrashGuard away><UpdateOffer /></CrashGuard>
 
-  <!--
-    Guessing what closing means loses one of two things somebody cares about:
-    the window they meant to tuck away, or the application they meant to quit.
-    Asking once is cheaper than being wrong.
-  -->
-  <!--
-    Quitting asks, because only this side knows whether anything is unsent.
-    Go sends the request and waits; nothing ends until this answers.
-  -->
-  <ConfirmDialog
-    v-if="confirmingQuit"
-    :title="$ts('desktop.quitTitle')"
-    :detail="$ts('desktop.quitDetail')"
-    :confirm-label="$ts('desktop.quit')"
-    @cancel="confirmingQuit = false"
-    @confirm="quit"
-  />
+  <CrashGuard away @failed="closeQuestions">
+    <!--
+      Guessing what closing means loses one of two things somebody cares about:
+      the window they meant to tuck away, or the application they meant to quit.
+      Asking once is cheaper than being wrong.
+    -->
+    <!--
+      Quitting asks, because only this side knows whether anything is unsent.
+      Go sends the request and waits; nothing ends until this answers.
+    -->
+    <ConfirmDialog
+      v-if="confirmingQuit"
+      :title="$ts('desktop.quitTitle')"
+      :detail="$ts('desktop.quitDetail')"
+      :confirm-label="$ts('desktop.quit')"
+      @cancel="confirmingQuit = false"
+      @confirm="quit"
+    />
 
-  <!-- The other baraza is taking its time to answer. The live region is always
-       there, so what appears in it is announced. -->
-  <div role="status" class="fixed bottom-6 left-1/2 z-[60] -translate-x-1/2">
-    <p
-      v-if="askingThere"
-      class="rounded-full bg-foreground px-4 py-2 text-xs font-medium whitespace-nowrap text-background shadow-lg"
+    <!-- The other baraza is taking its time to answer. The live region is always
+         there, so what appears in it is announced. -->
+    <div role="status" class="fixed bottom-6 left-1/2 z-[60] -translate-x-1/2">
+      <p
+        v-if="askingThere"
+        class="rounded-full bg-foreground px-4 py-2 text-xs font-medium whitespace-nowrap text-background shadow-lg"
+      >
+        {{ $t("desktop.otherBaraza.asking") }}
+      </p>
+    </div>
+
+    <!-- A notification from another baraza, and what going there would cost. -->
+    <LeavingQuestion v-if="leaving" :question="leaving" @cancel="leaving = null" @confirm="leave" />
+
+    <!-- What this is, which is the first thing anybody reporting a problem is
+         asked for. -->
+    <!-- A modal backdrop: role="dialog" with aria-modal, dismissed by clicking
+         outside it or pressing Escape. A dialog is not a button; the role is
+         what names it to assistive technology, and the Escape handler beside
+         the click is the keyboard path the rule exists to require. -->
+    <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -->
+    <div
+      v-if="showingAbout && about"
+      class="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="about-title"
+      @click.self="showingAbout = false"
+      @keydown.esc="showingAbout = false"
     >
-      {{ $t("desktop.otherBaraza.asking") }}
-    </p>
-  </div>
+      <div class="w-full max-w-sm rounded-xl border border-border bg-surface-raised p-5 shadow-xl">
+        <h2 id="about-title" class="text-base font-semibold">{{ about.name }}</h2>
+        <p class="mt-1 text-sm text-muted-foreground">{{ about.description }}</p>
 
-  <!-- A notification from another baraza, and what going there would cost. -->
-  <LeavingQuestion v-if="leaving" :question="leaving" @cancel="leaving = null" @confirm="leave" />
+        <dl class="mt-4 space-y-1 text-xs">
+          <div class="flex gap-2">
+            <dt class="w-20 shrink-0 text-muted-foreground">{{ $t("desktop.about.version") }}</dt>
+            <dd class="tabular">{{ about.version }}</dd>
+          </div>
+          <div class="flex gap-2">
+            <dt class="w-20 shrink-0 text-muted-foreground">{{ $t("desktop.about.platform") }}</dt>
+            <dd class="tabular">{{ about.platform }}</dd>
+          </div>
+          <div class="flex gap-2">
+            <dt class="w-20 shrink-0 text-muted-foreground">{{ $t("desktop.about.licence") }}</dt>
+            <dd>{{ about.licence }}</dd>
+          </div>
+        </dl>
 
-  <!-- What this is, which is the first thing anybody reporting a problem is
-       asked for. -->
-  <!-- A modal backdrop: role="dialog" with aria-modal, dismissed by clicking
-       outside it or pressing Escape. A dialog is not a button; the role is
-       what names it to assistive technology, and the Escape handler beside
-       the click is the keyboard path the rule exists to require. -->
-  <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -->
-  <div
-    v-if="showingAbout && about"
-    class="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="about-title"
-    @click.self="showingAbout = false"
-    @keydown.esc="showingAbout = false"
-  >
-    <div class="w-full max-w-sm rounded-xl border border-border bg-surface-raised p-5 shadow-xl">
-      <h2 id="about-title" class="text-base font-semibold">{{ about.name }}</h2>
-      <p class="mt-1 text-sm text-muted-foreground">{{ about.description }}</p>
+        <p class="mt-4 text-xs text-muted-foreground">{{ $t("auth.freeAndOpenSource") }}</p>
 
-      <dl class="mt-4 space-y-1 text-xs">
-        <div class="flex gap-2">
-          <dt class="w-20 shrink-0 text-muted-foreground">{{ $t("desktop.about.version") }}</dt>
-          <dd class="tabular">{{ about.version }}</dd>
+        <div class="mt-4 flex justify-end">
+          <Button @click="showingAbout = false">{{ $t("action.close") }}</Button>
         </div>
-        <div class="flex gap-2">
-          <dt class="w-20 shrink-0 text-muted-foreground">{{ $t("desktop.about.platform") }}</dt>
-          <dd class="tabular">{{ about.platform }}</dd>
-        </div>
-        <div class="flex gap-2">
-          <dt class="w-20 shrink-0 text-muted-foreground">{{ $t("desktop.about.licence") }}</dt>
-          <dd>{{ about.licence }}</dd>
-        </div>
-      </dl>
-
-      <p class="mt-4 text-xs text-muted-foreground">{{ $t("auth.freeAndOpenSource") }}</p>
-
-      <div class="mt-4 flex justify-end">
-        <Button @click="showingAbout = false">{{ $t("action.close") }}</Button>
       </div>
     </div>
-  </div>
 
-  <!-- Quitting is the answer that loses messages, so staying is the one the
-       keyboard starts on. Putting the question away answers neither. -->
-  <ConfirmDialog
-    v-if="askingCloseBehaviour"
-    :title="$ts('desktop.keepRunningTitle')"
-    :detail="$ts('desktop.keepRunningDetail')"
-    :confirm-label="$ts('desktop.quitOnClose')"
-    :cancel-label="$ts('desktop.keepRunning')"
-    @dismiss="askingCloseBehaviour = false"
-    @cancel="chooseCloseBehaviour('tray')"
-    @confirm="chooseCloseBehaviour('quit')"
-  />
+    <!-- Quitting is the answer that loses messages, so staying is the one the
+         keyboard starts on. Putting the question away answers neither. -->
+    <ConfirmDialog
+      v-if="askingCloseBehaviour"
+      :title="$ts('desktop.keepRunningTitle')"
+      :detail="$ts('desktop.keepRunningDetail')"
+      :confirm-label="$ts('desktop.quitOnClose')"
+      :cancel-label="$ts('desktop.keepRunning')"
+      @dismiss="askingCloseBehaviour = false"
+      @cancel="chooseCloseBehaviour('tray')"
+      @confirm="chooseCloseBehaviour('quit')"
+    />
+  </CrashGuard>
 </template>

@@ -8,6 +8,7 @@
  * host is here, so the call itself can run.
  */
 
+const router = useRouter();
 const { signedIn } = useAuth();
 const { offers } = useServerInfo();
 const hosting = computed(() => signedIn.value && offers("calls"));
@@ -16,8 +17,8 @@ const hosting = computed(() => signedIn.value && offers("calls"));
 <template>
   <div class="flex min-h-dvh flex-col bg-background text-foreground">
     <main class="flex flex-1 flex-col">
-      <slot />
+      <CrashGuard :reset="router.currentRoute.value.fullPath"><slot /></CrashGuard>
     </main>
-    <LazyCallHost v-if="hosting" />
+    <CrashGuard away><LazyCallHost v-if="hosting" /></CrashGuard>
   </div>
 </template>

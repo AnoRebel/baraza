@@ -20,14 +20,30 @@ beforeEach(() => {
   vi.stubGlobal("computed", vue.computed);
   vi.stubGlobal("useRemoteControl", () => {});
   vi.stubGlobal("useLiveConnection", () => ({ signal: () => {} }));
+  vi.stubGlobal("useI18n", () => ({ $t: (key: string) => key }));
   vi.stubGlobal("useCall", () => ({
+    joined: vue.ref(false),
+    roomId: vue.ref(null),
     joining,
     waitingIn,
     incoming: vue.ref([]),
     recordingNotice: vue.ref(null),
     setSignaller: () => {},
   }));
-  app = vue.createApp(compileComponent(join(import.meta.dirname, "CallHost.vue")));
+  app = vue.createApp(
+    compileComponent(join(import.meta.dirname, "CallHost.vue"), {
+      "lucide-vue-next": {},
+      "#layers/ui/app/components/ui/button": {},
+    }),
+  );
+  app.component(
+    "CrashGuard",
+    vue.defineComponent(
+      (_, { slots }) =>
+        () =>
+          slots.default?.(),
+    ),
+  );
   for (const name of ["CallIncoming", "CallRecordingNotice", "CallWindow"])
     app.component(name, () => null);
   app.mount(document.body.appendChild(document.createElement("div")));
