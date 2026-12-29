@@ -582,7 +582,7 @@ provide("openSearch", () => {
     </main>
 
     <!-- A call goes on whatever page somebody moves to. -->
-    <CrashGuard away :reset="address"><LazyCallHost v-if="callsOffered" /></CrashGuard>
+    <CallPlace v-if="callsOffered" :reset="address" />
     <CrashGuard away :reset="address"><LazyTransferHost v-if="transfersOffered" /></CrashGuard>
     <!-- Reminders of events, at the corner of whatever page this is. -->
     <CrashGuard away :reset="address">

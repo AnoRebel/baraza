@@ -143,6 +143,12 @@ async function openUserMenu(event: MouseEvent) {
 }
 const { say } = useNotice();
 
+function closeMenus() {
+  userMenu.close();
+  rowMenu.close();
+  showingCode.value = false;
+}
+
 /**
  * The modifier this platform actually uses, so the hint is not a lie on one of
  * them. Guarded for the server render, where there is no navigator.
@@ -496,25 +502,25 @@ function isCurrent(roomId: string): boolean {
         <span class="sr-only">{{ $ts("status.menu") }}</span>
       </button>
 
-      <LazyContextMenu
-        v-if="userMenu.open.value"
-        :items="userMenu.items.value"
-        :x="userMenu.position.value.x"
-        :y="userMenu.position.value.y"
-        :label="$ts('status.menu')"
-        @close="userMenu.close"
-      />
-      <CrashGuard away @failed="showingCode = false">
+      <CrashGuard away @failed="closeMenus">
+        <LazyContextMenu
+          v-if="userMenu.open.value"
+          :items="userMenu.items.value"
+          :x="userMenu.position.value.x"
+          :y="userMenu.position.value.y"
+          :label="$ts('status.menu')"
+          @close="userMenu.close"
+        />
         <LazyMyCode v-if="showingCode" v-model:open="showingCode" />
+        <LazyContextMenu
+          v-if="rowMenu.open.value"
+          :items="rowMenu.items.value"
+          :x="rowMenu.position.value.x"
+          :y="rowMenu.position.value.y"
+          :label="$ts('conversation.optionsFor', { name: menuFor?.name ?? '' })"
+          @close="rowMenu.close"
+        />
       </CrashGuard>
-      <LazyContextMenu
-        v-if="rowMenu.open.value"
-        :items="rowMenu.items.value"
-        :x="rowMenu.position.value.x"
-        :y="rowMenu.position.value.y"
-        :label="$ts('conversation.optionsFor', { name: menuFor?.name ?? '' })"
-        @close="rowMenu.close"
-      />
       <Button
         variant="ghost"
         size="icon"
@@ -542,7 +548,7 @@ function isCurrent(roomId: string): boolean {
         </span>
       </Button>
 
-      <CrashGuard away @failed="showNotifications = false">
+      <CrashGuard away :reset="showNotifications" @failed="showNotifications = false">
         <NotificationPanel v-model="showNotifications" @open="goToNotification" />
       </CrashGuard>
 

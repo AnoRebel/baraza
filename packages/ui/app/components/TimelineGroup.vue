@@ -6,7 +6,7 @@ import { MessageGroup } from "#layers/ui/app/components/ui/message";
 import { crashOf, crashedIn, focusLost } from "#layers/ui/app/lib/crash";
 import { atTime } from "#layers/ui/app/lib/dates";
 import { nameAt } from "#layers/ui/app/lib/names";
-import type { MessageRun } from "#layers/ui/app/lib/timeline";
+import type { MessageRun, ShownMessage } from "#layers/ui/app/lib/timeline";
 import type { useReactions } from "#layers/ui/app/composables/useReactions";
 
 /*
@@ -29,16 +29,33 @@ const { $t, $ts } = useI18n();
  * Caught here for all of them, whatever in one failed, so that a message costs
  * nothing more to draw. The line is read in its place and never announced: a
  * hundred of them would be.
+ *
+ * Kept with what each one was, so that it is tried again once it is something
+ * else. Not by the message itself: every event makes them all anew.
  */
-const failed = shallowRef<ReadonlySet<string>>(new Set());
+const failed = shallowRef<ReadonlyMap<string, string>>(new Map());
+const asItIs = ({ body, removed, controlsVersion }: ShownMessage) =>
+  JSON.stringify([body, removed, controlsVersion]);
+const hasFailed = (message: ShownMessage) =>
+  failed.value.has(message.id) && failed.value.get(message.id) === asItIs(message);
+
+/** Who sent it, or when, could not be shown; the address they have can be. */
+const plainHeading = ref(false);
 onErrorCaptured((error, instance, info) => {
   if (crashOf(info) !== "part") return;
   const at = crashedIn(instance, ({ type }) => type === TimelineMessage);
-  if (!at) return;
+  if (!at) {
+    // What is left is the heading, unless that is plain already.
+    if (plainHeading.value) return;
+    console.error(error);
+    plainHeading.value = true;
+    return false;
+  }
   console.error(error);
-  const { id } = at.props.message as { id: string };
+  const message = at.props.message as ShownMessage;
+  const { id } = message;
   const held = !focusLost();
-  failed.value = new Set([...failed.value, id]);
+  failed.value = new Map([...failed.value, [id, asItIs(message)]]);
   void nextTick(() => {
     if (held && focusLost()) document.getElementById(rowId(id))?.focus({ preventScroll: true });
   });
@@ -78,7 +95,9 @@ function senderOf(run: MessageRun): string {
 
 <template>
   <MessageGroup :mine="run.mine">
+    <p v-if="plainHeading" class="px-0.5 text-xs font-semibold" data-on-ground>{{ run.sender }}</p>
     <div
+      v-else
       class="flex items-center gap-2 px-0.5"
       :class="run.mine ? 'flex-row-reverse' : 'flex-row'"
       data-on-ground
@@ -110,7 +129,7 @@ function senderOf(run: MessageRun): string {
     <!-- Replaced by the sample chat in settings, which has nothing to act on. -->
     <slot>
       <component
-        :is="failed.has(message.id) ? FailedLine : TimelineMessage"
+        :is="hasFailed(message) ? FailedLine : TimelineMessage"
         v-for="(message, position) in run.items"
         :key="message.id"
         :message="message"

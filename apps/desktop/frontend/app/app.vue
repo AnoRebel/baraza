@@ -103,7 +103,6 @@ useLastGuard();
 function closeQuestions() {
   leaving.value = null;
   showingAbout.value = false;
-  confirmingQuit.value = false;
   askingCloseBehaviour.value = false;
 }
 </script>
@@ -116,16 +115,12 @@ function closeQuestions() {
   <!-- A new version, asked about on every page, signed in or not. -->
   <CrashGuard away><UpdateOffer /></CrashGuard>
 
-  <CrashGuard away @failed="closeQuestions">
-    <!--
-      Guessing what closing means loses one of two things somebody cares about:
-      the window they meant to tuck away, or the application they meant to quit.
-      Asking once is cheaper than being wrong.
-    -->
-    <!--
-      Quitting asks, because only this side knows whether anything is unsent.
-      Go sends the request and waits; nothing ends until this answers.
-    -->
+  <!--
+    Quitting asks, because only this side knows whether anything is unsent.
+    Go sends the request and waits; nothing ends until this answers. So where
+    the question cannot be shown, whoever chose to quit does.
+  -->
+  <CrashGuard away @failed="quit">
     <ConfirmDialog
       v-if="confirmingQuit"
       :title="$ts('desktop.quitTitle')"
@@ -134,7 +129,9 @@ function closeQuestions() {
       @cancel="confirmingQuit = false"
       @confirm="quit"
     />
+  </CrashGuard>
 
+  <CrashGuard away @failed="closeQuestions">
     <!-- The other baraza is taking its time to answer. The live region is always
          there, so what appears in it is announced. -->
     <div role="status" class="fixed bottom-6 left-1/2 z-[60] -translate-x-1/2">
@@ -194,6 +191,11 @@ function closeQuestions() {
 
     <!-- Quitting is the answer that loses messages, so staying is the one the
          keyboard starts on. Putting the question away answers neither. -->
+    <!--
+      Guessing what closing means loses one of two things somebody cares about:
+      the window they meant to tuck away, or the application they meant to quit.
+      Asking once is cheaper than being wrong.
+    -->
     <ConfirmDialog
       v-if="askingCloseBehaviour"
       :title="$ts('desktop.keepRunningTitle')"

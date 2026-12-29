@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { Component } from "vue";
+
 // The session is resolved by the auth middleware on protected routes, so that
 // it happens before a page decides whether to render or redirect. Public pages
 // do not need it resolved first.
@@ -33,6 +35,15 @@ useHead({
  */
 useAppearanceSync();
 useLastGuard();
+
+/*
+ * What keeps the prompt from taking a page along, fetched on its own: named
+ * plainly here, it made the first load 7 KB larger. Where it does not come
+ * there is no prompt either, which nobody misses.
+ */
+const PromptGuard = defineAsyncComponent<Component>(() =>
+  import("#layers/ui/app/components/CrashGuard.vue").catch(() => ({ render: () => null })),
+);
 </script>
 
 <template>
@@ -47,6 +58,5 @@ useLastGuard();
     here rather than in the shared layout so that the layout carries nothing a
     desktop webview cannot run.
   -->
-  <!-- Fetched on its own: named plainly here, it made the first load 7 KB larger. -->
-  <LazyCrashGuard away><UpdatePrompt /></LazyCrashGuard>
+  <PromptGuard away><UpdatePrompt /></PromptGuard>
 </template>

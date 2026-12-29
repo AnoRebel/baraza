@@ -19,6 +19,6 @@ const hosting = computed(() => signedIn.value && offers("calls"));
     <main class="flex flex-1 flex-col">
       <CrashGuard :reset="router.currentRoute.value.fullPath"><slot /></CrashGuard>
     </main>
-    <CrashGuard away><LazyCallHost v-if="hosting" /></CrashGuard>
+    <CallPlace v-if="hosting" always />
   </div>
 </template>

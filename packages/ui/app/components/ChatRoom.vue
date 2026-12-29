@@ -805,7 +805,8 @@ const grouped = computed(() =>
 /** Date headings between groups, so a long history stays navigable. */
 function dayBreakBefore(index: number): string | null {
   const group = grouped.value[index];
-  if (!group) return null;
+  // A time that cannot be read is no day's.
+  if (!group || Number.isNaN(Date.parse(group.at))) return null;
 
   const day = new Date(group.at).toDateString();
   const previousDay = index > 0 ? new Date(grouped.value[index - 1]!.at).toDateString() : null;
@@ -2200,7 +2201,9 @@ defineExpose({ jumpTo });
             <!-- A dated rule, so scrolling back through history stays
                  oriented. -->
             <Separator v-if="dayBreakBefore(index)" :label="dayBreakBefore(index)!" />
-            <TimelineCallLine v-if="'line' in group" :line="group.line" />
+            <CrashGuard v-if="'line' in group" line>
+              <TimelineCallLine :line="group.line" />
+            </CrashGuard>
             <TimelineGroup v-else :run="group" :reactions="reactions" />
           </template>
 
@@ -2535,8 +2538,9 @@ defineExpose({ jumpTo });
       />
     </CrashGuard>
 
+    <!-- The thread is here already: what may not come is a small part of it. -->
     <CrashGuard
-      fetched
+      :fetched="!openThreadId"
       :reset="`${roomId} ${openThreadId} ${filesOpen}`"
       class="border-l bg-surface-sunken max-md:fixed max-md:inset-0 max-md:z-30 md:w-96 md:flex-none"
       @close="openThreadId ? (openThreadId = null) : closeFiles()"

@@ -9,7 +9,7 @@ import { compileComponent, settled } from "../lib/testing/compile";
 
 /* A message that cannot be drawn leaves a line, and every other its place. */
 
-for (const name of ["h", "nextTick", "onErrorCaptured", "shallowRef"] as const)
+for (const name of ["h", "nextTick", "onErrorCaptured", "ref", "shallowRef"] as const)
   vi.stubGlobal(name, vue[name]);
 vi.stubGlobal("useI18n", () => ({ $t: (key: string) => key, $ts: (key: string) => key }));
 vi.spyOn(console, "error").mockImplementation(() => {});
@@ -25,7 +25,9 @@ const TimelineMessage = vue.defineComponent({
 });
 const TimelineGroup = compileComponent(join(import.meta.dirname, "TimelineGroup.vue"), {
   "#layers/ui/app/components/TimelineMessage.vue": TimelineMessage,
-  "#layers/ui/app/components/ui/avatar": { Avatar: () => null },
+  "#layers/ui/app/components/ui/avatar": {
+    Avatar: ({ name }: { name: string }) => vue.h("i", name.slice(0, 1)),
+  },
   "#layers/ui/app/components/ui/message": {
     MessageGroup: vue.defineComponent(
       (_, { slots }) =>
@@ -35,7 +37,7 @@ const TimelineGroup = compileComponent(join(import.meta.dirname, "TimelineGroup.
   },
   "#layers/ui/app/lib/crash": crash,
   "#layers/ui/app/lib/dates": { atTime: () => "" },
-  "#layers/ui/app/lib/names": { nameAt: (address: string) => address },
+  "#layers/ui/app/lib/names": { nameAt: (address: string) => address.split("@")[0] },
 });
 
 let app: vue.App;
@@ -63,5 +65,39 @@ it("leaves a line for each message that cannot be drawn, and announces none", as
   items[2]!.body = null;
   await settled();
   expect(rows()).toEqual(["HABARI", "crash.message", "crash.message"]);
+  expect(escaped).not.toHaveBeenCalled();
+});
+
+function show(run: Record<string, unknown>) {
+  const root = document.createElement("div");
+  const escaped = vi.fn();
+  app = vue.createApp(() => vue.h(TimelineGroup, { run }));
+  app.config.errorHandler = escaped;
+  app.config.warnHandler = () => {};
+  app.mount(root);
+  return { root, escaped };
+}
+
+it("tries a message again when it is not what it was", async () => {
+  const items = vue.reactive([{ id: "a", body: null as string | null, removed: false }]);
+  const { root } = show({ sender: "", at: "", items });
+  await settled();
+  expect(root.textContent).toContain("crash.message");
+
+  // The same again, as every event makes the messages anew.
+  items[0] = { ...items[0]! };
+  await settled();
+  expect(root.textContent).toContain("crash.message");
+  items[0] = { id: "a", body: "habari", removed: false };
+  await settled();
+  expect(root.textContent).toContain("HABARI");
+});
+
+it("keeps the messages of somebody whose name cannot be shown", async () => {
+  const items = [{ id: "a", body: "habari", content: { via: { name: 7 } } }];
+  const { root, escaped } = show({ sender: "amina@here", at: "", items });
+  await settled();
+  expect(root.textContent).toContain("HABARI");
+  expect(root.textContent).toContain("amina@here");
   expect(escaped).not.toHaveBeenCalled();
 });

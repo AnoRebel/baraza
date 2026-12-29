@@ -43,3 +43,16 @@ export async function canFail(page: Page, ...from: string[]) {
 export async function failNow(page: Page, ...names: string[]) {
   await page.evaluate((names) => void ((window as Failing).failing = new Set(names)), names);
 }
+
+/** Has the file of one component not arrive, for as long as the answer says so. */
+export async function notFetched(page: Page, component: string, still = () => true) {
+  await page.route("**/_nuxt/*.js", async (route) => {
+    try {
+      const response = await route.fetch();
+      const missing = still() && (await response.text()).includes(`__name:\`${component}\``);
+      await (missing ? route.abort() : route.fulfill({ response }));
+    } catch {
+      // As above.
+    }
+  });
+}

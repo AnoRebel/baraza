@@ -17,15 +17,24 @@ defineOptions({ inheritAttrs: false });
 const props = defineProps<{
   /** Whatever this changes with has the part drawn anew, such as the address. */
   reset?: unknown;
-  /** Leaves nothing in its place, and says so in a notice. */
+  /**
+   * Leaves nothing in its place, and says so in a notice. Where that changes,
+   * so does what stands there.
+   */
   away?: boolean;
+  /** Leaves one line, for one of many. It is read in its place, and not announced. */
+  line?: boolean;
   /**
    * What is inside is itself fetched when first wanted, so without its file
    * there is nothing. Elsewhere a missing file is a small part of something
    * that is still worth having, which stays.
    */
   fetched?: boolean;
-  /** Heard as @failed. With `away`, whoever opened it closes it, to be opened again. */
+  /**
+   * Heard as @failed. With `away`, whoever opened it closes it, to be opened
+   * again. It has to: a file that is still wanted would be asked for, fail to
+   * come and be mentioned without end.
+   */
   onFailed?: () => void;
   /** Heard as @retry before trying again, where what was drawn came from outside. */
   onRetry?: () => unknown;
@@ -33,7 +42,7 @@ const props = defineProps<{
   onClose?: () => void;
 }>();
 
-const { $ts } = useI18n();
+const { $t, $ts } = useI18n();
 const { say } = useNotice();
 
 const failure = shallowRef<{ error: unknown; missing: boolean }>();
@@ -49,6 +58,13 @@ const missed = ref(0);
 const up = ref(false);
 onMounted(() => (up.value = true));
 const panel = useTemplateRef<{ $el: HTMLElement }>("panel");
+
+/*
+ * What is written inside is drawn by a component of its own. Drawn by this one
+ * it would be this one's own error, and nobody hears their own.
+ */
+const Part = ({ draw }: { draw?: () => unknown }) => draw?.();
+Part.props = ["draw"];
 
 function clear() {
   failure.value = undefined;
@@ -94,21 +110,35 @@ onErrorCaptured((error, instance, info) => {
 
 /** Whether it is being drawn again, closed: failing even so, it stays away. */
 let closed = false;
+/** Whether a file that nobody asked for has been missed aloud: once is enough. */
+let told = false;
 async function leave(missing: boolean) {
   if (closed) return;
-  // Nobody asked for what nobody can close, and it is tried again elsewhere.
-  if (!missing || props.onFailed) say($ts(missing ? "crash.notFetched" : "crash.notOpened"));
+  // What nobody can close, nobody opened.
+  if (missing) {
+    if (props.onFailed || !told) say($ts("crash.notFetched"));
+    told = true;
+  } else if (props.onFailed) say($ts("crash.notOpened"));
+  else say(`${$ts("crash.title")}. ${$ts("crash.restWorks")}`);
   if (!props.onFailed) return;
+  closed = true;
   props.onFailed();
   await nextTick();
-  closed = true;
   clear();
   await nextTick();
   closed = false;
 }
 
+const trying = ref(false);
 async function retry() {
-  await props.onRetry?.();
+  if (trying.value) return;
+  trying.value = true;
+  try {
+    await props.onRetry?.();
+  } catch (error) {
+    console.error(error);
+  }
+  trying.value = false;
   const around = panel.value?.$el.parentElement;
   clear();
   await nextTick();
@@ -120,10 +150,16 @@ async function retry() {
 </script>
 
 <template>
-  <slot v-if="!failure || !up" />
+  <Part v-if="!failure || !up" :draw="$slots.default" />
+  <p v-else-if="line" class="px-1 py-1.5 text-center text-sm text-muted-foreground italic">
+    {{ $t("crash.message") }}
+  </p>
   <!-- In both languages, since what failed may be what knows which one. -->
   <p v-else-if="plain && !away" role="alert" class="p-4 text-sm" v-bind="$attrs">
     Something went wrong here / <span lang="sw">Kuna hitilafu hapa</span>
+    <button v-if="onClose" type="button" class="block underline" @click="onClose()">
+      Close / <span lang="sw">Funga</span>
+    </button>
   </p>
   <CrashPanel
     v-else-if="!away"
@@ -133,6 +169,7 @@ async function retry() {
     :missing="failure.missing"
     :again="failure.missing && missed > 1"
     :closable="Boolean(onClose)"
+    :trying="trying"
     @retry="retry"
     @close="onClose?.()"
   >

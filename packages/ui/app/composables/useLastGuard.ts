@@ -11,7 +11,9 @@ export function useLastGuard() {
   onErrorCaptured((error, _, info) => {
     if (!crashOf(info)) return;
     console.error(error);
-    showError(error);
+    // As the reason, since a refusal of the server's may be numbered as an
+    // address that leads nowhere is.
+    showError({ cause: error });
     return false;
   });
 }

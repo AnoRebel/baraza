@@ -23,6 +23,8 @@ for (const name of [
   "onMounted",
   "ref",
   "shallowRef",
+  "useId",
+  "useSlots",
   "useTemplateRef",
   "watch",
 ] as const)
@@ -52,6 +54,7 @@ const MoreDetails = compileComponent(here("ui/details/MoreDetails.vue"), {
 });
 const CrashPanel = compileComponent(here("CrashPanel.vue"), {
   "lucide-vue-next": { TriangleAlert: () => null },
+  "#layers/ui/app/components/ui/spinner": { Spinner: () => vue.h("i", { "data-waiting": "" }) },
   "#layers/ui/app/components/ui/button": { Button },
   "#layers/ui/app/components/ui/details": { MoreDetails },
   "#layers/ui/app/lib/crash": crash,
@@ -127,6 +130,22 @@ describe("what fails", () => {
     expect(root.textContent).toContain("9.9.9");
     expect(unhandled).toEqual([]);
     expect(logged).toHaveBeenCalled();
+  });
+
+  it("directly inside the guard is guarded as well, and drawn anew", async () => {
+    const words = vue.ref<string | null>(null);
+    const { root } = show(Drawing, {}, { default: () => vue.h("p", words.value!.toUpperCase()) });
+    await settled();
+    expect(root.querySelector("[role=alert]")).not.toBeNull();
+    expect(unhandled).toEqual([]);
+    words.value = "habari";
+    button(root, "Try again")!.click();
+    await settled();
+    expect(root.textContent).toBe("besideHABARI");
+    // And goes on following what it is made of.
+    words.value = "nzuri";
+    await settled();
+    expect(root.textContent).toBe("besideNZURI");
   });
 
   it("while updating has the panel too", async () => {
@@ -223,6 +242,23 @@ describe("Try again", () => {
     expect(root.textContent).toBe("besidedrawn");
   });
 
+  it("shows that it is waiting, and draws the part whatever came of it", async () => {
+    let refuse = (_: Error) => {};
+    const onRetry = vi.fn(() => new Promise((_, reject) => (refuse = reject)));
+    const { root } = show(SettingUp, { onRetry });
+    await settled();
+    broken.value = false;
+    button(root, "Try again")!.click();
+    await settled();
+    const waiting = button(root, "Try again")!;
+    expect(waiting.querySelector("[data-waiting]")).not.toBeNull();
+    waiting.click();
+    expect(onRetry).toHaveBeenCalledOnce();
+    refuse(new Error("offline"));
+    await settled();
+    expect(root.textContent).toBe("besidedrawn");
+  });
+
   it("does not lose the keyboard", async () => {
     const { root } = show(SettingUp);
     await settled();
@@ -246,7 +282,11 @@ describe("Try again", () => {
     root.querySelector("input")!.focus();
     broken.value = true;
     await settled();
-    expect(document.activeElement).toBe(root.querySelector("[data-crash]"));
+    const panel = root.querySelector("[data-crash]")!;
+    expect(document.activeElement).toBe(panel);
+    expect(document.getElementById(panel.getAttribute("aria-labelledby")!)?.textContent).toBe(
+      "Something went wrong here",
+    );
   });
 });
 
@@ -264,12 +304,15 @@ describe("another page", () => {
 describe("a failure of the panel itself", () => {
   it("leaves plain words, and nothing beside it is lost", async () => {
     brokenWords = true;
-    const { root } = show(Drawing);
+    const onClose = vi.fn();
+    const { root } = show(Drawing, { onClose });
     await settled();
     expect(root.textContent).toContain("beside");
     expect(root.textContent).toContain("Something went wrong here");
     expect(root.textContent).toContain("Kuna hitilafu hapa");
     expect(unhandled).toEqual([]);
+    button(root, "Close / Funga")!.click();
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });
 
@@ -294,12 +337,31 @@ describe("what somebody opened", () => {
     expect(said).toHaveLength(1);
   });
 
+  it("can be opened again though it failed closed as well", async () => {
+    broken.value = false;
+    const { root, given } = show(Drawing, {
+      away: true,
+      reset: true,
+      onFailed: () => (given.reset = false),
+    });
+    await settled();
+    broken.value = true;
+    await settled();
+    await settled();
+    expect(said).toHaveLength(1);
+    broken.value = false;
+    given.reset = true;
+    await settled();
+    expect(root.textContent).toBe("besidedrawn");
+  });
+
   it("stays away until the page changes where nobody can close it", async () => {
     const { root, given } = show(SettingUp, { away: true, reset: "/a" });
     await settled();
     await settled();
     expect(root.textContent).toBe("beside");
-    expect(said).toHaveLength(1);
+    // Nobody opened it, so it is not said to have been.
+    expect(said).toEqual(["Something went wrong here. The rest of Baraza still works."]);
     broken.value = false;
     given.reset = "/b";
     await settled();
@@ -329,10 +391,32 @@ describe("a file that could not be fetched", () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
-  it("is not mentioned where nobody asked for it", async () => {
-    const { root } = show(unreachable(), { away: true });
+  it("is mentioned where nothing stands in its place either", async () => {
+    const { root, given } = show(unreachable(), { away: true, reset: "/a" });
     await settled();
     expect(root.textContent).toBe("beside");
-    expect(said).toEqual([]);
+    // Once, however many pages somebody goes to.
+    given.reset = "/b";
+    await settled();
+    expect(said).toEqual(["This part could not be loaded. Check your connection and try again."]);
+  });
+
+  it("has a panel as soon as it is wanted after all", async () => {
+    const { root, given } = show(unreachable(), { away: true, fetched: true });
+    await settled();
+    expect(root.textContent).toBe("beside");
+    given.away = false;
+    await settled();
+    expect(root.querySelector("[role=alert]")?.textContent).toContain("Check your connection");
+    expect(button(root, "Try again")).toBeDefined();
+  });
+});
+
+describe("a line of a conversation", () => {
+  it("leaves a line, and is never announced", async () => {
+    const { root } = show(Drawing, { line: true });
+    await settled();
+    expect(root.textContent).toBe("besideThis message could not be shown.");
+    expect(root.querySelector("[role], button")).toBeNull();
   });
 });

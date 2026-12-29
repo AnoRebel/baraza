@@ -32,6 +32,7 @@ const words = swahili
       open: "Open Baraza again",
       more: "More details",
     };
+const { version } = useRuntimeConfig().public;
 const details = crashDetails(props.error.cause ?? props.error);
 
 document.title = "Baraza";
@@ -55,6 +56,7 @@ onMounted(() => heading.value?.focus());
           {{ words.more }}
         </summary>
         <p class="break-words">{{ details }}</p>
+        <p>Baraza {{ version }}</p>
       </details>
     </div>
   </main>
