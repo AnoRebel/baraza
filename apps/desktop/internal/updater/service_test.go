@@ -220,7 +220,8 @@ func TestADownloadIsNotReadyOnceANewerVersionIsFound(t *testing.T) {
 
 func first[T any](value T, _ ...any) T { return value }
 
-// Releases are kept elsewhere, so another address is followed, but only https.
+// Releases are kept elsewhere, so another address is followed, but only https:
+// neither what is led to nor what the list itself names may be anything else.
 func TestAnUpdateIsNotFetchedOutOfHTTPS(t *testing.T) {
 	asked := false
 	plain := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked = true }))
@@ -234,16 +235,20 @@ func TestAnUpdateIsNotFetchedOutOfHTTPS(t *testing.T) {
 	}))
 	defer secure.Close()
 
-	client := httpClient()
-	client.Transport = secure.Client().Transport
+	client := httpClient(secure.URL)
+	transport := client.Transport.(notFoundIsError)
+	transport.base = secure.Client().Transport
+	client.Transport = transport
 	for address, may := range map[string]bool{plain.URL: false, secure.URL + "/there": true, secure.URL + "/round": false} {
 		to = address
-		response, err := client.Get(secure.URL)
-		if err == nil {
-			_ = response.Body.Close()
-		}
-		if (err == nil) != may {
-			t.Errorf("on to %s: %v", address, err)
+		for _, from := range []string{secure.URL, address} {
+			response, err := client.Get(from)
+			if err == nil {
+				_ = response.Body.Close()
+			}
+			if (err == nil) != may {
+				t.Errorf("%s, on to %s: %v", from, address, err)
+			}
 		}
 	}
 	if asked {

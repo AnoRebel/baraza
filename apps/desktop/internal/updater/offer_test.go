@@ -168,7 +168,7 @@ func (f *feed) service(publicKey []byte, settingsPath string, self bool) *Servic
 		settingsPath = filepath.Join(f.t.TempDir(), "updates.json")
 	}
 	s := NewService("http://feed.test/latest/baraza-update-manifest.json", publicKey, settingsPath)
-	s.client = &http.Client{Transport: notFoundIsError{f}}
+	s.client = &http.Client{Transport: notFoundIsError{base: f}}
 	s.Eligibility = func() (bool, string) { return self, "not running from an AppImage" }
 	if err := s.Use(wails.New(stubHost{})); err != nil {
 		f.t.Fatalf("Use: %v", err)
