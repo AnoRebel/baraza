@@ -219,3 +219,34 @@ func TestADownloadIsNotReadyOnceANewerVersionIsFound(t *testing.T) {
 }
 
 func first[T any](value T, _ ...any) T { return value }
+
+// Releases are kept elsewhere, so another address is followed, but only https.
+func TestAnUpdateIsNotFetchedOutOfHTTPS(t *testing.T) {
+	asked := false
+	plain := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked = true }))
+	defer plain.Close()
+	var to string
+	secure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/there" {
+			return
+		}
+		http.Redirect(w, r, to, http.StatusFound)
+	}))
+	defer secure.Close()
+
+	client := httpClient()
+	client.Transport = secure.Client().Transport
+	for address, may := range map[string]bool{plain.URL: false, secure.URL + "/there": true, secure.URL + "/round": false} {
+		to = address
+		response, err := client.Get(secure.URL)
+		if err == nil {
+			_ = response.Body.Close()
+		}
+		if (err == nil) != may {
+			t.Errorf("on to %s: %v", address, err)
+		}
+	}
+	if asked {
+		t.Error("the unencrypted address was asked")
+	}
+}

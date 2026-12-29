@@ -216,7 +216,18 @@ func httpClient() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DialContext = (&net.Dialer{Timeout: 30 * time.Second}).DialContext
 	transport.ResponseHeaderTimeout = 30 * time.Second
-	return &http.Client{Transport: notFoundIsError{transport}}
+	return &http.Client{Transport: notFoundIsError{transport}, CheckRedirect: staysEncrypted}
+}
+
+// staysEncrypted lets a release be kept at another address, but only https.
+func staysEncrypted(next *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if via[len(via)-1].URL.Scheme == "https" && next.URL.Scheme != "https" {
+		return fmt.Errorf("%s leads out of https", via[len(via)-1].URL.Host)
+	}
+	return nil
 }
 
 type notFoundIsError struct{ base http.RoundTripper }
