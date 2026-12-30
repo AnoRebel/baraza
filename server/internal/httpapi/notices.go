@@ -124,8 +124,10 @@ func (s *Server) connected(ctx context.Context, userID uuid.UUID) bool {
 /*
 mayReadNow is whether a member of a conversation may be sent the words of an
 event in it: they may read the channel, as a subscription to it asks, and are
-not kept from the event by a block, as hiddenFrom has it. Not being able to tell
-is no.
+not kept from the event by a block, as hiddenFrom has it.
+
+Not being able to read their permissions is no. Blocks that could not be read
+are none, and the words go through, as they do in the conversation itself.
 */
 func (s *Server) mayReadNow(ctx context.Context, userID uuid.UUID, event dbgen.Event, blockers []uuid.UUID) bool {
 	permissions, err := s.authz.PermissionsFor(ctx, userID)
@@ -192,9 +194,12 @@ func (s *Server) noticeEdited(ctx context.Context, change dbgen.Event) {
 		for _, id := range members {
 			present[id] = true
 		}
-		blockers := s.blockersOf(ctx, change)
+		// Asked of the message and not of the edit, which a deletion empties: it
+		// would not say any more whose message it changed.
+		said := dbgen.Event{ID: message, RoomID: change.RoomID, Type: string(events.TypeMessageSent)}
+		blockers := s.blockersOf(ctx, said)
 		for _, userID := range told {
-			if present[userID] && s.connected(ctx, userID) && s.mayReadNow(ctx, userID, change, blockers) {
+			if present[userID] && s.connected(ctx, userID) && s.mayReadNow(ctx, userID, said, blockers) {
 				s.sendNotice(ctx, userID, realtime.FrameNoticeChanged, change.RoomID, noticeChange{
 					Message: message, Room: change.RoomID.String(), Body: words, Sequence: sequence,
 				})

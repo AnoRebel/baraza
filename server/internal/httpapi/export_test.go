@@ -5,6 +5,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/notify"
 	"github.com/AnoRebel/baraza/server/internal/realtime"
 )
@@ -36,4 +37,11 @@ func (s *Server) DeliverAnnounced(ctx context.Context, eventID, roomID string) {
 // said when the message has changed since that was decided.
 func (s *Server) TellForTest(ctx context.Context, userID uuid.UUID, about notify.Delivery, reason notify.Reason) {
 	desktops{s}.Tell(ctx, userID, about, reason)
+}
+
+// NoticeEditedForTest tells desktops of an edit, for a test of one that was
+// emptied since it was made.
+func (s *Server) NoticeEditedForTest(ctx context.Context, change dbgen.Event) {
+	s.noticeEdited(ctx, change)
+	s.WaitForBackground()
 }

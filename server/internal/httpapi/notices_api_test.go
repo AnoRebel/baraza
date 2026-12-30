@@ -356,6 +356,39 @@ func TestWordsGoOnlyToWhoeverMayReadThemNow(t *testing.T) {
 	}
 }
 
+// An edit that a deletion has emptied does not say any more whose message it
+// changed, so that is asked of the message.
+func TestAnEditThatWasEmptiedIsKeptFromWhoeverBlockedTheSender(t *testing.T) {
+	b := newBlockingChannel(t)
+	server := httptest.NewServer(b.handler)
+	defer server.Close()
+	asha := connectDesktop(t, server, b.asha, "?notices=1")
+	neema := connectDesktop(t, server, b.neema, "?notices=1")
+	message := sendMessage(t, b.handler, b.juma, b.roomID, "@asha @neema habari")
+	asha.one(t, "notice")
+	neema.one(t, "notice")
+	block(t, b.handler, b.asha, b.juma)
+
+	edit := dbgen.Event{
+		RoomID: uuid.MustParse(b.roomID), Type: string(events.TypeMessageEdited),
+		Content: []byte(`{"replaces":"` + message + `","body":"@asha @neema tena"}`),
+	}
+	edit.ID = decode(t, mustCall(t, b.handler, http.MethodPatch, messagePath(b.roomID, message),
+		map[string]any{"body": "@asha @neema tena"}, b.juma, http.StatusCreated))["id"].(string)
+	asha.heard(t)
+	neema.heard(t)
+	if _, err := poolForTest.Exec(t.Context(),
+		"UPDATE events SET content = '{}', redacted_at = now() WHERE id = $1", edit.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	serverOf(b.handler).NoticeEditedForTest(t.Context(), edit)
+	if heard := asha.heard(t); len(heard) != 0 {
+		t.Errorf("somebody who blocked the sender heard %v", heard)
+	}
+	neema.one(t, "notice.changed")
+}
+
 /*
 Which of two frames about a message is the later is told by their sequence, in
 whatever order they come: it is that of whatever gave the message these words.
