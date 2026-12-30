@@ -205,7 +205,7 @@ func TestHidingTheWordsReachesWhatWaits(t *testing.T) {
 		_ = notifier.Show("amina", "one", KindMessage, message("$1"))
 		_ = notifier.Show("juma", "two", KindMessage, message("$2"))
 		_ = notifier.Show("amina", "three", KindMessage, message("$3"))
-		notifier.HideWords("New message")
+		notifier.HideWords(true, "New message")
 		later(11 * time.Second)
 		_ = notifier.Show("juma", "four", KindMessage, message("$4"))
 		_ = notifier.Show("Go meetup", "Starts soon", KindPlain, Target{Server: "s", Room: "event"})
@@ -218,7 +218,7 @@ func TestHidingTheWordsReachesWhatWaits(t *testing.T) {
 			t.Error("hidden words can be answered")
 		}
 
-		notifier.HideWords("")
+		notifier.HideWords(false, "")
 		later(time.Hour)
 		_ = notifier.Show("juma", "five", KindMessage, message("$5"))
 		if got := platform.read(); got[len(got)-1] != "juma|five" {
@@ -237,7 +237,7 @@ func TestAnOlderMessageDoesNotReplaceOneWithHiddenWords(t *testing.T) {
 		notifier := atOnce(platform)
 		_ = notifier.Show("amina", "one", KindMessage, message("$1"))
 		_ = notifier.Show("amina", "two", KindMessage, message("$2"))
-		notifier.HideWords("New message")
+		notifier.HideWords(true, "New message")
 		_ = notifier.Show("juma", "New message", KindPlain, message("$3"))
 		later(time.Hour)
 		if got, want := platform.read(), []string{"amina|one", "juma|New message"}; !slices.Equal(got, want) {
@@ -255,11 +255,101 @@ func TestHidingTheWordsReachesWhatIsNextToBeShown(t *testing.T) {
 	platform.sending = func() {
 		platform.sending = nil
 		_ = notifier.Show("juma", "a secret", KindMessage, other)
-		notifier.HideWords("New message")
+		notifier.HideWords(true, "New message")
 	}
 	_ = notifier.Show("amina", "one", KindMessage, message("$1"))
 	if got, want := platform.read(), []string{"amina|one", "juma|New message"}; !slices.Equal(got, want) {
 		t.Errorf("it showed %q, want %q", got, want)
+	}
+}
+
+/*
+A message with no buttons waits like the others, for a slow service or beside its
+conversation, and then says what it says by then, or nothing of it. What is not
+a message is left as it is.
+*/
+func TestAPlainMessageThatWaitsIsRewordedAndHidden(t *testing.T) {
+	for name, c := range map[string]struct {
+		do   func(*Notifier)
+		want []string
+	}{
+		"edited": {func(n *Notifier) {
+			n.Edited(about.Server, "queued", "$1", "better")
+			n.Edited(about.Server, "gathered", "$2", "better too")
+		}, []string{"juma|better", "Go meetup|Starts soon", "amina|better too"}},
+		"hidden": {func(n *Notifier) { n.HideWords(true, "New message") },
+			[]string{"Go meetup|Starts soon", "juma|New message", "amina|New message"}},
+		"hidden, with nothing to say instead": {func(n *Notifier) { n.HideWords(true, "") },
+			[]string{"Go meetup|Starts soon", "juma|", "amina|"}},
+		"hidden, and edited late": {func(n *Notifier) {
+			n.HideWords(true, "New message")
+			n.Edited(about.Server, "queued", "$1", "a secret")
+			n.Edited(about.Server, "gathered", "$2", "a secret")
+		}, []string{"Go meetup|Starts soon", "juma|New message", "amina|New message"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				platform := &fakePlatform{allowed: true}
+				notifier := atOnce(platform)
+				queued, gathered := message("$1"), message("$2")
+				queued.Room, gathered.Room = "queued", "gathered"
+				platform.sending = func() {
+					platform.sending = nil
+					_ = notifier.Show("juma", "a secret", KindPlain, queued)
+					_ = notifier.Show("Go meetup", "Starts soon", KindPlain, Target{Server: about.Server, Room: "event"})
+					_ = notifier.ShowAs("amina", "a secret", KindPlain, gathered, How{Beside: true})
+					c.do(notifier)
+				}
+				_ = notifier.Show("Baraza", "", KindPlain, Target{Update: true})
+				later(3 * time.Second)
+				if got := platform.read()[1:]; !slices.Equal(got, c.want) {
+					t.Errorf("it showed %q, want %q", got, c.want)
+				}
+			})
+		})
+	}
+}
+
+// One that takes the place of another waits as well, for all that the other is
+// showing.
+func TestHidingTheWordsReachesWhatReplacesAPlainMessage(t *testing.T) {
+	platform := &fakePlatform{allowed: true}
+	notifier := atOnce(platform)
+	_ = notifier.Show("amina", "one", KindPlain, message("$1"))
+	platform.sending = func() {
+		platform.sending = nil
+		_ = notifier.Show("amina", "a secret", KindPlain, message("$2"))
+		notifier.HideWords(true, "New message")
+	}
+	_ = notifier.Show("Baraza", "", KindPlain, Target{Update: true})
+	if got, want := platform.read(), []string{"amina|one", "Baraza|", "amina|New message"}; !slices.Equal(got, want) {
+		t.Errorf("it showed %q, want %q", got, want)
+	}
+}
+
+// Several with nothing to say are not so many empty lines.
+func TestHiddenMessagesTogetherLeaveNoEmptyLines(t *testing.T) {
+	if got := together([]said{{title: "amina"}, {title: "juma"}}, false); got.title != "amina, juma" || got.body != "" {
+		t.Errorf("they read %+v", got)
+	}
+}
+
+// An event's conversation and its reminder are both to be seen.
+func TestAReminderAndAMessageDoNotReplaceEachOther(t *testing.T) {
+	platform := &fakePlatform{allowed: true}
+	notifier := atOnce(platform)
+	said, starts := message("$1"), Target{Server: about.Server, Room: about.Room, Who: about.Who}
+	_ = notifier.Show("amina", "one", KindPlain, said)
+	_ = notifier.Show("Go meetup", "Starts soon", KindPlain, starts)
+	_ = notifier.Show("Go meetup", "Starts now", KindPlain, starts)
+	sent, _ := platform.so()
+	if sent[0].ID == sent[1].ID || sent[1].ID != sent[2].ID {
+		t.Errorf("they go by %q, %q and %q", sent[0].ID, sent[1].ID, sent[2].ID)
+	}
+	// Both are about what is in front once it is opened.
+	notifier.Read(about.Server, about.Room, "")
+	if _, removed := platform.so(); !slices.Contains(removed, sent[1].ID) {
+		t.Errorf("taken down were %q", removed)
 	}
 }
 

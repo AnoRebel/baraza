@@ -106,8 +106,9 @@ type Notifier struct {
 	finished chan struct{}
 	// What waits to be shown together, by conversation. See burst.go.
 	bursts map[conversation]*burst
-	// What messages say in place of their words, or empty where they may say
-	// them. See HideWords.
+	// Whether messages keep their words to themselves, and what they say in place
+	// of them, if anything. See HideWords.
+	hidden  bool
 	instead string
 
 	// The last answer to one, and when it came. See again.
@@ -336,7 +337,7 @@ func (n *Notifier) ShowAs(title, body string, kind Kind, target Target, how How)
 		return nil
 	}
 	if target.Message != "" && isMessage(target) {
-		if n.instead != "" {
+		if n.hidden {
 			// They may have been hidden after it was handed over.
 			one.body, kind = n.instead, KindPlain
 		}
@@ -344,7 +345,7 @@ func (n *Notifier) ShowAs(title, body string, kind Kind, target Target, how How)
 			n.mu.Unlock()
 			return nil
 		}
-		if n.instead != "" {
+		if n.hidden {
 			// It goes by its conversation's name now, as what waits would, and
 			// that is older.
 			n.forget(func(about conversation) bool {
@@ -522,7 +523,9 @@ identify names a notification by what it is about, so a later one for the same
 conversation replaces it. One that offers a reply is named by its message too.
 
 Except a call, which is declined rather than answered and is taken down when it
-stops ringing, and a reply that was not sent, which has to be seen.
+stops ringing, and a reply that was not sent, which has to be seen. And what is
+about no message, as an event's reminder is: what is written in the event's
+conversation is not to take its place, nor the other way round.
 */
 func identify(target Target) string {
 	switch {
@@ -532,6 +535,9 @@ func identify(target Target) string {
 		return "baraza:unsent:" + target.Server + ":" + target.Room + ":" + target.Message
 	case target.Call != "":
 		return "baraza:call:" + target.Server + ":" + target.Call
+	}
+	if target.Message == "" {
+		return "baraza:about:" + target.Server + ":" + target.Room
 	}
 	return "baraza:" + target.Server + ":" + target.Room
 }

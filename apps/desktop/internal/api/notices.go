@@ -1,6 +1,9 @@
 package api
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 /*
 Notices, by which a baraza says what somebody is to be told of.
@@ -85,6 +88,7 @@ func (b *LiveBridge) announceNotice(server string, data []byte) {
 		RoomID  string `json:"roomId"`
 		Payload struct {
 			Message         string `json:"message"`
+			Name            string `json:"name"`
 			Direct          bool   `json:"direct"`
 			HostedElsewhere bool   `json:"hostedElsewhere"`
 			NoReply         bool   `json:"noReply"`
@@ -114,7 +118,15 @@ func (b *LiveBridge) announceNotice(server string, data []byte) {
 	if inFront && said.Thread == "" {
 		return
 	}
-	b.raise(said.SenderName, message.words, Target{
+	title := said.SenderName
+	if strings.TrimSpace(title) == "" {
+		title = said.Name
+	}
+	if strings.TrimSpace(title) == "" {
+		// A banner that says nothing of whose it is would be an empty one.
+		return
+	}
+	b.raise(title, message.words, Target{
 		Server:          server,
 		Room:            notice.RoomID,
 		Message:         said.Message,
@@ -172,7 +184,7 @@ func (b *LiveBridge) says(server, room, message, words string, sequence int64) {
 }
 
 func (b *LiveBridge) reworded(server, room, message, words string) {
-	if body, hidden := b.service.bannerBody(words); !hidden {
+	if body, hidden := b.service.bannerBody(server, words); !hidden {
 		b.notifier.Edited(server, room, message, body)
 	}
 }

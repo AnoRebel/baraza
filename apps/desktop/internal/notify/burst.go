@@ -122,22 +122,23 @@ func (n *Notifier) due(about conversation, b *burst) {
 }
 
 /*
-HideWords has messages say something else in place of their words, or their
-words again where it is empty.
+HideWords has messages say something else in place of their words, or nothing
+where that is empty, or their words again.
 
 What waits to be shown too, whose words were gathered before. Only the last of
 those is told, as the rest would say the same, and with no buttons: it would be
 answered unread.
 */
-func (n *Notifier) HideWords(instead string) {
+func (n *Notifier) HideWords(hidden bool, instead string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.instead = instead
-	if instead == "" {
+	n.hidden, n.instead = hidden, instead
+	if !hidden {
 		return
 	}
 	for _, w := range slices.Clone(n.queued) {
-		if w.kind == KindMessage && !w.gone && !w.shown && !w.sending {
+		// What is queued is still to be shown, even where one it replaces is.
+		if saysWords(w.target()) && !w.gone {
 			last := w.all[len(w.all)-1]
 			last.body = instead
 			n.unqueue(w)
@@ -176,6 +177,10 @@ func together(all []said, more bool) said {
 	}
 	for _, one := range all {
 		line := oneLine(one.body)
+		if line == "" {
+			// Its words are hidden, with nothing to say instead.
+			continue
+		}
 		if len(names) > 1 {
 			line = oneLine(one.title) + ": " + line
 		}
@@ -212,6 +217,10 @@ isMessage leaves out a call, which goes when it stops ringing, and a reply that
 was not sent, which has to be seen.
 */
 func isMessage(target Target) bool { return target.Call == "" && !target.Unsent && !target.Update }
+
+// saysWords is whether a notification is about a message, and so has words in it
+// that may be hidden or edited. A reminder of an event has not.
+func saysWords(target Target) bool { return isMessage(target) && target.Message != "" }
 
 // answered takes down what is showing in a conversation once one of its
 // notifications has been acted on.

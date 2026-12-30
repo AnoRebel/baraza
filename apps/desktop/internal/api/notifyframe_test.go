@@ -90,8 +90,15 @@ func bridgeWith(t *testing.T, signedInAs string) (*LiveBridge, *spyNotifier) {
 	}
 	// So that what a check is about is what decides.
 	service.UseChoices(signedInAs, Choices{Default: Choice{Level: "all"}})
+	hide(service, signedInAs, false)
 	spy := &spyNotifier{}
 	return NewLiveBridge(service, func(string, ...any) bool { return true }, spy), spy
+}
+
+// hide is the interface saying what somebody chose about their messages' words.
+func hide(service *Service, who string, hidden bool) {
+	service.UseBannerWords(BannerWords{HiddenMessage: "New message"})
+	service.KeepContentPrivate(who, hidden)
 }
 
 func TestAMessageFromSomebodyElseIsAnnounced(t *testing.T) {
@@ -316,14 +323,14 @@ func TestAnEventReminderIsAnnounced(t *testing.T) {
 // With messages kept off the lock screen, a banner says who wrote, not what.
 func TestAPrivateBannerKeepsTheWordsBack(t *testing.T) {
 	bridge, spy := bridgeWith(t, "me@example.test")
-	bridge.service.KeepContentPrivate(true, "New message")
+	hide(bridge.service, "me@example.test", true)
 	bridge.notify("", messageFrame("someone@example.test", "the launch date is 3 March", nil))
 
 	if spy.count() != 1 || spy.shown[0].body != "New message" {
 		t.Errorf("the private banner reads %+v", spy.shown)
 	}
 
-	bridge.service.KeepContentPrivate(false, "New message")
+	hide(bridge.service, "me@example.test", false)
 	bridge.notify("", messageFrame("someone@example.test", "the launch date is 3 March", nil))
 	if spy.shown[1].body != "the launch date is 3 March" {
 		t.Errorf("the banner after turning it off reads %q", spy.shown[1].body)
@@ -379,9 +386,9 @@ func TestAChangedMessageIsToldToWhatShowsIt(t *testing.T) {
 		changeFrame("message.edited", map[string]any{"body": "of nothing"}),
 		changeFrame("message.deleted", nil),
 	} {
-		bridge.notify("https://s/", frame)
+		bridge.notify("", frame)
 	}
-	want := []string{"https://s/room-1 $1 removed", "https://s/room-1 $2: better", "https://s/room-1 $3: closed"}
+	want := []string{"room-1 $1 removed", "room-1 $2: better", "room-1 $3: closed"}
 	if !slices.Equal(spy.changed, want) || spy.count() != 0 {
 		t.Errorf("it was told %q, and showed %d", spy.changed, spy.count())
 	}

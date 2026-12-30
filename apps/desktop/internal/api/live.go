@@ -514,7 +514,7 @@ func (b *LiveBridge) notify(server string, data []byte) {
 // raise shows a message, with its words or what stands for them, and with a way
 // to answer it if there is one.
 func (b *LiveBridge) raise(title, words string, target Target, how How, answerable bool) {
-	body, hidden := b.service.bannerBody(words)
+	body, hidden := b.service.bannerBody(target.Server, words)
 	// With its words hidden, somebody would be answering or marking as read
 	// what they cannot see. And there is nobody to do either as before the
 	// interface has said who is signed in.

@@ -51,6 +51,7 @@ export default defineNuxtPlugin({
         signedOut: $ts("notification.actions.signedOut"),
         notMarkedRead: $ts("notification.actions.notMarkedRead"),
         openToRead: $ts("notification.actions.openToRead"),
+        hiddenMessage: $ts("notification.privateBody"),
       }).catch(() => {});
       // And on their buttons.
       void Notify.Service.UseWords({
@@ -87,6 +88,13 @@ export default defineNuxtPlugin({
       },
       { immediate: true },
     );
+
+    // Go hides the words of messages until it knows whether they may be shown,
+    // and forgets that with each change of baraza. Asked again each time the
+    // connection opens, or an answer that did not come would hide them for good.
+    window.addEventListener("baraza:connected", () => {
+      if (user.value) void privacy.refresh().catch(() => {});
+    });
 
     // How much they want to hear of from each conversation, each time that is
     // read or changed.

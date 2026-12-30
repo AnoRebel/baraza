@@ -40,6 +40,10 @@ type BannerWords struct {
 	// A message that could not be marked as read from its banner.
 	NotMarkedRead string `json:"notMarkedRead"`
 	OpenToRead    string `json:"openToRead"`
+
+	// What a message says in place of its words, while those are hidden. Left
+	// empty it has no English: the banner is only who wrote.
+	HiddenMessage string `json:"hiddenMessage"`
 }
 
 var englishBanners = BannerWords{

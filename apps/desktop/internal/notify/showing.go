@@ -260,18 +260,19 @@ func (n *Notifier) waits(server, room, message string) (found bool) {
 	return found
 }
 
-// eachWaiting is each thing still to be shown, but for those whose words are
-// hidden, which stay so.
+// eachWaiting is each message still to be shown, with buttons or without. None
+// while words are hidden, which stay so.
 func (n *Notifier) eachWaiting(do func(*said)) {
+	if n.hidden {
+		return
+	}
 	for _, b := range n.bursts {
-		if b.kind == KindMessage {
-			for i := range b.waiting {
-				do(&b.waiting[i])
-			}
+		for i := range b.waiting {
+			do(&b.waiting[i])
 		}
 	}
 	for _, w := range n.queued {
-		if w.kind == KindMessage && !w.gone && !w.shown {
+		if saysWords(w.target()) && !w.gone {
 			for i := range w.all {
 				do(&w.all[i])
 			}

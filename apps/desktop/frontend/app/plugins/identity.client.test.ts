@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import type { NotificationPreferences } from "@baraza/types";
 import { beforeEach, expect, it, vi } from "vitest";
 import { nextTick, ref, watch } from "vue";
@@ -26,7 +27,8 @@ const preferences = ref(first());
 vi.stubGlobal("defineNuxtPlugin", (plugin: unknown) => plugin);
 vi.stubGlobal("watch", watch);
 vi.stubGlobal("useAuth", () => ({ user }));
-vi.stubGlobal("useBannerPrivacy", () => ({ refresh: async () => {} }));
+const privacy = { refresh: vi.fn(async () => {}) };
+vi.stubGlobal("useBannerPrivacy", () => privacy);
 vi.stubGlobal("useNotificationPreferences", () => ({ preferences }));
 vi.stubGlobal("useI18n", () => ({ $ts: (key: string) => key, $getLocale: () => "en" }));
 
@@ -38,6 +40,10 @@ it("passes on what somebody wants to hear of, and each change of it", async () =
   const plugin = (await import("./identity.client")).default as unknown as { setup(): void };
   plugin.setup();
   expect(go.UseChoices).not.toHaveBeenCalled();
+  // What stands for hidden words, before anybody is here to have any.
+  expect(go.UseBannerWords).toHaveBeenCalledWith(
+    expect.objectContaining({ hiddenMessage: "notification.privateBody" }),
+  );
 
   user.value = asha;
   await nextTick();
@@ -60,4 +66,17 @@ it("passes on what somebody wants to hear of, and each change of it", async () =
   user.value = { id: "2", address: "juma@two.test" };
   await nextTick();
   expect(go.UseChoices.mock.calls).toEqual([["juma@two.test", first()]]);
+
+  // Whether words are hidden is asked again with each connection: it may not
+  // have been answered, and Go forgets it with each change of baraza.
+  privacy.refresh.mockClear();
+  privacy.refresh.mockRejectedValueOnce(new Error("not reached"));
+  window.dispatchEvent(new Event("baraza:connected"));
+  window.dispatchEvent(new Event("baraza:connected"));
+  await nextTick();
+  expect(privacy.refresh).toHaveBeenCalledTimes(2);
+  user.value = null;
+  window.dispatchEvent(new Event("baraza:connected"));
+  await nextTick();
+  expect(privacy.refresh).toHaveBeenCalledTimes(2);
 });

@@ -58,7 +58,16 @@ type desk struct {
 	pongs   chan struct{}
 }
 
+// newDesk is connected, and may show words.
 func newDesk(t *testing.T, knows bool) *desk {
+	t.Helper()
+	d := unconnected(t, knows)
+	hide(d.service, "asha@one.test", false)
+	d.connect(t)
+	return d
+}
+
+func unconnected(t *testing.T, knows bool) *desk {
 	t.Helper()
 	d := &desk{teller: newTeller(t, knows), service: New(), spy: &spyNotifier{}, pongs: make(chan struct{}, 5)}
 	mustUse(t, d.service, d.URL)
@@ -71,7 +80,6 @@ func newDesk(t *testing.T, knows bool) *desk {
 		return true
 	}, d.spy)
 	t.Cleanup(d.bridge.Close)
-	d.connect(t)
 	return d
 }
 
@@ -303,7 +311,7 @@ func TestANoticeOfWhatIsInFrontIsNotShown(t *testing.T) {
 // Hidden words stay so, whatever becomes of them and whenever that is heard.
 func TestHiddenWordsStayHiddenInANotice(t *testing.T) {
 	d := newDesk(t, true)
-	d.service.KeepContentPrivate(true, "New message")
+	hide(d.service, "asha@one.test", true)
 	d.hears(t,
 		noticeOf("$1", "secret", 1, nil), reworded("$1", "another secret", 2),
 		reworded("$2", "a third", 4), noticeOf("$2", "a second", 3, nil),
@@ -317,6 +325,83 @@ func TestHiddenWordsStayHiddenInANotice(t *testing.T) {
 	}
 	if d.spy.shown[0].kind != KindPlain {
 		t.Error("it could be answered unread")
+	}
+}
+
+/*
+Whether words may be shown is one person's to say, at one baraza, and they are
+kept back until it is known: with both kinds of baraza, and with nothing to say
+instead before the interface has given that.
+*/
+func TestWordsAreHiddenUntilItIsKnownThatTheyMayBeShown(t *testing.T) {
+	const asha = "asha@one.test"
+	for name, c := range map[string]struct {
+		until func(*testing.T, *desk)
+		want  recordedBanner
+	}{
+		"not said yet":           {func(*testing.T, *desk) {}, recordedBanner{body: "", kind: KindPlain}},
+		"nor what to say either": {func(_ *testing.T, d *desk) { d.service.UseBannerWords(BannerWords{HiddenMessage: "New message"}) }, recordedBanner{body: "New message", kind: KindPlain}},
+		"they may":               {func(_ *testing.T, d *desk) { hide(d.service, asha, false) }, recordedBanner{body: "secret", kind: KindMessage}},
+		"they may not":           {func(_ *testing.T, d *desk) { hide(d.service, asha, true) }, recordedBanner{body: "New message", kind: KindPlain}},
+		"somebody else's may": {func(_ *testing.T, d *desk) { hide(d.service, "juma@two.test", false) },
+			recordedBanner{body: "New message", kind: KindPlain}},
+		"signed out, and in again": {func(_ *testing.T, d *desk) {
+			hide(d.service, asha, false)
+			d.service.SignedOut("")
+			d.service.SignedInAs(asha, "")
+		}, recordedBanner{body: "New message", kind: KindPlain}},
+		"been to another baraza": {func(t *testing.T, d *desk) {
+			hide(d.service, asha, false)
+			mustUse(t, d.service, "https://two.test")
+			mustUse(t, d.service, d.URL)
+		}, recordedBanner{body: "New message", kind: KindPlain}},
+		"another was removed": {func(t *testing.T, d *desk) {
+			hide(d.service, asha, false)
+			if err := d.service.ForgetServer("https://two.test"); err != nil {
+				t.Error(err)
+			}
+		}, recordedBanner{body: "secret", kind: KindMessage}},
+		"moved on from one that was removed": {func(t *testing.T, d *desk) {
+			hide(d.service, asha, false)
+			mustUse(t, d.service, "https://two.test")
+			d.service.SignedInAs("asha@two.test", "")
+			hide(d.service, "asha@two.test", false)
+			if err := d.service.ForgetServer("https://two.test"); err != nil {
+				t.Error(err)
+			}
+		}, recordedBanner{body: "New message", kind: KindPlain}},
+	} {
+		for _, knows := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, notices %v", name, knows), func(t *testing.T) {
+				d := unconnected(t, knows)
+				c.until(t, d)
+				d.service.UseChoices(asha, Choices{Default: Choice{Level: "all"}})
+				d.connect(t)
+				d.hears(t, noticeOf("$1", "secret", 1, nil), liveMessage("$1", "secret", 1),
+					live("$e", "message.edited", 2, map[string]any{"replaces": "$1", "body": "secret too"}))
+				if d.spy.count() != 1 {
+					t.Fatalf("shown were %+v", d.spy.shown)
+				}
+				if got := d.spy.shown[0]; got.body != c.want.body || got.kind != c.want.kind || got.title == "" {
+					t.Errorf("it became %+v, want %+v", got, c.want)
+				}
+				if changed := d.spy.changes(); (len(changed) > 0) != (c.want.body == "secret") {
+					t.Errorf("the banner was told %q", changed)
+				}
+			})
+		}
+	}
+}
+
+// Somebody whose name did not come is not passed over: where it was said is.
+func TestANoticeWithoutANameGoesByItsConversation(t *testing.T) {
+	d := newDesk(t, true)
+	nameless := func(name string) func(map[string]any) {
+		return func(p map[string]any) { p["senderName"], p["name"] = " ", name }
+	}
+	d.hears(t, noticeOf("$1", "one", 1, nameless("general")), noticeOf("$2", "two", 2, nameless("")))
+	if len(d.spy.shown) != 1 || d.spy.shown[0].title != "general" {
+		t.Errorf("they became %+v", d.spy.shown)
 	}
 }
 

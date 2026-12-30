@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -415,7 +416,7 @@ func TestAMessageBannerSaysWhatCanBeDone(t *testing.T) {
 			Target{Room: "room-1", Message: "evt-1", HostedElsewhere: true}},
 	} {
 		bridge, spy := bridgeWith(t, c.who)
-		bridge.service.KeepContentPrivate(c.private, "New message")
+		hide(bridge.service, c.who, c.private)
 		bridge.notify("", c.frame)
 		if spy.count() != 1 || spy.shown[0].kind != c.kind || spy.shown[0].target != c.target {
 			t.Errorf("%s: it became %+v", name, spy.shown)
@@ -434,7 +435,7 @@ func TestOnlyACallCanBeDeclined(t *testing.T) {
 		t.Fatal(err)
 	}
 	bridge.service.SignedInAs("me@a.example", "")
-	bridge.service.KeepContentPrivate(true, "New message")
+	hide(bridge.service, "me@a.example", true)
 	from := map[string]any{"username": "amina"}
 	for _, frame := range []map[string]any{
 		{"type": "call.ring", "roomId": "room-7", "payload": map[string]any{"call": "c1", "kind": "direct", "from": from}},
@@ -520,13 +521,17 @@ func TestLeavingTakesTheNotificationsDown(t *testing.T) {
 // Told as it is chosen, for what was handed over before and is not shown yet.
 func TestHidingMessageTextIsPassedOn(t *testing.T) {
 	service := New()
+	service.SignedInAs("asha@one.test", "")
 	var told []string
-	OnHidden(service, func(instead string) { told = append(told, instead) })
-	service.KeepContentPrivate(true, "New message")
-	service.KeepContentPrivate(false, "New message")
-	service.KeepContentPrivate(true, "New message")
+	OnHidden(service, func(hidden bool, instead string) { told = append(told, fmt.Sprint(hidden, " ", instead)) })
+	hide(service, "asha@one.test", false)
+	hide(service, "asha@one.test", true)
+	hide(service, "asha@one.test", false)
+	// Somebody else's, heard late.
+	hide(service, "juma@two.test", true)
 	service.SignedOut("")
-	if want := []string{"New message", "", "New message", ""}; !slices.Equal(told, want) {
+	want := []string{"false New message", "true New message", "false New message", "true New message"}
+	if !slices.Equal(told, want) {
 		t.Errorf("told %q", told)
 	}
 }
