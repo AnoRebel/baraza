@@ -295,6 +295,58 @@ func (s *Service) summarised(ctx context.Context, userID uuid.UUID) bool {
 	return s.digestChosen != nil && s.digestChosen(ctx, userID)
 }
 
+// Missed is what somebody was notified of in one conversation while no
+// application of theirs could be told.
+type Missed struct {
+	RoomID uuid.UUID
+	// Count is how many messages there were.
+	Count int64
+	// Messages are the last few of them, newest first.
+	Messages []MissedMessage
+}
+
+// MissedMessage is one of those, and why they were notified of it.
+type MissedMessage struct {
+	EventID string
+	Reason  Reason
+}
+
+// missedEach is how many messages of a conversation are looked at for one that
+// may still be shown.
+const missedEach = 5
+
+/*
+MissedSince is what somebody was notified of since a moment and has not read, by
+conversation, the one with the newest message first.
+
+Nothing where they would not be told of it now: their status silences, they chose
+a summary, or they have muted the conversation since. Whether they may still read
+a message is for whoever tells them to ask, as with a Delivery.
+*/
+func (s *Service) MissedSince(ctx context.Context, userID uuid.UUID, since time.Time) ([]Missed, error) {
+	if s.silenced(ctx, userID) || s.summarised(ctx, userID) {
+		return nil, nil
+	}
+	rows, err := s.queries.ListMissedMessages(ctx,
+		dbgen.ListMissedMessagesParams{UserID: userID, Since: since, Each: missedEach})
+	if err != nil {
+		return nil, fmt.Errorf("notify: reading what was missed: %w", err)
+	}
+
+	var missed []Missed
+	for _, row := range rows {
+		if len(missed) == 0 || missed[len(missed)-1].RoomID != row.RoomID {
+			missed = append(missed, Missed{RoomID: row.RoomID, Count: row.InRoom})
+		}
+		last := &missed[len(missed)-1]
+		last.Messages = append(last.Messages, MissedMessage{EventID: row.EventID, Reason: Reason(row.Reason)})
+	}
+	return slices.DeleteFunc(missed, func(in Missed) bool {
+		preference := s.preferenceFor(ctx, userID, in.RoomID)
+		return preference.Muted || preference.Level == LevelNone
+	}), nil
+}
+
 /*
 inBurst reports whether a notification that has been raised is part of a burst,
 and should stay in the list rather than being pushed.

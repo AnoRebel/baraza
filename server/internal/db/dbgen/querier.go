@@ -922,6 +922,11 @@ type Querier interface {
 	ListMilestonesForIssues(ctx context.Context, issueIds []uuid.UUID) ([]ListMilestonesForIssuesRow, error)
 	ListMilestonesForStream(ctx context.Context, projectID uuid.UUID) ([]ListMilestonesForStreamRow, error)
 	ListMilestonesOfProject(ctx context.Context, projectID uuid.UUID) ([]Milestone, error)
+	// The last few messages somebody was notified of since a moment and has not
+	// read, in each conversation, with how many there were there. The conversation
+	// with the newest comes first, and its newest message. Uses
+	// notifications_unread_idx.
+	ListMissedMessages(ctx context.Context, arg ListMissedMessagesParams) ([]ListMissedMessagesRow, error)
 	ListMyCalendarAnswers(ctx context.Context, userID uuid.UUID) ([]ListMyCalendarAnswersRow, error)
 	// Somebody's own associations, answered and unanswered.
 	ListMyCompanies(ctx context.Context, userID uuid.UUID) ([]ListMyCompaniesRow, error)

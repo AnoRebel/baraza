@@ -122,6 +122,73 @@ func (q *Queries) GetNotificationPreference(ctx context.Context, arg GetNotifica
 	return i, err
 }
 
+const listMissedMessages = `-- name: ListMissedMessages :many
+WITH missed AS (
+    -- Once for a message, whatever it was raised for.
+    SELECT DISTINCT ON (n.event_id)
+           n.event_id, n.room_id, n.reason, n.created_at, e.sequence
+    FROM notifications n
+    JOIN events e ON e.id = n.event_id
+    WHERE n.user_id = $2 AND n.read_at IS NULL
+      AND n.created_at >= $3::timestamptz
+      AND n.reason IN ('mention', 'direct', 'thread', 'reply')
+      AND e.redacted_at IS NULL
+    ORDER BY n.event_id, n.created_at
+), placed AS (
+    SELECT event_id, room_id, reason,
+           row_number() OVER (PARTITION BY room_id ORDER BY sequence DESC) AS place,
+           count(*) OVER (PARTITION BY room_id) AS in_room,
+           max(created_at) OVER (PARTITION BY room_id) AS latest
+    FROM missed
+)
+SELECT event_id, room_id, reason, in_room::bigint AS in_room
+FROM placed
+WHERE place <= $1::bigint
+ORDER BY latest DESC, room_id, place
+`
+
+type ListMissedMessagesParams struct {
+	Each   int64
+	UserID uuid.UUID
+	Since  time.Time
+}
+
+type ListMissedMessagesRow struct {
+	EventID string
+	RoomID  uuid.UUID
+	Reason  string
+	InRoom  int64
+}
+
+// The last few messages somebody was notified of since a moment and has not
+// read, in each conversation, with how many there were there. The conversation
+// with the newest comes first, and its newest message. Uses
+// notifications_unread_idx.
+func (q *Queries) ListMissedMessages(ctx context.Context, arg ListMissedMessagesParams) ([]ListMissedMessagesRow, error) {
+	rows, err := q.db.Query(ctx, listMissedMessages, arg.Each, arg.UserID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMissedMessagesRow{}
+	for rows.Next() {
+		var i ListMissedMessagesRow
+		if err := rows.Scan(
+			&i.EventID,
+			&i.RoomID,
+			&i.Reason,
+			&i.InRoom,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNotificationPreferences = `-- name: ListNotificationPreferences :many
 SELECT room_id, level, muted FROM notification_preferences
 WHERE user_id = $1

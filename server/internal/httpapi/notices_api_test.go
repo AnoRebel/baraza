@@ -3,11 +3,14 @@ package httpapi_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -38,6 +41,16 @@ type desktopConnection struct {
 
 func connectDesktop(t *testing.T, server *httptest.Server, token, query string) desktopConnection {
 	t.Helper()
+	desktop, _ := openDesktop(t, server, token, query)
+	// Answered only once it is counted among the person's connections.
+	desktop.heard(t)
+	return desktop
+}
+
+// openDesktop is connectDesktop with nothing read yet, and what time the answer
+// says it is on the server.
+func openDesktop(t *testing.T, server *httptest.Server, token, query string) (desktopConnection, string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	socket, response, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http")+"/api/live"+query,
@@ -47,10 +60,7 @@ func connectDesktop(t *testing.T, server *httptest.Server, token, query string) 
 	}
 	socket.SetReadLimit(1 << 20)
 	t.Cleanup(func() { _ = socket.CloseNow() })
-	desktop := desktopConnection{socket, response.Header.Get("Baraza-Notices")}
-	// Answered only once it is counted among the person's connections.
-	desktop.heard(t)
-	return desktop
+	return desktopConnection{socket, response.Header.Get("Baraza-Notices")}, response.Header.Get("Baraza-Time")
 }
 
 // aNotice is a frame about a message, of either kind.
@@ -654,5 +664,266 @@ func TestNobodyWaitsForADesktopThatMayNotBeThere(t *testing.T) {
 	sendMessage(t, b.handler, b.juma, b.roomID, "@asha something is open elsewhere")
 	if len(others.waits) != 1 || others.waits[0] != 0 {
 		t.Errorf("the other nodes were waited for %v, want once and not at all", others.waits)
+	}
+}
+
+// comesBack is what a connection that asks for what was missed is sent, all of
+// it, having come back with this query.
+func (b blockingChannel) comesBack(t *testing.T, server *httptest.Server, token, query string) []aNotice {
+	t.Helper()
+	desktop, _ := openDesktop(t, server, token, query)
+	// The first answer says that it has been started on, the second that all it
+	// sent has come.
+	heard := desktop.heard(t)
+	serverOf(b.handler).WaitForBackground()
+	return append(heard, desktop.heard(t)...)
+}
+
+// since asks for notices, and for what was missed from so long ago.
+func since(ago time.Duration) string {
+	return fmt.Sprintf("?notices=1&since=%d", time.Now().Add(-ago).UnixMilli())
+}
+
+func TestTheAnswerSaysWhatTimeItIs(t *testing.T) {
+	b := newBlockingChannel(t)
+	server := httptest.NewServer(b.handler)
+	defer server.Close()
+	before := time.Now().UnixMilli()
+	_, answered := openDesktop(t, server, b.asha, "?notices=1")
+	if now, err := strconv.ParseInt(answered, 10, 64); err != nil || now < before || now > time.Now().UnixMilli() {
+		t.Errorf("the answer says it is %q, want the time in milliseconds", answered)
+	}
+	if _, answered := openDesktop(t, server, b.asha, ""); answered != "" {
+		t.Errorf("a page that did not ask for notices is told it is %q", answered)
+	}
+}
+
+/*
+One notice for each conversation, the one with the newest message first: that
+message, as it now is, and how many there were.
+*/
+func TestADesktopThatComesBackIsToldOfWhatItMissed(t *testing.T) {
+	b := newBlockingChannel(t)
+	server := httptest.NewServer(b.handler)
+	defer server.Close()
+	hers := sendMessage(t, b.handler, b.asha, b.roomID, "mine")
+	direct := openDirectWith(t, b.handler, b.juma, "asha")
+	other := connectDesktop(t, server, b.asha, "?notices=1")
+
+	sendMessage(t, b.handler, b.juma, b.roomID, "@asha moja")
+	sendMessage(t, b.handler, b.juma, direct, "between us")
+	sendMessage(t, b.handler, b.juma, b.roomID, "@asha mbili")
+	last := sendMessage(t, b.handler, b.juma, b.roomID, "@asha tatu")
+	mustCall(t, b.handler, http.MethodPatch, messagePath(b.roomID, last), map[string]any{"body": "@asha **nne**"}, b.juma, http.StatusCreated)
+	// Not a message, and not one she was to hear of.
+	mustCall(t, b.handler, http.MethodPut, messagePath(b.roomID, hers)+"/reactions", map[string]any{"emoji": "👍"}, b.juma, http.StatusNoContent)
+	sendMessage(t, b.handler, b.juma, b.roomID, "habari zenu")
+	other.heard(t)
+
+	heard := b.comesBack(t, server, b.asha, since(time.Minute))
+	if len(heard) != 2 {
+		t.Fatalf("heard %v, want one for each conversation", heard)
+	}
+	want := map[string]any{
+		"message": last, "room": b.roomID, "name": "general", "direct": false,
+		"hostedElsewhere": false, "noReply": false, "thread": "",
+		"senderName": "juma", "body": "@asha nne", "reason": "mention", "missed": float64(3),
+	}
+	for key, value := range want {
+		if got := heard[0].Payload[key]; got != value {
+			t.Errorf("the notice says %s is %v, want %v", key, got, value)
+		}
+	}
+	if sequence, _ := heard[0].Payload["sequence"].(float64); sequence <= float64(mustSequence(t, b.handler, b.asha, b.roomID, last)) {
+		t.Errorf("its sequence is %v, want that of the edit", sequence)
+	}
+	if got := heard[1]; got.RoomID != direct || got.Payload["direct"] != true || got.Payload["reason"] != "direct" ||
+		got.Payload["body"] != "between us" || got.Payload["missed"] != float64(1) {
+		t.Errorf("the direct conversation is told of as %v", got)
+	}
+
+	if heard := other.heard(t); len(heard) != 0 {
+		t.Errorf("another desktop of theirs, which was there all along, heard %v", heard)
+	}
+	for name, query := range map[string]string{
+		"did not ask": "?notices=1", "asked with nothing": "?notices=1&since=", "asked with no number": "?notices=1&since=yesterday",
+		"asked with too large a number": "?notices=1&since=99999999999999999999", "is ahead": since(-time.Hour),
+		"is as far ahead as can be": "?notices=1&since=9223372036854775807",
+		"wants no notices":          strings.Replace(since(time.Minute), "notices=1", "notices=0", 1),
+	} {
+		if heard := b.comesBack(t, server, b.asha, query); len(heard) != 0 {
+			t.Errorf("one that %s heard %v", name, heard)
+		}
+	}
+}
+
+// By the same questions as any notice, as things are now.
+func TestNothingIsSaidOfWhatIsNotToBeToldNow(t *testing.T) {
+	for name, each := range map[string]struct {
+		until func(t *testing.T, b blockingChannel, message string)
+		want  int
+	}{
+		"nothing changed": {until: func(*testing.T, blockingChannel, string) {}, want: 1},
+		"was read elsewhere": {until: func(t *testing.T, b blockingChannel, _ string) {
+			mustCall(t, b.handler, http.MethodPost, "/api/me/notifications/rooms/"+b.roomID+"/read", nil, b.asha, http.StatusNoContent)
+		}},
+		"is busy": {until: func(t *testing.T, b blockingChannel, _ string) {
+			mustCall(t, b.handler, http.MethodPut, "/api/me/status", map[string]any{"status": "busy"}, b.asha, http.StatusOK)
+		}},
+		"has muted it": {until: func(t *testing.T, b blockingChannel, _ string) {
+			mustCall(t, b.handler, http.MethodPut, "/api/me/preferences/notifications",
+				map[string]any{"level": "all", "muted": true, "room": b.roomID}, b.asha, http.StatusNoContent)
+		}},
+		"was deleted": {until: func(t *testing.T, b blockingChannel, message string) {
+			mustCall(t, b.handler, http.MethodDelete, messagePath(b.roomID, message), nil, b.juma, http.StatusCreated)
+		}},
+		"has left": {until: func(t *testing.T, b blockingChannel, _ string) {
+			mustCall(t, b.handler, http.MethodPost, "/api/rooms/"+b.roomID+"/leave", nil, b.asha, http.StatusNoContent)
+		}},
+		"has blocked the sender": {until: func(t *testing.T, b blockingChannel, _ string) {
+			block(t, b.handler, b.asha, b.juma)
+		}},
+		"may no longer read the channel": {until: func(t *testing.T, b blockingChannel, _ string) {
+			withdraw(t, b.handler, b.admin, "channel.read", b.roomID)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBlockingChannel(t)
+			server := httptest.NewServer(b.handler)
+			defer server.Close()
+			message := sendMessage(t, b.handler, b.juma, b.roomID, "@asha habari")
+			each.until(t, b, message)
+			if heard := b.comesBack(t, server, b.asha, since(time.Minute)); len(heard) != each.want {
+				t.Errorf("heard %v, want %d", heard, each.want)
+			}
+		})
+	}
+}
+
+// Where the newest may not be shown, the next that may be stands for it.
+func TestTheNewestThatMayBeShownStandsForItsConversation(t *testing.T) {
+	b := newBlockingChannel(t)
+	server := httptest.NewServer(b.handler)
+	defer server.Close()
+	shown := sendMessage(t, b.handler, b.neema, b.roomID, "@asha from neema")
+	sendMessage(t, b.handler, b.juma, b.roomID, "@asha from juma")
+	gone := sendMessage(t, b.handler, b.neema, b.roomID, "@asha gone")
+	mustCall(t, b.handler, http.MethodDelete, messagePath(b.roomID, gone), nil, b.neema, http.StatusCreated)
+	block(t, b.handler, b.asha, b.juma)
+	// As though it had been told of just as the block was made.
+	unreadAgain(t)
+
+	heard := b.comesBack(t, server, b.asha, since(time.Minute))
+	if len(heard) != 1 || heard[0].Payload["message"] != shown || heard[0].Payload["missed"] != float64(2) {
+		t.Errorf("heard %v, want neema's message, as one of two that are there", heard)
+	}
+}
+
+// A reply leads to its thread, and says why it is told of.
+func TestAMissedReplyNamesItsThread(t *testing.T) {
+	b := newBlockingChannel(t)
+	server := httptest.NewServer(b.handler)
+	defer server.Close()
+	root := sendMessage(t, b.handler, b.asha, b.roomID, "shall we?")
+	reply := replyID(t, b.handler, b.juma, b.roomID, root, "yes")
+	heard := b.comesBack(t, server, b.asha, since(time.Minute))
+	if len(heard) != 1 || heard[0].Payload["message"] != reply || heard[0].Payload["thread"] != root || heard[0].Payload["reason"] != "reply" {
+		t.Errorf("heard %v, want the reply in its thread", heard)
+	}
+}
+
+func unreadAgain(t *testing.T) {
+	t.Helper()
+	if _, err := poolForTest.Exec(t.Context(), "UPDATE notifications SET read_at = NULL"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAProgramIsToldWhatItMissedOnlyWhereItMayRead(t *testing.T) {
+	b := newBlockingChannel(t)
+	server := httptest.NewServer(b.handler)
+	defer server.Close()
+	sendMessage(t, b.handler, b.juma, b.roomID, "@asha habari")
+	for scope, want := range map[string]int{"channel.read": 1, "channel.post": 0} {
+		token, _ := issueToken(t, b.handler, b.asha, scope, []string{scope})
+		if heard := b.comesBack(t, server, token, since(time.Minute)); len(heard) != want {
+			t.Errorf("a token with %s heard %v, want %d", scope, heard, want)
+		}
+	}
+}
+
+// Somebody back after a month is not told of all of it.
+func TestWhatIsToldOfWhatWasMissedHasALimit(t *testing.T) {
+	b := newBlockingChannel(t)
+	server := httptest.NewServer(b.handler)
+	defer server.Close()
+	var rooms []string
+	for i := range 22 {
+		room := makeRoom(t, b.handler, b.admin, fmt.Sprintf("room-%d", i), "public")
+		joinRoom(t, b.handler, b.asha, room)
+		sendMessage(t, b.handler, b.admin, room, "@asha habari")
+		rooms = append(rooms, room)
+	}
+	slices.Reverse(rooms)
+	// One that may not be told of takes nobody's place.
+	mustCall(t, b.handler, http.MethodPost, "/api/rooms/"+rooms[3]+"/leave", nil, b.asha, http.StatusNoContent)
+	want := slices.Delete(slices.Clone(rooms), 3, 4)[:20]
+	var got []string
+	for _, notice := range b.comesBack(t, server, b.asha, since(time.Hour)) {
+		got = append(got, notice.RoomID)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("heard of %d conversations, %v, want the 20 with the newest messages, %v", len(got), got, want)
+	}
+
+	if _, err := poolForTest.Exec(t.Context(), `UPDATE notifications SET created_at = now() -
+		CASE WHEN room_id = $1 THEN interval '6 days' ELSE interval '8 days' END`, rooms[0]); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{since(30 * 24 * time.Hour), "?notices=1&since=0", "?notices=1&since=-9223372036854775808"} {
+		if heard := b.comesBack(t, server, b.asha, query); len(heard) != 1 || heard[0].RoomID != rooms[0] {
+			t.Errorf("%s heard %v, want only what is from the last week", query, heard)
+		}
+	}
+}
+
+/*
+What was missed is worked out apart from the connection, which is there at once,
+and no longer than there is one. The messages are locked while it is, so it
+cannot finish.
+*/
+func TestWorkingOutWhatWasMissedEndsWithTheConnection(t *testing.T) {
+	b := newBlockingChannel(t)
+	server := httptest.NewServer(b.handler)
+	defer server.Close()
+	sendMessage(t, b.handler, b.juma, b.roomID, "@asha habari")
+
+	tx, err := poolForTest.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), "LOCK TABLE notifications IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	desktop, _ := openDesktop(t, server, b.asha, since(time.Minute))
+	if heard := desktop.heard(t); len(heard) != 0 {
+		t.Fatalf("heard %v, and nothing could be read", heard)
+	}
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		serverOf(b.handler).WaitForBackground()
+	}()
+	select {
+	case <-ended:
+		t.Fatal("nothing was being worked out")
+	case <-time.After(200 * time.Millisecond):
+	}
+	_ = desktop.socket.CloseNow()
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Error("it went on for a connection that had closed")
 	}
 }

@@ -211,3 +211,44 @@ func TestWordsSaysWhatAMessageSays(t *testing.T) {
 		}
 	}
 }
+
+/*
+What was missed is told by conversation, and by what somebody chose as it is told
+rather than as it was raised.
+*/
+func TestWhatWasMissedIsByWhatSomebodyChoosesNow(t *testing.T) {
+	s := newTelling(t)
+	before := time.Now().Add(-time.Minute)
+	var sent []string
+	for range 7 {
+		event := s.event(t)
+		sent = append(sent, event.ID)
+		s.service.ForMessageIn(t.Context(), event, "@juma habari", members(s.juma), false, notify.Delivery{})
+	}
+	s.service.About(t.Context(), s.juma.id, s.sender.id, "amina@here", s.room, sent[6], notify.ReasonReaction, "👍")
+	missed := func(when string, want int) []notify.Missed {
+		t.Helper()
+		got, err := s.service.MissedSince(t.Context(), s.juma.id, before)
+		if err != nil || len(got) != want {
+			t.Errorf("%s: missed were %+v (%v), want %d", when, got, err, want)
+		}
+		return got
+	}
+
+	if got := missed("as it was", 1); len(got) == 1 {
+		in := got[0]
+		if in.RoomID != s.room || in.Count != 7 || len(in.Messages) != 5 ||
+			in.Messages[0] != (notify.MissedMessage{EventID: sent[6], Reason: notify.ReasonMention}) || in.Messages[4].EventID != sent[2] {
+			t.Errorf("missed were %+v, want the last five of seven, newest first", in)
+		}
+	}
+	s.prefers(t, notify.Preference{Level: notify.LevelAll, Muted: true})
+	missed("muted", 0)
+	s.prefers(t, notify.Preference{Level: notify.LevelNone})
+	missed("at none", 0)
+	s.prefers(t, notify.Preference{Level: notify.LevelMentions})
+	s.service.WithSuppression(nil, silencing{quiet: map[uuid.UUID]bool{s.juma.id: true}})
+	missed("silenced", 0)
+	s.service.WithSuppression(nil, nil).WithDigests(func(context.Context, uuid.UUID) bool { return true })
+	missed("with a summary", 0)
+}

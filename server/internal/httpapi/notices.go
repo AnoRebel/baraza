@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -35,6 +37,20 @@ const (
 	noticesHeader = "Baraza-Notices"
 )
 
+/*
+It may ask as well for what came while it was not connected, with sinceQuery: the
+moment it was last known to be, in milliseconds. By this server's clock and not
+its own, which may be wrong, so the answer to each connection says in timeHeader
+what time it is here.
+*/
+const (
+	sinceQuery = "since"
+	timeHeader = "Baraza-Time"
+	// How long ago that may be, and from how many conversations it is told.
+	missedWithin   = 7 * 24 * time.Hour
+	maxMissedRooms = 20
+)
+
 // maxNoticeWords and maxNoticeName bound a notice, which may have to reach
 // another node. A notification shows far less than this of either.
 const (
@@ -61,6 +77,9 @@ type notice struct {
 	// words: the message itself, or the last change of it. Of two frames about
 	// one message, the higher has the later words.
 	Sequence int64 `json:"sequence"`
+	// Missed is how many messages of the conversation this stands for, being the
+	// newest of what was missed while not connected. Left out of any other.
+	Missed int64 `json:"missed,omitempty"`
 }
 
 // noticeChange is what became of a message somebody was told of: what it says
@@ -87,7 +106,12 @@ func (d desktops) Tell(ctx context.Context, userID uuid.UUID, about notify.Deliv
 	if !may {
 		return
 	}
-	d.server.sendNotice(ctx, userID, realtime.FrameNotice, about.RoomID, notice{
+	d.server.sendNotice(ctx, userID, realtime.FrameNotice, about.RoomID, noticeOf(about, reason, now))
+}
+
+// noticeOf is the notice of a message, as it stands now.
+func noticeOf(about notify.Delivery, reason notify.Reason, now dbgen.MessageAsItStandsRow) notice {
+	return notice{
 		Message:         about.EventID,
 		Room:            about.RoomID.String(),
 		Name:            about.Room,
@@ -99,7 +123,7 @@ func (d desktops) Tell(ctx context.Context, userID uuid.UUID, about notify.Deliv
 		Body:            noticeWords(now),
 		Reason:          reason,
 		Sequence:        now.Sequence,
-	})
+	}
 }
 
 // devices is the phones and browsers people have subscribed, as notify reaches
@@ -279,14 +303,20 @@ as well. For the same reason, what is subtracted from the connections they hold
 is all of those here, not the ones this was sent to.
 */
 func (s *Server) sendNotice(ctx context.Context, userID uuid.UUID, kind string, roomID uuid.UUID, body any) {
+	frame, ok := s.noticeFrame(userID, kind, roomID, body)
+	if !ok {
+		return
+	}
+	s.hub.SendToUser(userID, frame)
+	s.whisperWithin(ctx, userID, frame, s.hub.Connections(userID), 0)
+}
+
+func (s *Server) noticeFrame(userID uuid.UUID, kind string, roomID uuid.UUID, body any) (realtime.Frame, bool) {
 	payload, err := json.Marshal(body)
 	if err != nil {
 		s.log.Error("cannot render a notice", "userId", userID, "error", err)
-		return
 	}
-	frame := realtime.Frame{Type: kind, RoomID: roomID.String(), Payload: payload}
-	s.hub.SendToUser(userID, frame)
-	s.whisperWithin(ctx, userID, frame, s.hub.Connections(userID), 0)
+	return realtime.Frame{Type: kind, RoomID: roomID.String(), Payload: payload}, err == nil
 }
 
 // shortened cuts text to a number of characters, the last of them an ellipsis
@@ -297,4 +327,93 @@ func shortened(text string, limit int) string {
 		return text
 	}
 	return strings.TrimSpace(string(runes[:limit-1])) + "…"
+}
+
+/*
+missedFrom is when somebody's connection was last known to be alive, by this
+server's clock as timeHeader gave it to them, and whether they said. No further
+back than missedWithin, and nothing where it is no moment there has been.
+*/
+func missedFrom(since string, now time.Time) (time.Time, bool) {
+	millis, err := strconv.ParseInt(since, 10, 64)
+	if err != nil || millis > now.UnixMilli() {
+		return time.Time{}, false
+	}
+	return time.UnixMilli(max(millis, now.Add(-missedWithin).UnixMilli())), true
+}
+
+/*
+tellMissed tells one connection what its person was notified of since a moment
+and has not read: one notice for each conversation, of the newest message that
+may still be shown, with how many there were.
+
+To that connection and to no other: each knows for itself what it missed. Worked
+out in the background, and no longer than the connection lasts. A message sent
+just now may be told of here and by itself as well, and the application leaves out
+the second.
+*/
+func (s *Server) tellMissed(ctx context.Context, conn *realtime.Connection, since time.Time) {
+	s.inBackground(ctx, "notice of what was missed", func(ctx context.Context) {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go func() {
+			select {
+			case <-conn.Closed():
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+
+		missed, err := s.notify.MissedSince(ctx, conn.UserID, since)
+		if err != nil {
+			if ctx.Err() == nil {
+				s.log.Error("cannot tell somebody what they missed", "userId", conn.UserID, "error", err)
+			}
+			return
+		}
+		told := 0
+		for _, in := range missed {
+			if told == maxMissedRooms || ctx.Err() != nil {
+				return
+			}
+			if s.tellMissedIn(ctx, conn, in) {
+				told++
+			}
+		}
+	})
+}
+
+// tellMissedIn is tellMissed for one conversation, and whether there was anything
+// to tell of it.
+func (s *Server) tellMissedIn(ctx context.Context, conn *realtime.Connection, in notify.Missed) bool {
+	for _, message := range in.Messages {
+		now, may := s.messageFor(ctx, conn.UserID, notify.Delivery{RoomID: in.RoomID, EventID: message.EventID})
+		if !may {
+			continue
+		}
+		event, err := s.rooms.Event(ctx, message.EventID)
+		if err != nil {
+			s.log.Error("cannot read a message somebody missed", "eventId", message.EventID, "error", err)
+			continue
+		}
+		about, _, err := s.deliveryOf(ctx, event)
+		if err != nil {
+			s.log.Error("cannot read where a message somebody missed was", "eventId", message.EventID, "error", err)
+			return false
+		}
+		about.RoomID, about.EventID = in.RoomID, message.EventID
+		if event.ThreadRootID != nil {
+			about.ThreadRoot = *event.ThreadRootID
+		}
+		told := noticeOf(about, message.Reason, now)
+		told.Missed = in.Count
+		frame, ok := s.noticeFrame(conn.UserID, realtime.FrameNotice, in.RoomID, told)
+		// A program may read less than its person.
+		if !ok || conn.Permits != nil && !conn.Permits(frame) {
+			return false
+		}
+		s.hub.SendTo(conn, frame)
+		return true
+	}
+	return false
 }

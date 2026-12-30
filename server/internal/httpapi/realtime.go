@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"time"
 	"uuid"
 
@@ -189,7 +190,13 @@ func (s *Server) handleWebSocket(c *echo.Context) error {
 	// raises from the messages themselves.
 	if c.QueryParam(noticesQuery) == "1" && s.notify != nil {
 		conn.Notices = true
+		now := time.Now()
 		c.Response().Header().Set(noticesHeader, "1")
+		c.Response().Header().Set(timeHeader, strconv.FormatInt(now.UnixMilli(), 10))
+		if since, asked := missedFrom(c.QueryParam(sinceQuery), now); asked {
+			ctx := c.Request().Context()
+			conn.Opened = func() { s.tellMissed(ctx, conn, since) }
+		}
 	}
 	return s.realtime.Handle(c.Response(), c.Request(), conn, origins)
 }

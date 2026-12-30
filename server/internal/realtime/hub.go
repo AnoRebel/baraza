@@ -110,6 +110,10 @@ type Connection struct {
 	// Notices is whether it asked to be told what its person is to hear of. One
 	// that did not is never sent FrameNotice or FrameNoticeChanged.
 	Notices bool
+	// Opened is called once, when it is registered and may be sent frames, so
+	// that nothing sent to its person since then is missed. Nil where nothing
+	// is to be done. It must not wait.
+	Opened func()
 
 	// send carries frames to the writer goroutine. Buffered so a slow reader
 	// does not block the sender; a full buffer means the client cannot keep up

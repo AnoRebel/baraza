@@ -1319,7 +1319,8 @@ Frames from the server carry a `type`:
 - `notice` — a message this person is to be notified of, in any conversation,
   subscribed to or not. With `roomId` and `payload`
   `{"message","room","name","direct","hostedElsewhere","noReply","thread","senderName","body","reason","sequence"}`.
-  `body` is plain text of at most 1000 characters.
+  `body` is plain text of at most 1000 characters. One that stands for what was
+  missed has `missed` as well; see below.
 - `notice.changed` — a message they were notified of was edited or deleted. With
   `roomId` and `payload` `{"message","room","body","sequence","gone"}`, where
   `body` and `sequence` are left out once it is gone.
@@ -1333,7 +1334,21 @@ The two about notices come only on a connection opened as `/api/live?notices=1`,
 and a server that will send them answers the upgrade with the header
 `Baraza-Notices: 1`. They follow the person's own choices of what to hear of, so
 a client that has the header raises its notifications from them alone. Neither is
-replayed.
+replayed, but a client can ask what it missed.
+
+**After a lost connection**, open the next one as
+`/api/live?notices=1&since=1758099731000`. `since` is when the last one was known to
+be alive, in milliseconds. Use the server's clock and not your own, which may be
+wrong: the answer to every upgrade with `notices=1` says what time it is there, in
+the header `Baraza-Time`, also in milliseconds. Take a minute off for what was on
+its way. The server then sends, to this connection only, one `notice` for each
+conversation with messages the person was notified of since and has not read. It is
+about the newest one that they may still read, and `missed` says how many there
+were. There are at most 20, the conversations with the newest messages first, and
+none from more than a week ago. Somebody whose status silences notifications, or
+who chose a summary, is sent none, and nor is a conversation they have muted since.
+The same message can also arrive in an ordinary `notice`, so leave out one that you
+have already told of. A `since` that is not a number is ignored.
 
 A `notice.changed` may come before the `notice` of its message, or with no
 `notice` at all, and the change wins: once a message is gone, it stays gone. For

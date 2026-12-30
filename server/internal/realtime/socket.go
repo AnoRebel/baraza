@@ -183,6 +183,9 @@ func (s *Server) Handle(w http.ResponseWriter, r *http.Request, conn *Connection
 	}()
 
 	s.hub.SendTo(conn, Frame{Type: FrameReady})
+	if conn.Opened != nil {
+		conn.Opened()
+	}
 
 	s.readLoop(ctx, socket, conn)
 	return nil
