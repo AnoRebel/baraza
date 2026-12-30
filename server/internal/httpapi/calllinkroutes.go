@@ -72,6 +72,10 @@ func init() {
 // Passcode attempts allowed from one address, across links.
 var passcodeAttemptsPerAddress = cache.RateLimit{Attempts: 10, Window: 15 * time.Minute}
 
+// Links with a passcode one person may make. Working out what is kept of a
+// passcode costs as much as for a password.
+var passcodeLinksPerPerson = cache.RateLimit{Attempts: 60, Window: time.Hour}
+
 // How long a link may be made to last, at most.
 const maxLinkLifetime = 90 * 24 * time.Hour
 
@@ -146,6 +150,15 @@ func (s *Server) handleCreateCallLink(c *echo.Context) error {
 	if request.MaxUses > 0 {
 		uses := int32(min(request.MaxUses, 10000))
 		options.MaxUses = &uses
+	}
+	if request.Passcode != "" {
+		decision, err := s.limiter.Allow(ctx, "call.link.make:"+user.ID.String(), passcodeLinksPerPerson)
+		if err != nil {
+			return err
+		}
+		if !decision.Allowed {
+			return retryAfter(c, decision.RetryAfter)
+		}
 	}
 	link, secret, err := s.rooms.CreateCallLink(ctx, roomID, user.ID, options)
 	if err != nil {

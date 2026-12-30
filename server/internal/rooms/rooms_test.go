@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"uuid"
@@ -306,6 +309,54 @@ func TestRetryWithSameTokenYieldsOneEvent(t *testing.T) {
 	// Creation plus exactly one message.
 	if len(timeline) != 2 {
 		t.Errorf("timeline has %d events, want 2", len(timeline))
+	}
+}
+
+/*
+A token sent again while the first is still being written waits for it, and is
+given its message. Whoever is told of a message is told once, and can read it by
+then. Others sending to the same conversation meanwhile are not held for ever.
+*/
+func TestAMessageSentTwiceAtOnceIsOneMessage(t *testing.T) {
+	service, queries, _ := newTestService(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	sender := makeUser(t, queries, "amina")
+	room := makeRoom(t, service, sender.ID, "general")
+
+	var told atomic.Int32
+	service.OnAppended(func(ctx context.Context, event dbgen.Event) {
+		told.Add(1)
+		if _, err := queries.GetEventByID(ctx, event.ID); err != nil {
+			t.Errorf("told of a message nobody can read yet: %v", err)
+		}
+	})
+
+	// More at once than there are connections.
+	const each = 12
+	ids := make([]string, each)
+	var sending sync.WaitGroup
+	for i := range each {
+		sending.Go(func() {
+			event, err := service.SendMessage(ctx, room.ID, sender.ID, "hello", "one-token")
+			if err != nil {
+				t.Errorf("sending with the same token: %v", err)
+			}
+			ids[i] = event.ID
+		})
+		sending.Go(func() {
+			if _, err := service.SendMessage(ctx, room.ID, sender.ID, "another", fmt.Sprint("token-", i)); err != nil {
+				t.Errorf("sending with a token of its own: %v", err)
+			}
+		})
+	}
+	sending.Wait()
+
+	if slices.Sort(ids); len(slices.Compact(ids)) != 1 {
+		t.Errorf("one message sent %d times at once became %v", each, ids)
+	}
+	if told.Load() != each+1 {
+		t.Errorf("%d messages were told of, want %d", told.Load(), each+1)
 	}
 }
 

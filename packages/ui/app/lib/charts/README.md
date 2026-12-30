@@ -40,15 +40,23 @@ Nothing else changes. `charts.test.ts` drives two implementations through one
 sequence of calls, which is what "no caller changes" means and how it is
 checked.
 
+## Which line is which
+
+`Chart.vue` writes the key above a chart of more than one series, and both it and
+the adapter ask `lookOf` (`svg.ts`) how a series is drawn: a colour of the theme,
+and a stroke of its own, so that no line is known by its colour alone. Another
+adapter has to ask it too, or the key says something else than the chart.
+
 ## When a chart cannot be drawn
 
 `Chart.vue` catches an adapter that throws — while drawing or while updating —
 and shows its `fallback` slot instead. A screen that draws a chart puts the
-same numbers in that slot, readable without any drawing: a table, usually.
-Progress reports do this, and build the chart and the table from the same rows
-(`lib/progress.ts`) so the table cannot say anything the chart would not. The
-figures a chart summarises are also always on the page beside it, so a reader
-loses the picture, never the numbers.
+same numbers in that slot, readable without any drawing: a table, usually. The
+same slot is there for a screen reader beside a chart that was drawn, out of
+sight. Progress reports do this, and build the chart and the table from the
+same rows (`lib/progress.ts`) so the table cannot say anything the chart would
+not. The figures a chart summarises are also always on the page beside it, so a
+reader loses the picture, never the numbers.
 
 A failure is easy to bring about on purpose: a browser with no
 `ResizeObserver` makes the SVG adapter throw. The projects milestone scripts
@@ -57,8 +65,8 @@ do exactly that to show the fallback.
 ## The SVG adapter
 
 `svg.ts` draws lines, areas and bars in plain SVG with no dependency. It is not
-a rival to a real charting library — it has no legends, no tooltips, no axes
-worth the name — and that is the point. It is what remains when the alpha
+a rival to a real charting library — it has a plain scale, no tooltips and no
+choices — and that is the point. It is what remains when the alpha
 dependency breaks, and it is always installable because it is already here.
 
 It carries three rules a chart library would not necessarily give you:

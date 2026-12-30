@@ -103,7 +103,9 @@ func (s *Service) SaveMedia(ctx context.Context, path, filename string) (string,
 	if err != nil {
 		return "", fmt.Errorf("building the request: %w", err)
 	}
-	media := &http.Client{Transport: mediaTransport, Jar: fileJar{client.Jar, outgoing.URL}}
+	media := &http.Client{
+		Transport: mediaTransport, Jar: fileJar{client.Jar, outgoing.URL}, CheckRedirect: mayFollow,
+	}
 	incoming, err := media.Do(outgoing)
 	if err != nil {
 		return "", fmt.Errorf("reaching %s: %w", base, err)

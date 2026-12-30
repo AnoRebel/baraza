@@ -29,7 +29,9 @@ watch(
       // An event's conversation belongs on the event's page, where its call
       // and its people are.
       if ((room.kind as string) === "event") {
-        await router.replace(localeRoute({ name: "events-id", params: { id: room.id } }));
+        await router.replace(
+          localeRoute({ name: "events-id", params: { id: room.id }, query: route.query }),
+        );
         return;
       }
       if ((room.kind as string) === "issue-discussion") {

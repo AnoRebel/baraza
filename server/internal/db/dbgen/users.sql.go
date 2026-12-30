@@ -27,7 +27,7 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 const createGuestUser = `-- name: CreateGuestUser :one
 INSERT INTO users (id, username, username_folded, display_name, guest_call)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type
+RETURNING id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type, chat_look, chat_background_key, chat_background_type, chat_background_size
 `
 
 type CreateGuestUserParams struct {
@@ -75,6 +75,10 @@ func (q *Queries) CreateGuestUser(ctx context.Context, arg CreateGuestUserParams
 		&i.RemoteServer,
 		&i.AvatarKey,
 		&i.AvatarType,
+		&i.ChatLook,
+		&i.ChatBackgroundKey,
+		&i.ChatBackgroundType,
+		&i.ChatBackgroundSize,
 	)
 	return i, err
 }
@@ -82,7 +86,7 @@ func (q *Queries) CreateGuestUser(ctx context.Context, arg CreateGuestUserParams
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (id, username, username_folded, display_name, email, email_folded, email_verified)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type
+RETURNING id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type, chat_look, chat_background_key, chat_background_type, chat_background_size
 `
 
 type CreateUserParams struct {
@@ -134,6 +138,10 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.RemoteServer,
 		&i.AvatarKey,
 		&i.AvatarType,
+		&i.ChatLook,
+		&i.ChatBackgroundKey,
+		&i.ChatBackgroundType,
+		&i.ChatBackgroundSize,
 	)
 	return i, err
 }
@@ -161,6 +169,30 @@ func (q *Queries) GetAppearance(ctx context.Context, id uuid.UUID) (GetAppearanc
 	return i, err
 }
 
+const getChatLook = `-- name: GetChatLook :one
+SELECT chat_look, chat_background_key, chat_background_type, chat_background_size
+FROM users WHERE id = $1
+`
+
+type GetChatLookRow struct {
+	ChatLook           []byte
+	ChatBackgroundKey  *string
+	ChatBackgroundType *string
+	ChatBackgroundSize *int64
+}
+
+func (q *Queries) GetChatLook(ctx context.Context, id uuid.UUID) (GetChatLookRow, error) {
+	row := q.db.QueryRow(ctx, getChatLook, id)
+	var i GetChatLookRow
+	err := row.Scan(
+		&i.ChatLook,
+		&i.ChatBackgroundKey,
+		&i.ChatBackgroundType,
+		&i.ChatBackgroundSize,
+	)
+	return i, err
+}
+
 const getTourProgress = `-- name: GetTourProgress :one
 SELECT tour_progress FROM users WHERE id = $1
 `
@@ -177,7 +209,7 @@ func (q *Queries) GetTourProgress(ctx context.Context, id uuid.UUID) ([]byte, er
 }
 
 const getUserByCurrentUsername = `-- name: GetUserByCurrentUsername :one
-SELECT id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type FROM users WHERE username_folded = $1
+SELECT id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type, chat_look, chat_background_key, chat_background_type, chat_background_size FROM users WHERE username_folded = $1
 `
 
 // Only the account holding the name now: whether a name is free to take.
@@ -212,12 +244,16 @@ func (q *Queries) GetUserByCurrentUsername(ctx context.Context, usernameFolded s
 		&i.RemoteServer,
 		&i.AvatarKey,
 		&i.AvatarType,
+		&i.ChatLook,
+		&i.ChatBackgroundKey,
+		&i.ChatBackgroundType,
+		&i.ChatBackgroundSize,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type FROM users WHERE email_folded = $1
+SELECT id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type, chat_look, chat_background_key, chat_background_type, chat_background_size FROM users WHERE email_folded = $1
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, emailFolded *string) (User, error) {
@@ -251,12 +287,16 @@ func (q *Queries) GetUserByEmail(ctx context.Context, emailFolded *string) (User
 		&i.RemoteServer,
 		&i.AvatarKey,
 		&i.AvatarType,
+		&i.ChatLook,
+		&i.ChatBackgroundKey,
+		&i.ChatBackgroundType,
+		&i.ChatBackgroundSize,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type FROM users WHERE id = $1
+SELECT id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type, chat_look, chat_background_key, chat_background_type, chat_background_size FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
@@ -290,12 +330,16 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.RemoteServer,
 		&i.AvatarKey,
 		&i.AvatarType,
+		&i.ChatLook,
+		&i.ChatBackgroundKey,
+		&i.ChatBackgroundType,
+		&i.ChatBackgroundSize,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type FROM users WHERE id = user_named($1)
+SELECT id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type, chat_look, chat_background_key, chat_background_type, chat_background_size FROM users WHERE id = user_named($1)
 `
 
 // Whoever a name means: its holder, or the account that most recently gave it
@@ -333,6 +377,10 @@ func (q *Queries) GetUserByUsername(ctx context.Context, folded string) (User, e
 		&i.RemoteServer,
 		&i.AvatarKey,
 		&i.AvatarType,
+		&i.ChatLook,
+		&i.ChatBackgroundKey,
+		&i.ChatBackgroundType,
+		&i.ChatBackgroundSize,
 	)
 	return i, err
 }
@@ -463,7 +511,7 @@ func (q *Queries) ListFormerUsernamesFor(ctx context.Context, userIds []uuid.UUI
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type FROM users
+SELECT id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type, chat_look, chat_background_key, chat_background_type, chat_background_size FROM users
 WHERE guest_call IS NULL
 ORDER BY created_at DESC
 LIMIT $1 OFFSET $2
@@ -511,6 +559,10 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, e
 			&i.RemoteServer,
 			&i.AvatarKey,
 			&i.AvatarType,
+			&i.ChatLook,
+			&i.ChatBackgroundKey,
+			&i.ChatBackgroundType,
+			&i.ChatBackgroundSize,
 		); err != nil {
 			return nil, err
 		}
@@ -550,13 +602,27 @@ func (q *Queries) RecordFormerUsername(ctx context.Context, arg RecordFormerUser
 	return err
 }
 
+const removeChatBackground = `-- name: RemoveChatBackground :exec
+UPDATE users
+SET chat_background_key = NULL, chat_background_type = NULL, chat_background_size = NULL,
+    chat_look = CASE WHEN chat_look->>'background' = 'picture'
+                     THEN chat_look || '{"background": ""}' ELSE chat_look END
+WHERE id = $1
+`
+
+// Goes back to a plain background where the picture was in use.
+func (q *Queries) RemoveChatBackground(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, removeChatBackground, id)
+	return err
+}
+
 const renameUser = `-- name: RenameUser :one
 UPDATE users
 SET username        = $1,
     username_folded = $2,
     updated_at      = NOW()
 WHERE id = $3
-RETURNING id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type
+RETURNING id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type, chat_look, chat_background_key, chat_background_type, chat_background_size
 `
 
 type RenameUserParams struct {
@@ -596,6 +662,10 @@ func (q *Queries) RenameUser(ctx context.Context, arg RenameUserParams) (User, e
 		&i.RemoteServer,
 		&i.AvatarKey,
 		&i.AvatarType,
+		&i.ChatLook,
+		&i.ChatBackgroundKey,
+		&i.ChatBackgroundType,
+		&i.ChatBackgroundSize,
 	)
 	return i, err
 }
@@ -623,6 +693,54 @@ func (q *Queries) SetAppearance(ctx context.Context, arg SetAppearanceParams) er
 	return err
 }
 
+const setChatBackground = `-- name: SetChatBackground :execrows
+UPDATE users
+SET chat_background_key = $2, chat_background_type = $3, chat_background_size = $4
+WHERE id = $1
+`
+
+type SetChatBackgroundParams struct {
+	ID                 uuid.UUID
+	ChatBackgroundKey  *string
+	ChatBackgroundType *string
+	ChatBackgroundSize *int64
+}
+
+func (q *Queries) SetChatBackground(ctx context.Context, arg SetChatBackgroundParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setChatBackground,
+		arg.ID,
+		arg.ChatBackgroundKey,
+		arg.ChatBackgroundType,
+		arg.ChatBackgroundSize,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setChatLook = `-- name: SetChatLook :execrows
+UPDATE users SET chat_look = $2
+WHERE id = $1 AND (NOT $3::boolean OR chat_background_key IS NOT NULL)
+`
+
+type SetChatLookParams struct {
+	ID           uuid.UUID
+	ChatLook     []byte
+	NeedsPicture bool
+}
+
+// Changes nothing where the look needs a picture and there is none, decided
+// here so that one being removed at the same moment cannot leave a look that
+// shows it.
+func (q *Queries) SetChatLook(ctx context.Context, arg SetChatLookParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setChatLook, arg.ID, arg.ChatLook, arg.NeedsPicture)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setTourProgress = `-- name: SetTourProgress :exec
 UPDATE users SET tour_progress = $2 WHERE id = $1
 `
@@ -637,7 +755,7 @@ func (q *Queries) SetTourProgress(ctx context.Context, arg SetTourProgressParams
 	return err
 }
 
-const setUserAvatar = `-- name: SetUserAvatar :exec
+const setUserAvatar = `-- name: SetUserAvatar :execrows
 UPDATE users SET avatar_key = $2, avatar_type = $3 WHERE id = $1
 `
 
@@ -647,9 +765,12 @@ type SetUserAvatarParams struct {
 	AvatarType string
 }
 
-func (q *Queries) SetUserAvatar(ctx context.Context, arg SetUserAvatarParams) error {
-	_, err := q.db.Exec(ctx, setUserAvatar, arg.ID, arg.AvatarKey, arg.AvatarType)
-	return err
+func (q *Queries) SetUserAvatar(ctx context.Context, arg SetUserAvatarParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setUserAvatar, arg.ID, arg.AvatarKey, arg.AvatarType)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const suspendUser = `-- name: SuspendUser :exec
@@ -684,7 +805,7 @@ UPDATE users
 SET display_name = $2,
     updated_at   = NOW()
 WHERE id = $1
-RETURNING id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type
+RETURNING id, username, username_folded, display_name, email, email_folded, email_verified, suspended_at, suspended_until, suspended_by, suspension_note, created_at, updated_at, sends_typing_indication, link_previews_enabled, hide_push_content, appearance_palette, appearance_mode, appearance_accent, tour_progress, webauthn_handle, pending_email, guest_call, remote_address, remote_server, avatar_key, avatar_type, chat_look, chat_background_key, chat_background_type, chat_background_size
 `
 
 type UpdateUserProfileParams struct {
@@ -723,6 +844,10 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		&i.RemoteServer,
 		&i.AvatarKey,
 		&i.AvatarType,
+		&i.ChatLook,
+		&i.ChatBackgroundKey,
+		&i.ChatBackgroundType,
+		&i.ChatBackgroundSize,
 	)
 	return i, err
 }

@@ -1,4 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, request, test } from "@playwright/test";
+
+import { keepReply, keptReplies } from "./notifications.helpers";
+import { becomes, founderAgain, sessionOf } from "./people";
+import { asFounder } from "./stored-session";
 
 /*
  * The messaging cycle, between two clients at once.
@@ -150,4 +154,152 @@ test("the message box is a full line high however the page is reached", async ({
   const before = await lines();
   await page.setViewportSize({ width: 800, height: 720 });
   await expect.poll(lines).toBeGreaterThan(before);
+});
+
+/*
+ * What somebody was writing is the only copy there is, and a browser may be
+ * shared: it waits for its writer, and nobody else is shown it.
+ */
+test("a half-written message waits for whoever wrote it", async ({ page, baseURL }) => {
+  // It waits for the service worker, which not every engine installs quickly.
+  test.slow();
+  const mine = await founderAgain(baseURL!);
+  const theirs = await sessionOf(baseURL!, "neighbour");
+  await becomes(page.context(), baseURL!, mine);
+  const composer = await openChannel(page);
+  const address = page.url();
+  const room = new URL(address).pathname.split("/").pop()!;
+  const joined = await page.request.post(`/api/rooms/${room}/join`, { headers: theirs.headers });
+  expect(joined.ok(), await joined.text()).toBeTruthy();
+  await composer.fill("between me and nobody else");
+
+  // The session ends by itself, and somebody else is next at this browser.
+  await page.context().clearCookies({ name: "baraza_session" });
+  await page.goto(address);
+  await page.waitForURL(/signin/);
+  await becomes(page.context(), baseURL!, theirs);
+  await page.goto(address);
+  await expect(composer).toHaveValue("");
+  await composer.fill("mine this time");
+
+  await becomes(page.context(), baseURL!, mine);
+  await page.goto(address);
+  await expect(composer).toHaveValue("between me and nobody else");
+
+  // The same of replies typed in a notification: one of each, not sent.
+  const people = await Promise.all(
+    [mine, theirs].map(async ({ headers }) => {
+      const me = await page.request.get("/api/me", { headers });
+      return ((await me.json()) as { id: string }).id;
+    }),
+  );
+  for (const person of people) await keepReply(page, { person, room: "another", text: person });
+
+  // Signing out is what says that nothing should be left.
+  await page.goto("/settings");
+  await page.getByRole("button", { name: "Sign out", exact: true }).first().click();
+  await page.waitForURL(/signin/);
+  expect(
+    await page.evaluate(() =>
+      Object.entries(localStorage).filter(([key]) => key.startsWith("baraza.drafts")),
+    ),
+  ).toEqual([[expect.stringContaining("neighbour"), expect.stringContaining("mine this time")]]);
+  await expect.poll(() => keptReplies(page)).toEqual([people[1]]);
+});
+
+/*
+ * A conversation left open is not one being read. Somebody using another window
+ * is told of what is said in it, whether they left it before it had opened or
+ * after, and somebody using this one is not.
+ */
+test("only a conversation in use keeps its notices back", async ({ page, baseURL }) => {
+  // It waits several times for something that should not come.
+  test.slow();
+  await page.addInitScript(() => {
+    const away = () => sessionStorage.getItem("away") !== null;
+    document.hasFocus = () => !away();
+  });
+  const composer = await openChannel(page);
+  const room = new URL(page.url()).pathname.split("/").pop()!;
+  // Apart from the page, whose own session would be the one that counts.
+  const { headers } = await sessionOf(baseURL!, "neighbour");
+  const outside = await request.newContext({
+    baseURL: baseURL!,
+    extraHTTPHeaders: headers,
+    storageState: { cookies: [], origins: [] },
+  });
+  const post = (path: string, data?: object) => outside.post(path, { data });
+  expect((await post(`/api/rooms/${room}/join`)).ok()).toBeTruthy();
+
+  const run = Date.now().toString(36);
+  const say = async (what: string) => {
+    const said = await post(`/api/rooms/${room}/messages`, { body: `@founder ${what} ${run}` });
+    expect(said.ok(), await said.text()).toBeTruthy();
+    await expect(page.getByText(`${what} ${run}`).first()).toBeVisible({ timeout: 20_000 });
+  };
+  // What the last notice about the conversation says: there is one for it all.
+  const noticed = async () => {
+    const all = await page.request.get("/api/me/notifications");
+    expect(all.ok(), await all.text()).toBeTruthy();
+    const notices = (await all.json()) as { roomId: string; preview: string }[];
+    return notices.find((notice) => notice.roomId === room)?.preview ?? "";
+  };
+  const isTold = (what: string) =>
+    expect.poll(noticed, { message: what }).toBe(`@founder ${what} ${run}`);
+  const isNotTold = async (what: string) => {
+    // It comes just after the message, where it comes at all.
+    await page.waitForTimeout(1_000);
+    expect(await noticed()).not.toBe(`@founder ${what} ${run}`);
+  };
+  const use = async (used: boolean) => {
+    await page.evaluate((used) => {
+      if (used) sessionStorage.removeItem("away");
+      else sessionStorage.setItem("away", "yes");
+      window.dispatchEvent(new Event(used ? "focus" : "blur"));
+    }, used);
+    // Heard over the live connection, which says nothing back.
+    await page.waitForTimeout(500);
+  };
+
+  await say("in use");
+  await isNotTold("in use");
+  await use(false);
+  await page.reload();
+  await composer.waitFor();
+  await say("opened behind");
+  await isTold("opened behind");
+
+  // Another tab over it and gone again, with some other window still in use.
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForTimeout(500);
+  await say("seen behind");
+  await isTold("seen behind");
+
+  await use(true);
+  await say("in use again");
+  await isNotTold("in use again");
+  await page.getByRole("link", { name: "Help", exact: true }).first().click();
+  await page.waitForURL((url) => !url.pathname.startsWith("/rooms/"));
+  // Coming back to the window is not coming back to the conversation.
+  await use(true);
+  const said = await post(`/api/rooms/${room}/messages`, { body: `@founder elsewhere ${run}` });
+  expect(said.ok()).toBeTruthy();
+  await isTold("elsewhere");
+  await outside.dispose();
+});
+
+test("a direct conversation is named after the other person alone", async ({ page, baseURL }) => {
+  const outside = await request.newContext({ baseURL: baseURL!, extraHTTPHeaders: asFounder() });
+  await sessionOf(baseURL!, "neighbour");
+  const opened = await outside.post("/api/direct", { data: { usernames: ["neighbour"] } });
+  expect(opened.ok(), await opened.text()).toBeTruthy();
+  const { id } = await opened.json();
+  await outside.dispose();
+
+  await page.goto(`/rooms/${id}`);
+  await expect(page.getByRole("textbox", { name: "Message neighbour", exact: true })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("neighbour");
+  await expect(page).toHaveTitle(/^(\(\d+\) )?neighbour( |$)/);
 });

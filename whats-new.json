@@ -6,7 +6,8 @@
       "new": [
         "Find every photo, video and file shared in a conversation in one place, and go back to the message it came with.",
         "Choose whether photos and files download by themselves in each conversation.",
-        "A knocking sound when somebody calls. You can still pick another one."
+        "A knocking sound when somebody calls. You can still pick another one.",
+        "Choose your own colours and background for your chats, or put a picture of yours behind them. Only you see it."
       ],
       "better": [
         "An invitation link now takes you straight to where you were invited.",
@@ -18,10 +19,11 @@
       "new": [
         "Pata picha, video na mafaili yote ya mazungumzo mahali pamoja, na urudi kwenye ujumbe uliokuja nayo.",
         "Chagua kama picha na mafaili yajipakue yenyewe katika kila mazungumzo.",
-        "Sauti ya kubisha hodi mtu anapokupigia. Bado unaweza kuchagua nyingine."
+        "Sauti ya kubisha hodi mtu anapokupigia. Bado unaweza kuchagua nyingine.",
+        "Chagua rangi na mandhari ya mazungumzo yako, au weka picha yako nyuma yake. Wewe tu ndiye unayeona hili."
       ],
       "better": [
-        "Kiungo cha mwaliko sasa kinakupeleka moja kwa moja ulikoalikwa.",
+        "Link ya mwaliko sasa inakupeleka moja kwa moja ulikoalikwa.",
         "Unapoweka kuingia kwa hatua mbili, unaonyeshwa code ya kuskani kwa simu yako."
       ],
       "fixed": ["Simu yako inaacha kuita anayepiga anapokata."]

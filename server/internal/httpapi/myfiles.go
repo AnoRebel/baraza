@@ -183,6 +183,10 @@ func (s *Server) filePlace(ctx context.Context, roomID, userID uuid.UUID) (fileP
 	case err != nil && !errors.Is(err, rooms.ErrNotAMember):
 		return filePlace{}, err
 	}
-	place.room = &fileRoomResponse{ID: room.ID.String(), Name: room.Name, Kind: room.Kind, Member: err == nil}
+	member := err == nil
+	if room, err = s.namedFor(ctx, room, userID); err != nil {
+		return filePlace{}, err
+	}
+	place.room = &fileRoomResponse{ID: room.ID.String(), Name: room.Name, Kind: room.Kind, Member: member}
 	return place, nil
 }

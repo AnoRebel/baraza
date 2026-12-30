@@ -24,8 +24,9 @@ email domains, or closed entirely, in which case the operator makes accounts.
 
 ![The sign-in page: a username or email and a password, a Sign in button, and a Create one link for somebody without an account](images/using-baraza/sign-in.webp)
 
-If you were sent an invitation, it is either a link or a short code. Open the
-link and choose **Create an account**, or **Sign in** if you have one: either way
+If you were invited, you have a link, a square code to scan or a short code to
+type. Scan the square one with your phone's camera: it opens the same link. Open
+the link and choose **Create an account**, or **Sign in** if you have one: either way
 you come back to the invitation. The short code is for a baraza that needs an
 invitation to join: its page for creating an account has a box for the code,
 which takes the whole link too. Signing up with a channel's invitation puts you
@@ -36,7 +37,7 @@ bound to one email address so that forwarding it to somebody else does not work.
 
 If an invitation does not work, you see "This invitation can't be used. Ask for
 a new one.", and the server will not tell you why. Expired,
-already used up, revoked, meant for somebody else and never having existed all
+already used up, cancelled, meant for somebody else and never having existed all
 produce the same refusal, because a response that distinguished them would tell
 somebody guessing codes when they had guessed right.
 
@@ -384,7 +385,8 @@ pick when:
 - **Once everyone has read it.** It goes as soon as everybody else has read the
   conversation as far as that message. Opening the conversation counts as
   reading all of it, so the message can go before somebody with many new
-  messages has scrolled up to it. If everybody has to see it first, choose the
+  messages has scrolled up to it. So does replying to it, or pressing **Mark as
+  read**, in a notification. If everybody has to see it first, choose the
   next one.
 - **A set time after each person reads it.** Everybody gets the same time from
   when they first see it. The message goes when the last person's time is up.
@@ -747,6 +749,9 @@ Some files in the list need a word:
 If you sent the same file twice, it takes space once. That space comes back when
 you have deleted every copy.
 
+The picture behind your chats, if you chose one, is counted but not in the list.
+You remove it under **Chats** in **Settings → Appearance**.
+
 ### Files from other barazas
 
 In a channel shared with another baraza, files work as they do anywhere else: what
@@ -1008,20 +1013,92 @@ it mentions. Never your own actions.
 Some things happen without being asked for, because they are what make
 notifications bearable:
 
-- Nothing is raised for the conversation you are currently looking at.
-- A notification is withdrawn when you read the thing elsewhere.
-- A burst of messages arrives as one batched notification rather than one each.
-  Your notification list shows one entry per conversation with a count, and
-  your devices are told about the first message of a burst and not again until
-  you have read the conversation or a minute has passed. Your operator chooses
-  that window, and can turn it off.
+- Nothing is raised for the conversation you are looking at, as long as its
+  window is the one you are using. A conversation left open behind or beside
+  another window still notifies you.
+- A notification leaves your list when you read the thing elsewhere. One that
+  another device is already showing stays there until you open the conversation
+  on it or dismiss it.
+- Several messages arriving quickly are gathered rather than shown one by one.
+  Your notification list has one entry per conversation, with a count. A browser
+  is told about the first message, and not again until you have read the
+  conversation or a minute has passed. A message in a channel that mentions you
+  is shown at once all the same, unless another one that mentions you came less
+  than a minute before. Your operator chooses that time, and can turn it off.
+  The desktop application gathers for itself: see [Notifications on the
+  desktop](#notifications-on-the-desktop).
 - A status that suppresses notifications suppresses them.
 
 Notifications also reach you with the browser closed, where your operator has
 configured that. **You can choose to hide the content** in those, so a push for
 a private conversation says that something arrived without saying what. That
 switch is in your settings, and it fails closed — a push it cannot be sure about
-conceals the sender rather than guessing.
+conceals the sender rather than guessing. The desktop application follows the
+same switch, which you set in a browser: it hides the words, and still names who
+wrote.
+
+#### Replying from a notification
+
+A notification about a message can have two buttons:
+
+- **Reply** answers without leaving what you are doing. Your reply goes to the
+  same conversation, or to the same thread if the message was in one.
+- **Mark as read** is for a message that needs no answer.
+
+Both mark the conversation, or the thread, as read up to that message, and its
+notification goes away.
+
+**Where you can type.** That depends on your browser or, in the desktop
+application, on your system. Where there is a box, write in it and send. Where
+there is none, **Reply** opens the conversation so that you can write there. Pressing the
+notification itself opens the conversation everywhere.
+
+| Where                                     | What you get                                       |
+| ----------------------------------------- | -------------------------------------------------- |
+| Desktop application, on Windows and a Mac | A box to write in                                  |
+| Desktop application, on Linux             | A box in KDE. In most others, a button             |
+| Chrome and Edge                           | A box where the system has one, otherwise a button |
+| Firefox, version 152 and later            | A button                                           |
+| Safari, and older versions of Firefox     | No buttons                                         |
+
+**When a reply is not sent.** A new notification says so, and your words are
+kept on that device. Press it, or open the conversation yourself, and they are
+in the message box, after anything you had already started writing there. A
+reply to a thread waits in the thread. Baraza does not send it later by itself:
+read it, then send it. If you can no longer write in that conversation, your
+words are shown above the place for the message box, with **Copy** and
+**Delete**. In a browser with no room left to keep them, the notification itself
+shows them.
+
+- **Your reply wasn't sent** means that it did not arrive. There may have been no
+  connection, or you may not be allowed to post there.
+- **Your reply may not have been sent** means that Baraza cannot tell. The
+  connection was lost, or no clear answer came back, after the reply had left.
+  Look in the conversation first. If your reply is there, clear the message box
+  so that you do not send it twice.
+
+If your session has ended, or somebody else is signed in there by then, the
+reply is not sent, and never in their name. It waits on that device until you
+sign in there again. If you signed out yourself, it is not sent either, and
+replies that were waiting on that device are forgotten.
+
+If **Mark as read** does not reach your baraza, nothing tells you: the
+conversation simply stays unread.
+
+**A message about an event** has no **Reply** and no **Mark as read** in a
+browser, since an event's page has no message box. If a reply to one is waiting
+on your device all the same, it is on the event's page, with **Copy** and
+**Delete**.
+
+**If you hide message text**, there is no **Reply** and no **Mark as read**, since
+you would be acting on something you cannot see. Pressing the notification still
+opens the conversation.
+
+**Anybody holding your unlocked device can reply as you.** Your system decides
+whether the buttons also show while the screen is locked.
+
+A call's notification has a button of its own. See
+[Ringing people, and being rung](#ringing-people-and-being-rung).
 
 #### A summary instead of interruptions
 
@@ -1097,21 +1174,97 @@ write produces an error.
 
 ## Invitations
 
-Inviting somebody to a channel takes a permission, and being a member of that
-channel is not enough on its own — an invitation admits somebody to a
-conversation, and that is treated as the channel's decision rather than any
-member's. The permission is granted at server level, so on most servers this is
-something moderators and administrators do.
+A link brings somebody to you, to a channel or to the baraza. For each there is
+also a **code**: a square picture that a phone reads with its camera. The code
+holds the link and nothing more, so send the link to somebody far away and show
+the code to somebody beside you.
 
-An invitation is a link, a short code, or both. The code is opt-in, and exists
-for reading aloud.
+### Your own code
 
-Every invitation can carry an expiry, a limit on how many times it may be used,
-and a binding to one person so that forwarding it achieves nothing.
+Press your name at the foot of the sidebar and choose **My code**.
 
-Revoking one takes effect immediately. Somebody already holding the link cannot
-be un-sent it, so the only withdrawal that means anything is the server refusing
-to honour it.
+![My code: the name, a square code to scan, the link it holds, and Copy link and Save picture below](images/using-baraza/my-code.webp)
+
+Whoever scans it comes to your page and presses **Message** to write to you.
+They need an account on the same baraza, and
+[who may write to you](#direct-messages) is still your choice. **Copy link** and **Save picture** are for sending or printing it.
+
+Your code has no end. If you change your username, take a new one: the old one
+leads to you only until somebody else takes the old name.
+
+### The code of a channel
+
+Open the channel, then **⋯** at the top.
+
+**A public channel** has **Show the code**, for every member. It leads to the
+channel, where people press **Join**. It has no end, and stops letting people in
+only if the channel is made private.
+
+**A private channel** has **Invite with a code**, for members who may invite
+there. Choose how long the code works, from one day to no end, and press **Make a
+code**.
+
+![An invitation to the private channel organisers: a square code, until when anyone with it can join, that it is shown only once, and its link](images/using-baraza/channel-code.webp)
+
+Anyone who has the code can join until then, so show it only to people you want
+there. It is shown once: save the picture or copy the link before you close it,
+or make another.
+
+**Codes already made** lists them, with who made each and how many times it was
+used. Anybody who may invite to the channel can press **Cancel invitation** there.
+The code stops at once, and people who already joined stay.
+
+Members can usually invite to the channels they are in. The operator may keep
+that for some people, or for some channels. There is no code for a conversation
+between two people, for one about an event, for an archived channel, or for a
+channel that lives on another baraza.
+
+### Inviting somebody to the baraza
+
+People who may invite to the baraza itself, usually its administrators, do it
+under **Settings → More → Administration → People**. **Invite** makes a link, a
+code to scan and a short code to type. They work for seven days and are shown
+once, so save them before you leave the page. **Cancel invitation** beside one in
+the list stops it.
+
+**At a meetup, show the code on a screen or send the link.** The short code is for
+reading out to one person, on the phone for example. If a whole room types it,
+the mistakes add up: a baraza stops taking codes for a while from an internet
+connection that has sent many wrong ones.
+
+### Scanning a code
+
+Press the scan button beside **Direct messages** in the sidebar, or press
+`Ctrl K` and choose **Scan a code**. Then point the camera at the code.
+
+![Scan a code: the camera's picture of a printed notice with a code on it, and below it Choose a picture and Paste a link](images/using-baraza/scan.webp)
+
+There are two other ways, if you have no camera or do not want to use it:
+
+- **Choose a picture**: a photo or screenshot with the code in it.
+- **Paste a link**: the link itself, if somebody sent you that.
+
+Baraza first shows what it found, such as a person or a channel, with a button.
+Nothing opens and you join nothing until you press it. If the code has nothing to
+do with Baraza, you see what it says and nothing is opened. The camera's picture
+and the pictures you choose are read on your own device: they are not sent or
+kept.
+
+A code may be from **another baraza**. In a browser it opens in a new tab; in the
+desktop application that baraza is added to your list. Go on only if you trust
+whoever gave you the code. To message a person there you need an account on that
+baraza, or a channel you are both in. For a channel, if your baraza is connected
+to that one, you can ask to join from here.
+
+Your phone's own camera reads these codes too, and opens them in the browser.
+
+### When an invitation stops working
+
+An invitation ends when its time is over, when it has been used as often as it
+may be, or when somebody cancels it. It also stops while the person who made it
+may not invite: when they are suspended, when they lose the permission to invite,
+or when they were banned or taken out of the channel. It works again if that is
+put right. If they left the channel themselves, it goes on working.
 
 A channel invitation admits somebody to that channel and nothing else, and once
 only: somebody removed from the channel cannot return with an invitation they
@@ -1121,11 +1274,9 @@ Opening an invitation's link shows who sent it and which channel it is for, and
 joins only when you press **Join**. If you are in the channel already, it takes
 you straight there. Until you sign in, it names only the baraza.
 
-Pasting an invitation link somewhere that renders previews shows an invitation
-to the server and never names the channel — an invitation posted into a group
-chat is previewed for everybody in it, not only the person being invited. It
-also previews identically whether it is valid, revoked or invented, so nobody
-can test invitations by pasting them.
+An invitation link pasted into another chat never names the channel in its
+preview. The preview looks the same whether the invitation works or not, so
+nobody can test invitations by pasting them.
 
 ## The directory
 
@@ -1407,6 +1558,15 @@ you take the new one — or **End & answer**, with a choice of a few words for
 the people you are leaving. When the browser is in the background or closed, a
 ring arrives as a notification, where you have allowed notifications; the
 desktop application shows a banner, even when closed to the tray.
+
+**Declining from the notification.** Where your browser or system shows buttons,
+a call's notification has **Decline**. It stops the ringing on all your devices
+without opening Baraza, and the caller sees that you declined. If it does not
+reach your baraza, the call goes on ringing until it ends by itself. To answer,
+press the notification and answer in Baraza. **Decline** is there even if you hide
+message text, because a call's notification names the caller either way. In the
+desktop application, an invitation to a merged call has no **Decline** in its
+notification.
 
 **Declining with a message.** The speech-bubble button beside **Decline**
 offers quick replies — "Can't talk right now", "I'll call you back soon" and
@@ -1904,6 +2064,22 @@ the command palette (`Ctrl K`).
 
 ![The appearance dialog over the application, with the six materials shown as small previews](images/using-baraza/appearance-dialog.webp)
 
+**Chats**, below the rest, is how your own conversations look. Only you see it.
+
+- **Your messages** and **Everyone else's** each take a colour: one of eight, or
+  any other. The words on it are written in black or white, whichever reads
+  better, and a pale colour is drawn darker in dark mode.
+- **Background** is plain, a colour, a pattern, or a picture of yours: a JPEG,
+  PNG or WebP that does not move. It is turned the right way up and made smaller
+  before it is sent. **How clearly the picture shows** fades it, so that it does
+  not get in the way of the words. It counts towards the space your files use.
+- **Back to the normal look** undoes all of it, and deletes the picture.
+
+A small chat above the choices shows what each one does. With high contrast on,
+none of it is used.
+
+![Chats in the appearance settings: a small chat with teal messages of your own over a woven pattern, and below it the colours and backgrounds to choose from](images/using-baraza/chats.webp)
+
 **Your choice is stored on your account**, so it follows you to another browser
 or to the desktop client rather than living in one browser's storage. Your
 operator sets the server's default, and clearing your own choice returns you to
@@ -2016,21 +2192,23 @@ cannot drift from the real behaviour.
 
 ### Getting started
 
-Two short tours show you around. The first is about your conversations: where
+Three short tours show you around. The first is about your conversations: where
 they are, how to search, how to start a channel and where notifications gather.
 The second is about files, and comes when you open a conversation after you have
 finished or skipped the first, even if that was long ago. It shows where the
 photos and files shared there are, where to choose whether they download by
-themselves, and where your own files are.
+themselves, and where your own files are. The third comes after that, when you
+open another conversation. It shows where to scan a code, where your own code is
+and where to change how your chats look.
 
 You can leave either at any time with `Esc`, or by pressing anywhere outside it.
 One you finished or left does not come back. If you close the page half-way, it
 carries on from the same step next time. Your account remembers this, so what
-you saw in the browser is not shown again in the desktop application. Neither
+you saw in the browser is not shown again in the desktop application. None of them
 starts while you are writing, in a call, or have something else open.
 
 To see them again, press **Settings → More → Show me around**. The first starts
-at once, and the one about files when you open a conversation.
+at once, and the others as you open conversations.
 
 ## On a phone
 
@@ -2039,10 +2217,23 @@ icon, no browser furniture, notifications with the browser closed.
 
 ![The nuxt channel on a phone: the conversation fills the screen, with the sidebar behind the menu button and the message box at the bottom](images/using-baraza/phone.webp)
 
-It tolerates being offline. A message you compose with no connection is queued
-and sent when one returns — or reported as failed, rather than silently
-vanishing — and the queue survives the tab being closed, because a message
-written on a train is still a message somebody wrote.
+It tolerates being offline. A message you compose with no connection is marked
+**Waiting to send** and goes when one returns, however long that takes, and it
+is still there after the tab is closed, because a message written on a train is
+still a message somebody wrote. You need not stay in the conversation: Baraza
+tries again when the connection is back, and every so often while it is open, at
+least every ten minutes. What you write after it in the same conversation waits
+behind it, so that everything arrives in the order you wrote it. The cross beside
+a waiting message takes it back to the message box.
+
+One that this baraza refuses is marked **Not sent** and stays at the end of the
+conversation, with the reason where it is known. It is not sent again by itself,
+and does not hold up what you write after it. **Try again** sends it as it is,
+**Edit** moves its words and files back to the message box, after anything you
+are writing there, and **Delete** removes it. In a conversation that another baraza hosts, one that was
+cut off on the way is marked **May not have been sent**. Check the conversation
+before you try that again, or it may appear twice. A reply in a thread that
+cannot be sent stays in its message box instead.
 
 You can also read without a connection. Baraza keeps the last 100 messages of the
 20 conversations you opened most recently, and up to 200 of the pictures and
@@ -2051,11 +2242,14 @@ that this is how it looked when it was last loaded. Anything older, or a
 conversation you have not opened on this device, needs a connection.
 
 What is kept belongs to you alone. When you sign out, or your session ends, or
-somebody else signs in on the same browser, the kept messages and files go, and
-so does anything you had started writing. Messages still waiting to be sent stay,
-and go only when you sign in again. A message that is deleted or runs out of
-time loses its words here too. A picture from it can stay in the browser's own
-storage a while longer, for a month at most.
+somebody else signs in on the same browser, the kept messages and files go. What
+you had started writing, and replies from notifications that were not sent, go
+when you sign out. If your session ends by itself, they wait for you, and Baraza
+does not show them to anybody else who signs in there. Messages still waiting to
+be sent stay, and go only when you sign in again. Those marked **Not sent** stay
+too, until you send or delete them. A message that is deleted or
+runs out of time loses its words here too. A picture from it can stay in the
+browser's own storage a while longer, for a month at most.
 
 Swiping does the obvious things: swipe a message to reply, swipe between
 channels, pull to refresh. Every one of those is reachable another way, because
@@ -2080,12 +2274,36 @@ and the application cannot know which baraza is yours. You can add more than one
 switching is picking a different one rather than signing in again. Removing a
 baraza takes its session with it.
 
-A server reached over plain HTTP must be on your own machine. Everything you
-send travels over that connection, and on a network somebody else can see, plain
-HTTP hands all of it to anybody on the same wire. Typing a bare hostname gets
-`https://`; an address written explicitly as `http://` is never silently
-upgraded, because quietly changing what somebody asked for is how people end up
-trusting the wrong thing.
+The application remembers the addresses you added and opens on the one you used
+last, where you sign in. If that one does not answer within a few seconds, the
+sign-in page opens all the same, and leads to your other barazas. You hear only
+from the baraza you have open: being on the list does not connect you to the
+others.
+
+#### Adding a baraza
+
+Type its address, such as `chat.example.org`, and press **Add**, or press **Scan a
+code**. **Use only an address or a code from somebody you trust.** You will type
+your password there, and whoever runs a baraza can read what is written on it.
+
+Baraza asks the address whether it is a baraza. It may tell you one of these:
+
+- **It did not answer as a baraza.** Check the address and your connection.
+- **It did not say that it is a baraza.** A private one does not tell strangers,
+  or the address may be wrong. If you are sure of whoever gave it to you, press
+  **Add it anyway**.
+- **It leads to another address.** The button names the other one. Press it only
+  if you know that address too.
+- **It would send your password where others on the same network could read it.**
+  That is an address that begins with `http://`, which is taken only for a baraza
+  on your own computer.
+
+An address in which you see `xn--` has letters outside plain a to z. Some of those
+look just like ordinary ones and are used to imitate an address, so Baraza shows
+them this way. If you did not expect it, do not go on.
+
+If a baraza moves to a new address, you can still read under the old one, but not
+send or sign in there. Add the new address, sign in, and then remove the old one.
 
 **Everything the web client has is here too**: conversations, projects and
 issues, the directory where your server offers one, integrations, the
@@ -2105,9 +2323,13 @@ What the desktop client adds:
   startup** has [how see-through the window is](#the-window), starting at login
   and what closing does; **Updates** has when to look for
   [a new version](#when-there-is-a-new-version).
-- **Your session in the OS keychain**, so you are not asked for a password every
-  launch. Where there is no keychain it says so and asks each time. It never
-  falls back to storing anything in plain text.
+- **Staying signed in.** With **Keep me signed in on this machine** ticked, you
+  are still signed in the next time the application starts, however you signed
+  in. The choice is kept for each baraza. What is kept is your session, in your
+  system's keychain, and never your password. If the keychain is locked, your
+  system may ask you to unlock it first. To end it, sign out, or end the session
+  from another device under **Settings → Account and security**. Without the tick, or where
+  there is no keychain, you sign in each time the application starts.
 - **A tray icon** carrying the unread count, with the few things you want
   without opening the window: show or hide it, mute for fifteen minutes, an
   hour, or until tomorrow, jump to a recent conversation, add a server or a
@@ -2140,10 +2362,40 @@ What works differently, because the window is not a browser:
 - **Notifications come from the operating system, not from push.** The web
   client's **Push notifications** setting is not here; calls ringing and event
   reminders raise a system notification as well as appearing in the window,
-  even while the window is closed to the tray.
+  even while the window is closed to the tray. More is under
+  [Notifications on the desktop](#notifications-on-the-desktop).
 - **Translating on this device** depends on the browser engine, and the one the
   desktop window uses usually does not have it. **Settings → More → Translation** says
   so where it is missing; choose another provider there.
+
+### Notifications on the desktop
+
+You can [reply from a notification](#replying-from-a-notification) here too. If
+you have more than one baraza, the reply goes to the one the notification came
+from, even if another is on screen.
+
+**Several messages at once.** The first message in a conversation is shown at
+once. The ones that follow are gathered into one more notification about ten
+seconds later. If a channel stays busy, the wait grows, up to a minute. In a
+direct conversation it stays at ten seconds. A message that mentions you does
+not wait, and has a notification of its own.
+
+A new message does not replace the notification you may be typing in. If you
+answer one, or mark it as read, the others from that conversation go too, and so
+they do when you open it. On Windows they stay until you dismiss them.
+
+**In a conversation you are using**, nothing is shown. A reply in one of its
+threads is, unless you have that thread open.
+
+**What you chose for a conversation** counts here as well: see [How much to hear
+from one conversation](#how-much-to-hear-from-one-conversation). Replies in the
+threads of a channel are the exception, because the desktop application cannot
+tell yet which threads you follow. With **Mentions and replies to me** it shows
+only those that mention you, and with **Every new message** it shows them all.
+
+**When you quit**, notifications you could have answered are taken down where the
+system allows it. Answer before you quit: a reply typed in one that is left over
+may not reach Baraza.
 
 ### The window
 

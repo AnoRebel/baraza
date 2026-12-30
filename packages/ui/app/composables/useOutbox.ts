@@ -1,91 +1,136 @@
+import { watch, type Ref } from "vue";
+
 import {
   afterFailure,
   afterSending,
   afterUnsending,
+  asLeft,
   belongsTo,
-  readFailure,
+  holdsUp,
+  onItsWay,
+  retried,
   sendOrder,
   stillWaiting,
   type Queued,
 } from "#layers/ui/app/lib/outbox";
 
 /*
- * storageKey holds the queue across a restart.
+ * outboxKey holds the queue across a restart.
  *
  * A message composed on a train and then closed is still a message somebody
  * wrote. Losing it because the tab was closed would defeat the point of
  * queueing it at all.
  */
-const storageKey = "baraza.outbox";
+export const outboxKey = "baraza.outbox";
+
+export const useOutboxQueue = () => useState<Queued[]>("outbox", () => []);
+
+/** Whether the queue could not be written down, so that this window's is the one there is. */
+let unwritten = false;
+
+/** The queue as it is kept, which another window may have changed. */
+function kept(otherwise: Queued[]): Queued[] {
+  if (unwritten) return otherwise;
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(outboxKey) ?? "null");
+    if (Array.isArray(parsed)) return parsed;
+  } catch {
+    // Refused, as in some private windows, or not a queue at all. Neither is
+    // worth a blank page.
+  }
+  return otherwise;
+}
+
+function write(queue: Queued[]) {
+  try {
+    localStorage.setItem(outboxKey, JSON.stringify(queue));
+    unwritten = false;
+  } catch {
+    // Full, or refused. The queue still works for this session; it simply
+    // will not survive a restart, which is better than failing to send.
+    unwritten = true;
+  }
+}
 
 /**
- * Messages waiting for a server that could not be reached.
+ * Gives one person's messages to them under a new username. Where they are kept
+ * and in memory, as neither may have been read into the other yet.
+ */
+export function moveOutbox(queue: Ref<Queued[]>, from: string, to: string) {
+  const moved = (all: Queued[]) =>
+    all.map((message) => (message.author === from ? { ...message, author: to } : message));
+  const before = kept([]);
+  queue.value = moved(queue.value);
+  if (before.length) write(moved(before));
+}
+
+/**
+ * Messages waiting for a server that could not be reached, and those it refused.
  *
  * Shared across the application rather than per component: the queue is a
  * property of the session, and a message composed in one conversation must not
- * vanish because somebody navigated to another.
+ * vanish because somebody navigated to another. What sends it is
+ * useOutboxSending.
  */
 export function useOutbox() {
-  const queue = useState<Queued[]>("outbox", () => []);
+  const queue = useOutboxQueue();
   const { user } = useAuth();
   /** The signed-in person's part of the queue: the rest waits for them. */
-  const mine = () => belongsTo(queue.value, user.value?.address);
+  const mine = () => belongsTo(queue.value, user.value);
+
+  /** Whether anything of theirs is to be sent as soon as it can be. */
+  const waits = computed(() => Boolean(user.value) && mine().some(({ state }) => !state));
+
+  /** Changes the queue as it is now, whichever window changed it last. */
+  function change(next: (queue: Queued[]) => Queued[]) {
+    if (import.meta.server) return;
+    queue.value = next(kept(queue.value));
+    write(queue.value);
+  }
+
+  /** Takes over what another window has done to the queue. */
+  function refresh() {
+    queue.value = kept(queue.value);
+  }
 
   /** Reads what was left behind by an earlier visit. */
   function restore() {
     if (import.meta.server) return;
-
-    try {
-      const stored = localStorage.getItem(storageKey);
-      if (!stored) return;
-
-      const parsed: unknown = JSON.parse(stored);
-      if (Array.isArray(parsed)) queue.value = parsed as Queued[];
-    } catch {
-      /*
-       * Unreadable, so discarded. localStorage throws in a private window in
-       * some browsers, and a queue that cannot be parsed is one written by a
-       * version that shaped it differently — neither is worth a blank page.
-       */
-      queue.value = [];
-    }
-  }
-
-  function persist() {
-    if (import.meta.server) return;
-
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(queue.value));
-    } catch {
-      // Full, or refused. The queue still works for this session; it simply
-      // will not survive a restart, which is better than failing to send.
-    }
-  }
-
-  /** Adds a message that could not be sent. */
-  function hold(message: Queued) {
-    queue.value = [...queue.value, message];
-    persist();
+    refresh();
+    void alone(() => change(asLeft));
   }
 
   /**
-   * Holds a message if the failure was a network one, and says whether it did.
+   * One window at a time: another has the same queue, and may see at the same
+   * moment that the server is back. Only here is it known that no other window
+   * has a message on its way.
    *
-   * The decision and the holding are one step so that no caller has to know
-   * the difference between a refusal and an outage. A caller that got them the
-   * wrong way round would either lose messages or retry rejected ones forever.
+   * Without locks, which a browser has only over HTTPS, two windows may send the
+   * same message at once. A server knows it by its token; another baraza does
+   * not, and there two windows could still post it twice if both began within
+   * the moment one takes to tell the other.
+   *
+   * With locks, too, a message for a conversation hosted elsewhere can now and
+   * then be shown as one that may not have been sent, when it was: a window hears
+   * a little later what another has done, and may find it still on its way there.
    */
-  function holdIfUnsent(message: Omit<Queued, "composedAt" | "attempts">, cause: unknown): boolean {
-    if (readFailure(cause) !== "unreachable") return false;
-
-    hold({ ...message, composedAt: Date.now(), attempts: 0, author: user.value?.address });
-    return true;
+  async function alone<T>(work: () => T | Promise<T>): Promise<T> {
+    if (!navigator.locks) return work();
+    return (await navigator.locks.request(outboxKey, work)) as T;
   }
 
-  /** Records that a queued message was sent. */
-  function sent(clientToken: string) {
-    queue.value = afterSending(queue.value, clientToken);
-    persist();
+  /**
+   * Keeps a message, to go by itself or to be shown as not sent: see whatBecame.
+   * The cause is why it did not go, for one that was tried.
+   */
+  function keep(message: Omit<Queued, "composedAt" | "state" | "status">, cause?: unknown) {
+    const { address: author, id: account } = user.value ?? {};
+    const writer = message.author ? {} : { author, account };
+    const added = { ...writer, ...message, composedAt: Date.now() };
+    change((queue) => {
+      const now = [...queue, added];
+      return cause === undefined ? now : afterFailure(now, message.clientToken, cause);
+    });
   }
 
   /**
@@ -96,65 +141,77 @@ export function useOutbox() {
    * has to be told about — a different act, with a different record.
    */
   function unsend(clientToken: string) {
-    queue.value = afterUnsending(queue.value, clientToken);
-    persist();
+    change((queue) => afterUnsending(queue, clientToken));
   }
 
   /**
-   * Records that sending failed, and says whether it will be tried again.
-   *
-   * The caller needs the answer to decide what to tell somebody: a message
-   * that is still queued is waiting, and one that is not has been lost.
+   * Waits until a message is not being sent, and says whether it is still here:
+   * one that went is not.
    */
-  function failed(clientToken: string, cause: unknown): boolean {
-    const failure = readFailure(cause);
-    queue.value = afterFailure(queue.value, clientToken, failure);
-    persist();
-
-    return queue.value.some((message) => message.clientToken === clientToken);
+  async function settled(clientToken: string): Promise<boolean> {
+    const now = () => queue.value.find((message) => message.clientToken === clientToken);
+    while (now()?.trying) {
+      await new Promise<void>((resolve) => {
+        watch(queue, () => resolve(), { once: true });
+      });
+    }
+    return Boolean(now());
   }
 
-  /** What is waiting for one conversation, oldest first. */
+  /** Lets one that did not go be sent again, with the token it had. */
+  function again(clientToken: string, remote?: boolean) {
+    change((queue) => retried(queue, clientToken, remote));
+  }
+
+  /** What one conversation is holding, waiting or refused, oldest first. */
   function waitingIn(roomId: string): Queued[] {
     return sendOrder(mine().filter((message) => message.roomId === roomId));
   }
 
   /**
-   * Sends everything that is waiting, oldest first.
+   * Sends everything that is waiting, oldest first, and says whether any went.
    *
    * Sequential rather than parallel, deliberately: these are somebody's own
    * sentences, and firing them at once would let them arrive in whatever order
    * the network settled on.
    */
-  async function flush(send: (message: Queued) => Promise<void>) {
-    for (const message of sendOrder(mine())) {
+  const flush = (send: (message: Queued) => Promise<void>) => alone(() => sendAll(send));
+
+  async function sendAll(send: (message: Queued) => Promise<void>) {
+    // Whatever is on its way now was left so by a window that has gone.
+    if (navigator.locks) change(asLeft);
+
+    let went = false;
+    const heldUp = new Set<string>();
+    for (const { clientToken, roomId } of sendOrder(mine())) {
       /*
        * Asked again, immediately before sending.
        *
        * The list above was read once, and somebody may have withdrawn this
-       * message while an earlier one was in flight. Without this, unsend works
-       * only while nothing is happening — which is exactly when nobody needs
-       * it.
+       * message while an earlier one was in flight, or somebody else have
+       * signed in. Without this, unsend works only while nothing is happening —
+       * which is exactly when nobody needs it.
        */
-      if (!stillWaiting(queue.value, message.clientToken)) continue;
+      refresh();
+      if (heldUp.has(roomId) || !stillWaiting(mine(), clientToken)) continue;
+      const message = queue.value.find((message) => message.clientToken === clientToken)!;
+
+      // Written down first: closed in the middle, it may have arrived.
+      change((queue) => onItsWay(queue, clientToken));
 
       try {
         await send(message);
-        sent(message.clientToken);
+        change((queue) => afterSending(queue, clientToken));
+        went = true;
       } catch (cause) {
-        failed(message.clientToken, cause);
-
-        /*
-         * Stops at the first unreachable one.
-         *
-         * If the network is still down, the rest will fail too — and each
-         * failure counts an attempt, so continuing would burn the whole
-         * queue's retries on a single outage.
-         */
-        if (readFailure(cause) === "unreachable") return;
+        change((queue) => afterFailure(queue, clientToken, cause));
+        const holds = holdsUp(cause);
+        if (holds === "everything") break;
+        if (holds === "conversation") heldUp.add(roomId);
       }
     }
+    return went;
   }
 
-  return { queue, restore, hold, holdIfUnsent, sent, unsend, failed, waitingIn, flush };
+  return { queue, waits, restore, refresh, keep, unsend, settled, again, waitingIn, flush };
 }

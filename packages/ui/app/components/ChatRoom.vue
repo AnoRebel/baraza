@@ -15,6 +15,8 @@ import type {
 } from "@baraza/types";
 import { isApiError } from "@baraza/types";
 import { readFailure } from "#layers/ui/app/lib/reachability";
+import type { Queued } from "#layers/ui/app/lib/outbox";
+import { whyNotSent } from "#layers/ui/app/lib/not-sent";
 import type { MenuItem } from "#layers/ui/app/components/ContextMenu.vue";
 import type { HeaderActions } from "#layers/ui/app/lib/conversationmenu";
 import {
@@ -22,6 +24,7 @@ import {
   Check,
   CheckSquare,
   ChevronDown,
+  CircleAlert,
   Clock,
   CloudOff,
   Copy,
@@ -112,7 +115,10 @@ const directTransferOffered = computed(
     serverOffers("direct-transfers"),
 );
 
-/** Who the conversation is with, for a direct one: everybody but the reader. */
+/**
+ * What the reader calls the conversation: a direct one by who it is with. An
+ * older server names the reader as well, so otherParticipants takes that out.
+ */
 const title = computed(() => {
   if (!room.value) return $ts("room.loading");
   return room.value.kind === "direct"
@@ -125,9 +131,19 @@ async function openConversationMenu(event: MouseEvent) {
   if (!room.value) return;
   contextMenu.showFrom(
     opener,
-    await conversationMenu.itemsFor(room.value, narrow.value ? headerActions() : {}),
+    await conversationMenu.itemsFor(room.value, {
+      ...(narrow.value ? headerActions() : {}),
+      code: {
+        room: room.value,
+        address: serverInfo.value?.canonicalAddress,
+        invitations: serverOffers("invitations"),
+        show: () => (showingCode.value = true),
+      },
+    }),
   );
 }
+/** The channel's own code, or an invitation to it. */
+const showingCode = ref(false);
 
 /** What a wide header has a button for, for the menu on a phone. */
 function headerActions(): HeaderActions {
@@ -162,6 +178,8 @@ const editing = ref<string | null>(null);
 const editDraft = ref("");
 
 const timelineElement = ref<HTMLElement | null>(null);
+/** How this reader has their own chats look, for what scrolls the messages. */
+const { drawn: chatLook } = useChatLook();
 const timelineContent = ref<HTMLElement | null>(null);
 const section = ref<HTMLElement | null>(null);
 /** Where the reader is in it, and going elsewhere: scrolling reads further pages. */
@@ -173,17 +191,26 @@ const { atLatest, measure, show, scrollToLatest } = place;
 const composer = ref<{
   focus: () => void;
   addFiles: (files: File[]) => void;
-  restore: (text: string) => void;
+  isEmpty: () => boolean;
+  takeBack: (text: string, files: Attachment[], token?: string) => void;
 } | null>(null);
-const threadPanel = ref<{ receive: (event: Message) => void; reload: () => Promise<void> } | null>(
-  null,
-);
+const threadPanel = ref<{
+  receive: (event: Message) => void;
+  reload: () => Promise<void>;
+  focus: () => void;
+} | null>(null);
 const outbox = useOutbox();
+const sending = useOutboxSending();
+const keepsUnsent = Boolean(useUnsentReplies());
 // Translation offered inline, with whichever provider this person chose.
 const translation = useTranslation();
 
 /** What this conversation is still holding, oldest first. */
-const waiting = computed(() => outbox.waitingIn(roomId.value));
+const held = computed(() => outbox.waitingIn(roomId.value));
+const notSent = computed(() =>
+  held.value.filter(({ state }) => state === "refused" || state === "unsure"),
+);
+const waiting = computed(() => held.value.filter((message) => !notSent.value.includes(message)));
 
 const lastSeen = useLastSeen();
 const marks = useSensitiveMarks();
@@ -197,22 +224,67 @@ const { markOf } = marks;
  */
 const showingLastSeen = ref<number | null>(null);
 
+/** Those that are to come back once it is known that they did not go. */
+const takingBack = ref(new Set<string>());
+
 /*
- * Withdraws a message that has not gone yet.
+ * Takes a message that has not gone back to the message box, to be changed: its
+ * words and files, after anything being written there. Making somebody write it
+ * again would be a strange reward for noticing a mistake in time.
  *
- * The text goes back into the composer rather than vanishing: somebody
- * withdrawing a message usually wants to change it, and making them retype it
- * would be a strange reward for noticing a mistake in time.
+ * Words alone, in an empty box, go again under the token they had: if they
+ * arrive after all, sending them unchanged is answered with that message. That
+ * cannot be said of anything else, so one being sent now is waited for, and left
+ * alone if it went.
  */
-function unsendWaiting(clientToken: string) {
-  const message = waiting.value.find((waiting) => waiting.clientToken === clientToken);
-  if (!message) return;
-
+async function takeBack(message: Queued) {
+  const { clientToken, body, attachmentIds } = message;
+  const wordsOnly = attachmentIds.length === 0;
+  if (!(wordsOnly && composer.value?.isEmpty())) {
+    takingBack.value.add(clientToken);
+    const here = await outbox.settled(clientToken);
+    takingBack.value.delete(clientToken);
+    if (!here || message.roomId !== roomId.value) return;
+  }
+  if (!composer.value) return;
   outbox.unsend(clientToken);
+  // The files are gone where that is why it was refused.
+  const files = message.status === 404 ? [] : attachmentIds;
+  composer.value.takeBack(
+    body,
+    files.map(
+      (id) =>
+        message.files?.find((file) => file.id === id) ??
+        // From a version that kept no names.
+        ({ id, filename: $ts("storage.filesOne"), size: 0 } as Attachment),
+    ),
+    wordsOnly ? clientToken : undefined,
+  );
+}
 
-  // Only into an empty composer: overwriting something half-typed would lose
-  // the newer thought to recover the older one.
-  composer.value?.restore(message.body);
+/** Whether there is a message box here to take a message back to. */
+const canWrite = computed(() => Boolean(room.value?.member && !room.value.archived));
+
+const filesOf = ({ files }: Queued) =>
+  files?.map(({ filename }) => filename).join(", ") || $ts("storage.filesOne");
+/** A message in short: its words, or the names of its files. */
+const inShort = (message: Queued) => plainText(message.body) || filesOf(message);
+
+const labelOf = ({ state }: Queued) =>
+  state === "unsure" ? $ts("room.maybeNotSent") : $ts("room.notSent");
+
+function tryAgain(clientToken: string) {
+  outbox.again(clientToken, room.value ? Boolean(room.value.homeServer) : undefined);
+  // Said again if it is refused again, in the same words.
+  arrivedAt.value = "";
+  // The button goes with what it was about.
+  timelineElement.value?.focus({ preventScroll: true });
+  void sending.send();
+}
+
+function deleteNotSent(clientToken: string) {
+  outbox.unsend(clientToken);
+  timelineElement.value?.focus({ preventScroll: true });
 }
 
 // Actions are reachable three ways: hover controls with a pointer, a context
@@ -254,6 +326,20 @@ function closeFiles() {
 /** The keyboard goes back to the button that opened something, or on a phone to the menu it was in. */
 function returnFocus(button: { $el?: HTMLElement } | null = null) {
   void nextTick(() => (narrow.value ? menuButton.value : button)?.$el?.focus());
+}
+
+/** Puts away whatever was opened over the conversation, one of which could not be shown. */
+function closeDialogs() {
+  contextMenu.close();
+  issueLinks.filing.value = null;
+  pendingDelete.value = null;
+  fileDeletion.asking.value = null;
+  blocking.value = null;
+  banning.value = null;
+  forwarding.value = [];
+  reporting.value = null;
+  expiring.value = null;
+  showingCode.value = false;
 }
 
 function goToFile(eventId: string) {
@@ -326,11 +412,8 @@ watch(reported, (done) => {
  */
 useHead({
   title: computed(() => {
-    const name = room.value?.name;
-    if (!name) return $ts("room.loading");
-
-    const waiting = unreadHere.value;
-    return waiting > 0 ? `(${waiting}) ${name}` : name;
+    const waiting = room.value ? unreadHere.value : 0;
+    return waiting > 0 ? `(${waiting}) ${title.value}` : title.value;
   }),
 });
 
@@ -662,7 +745,10 @@ async function forwardTo(destination: string) {
     }
     clearSelection();
   } catch (cause) {
-    error.value = isApiError(cause) ? cause.message : $ts("room.couldNotForward");
+    error.value =
+      isApiError(cause) && cause.status !== 412
+        ? cause.message
+        : $ts(isApiError(cause) ? "room.why.somebodyElse" : "room.couldNotForward");
   }
 }
 
@@ -722,7 +808,8 @@ const grouped = computed(() =>
 /** Date headings between groups, so a long history stays navigable. */
 function dayBreakBefore(index: number): string | null {
   const group = grouped.value[index];
-  if (!group) return null;
+  // A time that cannot be read is no day's.
+  if (!group || Number.isNaN(Date.parse(group.at))) return null;
 
   const day = new Date(group.at).toDateString();
   const previousDay = index > 0 ? new Date(grouped.value[index - 1]!.at).toDateString() : null;
@@ -803,7 +890,7 @@ const live = useLiveConnection({
  */
 const calling = useCall();
 const roomCall = ref<Call | null>(null);
-const { offers: serverOffers } = useServerInfo();
+const { info: serverInfo, offers: serverOffers } = useServerInfo();
 const callable = computed(
   () =>
     serverOffers("calls") &&
@@ -823,65 +910,18 @@ async function refreshCall() {
 }
 watch([callable, roomId], () => void refreshCall(), { immediate: true });
 
-/*
- * Queued messages go out when the server is reachable again.
- *
- * Keyed on the live connection rather than on the browser's online event: that
- * one fires when an interface comes up, which is not the same as this server
- * answering. A flush against a network that is technically up and practically
- * useless would spend the queue's retries on nothing.
- */
-/**
- * Sends what is waiting, if anything is.
- *
- * Kept separate from what triggers it because more than one thing should:
- * a queue that only flushes on one signal is a queue that sits full when that
- * signal does not come.
- */
-async function flushWaiting() {
-  if (!outbox.queue.value.length) return;
-
-  await outbox.flush(async (message) => {
-    const sent = await roomsApi.send(
-      message.roomId,
-      message.body,
-      message.clientToken,
-      message.attachmentIds,
-    );
-
-    // Only the conversation being looked at: the others reload their own
-    // timelines when somebody opens them.
-    if (message.roomId === roomId.value && timeline.receive(sent) && atLatest.value) followLatest();
-  });
-}
-
-/*
- * Queued messages go out when the server is reachable again.
- *
- * Two signals, because either alone leaves the queue stuck. The live
- * connection reconnecting is the reliable one — it means this server is
- * actually answering — but a socket that never noticed the outage never
- * reconnects, and the queue then waits for a transition that will not come.
- * The browser's own online event covers that: it says the interface is back,
- * which is a weaker claim but arrives when the stronger one does not.
- *
- * Flushing twice costs nothing. The messages carry idempotency tokens, so a
- * resend returns the original rather than posting it again.
- */
-watch(
-  () => live.state.value,
-  (now, before) => {
-    if (now === "connected" && before !== "connected") void flushWaiting();
-  },
-);
-
-useEventListener(window, "online", () => void flushWaiting());
+// Only what is for the conversation being looked at: the others load their own
+// messages when somebody opens them. What sends them is useOutboxSending.
+useEventListener(window, "baraza:sent", (event) => {
+  const { roomId: to, sent } = (event as CustomEvent<{ roomId: string; sent: Message }>).detail;
+  if (to === roomId.value && timeline.receive(sent) && atLatest.value) followLatest();
+});
 
 /** Whether the count beside this conversation is from before it was opened. */
 let countIsOld = false;
 
-/** Opens the conversation at its latest messages, or at one of them. */
-async function load(at?: string) {
+/** Opens the conversation at its latest messages, or first of all where the address leads. */
+async function load(arriving = false) {
   const move = place.start();
   loading.value = true;
   try {
@@ -907,7 +947,7 @@ async function load(at?: string) {
 
     // Suppresses notifications for this conversation while it is on screen:
     // one about a message just watched arrive is pure interruption.
-    live.viewing(roomId.value);
+    sayIfInUse();
     void refreshThreadCounts();
     refreshReactions(true);
     void pins.refresh();
@@ -956,8 +996,9 @@ async function load(at?: string) {
       // At the bottom, where a conversation is normally resumed — and from
       // there to the message a search result names, if it did.
       await scrollToLatest();
-      if (place.is(move) && at) await jumpTo(at);
-      else place.end(move);
+      const here = place.is(move);
+      place.end(move);
+      if (here && arriving) await arrive();
     }
   }
 }
@@ -993,11 +1034,23 @@ async function refresh(keeping = false) {
  * jump a distinct location, so asking for the same message twice still moves.
  */
 watch(
-  () => [route.query.at, route.query.jump],
-  ([eventId]) => {
-    if (typeof eventId === "string" && eventId) void jumpTo(eventId);
-  },
+  () => [route.query.at, route.query.thread, route.query.jump],
+  () => void arrive(),
 );
+
+/**
+ * Goes where the address leads: to a message, or a thread, which need not still
+ * have the message; and into the message box, for somebody who pressed Reply.
+ */
+async function arrive() {
+  const { at, thread, write } = route.query;
+  const message = typeof at === "string" && at ? at : null;
+  if (typeof thread === "string" && thread) openThread(thread, message);
+  else if (message) await jumpTo(message);
+  if (!write) return;
+  await nextTick();
+  (thread ? threadPanel.value : composer.value)?.focus();
+}
 
 /*
  * Reads this conversation's unread count, for the tab title.
@@ -1138,6 +1191,14 @@ const { say } = useNotice();
 /** What a screen reader is told on arriving somewhere in the conversation. */
 const arrivedAt = ref("");
 
+// Once for each, as it is found not to have gone.
+watch([roomId, notSent], ([here, now], [was, before]) => {
+  if (here !== was) return;
+  const known = new Set(before.map(({ clientToken }) => clientToken));
+  const message = now.findLast(({ clientToken }) => !known.has(clientToken));
+  if (message) arrivedAt.value = `${labelOf(message)}: ${inShort(message)}`;
+});
+
 function announce(message: { sender: string; senderName?: string; body: string } | undefined) {
   if (message) {
     arrivedAt.value = `${message.senderName || nameAt(message.sender)}: ${plainText(message.body)}`;
@@ -1253,25 +1314,37 @@ function applyEvent(event: Message): boolean {
 /**
  * Sends what the composer holds.
  *
- * A server that could not be reached is not a message that failed: the
- * message is held and goes when the network comes back, which resolves this
- * as a success so the box clears. A refusal — the server read it and said no —
- * rejects, and the composer puts the text back.
+ * One that does not go is kept in the conversation, so the box clears either
+ * way: to go when the server can be reached, or marked as not sent. The box may
+ * hold the next message by then.
  */
 async function sendMessage(message: {
   body: string;
   attachmentIds: string[];
+  files: Attachment[];
   clientToken: string;
 }) {
   error.value = null;
-  const { body, attachmentIds, clientToken } = message;
-  // The reader may be in another conversation by the time it is answered.
+  const { body, attachmentIds, files, clientToken } = message;
+  // The reader may be in another conversation by the time it is answered, or
+  // somebody else on another server.
   const to = roomId.value;
+  const { address: author, id: account } = user.value ?? {};
+  const remote = Boolean(room.value?.homeServer);
+  const queued = { clientToken, roomId: to, body, attachmentIds, files, author, account, remote };
+
+  // Behind those that wait to be sent here, so that they arrive as written.
+  if (waiting.value.length) {
+    outbox.keep(queued);
+    void sending.send();
+    showHeld();
+    return;
+  }
 
   try {
     // A room hosted elsewhere assigns the message its position and sends it
     // back, files and all, so nothing is added to the list here.
-    if (room.value?.homeServer) await roomsApi.sendRemote(to, body, attachmentIds);
+    if (remote) await roomsApi.sendRemote(to, body, attachmentIds);
     else {
       const sent = await roomsApi.send(to, body, clientToken, attachmentIds);
       live.markRead(to, sent.sequence);
@@ -1279,14 +1352,19 @@ async function sendMessage(message: {
     }
     // Sending is asking to be where the message is.
     if (to === roomId.value) void backToLatest();
+    // The server is there, so what waited for it can go.
+    void sending.send();
   } catch (cause) {
-    const held = outbox.holdIfUnsent({ clientToken, roomId: to, body, attachmentIds }, cause);
-    if (!held) throw cause;
+    outbox.keep(queued, cause);
     if (to !== roomId.value) return;
-    // Shown waiting below the latest messages, which an old page does not reach.
-    if (hasNewer.value) say($ts("room.waitingToSend"));
-    else void scrollToLatest();
+    showHeld(notSent.value.find((message) => message.clientToken === clientToken));
   }
+}
+
+/** Shows what is held below the latest messages, which an old page does not reach. */
+function showHeld(refused?: Queued) {
+  if (hasNewer.value) say(refused ? labelOf(refused) : $ts("room.waitingToSend"));
+  else void scrollToLatest();
 }
 
 /** Files dropped anywhere on the conversation go into the message being written. */
@@ -1298,14 +1376,21 @@ const { isOverDropZone } = useDropZone(section, {
   },
 });
 
+/** Whether the message being edited has words, or is only a file. */
+let hadWords = true;
 function startEditing(message: { id: string; body: string }) {
+  hadWords = Boolean(message.body);
   editing.value = message.id;
   editDraft.value = message.body;
 }
 
 async function saveEdit(messageId: string) {
   const body = editDraft.value.trim();
-  if (!body) return;
+  if (!body) {
+    // A file sent without words goes on as it was.
+    if (!hadWords) editing.value = null;
+    return;
+  }
 
   try {
     const edit = await roomsApi.edit(roomId.value, messageId, body);
@@ -1591,24 +1676,26 @@ async function togglePin(messageId: string) {
 }
 
 /*
- * Stops claiming to be watching when the window is not in front.
+ * Stops claiming to be watching when the window is not the one in use.
  *
- * A tab left open on a conversation is not somebody reading it. Without this,
- * a laptop open on one channel would silently swallow its notifications for as
- * long as it stayed open.
+ * A tab left open on a conversation is not somebody reading it, and nor is a
+ * window beside the one they are working in. Without this, a laptop open on one
+ * channel would silently swallow its notifications for as long as it stayed
+ * open.
  */
-function onVisibilityChange() {
-  live.viewing(document.hidden ? null : roomId.value);
+function sayIfInUse() {
+  live.viewing(document.hidden || !document.hasFocus() ? null : roomId.value);
 }
 
 onMounted(() => {
-  document.addEventListener("visibilitychange", onVisibilityChange);
+  document.addEventListener("visibilitychange", sayIfInUse);
   window.addEventListener("blur", () => live.viewing(null));
-  window.addEventListener("focus", onVisibilityChange);
+  window.addEventListener("focus", sayIfInUse);
 });
 
 onBeforeUnmount(() => {
-  document.removeEventListener("visibilitychange", onVisibilityChange);
+  document.removeEventListener("visibilitychange", sayIfInUse);
+  window.removeEventListener("focus", sayIfInUse);
   // Leaving the page is no longer watching anything.
   live.viewing(null);
 });
@@ -1732,10 +1819,9 @@ watch(roomId, () => {
   // its files.
   openThreadId.value = null;
   filesOpen.value = false;
+  showingCode.value = false;
 });
-watch(roomId, () => load(typeof route.query.at === "string" ? route.query.at : undefined), {
-  immediate: true,
-});
+watch(roomId, () => load(true), { immediate: true });
 
 defineExpose({ jumpTo });
 </script>
@@ -1890,14 +1976,16 @@ defineExpose({ jumpTo });
           <TranslationRoomToggle v-if="!narrow" :room-id="roomId" />
 
           <Teleport :to="statusLine" :disabled="!narrow || !statusLine">
-            <ChannelSettings
-              ref="channelSettings"
-              :room="room"
-              :events="messages"
-              :hide-button="narrow"
-              @changed="room = $event"
-              @closed="narrow && returnFocus()"
-            />
+            <CrashGuard away @failed="returnFocus()">
+              <ChannelSettings
+                ref="channelSettings"
+                :room="room"
+                :events="messages"
+                :hide-button="narrow"
+                @changed="room = $event"
+                @closed="narrow && returnFocus()"
+              />
+            </CrashGuard>
           </Teleport>
 
           <!-- The reader's own choices about this conversation: pinning it,
@@ -2071,6 +2159,7 @@ defineExpose({ jumpTo });
         class="flex-1 overflow-y-auto px-4 py-4 outline-none [overflow-anchor:none]"
         tabindex="-1"
         :aria-busy="loading || loadingMore"
+        v-bind="chatLook"
       >
         <!-- Shaped like the messages it stands in for, so the layout does not
              jump when the real thing arrives. -->
@@ -2085,14 +2174,14 @@ defineExpose({ jumpTo });
         </div>
 
         <div
-          v-else-if="grouped.length === 0 && !hasOlder && !hasNewer"
+          v-else-if="grouped.length === 0 && !hasOlder && !hasNewer && !held.length"
           class="grid h-full place-items-center text-center"
         >
-          <div>
+          <div data-on-ground>
             <span class="mx-auto grid size-10 place-items-center rounded-xl bg-muted">
               <Hash class="size-4 text-muted-foreground" />
             </span>
-            <p class="mt-3 text-sm font-medium">{{ $t("room.startOf") }} {{ room?.name }}</p>
+            <p class="mt-3 text-sm font-medium">{{ $t("room.startOf") }} {{ title }}</p>
             <p class="mt-0.5 text-xs text-muted-foreground">
               {{ room?.member ? $t("room.sendFirstMessage") : $t("room.joinToTakePart") }}
             </p>
@@ -2102,8 +2191,8 @@ defineExpose({ jumpTo });
         <div v-else ref="timelineContent" class="space-y-3">
           <!-- The same height either way, so what is below does not shift. -->
           <div class="grid h-6 place-items-center text-xs text-muted-foreground">
-            <Spinner v-if="hasOlder && loadingMore" class="size-4" />
-            <p v-else-if="!hasOlder">{{ $t("room.beginning") }}</p>
+            <Spinner v-if="hasOlder && loadingMore" class="size-4" data-on-ground />
+            <p v-else-if="!hasOlder" data-on-ground>{{ $t("room.beginning") }}</p>
           </div>
 
           <!-- Keyed by the first message, not by place: a page added above
@@ -2115,9 +2204,71 @@ defineExpose({ jumpTo });
             <!-- A dated rule, so scrolling back through history stays
                  oriented. -->
             <Separator v-if="dayBreakBefore(index)" :label="dayBreakBefore(index)!" />
-            <TimelineCallLine v-if="'line' in group" :line="group.line" />
+            <CrashGuard v-if="'line' in group" line>
+              <TimelineCallLine :line="group.line" />
+            </CrashGuard>
             <TimelineGroup v-else :run="group" :reactions="reactions" />
           </template>
+
+          <!-- What the server refused, or may not have had. It stays until
+               whoever wrote it sends it again or deletes it. -->
+          <MessageGroup v-if="notSent.length" mine class="gap-2">
+            <div
+              v-for="message in notSent"
+              :key="message.clientToken"
+              class="flex max-w-full flex-col items-end gap-1"
+              role="group"
+              :aria-label="`${labelOf(message)}: ${inShort(message)}`"
+              data-not-sent
+              data-on-ground
+            >
+              <Bubble variant="mine" align="end">
+                <MessageBody v-if="message.body" :body="message.body" />
+                <span v-if="message.attachmentIds.length" class="flex items-center gap-1 text-xs">
+                  <Paperclip class="size-3" aria-hidden="true" />
+                  {{
+                    message.attachmentIds.length === 1
+                      ? $t("storage.filesOne")
+                      : $t("storage.filesMany", { count: message.attachmentIds.length })
+                  }}
+                </span>
+              </Bubble>
+              <p class="flex items-center gap-1 text-xs font-medium text-destructive">
+                <CircleAlert class="size-3.5 shrink-0" aria-hidden="true" />
+                {{ labelOf(message) }}
+              </p>
+              <p v-if="whyNotSent(message, room)" class="text-right text-xs text-muted-foreground">
+                {{ $t(whyNotSent(message, room)!, { files: filesOf(message) }) }}
+              </p>
+              <div class="flex gap-1.5">
+                <!-- Neither where nothing is left of it but a file that is gone. -->
+                <Button
+                  v-if="whyNotSent(message, room) !== 'room.why.onlyFileGone'"
+                  variant="outline"
+                  size="small"
+                  @click="tryAgain(message.clientToken)"
+                >
+                  {{ $t("action.retry") }}
+                </Button>
+                <!-- Not where it may have arrived: that would be two messages. -->
+                <Button
+                  v-if="
+                    message.state === 'refused' &&
+                    canWrite &&
+                    whyNotSent(message, room) !== 'room.why.onlyFileGone'
+                  "
+                  variant="outline"
+                  size="small"
+                  @click="takeBack(message)"
+                >
+                  {{ $t("action.edit") }}
+                </Button>
+                <Button variant="outline" size="small" @click="deleteNotSent(message.clientToken)">
+                  {{ $t("action.delete") }}
+                </Button>
+              </div>
+            </div>
+          </MessageGroup>
 
           <!-- Messages written while the server could not be reached.
                Shown rather than hidden: somebody who typed something needs to
@@ -2125,7 +2276,7 @@ defineExpose({ jumpTo });
                rather than styled like the rest, because a message that looks
                sent and is not is the worse of the two mistakes. -->
           <MessageGroup v-if="waiting.length" :mine="true">
-            <div class="flex flex-row-reverse items-center gap-2 px-0.5">
+            <div class="flex flex-row-reverse items-center gap-2 px-0.5" data-on-ground>
               <Avatar :address="user?.address" :name="user?.address ?? ''" size="sm" />
               <span class="text-xs font-semibold">{{ $t("room.you") }}</span>
               <span class="flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
@@ -2148,16 +2299,29 @@ defineExpose({ jumpTo });
                    it back is a deletion other people may already have seen. -->
                 <div class="group/waiting flex items-center gap-1.5">
                   <Button
+                    v-if="!message.state && canWrite"
                     variant="ghost"
-                    class="size-7 shrink-0 p-0 opacity-0 transition-opacity group-hover/waiting:opacity-100 focus-visible:opacity-100"
-                    :label="$ts('room.doNotSend', { body: plainText(message.body) })"
-                    @click="unsendWaiting(message.clientToken)"
+                    class="size-7 shrink-0 p-0 opacity-0 transition-opacity group-hover/waiting:opacity-100 focus-visible:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
+                    :label="$ts('room.doNotSend', { body: inShort(message) })"
+                    :aria-busy="takingBack.has(message.clientToken)"
+                    @click="takeBack(message)"
                   >
-                    <X class="size-3.5" />
+                    <Spinner v-if="takingBack.has(message.clientToken)" class="size-3.5" />
+                    <X v-else class="size-3.5" />
+                  </Button>
+                  <!-- With no message box to take it back to. -->
+                  <Button
+                    v-else-if="!message.state"
+                    variant="outline"
+                    size="small"
+                    class="pointer-coarse:min-h-11"
+                    @click="deleteNotSent(message.clientToken)"
+                  >
+                    {{ $t("action.delete") }}
                   </Button>
 
-                  <div class="flex w-fit max-w-full flex-col items-end gap-1">
-                    <Bubble variant="mine" align="end" :continued="position > 0" class="opacity-60">
+                  <div class="flex w-fit max-w-full flex-col items-end gap-1" data-on-ground>
+                    <Bubble variant="mine" align="end" :continued="position > 0">
                       <MessageBody :body="message.body" />
                     </Bubble>
                   </div>
@@ -2229,6 +2393,12 @@ defineExpose({ jumpTo });
           </button>
         </Transition>
 
+        <LazyUnsentReplies
+          v-if="keepsUnsent && !loading"
+          :room-id="roomId"
+          :draft-key="roomId"
+          :usable="Boolean(room?.member && !room.archived)"
+        />
         <MessageComposer
           v-if="room?.member"
           ref="composer"
@@ -2237,7 +2407,7 @@ defineExpose({ jumpTo });
           :placeholder="
             room.archived
               ? $ts('room.archivedPlaceholder')
-              : $ts('room.messagePlaceholder', { room: room.name })
+              : $ts('room.messagePlaceholder', { room: title })
           "
           :disabled="Boolean(room.archived)"
           :send="sendMessage"
@@ -2265,124 +2435,143 @@ defineExpose({ jumpTo });
       >
         <span class="flex items-center gap-2">
           <Paperclip class="size-4" aria-hidden="true" />
-          {{ $t("room.dropToAttach", { room: room.name }) }}
+          {{ $t("room.dropToAttach", { room: title }) }}
         </span>
       </div>
     </section>
 
-    <ContextMenu
-      v-if="contextMenu.open.value"
-      :items="contextMenu.items.value"
-      :x="contextMenu.position.value.x"
-      :y="contextMenu.position.value.y"
-      @close="contextMenu.close"
-    />
+    <CrashGuard away :reset="roomId" @failed="closeDialogs">
+      <ContextMenu
+        v-if="contextMenu.open.value"
+        :items="contextMenu.items.value"
+        :x="contextMenu.position.value.x"
+        :y="contextMenu.position.value.y"
+        @close="contextMenu.close"
+      />
 
-    <IssueFromMessage
-      v-if="issueLinks.filing.value"
-      :room-id="roomId"
-      :message="issueLinks.filing.value"
-      @close="issueLinks.filing.value = null"
-      @filed="issueLinks.refresh()"
-    />
+      <IssueFromMessage
+        v-if="issueLinks.filing.value"
+        :room-id="roomId"
+        :message="issueLinks.filing.value"
+        @close="issueLinks.filing.value = null"
+        @filed="issueLinks.refresh()"
+      />
 
-    <DeleteMessageDialog
-      v-if="pendingDelete"
-      :text="plainText(pendingDelete.body)"
-      :replies="threadSummaries[pendingDelete.id]?.replyCount ?? 0"
-      :may-delete-replies="mayDeleteAny"
-      @cancel="pendingDelete = null"
-      @confirm="(withReplies) => remove(pendingDelete!.id, withReplies)"
-    />
+      <DeleteMessageDialog
+        v-if="pendingDelete"
+        :text="plainText(pendingDelete.body)"
+        :replies="threadSummaries[pendingDelete.id]?.replyCount ?? 0"
+        :may-delete-replies="mayDeleteAny"
+        @cancel="pendingDelete = null"
+        @confirm="(withReplies) => remove(pendingDelete!.id, withReplies)"
+      />
 
-    <DeleteFileDialog
-      v-if="fileDeletion.asking.value"
-      v-bind="fileDeletion.asking.value"
-      :room-id="roomId"
-      :shared="room?.federated"
-      @cancel="fileDeletion.asking.value = null"
-      @done="fileDeletion.done"
-    />
+      <DeleteFileDialog
+        v-if="fileDeletion.asking.value"
+        v-bind="fileDeletion.asking.value"
+        :room-id="roomId"
+        :shared="room?.federated"
+        @cancel="fileDeletion.asking.value = null"
+        @done="fileDeletion.done"
+      />
 
-    <ConfirmDialog
-      v-if="blocking"
-      :title="$ts('room.blockThisPerson')"
-      :detail="$ts('room.blockDetail', { name: nameAt(blocking.sender) })"
-      :confirm-label="$ts('room.block')"
-      @cancel="blocking = null"
-      @confirm="blockSender(blocking.sender)"
-    />
+      <ConfirmDialog
+        v-if="blocking"
+        :title="$ts('room.blockThisPerson')"
+        :detail="$ts('room.blockDetail', { name: nameAt(blocking.sender) })"
+        :confirm-label="$ts('room.block')"
+        @cancel="blocking = null"
+        @confirm="blockSender(blocking.sender)"
+      />
 
-    <p
-      v-if="blocked"
-      class="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-full bg-foreground px-4 py-2 text-xs font-medium text-background shadow-lg"
-      role="status"
-    >
-      {{ $t("room.blockedNotTold") }}
-    </p>
-
-    <BanDialog
-      v-if="banning"
-      :name="nameAt(banning.sender)"
-      @cancel="banning = null"
-      @ban="(reason, hours) => banSender(banning!.sender, reason, hours)"
-    />
-
-    <Transition name="motion-toast">
       <p
-        v-if="reported"
+        v-if="blocked"
         class="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-full bg-foreground px-4 py-2 text-xs font-medium text-background shadow-lg"
         role="status"
       >
-        {{ $t("room.reportedToModerator") }}
+        {{ $t("room.blockedNotTold") }}
       </p>
-    </Transition>
 
-    <ForwardDialog
-      v-if="forwarding.length"
-      :count="forwarding.length"
-      :rooms="forwardableRooms"
-      @cancel="forwarding = []"
-      @forward="forwardTo"
-    />
+      <BanDialog
+        v-if="banning"
+        :name="nameAt(banning.sender)"
+        @cancel="banning = null"
+        @ban="(reason, hours) => banSender(banning!.sender, reason, hours)"
+      />
 
-    <ReportDialog
-      v-if="reporting"
-      :body="plainText(reporting.body)"
-      @cancel="reporting = null"
-      @report="submitReport"
-    />
+      <Transition name="motion-toast">
+        <p
+          v-if="reported"
+          class="fixed bottom-6 left-1/2 z-40 -translate-x-1/2 rounded-full bg-foreground px-4 py-2 text-xs font-medium text-background shadow-lg"
+          role="status"
+        >
+          {{ $t("room.reportedToModerator") }}
+        </p>
+      </Transition>
 
-    <LifetimeDialog
-      v-if="expiring"
-      :current="expiring.current"
-      @cancel="expiring = null"
-      @choose="(lifetime) => setLifetime(expiring!.id, lifetime)"
-    />
+      <ForwardDialog
+        v-if="forwarding.length"
+        :count="forwarding.length"
+        :rooms="forwardableRooms"
+        @cancel="forwarding = []"
+        @forward="forwardTo"
+      />
 
-    <!-- One after the other, so that a change of panel is never two wide. -->
-    <Transition name="motion-panel" mode="out-in">
-      <ThreadPanel
-        v-if="openThreadId && user"
-        ref="threadPanel"
-        :room-id="roomId"
-        :root-id="openThreadId"
+      <ReportDialog
+        v-if="reporting"
+        :body="plainText(reporting.body)"
+        @cancel="reporting = null"
+        @report="submitReport"
+      />
+
+      <LifetimeDialog
+        v-if="expiring"
+        :current="expiring.current"
+        @cancel="expiring = null"
+        @choose="(lifetime) => setLifetime(expiring!.id, lifetime)"
+      />
+
+      <LazyChannelInvitations
+        v-if="showingCode && room"
         :room="room"
-        :highlight="threadHighlight"
-        @close="openThreadId = null"
-        @replied="refreshThreadCounts"
-        @read="countRepliesSoon"
+        @close="
+          showingCode = false;
+          returnFocus(menuButton);
+        "
       />
-      <LazyFilesPanel
-        v-else-if="filesOpen"
-        ref="filesPanel"
-        :room-id="roomId"
-        :shared="room?.federated"
-        @close="closeFiles"
-        @go="goToFile"
-        @reply="openThread"
-      />
-    </Transition>
+    </CrashGuard>
+
+    <!-- The thread is here already: what may not come is a small part of it. -->
+    <CrashGuard
+      :fetched="!openThreadId"
+      :reset="`${roomId} ${openThreadId} ${filesOpen}`"
+      class="border-l bg-surface-sunken max-md:fixed max-md:inset-0 max-md:z-30 md:w-96 md:flex-none"
+      @close="openThreadId ? (openThreadId = null) : closeFiles()"
+    >
+      <!-- One after the other, so that a change of panel is never two wide. -->
+      <Transition name="motion-panel" mode="out-in">
+        <ThreadPanel
+          v-if="openThreadId && user"
+          ref="threadPanel"
+          :room-id="roomId"
+          :root-id="openThreadId"
+          :room="room"
+          :highlight="threadHighlight"
+          @close="openThreadId = null"
+          @replied="refreshThreadCounts"
+          @read="countRepliesSoon"
+        />
+        <LazyFilesPanel
+          v-else-if="filesOpen"
+          ref="filesPanel"
+          :room-id="roomId"
+          :shared="room?.federated"
+          @close="closeFiles"
+          @go="goToFile"
+          @reply="openThread"
+        />
+      </Transition>
+    </CrashGuard>
   </div>
 </template>
 

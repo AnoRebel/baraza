@@ -21,21 +21,27 @@ import * as Api from "#bindings/api";
  * the Go client's jar rather than a browser's cookie store. What the desktop
  * adds is the offer to be remembered: the web leaves a session cookie the
  * browser keeps, and the desktop has no browser to keep one, so staying signed
- * in between launches means putting the credentials in the operating system's
- * keychain — which is a choice, made here, not a default.
+ * in between launches means putting it in the operating system's keychain —
+ * which is a choice, made here, not a default.
+ *
+ * Go keeps the session, and takes it away again. What this page has to say is
+ * what somebody chose, as they choose it: that holds for every way of signing in.
  */
 
 definePageMeta({ layout: "auth" });
 
-const { signIn, refresh, setupStatus } = useAuth();
+const { signIn, signedIn, refresh, setupStatus } = useAuth();
 const router = useRouter();
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();
 useHead({ title: $ts("auth.signIn") });
 
-const server = ref("");
 const remember = ref(false);
 const error = ref<string | null>(null);
 const submitting = ref(false);
+// Whether somebody is still signed in here is being looked at. There is no form
+// to send meanwhile.
+const looking = ref(true);
+const askingPasskey = ref(false);
 
 const { begin, finish } = useOAuth();
 const { available: recoveryAvailable } = useRecovery();
@@ -151,8 +157,10 @@ async function signedInThroughProvider(result: OAuthResult) {
   await router.push(result.redirectTo || intendedNext() || localeRoute({ name: "index" }));
 }
 
+let left = false;
 // Nothing is waited for once this screen is gone.
 onBeforeUnmount(() => {
+  left = true;
   waitingForProvider.value = false;
 });
 
@@ -177,29 +185,90 @@ function firstError(field: AnyFieldApi): string | undefined {
   return typeof issue === "string" ? issue : (issue as { message?: string }).message;
 }
 
-// Whether this machine has anywhere safe to keep credentials. Without a
-// keychain the offer would be a checkbox that silently does nothing, so it is
-// not shown; the servers screen already explains why signing in each time is
-// what happens here.
+// Whether this machine has anywhere safe to keep a session. Without a keychain
+// the offer would be a checkbox that silently does nothing, so it is not shown;
+// the servers screen already explains why signing in each time is what happens
+// here.
 const keychain = ref(false);
 
-// The username last remembered for this server, offered so somebody is not
-// retyping what the machine already knows.
+/** Somebody ticks the box, or no longer. */
+function chooseToStay(keep: boolean) {
+  remember.value = keep;
+  void Api.Service.KeepSignedIn(keep).catch(() => {});
+}
+
+/** Goes on as whoever has a session here, if the server agrees. */
+async function goIn(who: string): Promise<boolean> {
+  await refresh(who);
+  if (!signedIn.value || left) return false;
+  await router.push(intendedNext() || localeRoute({ name: "index" }));
+  return true;
+}
+
+/** Fills in who was last kept signed in here, and what they chose. */
+async function recall() {
+  const last = await Api.Service.Recall();
+  remember.value ||= last.keep;
+  if (last.username && !form.getFieldValue("username")) {
+    form.setFieldValue("username", last.username);
+  }
+}
+
+/** Whether somebody has begun to sign in, in any of the ways there are. */
+function signingIn(): boolean {
+  return Boolean(
+    submitting.value ||
+    askingPasskey.value ||
+    openingProvider.value ||
+    waitingForProvider.value ||
+    returned.value ||
+    awaitingSecondFactor.value ||
+    askingForRecovery.value ||
+    form.getFieldValue("password"),
+  );
+}
+
+/*
+ * A keychain that is locked asks for its password, which may take somebody a
+ * while. They can sign in here meanwhile; if they unlock it before they have
+ * begun, they are signed in without it.
+ */
+async function waitForKeychain() {
+  const here = await Api.Service.SessionHere(true);
+  if (left || signingIn()) return;
+  if (!here.held) return recall();
+  looking.value = true;
+  try {
+    await goIn(here.who);
+  } finally {
+    looking.value = false;
+  }
+}
+
 onMounted(async () => {
   try {
-    const current = await Api.Service.CurrentServer();
-    if (!current) {
+    if (!(await Api.Service.CurrentServer())) {
       // No server chosen yet — that screen comes first.
       await router.replace(localeRoute({ name: "servers" }));
       return;
     }
-    server.value = current;
+
+    const here = await Api.Service.SessionHere(false);
+    if (here.held && (await goIn(here.who))) return;
+    looking.value = false;
+
+    // None of these is waited for: the form works without them.
+    void recall().catch(() => {});
+    if (!here.held) void waitForKeychain().catch(() => {});
+    void Api.Service.CredentialStorage()
+      .then((kind) => (keychain.value = kind !== "none"))
+      .catch(() => {});
 
     /*
      * A server with no accounts yet cannot be signed in to, so its first
      * visitor sets it up instead — as on the web. Unknown is not an error
      * here: the form is shown, and signing in reports the problem against
-     * something the person actually did.
+     * something the person actually did. Asked last, as it may take its time.
      */
     try {
       if ((await setupStatus()).setupRequired) {
@@ -209,38 +278,20 @@ onMounted(async () => {
     } catch {
       // Unreachable or unanswerable; the form stays.
     }
-
-    try {
-      keychain.value = (await Api.Service.CredentialStorage()) !== "none";
-    } catch {
-      keychain.value = false;
-    }
-
-    try {
-      const remembered = await Api.Service.Recall(current);
-      if (remembered) {
-        form.setFieldValue("username", remembered);
-        // A remembered username means they asked to be remembered before, so
-        // the box starts ticked — unticking it is how somebody stops being.
-        remember.value = true;
-      }
-    } catch {
-      // Nothing remembered, or no keychain. The empty form is correct.
-    }
   } catch (cause) {
     error.value = $ts("desktop.signin.startupError", {
       message: String((cause as Error)?.message ?? cause),
     });
+  } finally {
+    looking.value = false;
   }
 });
 
 /*
  * The form itself, which owns what was typed and when it is valid.
  *
- * The submit below is unchanged in what it does — it is the same sign-in, the
- * same offer to be remembered, the same messages. What it no longer does is
- * hold the two fields in refs of its own and decide by hand whether they are
- * filled in.
+ * The submit below is the same sign-in with the same messages. It does not hold
+ * the two fields in refs of its own or decide by hand whether they are filled in.
  */
 const form = useForm({
   defaultValues: { username: "", password: "" },
@@ -255,22 +306,6 @@ const form = useForm({
       if (needsSecondFactor(outcome)) {
         awaitingSecondFactor.value = outcome;
         return;
-      }
-
-      // Kept only if asked, and only where there is a keychain to keep it in.
-      // The session token stays on the Go side; what is handed over is what the
-      // person typed, so Go can sign in again with it after a relaunch.
-      // Declining simply stores nothing — the server stays chosen and the
-      // session stays live for this run; it is just not remembered past it.
-      // Forgetting the server here would undo the sign-in that just succeeded.
-      if (remember.value && keychain.value) {
-        try {
-          await Api.Service.Remember(server.value, value.username, value.password, "");
-        } catch {
-          // Being remembered failed, but signing in did not. Better to be
-          // signed in and not remembered than to lose the sign-in over the
-          // keychain.
-        }
       }
 
       await router.push(intendedNext() || localeRoute({ name: "index" }));
@@ -313,15 +348,19 @@ const form = useForm({
       @cancel="awaitingSecondFactor = null"
     />
 
+    <div v-else-if="looking" class="grid min-h-40 place-items-center" role="status">
+      <Spinner />
+      <span class="sr-only">{{ $t("auth.signingIn") }}</span>
+    </div>
+
     <div v-else>
       <!-- Draws nothing where either side cannot do it. On the desktop the
            authenticator prompt is the operating system's, which is the one
            place this client does not have to be a browser to be trusted. -->
-      <SignInWithPasskey @done="signedInWithPasskey" />
+      <SignInWithPasskey v-model:busy="askingPasskey" @done="signedInWithPasskey" />
 
       <div class="mb-6 text-center">
         <h2 class="text-base font-semibold">{{ $t("auth.signIn") }}</h2>
-        <p v-if="server" class="mt-1 truncate text-xs text-muted-foreground">{{ server }}</p>
       </div>
 
       <form class="space-y-4" @submit.prevent="form.handleSubmit()">
@@ -375,7 +414,7 @@ const form = useForm({
              two. The rule cannot see the input inside <Checkbox>. -->
         <!-- eslint-disable-next-line vuejs-accessibility/label-has-for -->
         <label v-if="keychain" class="flex cursor-pointer items-center gap-2">
-          <Checkbox v-model="remember" />
+          <Checkbox :model-value="remember" @update:model-value="chooseToStay($event === true)" />
           <span class="text-sm">{{ $t("desktop.signin.keepSignedIn") }}</span>
         </label>
 

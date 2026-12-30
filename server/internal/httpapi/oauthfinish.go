@@ -262,9 +262,30 @@ func (s *Server) handleOAuthFinish(c *echo.Context) error {
 		return fmt.Errorf("decode the outcome: %w", err)
 	}
 
-	switch parked.Status {
+	err = s.actOnOutcome(c, request, parked.Status, detail, address)
+	if isRateLimited(err) {
+		// Kept as it was, for as long as it had, so that trying again does not
+		// begin at the provider.
+		if _, parkErr := s.queries.ParkOAuthOutcome(ctx, dbgen.ParkOAuthOutcomeParams{
+			ID: parked.ID, HandleHash: parked.HandleHash, StateHash: parked.StateHash,
+			Status: parked.Status, Detail: parked.Detail, ExpiresAt: parked.ExpiresAt,
+		}); parkErr != nil {
+			return fmt.Errorf("park the outcome again: %w", parkErr)
+		}
+	}
+	return err
+}
+
+func (s *Server) actOnOutcome(
+	c *echo.Context,
+	request oauthFinishRequest,
+	status string,
+	detail parkedDetail,
+	address netip.Addr,
+) error {
+	switch status {
 	case string(oauth.OutcomeSignedIn), string(oauth.OutcomeLinked):
-		return s.respondWithParkedSession(c, parked.Status, detail)
+		return s.respondWithParkedSession(c, status, detail)
 
 	case string(oauth.OutcomeLinkOffered):
 		return s.finishLink(c, request, detail, address)
@@ -274,7 +295,7 @@ func (s *Server) handleOAuthFinish(c *echo.Context) error {
 
 	case "declined", "expired", "failed", "already-attached":
 		return c.JSON(http.StatusOK, map[string]any{
-			"status":     parked.Status,
+			"status":     status,
 			"redirectTo": detail.RedirectTo,
 		})
 
@@ -446,9 +467,12 @@ func (s *Server) createAccountFromIdentity(
 
 	// Somebody who came from an invitation's link is on their way back to it,
 	// which is how this knows they hold one.
-	invited, err := s.invitationFor(ctx, invitationFrom(detail.RedirectTo), email, needsInvitation)
+	invited, err := s.invitationFor(c, invitationFrom(detail.RedirectTo), email, needsInvitation)
 	if err != nil {
 		return policyRefusal(c, err)
+	}
+	if err := withinRate(c, s.limiter.Allow, "register-any:", anyRegistrationPerAddress); err != nil {
+		return err
 	}
 	if err := s.withinUserLimit(ctx); err != nil {
 		return err
@@ -477,7 +501,7 @@ func (s *Server) createAccountFromIdentity(
 	}, invited, needsInvitation, func(ctx context.Context, queries *dbgen.Queries, user dbgen.User) error {
 		_, err := s.oauth.Attach(ctx, queries, user.ID, identityFrom(detail))
 		return err
-	})
+	}, nil)
 	if err != nil {
 		return policyRefusal(c, err)
 	}

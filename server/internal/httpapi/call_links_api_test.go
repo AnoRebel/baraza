@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AnoRebel/baraza/server/internal/cache"
 )
 
 // callFrom calls the API as if from a given address, for limits kept per address.
@@ -85,6 +87,27 @@ func TestACallLinkAdmitsToTheCallOnly(t *testing.T) {
 	mustCall(t, handler, http.MethodDelete, "/api/rooms/"+room+"/call", nil, admin, http.StatusNoContent)
 	mustCall(t, handler, http.MethodDelete, "/api/calls/"+callID, nil, stranger, http.StatusNoContent)
 	mustCall(t, handler, http.MethodGet, "/api/rooms/"+room+"/call", nil, admin, http.StatusNotFound)
+}
+
+// One person makes at most sixty links with a passcode in an hour. Those without
+// one, and other people's, are not held back by it.
+func TestLinksWithAPasscodeAreLimitedForEachPerson(t *testing.T) {
+	var limits cache.Rates
+	limiterForTest = func(rates cache.Rates) cache.Rates { limits = rates; return rates }
+	t.Cleanup(func() { limiterForTest = nil })
+	handler, admin, room, amina, _ := withCalls(t)
+	grantRole(t, handler, admin, amina, "call.link")
+	useUp(t, limits, "call.link.make:"+accountID(t, handler, admin), 59, cache.RateLimit{Attempts: 60, Window: time.Hour})
+
+	links := "/api/rooms/" + room + "/call/links"
+	mustCall(t, handler, http.MethodPost, links, map[string]any{"passcode": "123"}, admin, http.StatusBadRequest)
+	makeLink(t, handler, admin, room, map[string]any{"passcode": "1234"})
+	refused := call(t, handler, http.MethodPost, links, map[string]any{"passcode": "1234"}, admin)
+	if refused.Code != http.StatusTooManyRequests || refused.Header().Get("Retry-After") == "" {
+		t.Errorf("one more was answered %d, to come back in %q", refused.Code, refused.Header().Get("Retry-After"))
+	}
+	makeLink(t, handler, admin, room, map[string]any{})
+	makeLink(t, handler, amina, room, map[string]any{"passcode": "1234"})
 }
 
 // An expired, used-up or revoked link refuses, and the refusals read alike.

@@ -35,6 +35,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/oauth"
 	"github.com/AnoRebel/baraza/server/internal/passkeys"
 	"github.com/AnoRebel/baraza/server/internal/presence"
+	"github.com/AnoRebel/baraza/server/internal/push"
 	"github.com/AnoRebel/baraza/server/internal/recovery"
 	"github.com/AnoRebel/baraza/server/internal/rooms"
 	"github.com/AnoRebel/baraza/server/internal/search"
@@ -157,6 +158,20 @@ func (p *testPostbox) Send(_ context.Context, message mail.Message) error {
 	return nil
 }
 
+/*
+pushForTest observes what the handler built next pushes to devices.
+
+Nil on almost every test, which is a server with no keys that pushes nothing.
+*/
+var pushForTest func(ctx context.Context, userID uuid.UUID, payload push.Payload) error
+
+func pushServiceForTest(pool *db.Pool, logger *slog.Logger) *push.Service {
+	if pushForTest == nil {
+		return nil
+	}
+	return push.NewService(pool, push.Keys{Public: "public", Private: "private"}, logger).WithSending(pushForTest)
+}
+
 // Configured is true whenever a test made one, which is what "this server sends
 // mail" means here.
 func (p *testPostbox) Configured() bool { return p != nil }
@@ -232,6 +247,9 @@ func newTestAPIWithWebRoot(t *testing.T, root string) http.Handler {
 
 	return newTestAPIConfigured(t, nil)
 }
+
+// limiterForTest wraps the limiter of the handler built next, or is nil.
+var limiterForTest func(cache.Rates) cache.Rates
 
 func newTestAPIConfigured(
 	t *testing.T,
@@ -326,6 +344,11 @@ func newTestAPIConfigured(
 		t.Fatalf("NewKeyPair: %v", err)
 	}
 
+	var limiter cache.Rates = cache.NewLimiter(memory)
+	if limiterForTest != nil {
+		limiter = limiterForTest(limiter)
+	}
+
 	server := httpapi.New(httpapi.Config{
 		// Described from the same loader the real server uses, so the
 		// inspection endpoint is exercised against real shapes — sources,
@@ -352,11 +375,12 @@ func newTestAPIConfigured(
 		// plain HTTP.
 		SecureCookies:  false,
 		AllowedOrigins: origins,
+		TrustedProxies: trustedProxiesForTest,
 	}, pool, httpapi.Services{
 		Identity:  peopleForTest,
 		Authz:     authz.NewService(queries),
 		Audit:     audit.NewRecorder(queries, logger),
-		Limiter:   cache.NewLimiter(memory),
+		Limiter:   limiter,
 		APITokens: apitokens.NewService(queries),
 		Rooms:     rooms.NewService(pool, events.NewKeyring(signingKey), "baraza.test", logger),
 		// The local store, in a directory the test framework removes: the
@@ -368,6 +392,7 @@ func newTestAPIConfigured(
 		),
 		Search:      search.NewService(pool),
 		Notify:      notify.NewService(pool, logger),
+		Push:        pushServiceForTest(pool, logger),
 		Moderation:  moderation.NewService(pool, logger),
 		Settings:    settingsForTest,
 		Invitations: invitations.NewService(pool),
@@ -883,5 +908,16 @@ func markEmailVerified(t *testing.T, _ http.Handler, email string) {
 		"UPDATE users SET email_verified = TRUE WHERE email_folded = $1",
 		strings.ToLower(strings.TrimSpace(email))); err != nil {
 		t.Fatalf("marking %s verified: %v", email, err)
+	}
+}
+
+// A program can tell this server's own word that a session is over from that of
+// something on the way to it.
+func TestNobodySignedInIsSaidWithACode(t *testing.T) {
+	handler := newTestAPI(t)
+	refused := call(t, handler, http.MethodGet, "/api/me", nil, "")
+	body := decode(t, refused)
+	if refused.Code != http.StatusUnauthorized || body["code"] != "unauthenticated" || body["message"] != "authentication is required" {
+		t.Errorf("it is answered with %d: %v", refused.Code, body)
 	}
 }

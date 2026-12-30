@@ -309,7 +309,15 @@ test("a reader who has scrolled up is told of a message rather than taken to it"
 }) => {
   await open(page);
   await expect(message(page, COUNT)).toBeInViewport();
-  await timeline(page).evaluate((element) => (element.scrollTop -= 1500));
+  // Again if the conversation was still on its way to its latest and took the
+  // reader back down. Nothing on the page says so while nothing is new.
+  await expect(async () => {
+    const up = await timeline(page).evaluate(
+      (list) => (list.scrollTop = list.scrollHeight - list.clientHeight - 1500),
+    );
+    await page.waitForTimeout(500);
+    expect(await timeline(page).evaluate((list) => list.scrollTop)).toBe(up);
+  }).toPass();
   const place = await timeline(page).evaluate((element) => element.scrollTop);
 
   const fresh = `${run} below the reader`;
@@ -374,7 +382,8 @@ test("sending from an old page goes to the message sent", async ({ page }) => {
   await open(page, messages[9]!.id);
   await expect(message(page, 10)).toBeInViewport();
 
-  // Refused first: the words are kept, and so is the view.
+  // Refused first: that is said, and the view is kept. The message waits below
+  // the latest ones, which an old page does not reach.
   const url = new RegExp(`/api/rooms/${channel.id}/messages$`);
   await page.route(url, (route) =>
     route.fulfill({ status: 403, json: { error: { code: "forbidden", message: "Not now" } } }),
@@ -383,14 +392,16 @@ test("sending from an old page goes to the message sent", async ({ page }) => {
   const composer = page.getByRole("textbox", { name: /message/i });
   await composer.fill(mine);
   await composer.press("Enter");
-  await expect(page.getByRole("alert")).toBeVisible();
-  await expect(composer).toHaveValue(mine);
+  await expect(page.getByRole("status").filter({ hasText: "Not sent" })).toHaveCount(1);
+  await expect(composer).toHaveValue("");
   await expect(message(page, 10)).toBeInViewport();
   await expect(back(page)).toBeVisible();
 
   await page.unroute(url);
+  const next = `${mine}, and this went`;
+  await composer.fill(next);
   await composer.press("Enter");
-  await expect(timeline(page).getByText(mine, { exact: true })).toBeInViewport();
+  await expect(timeline(page).getByText(next, { exact: true })).toBeInViewport();
   await expect(composer).toHaveValue("");
   await expect(back(page)).toHaveCount(0);
 });

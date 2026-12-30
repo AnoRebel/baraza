@@ -79,7 +79,8 @@ port on the database — the server reaches it over the compose network and
 nothing outside the host needs to. And decide what to do about the server's own
 port: with a reverse proxy in front, bind it to loopback with
 `127.0.0.1:8080:8080` so that nothing reaches the server except through the
-proxy.
+proxy, and set `BARAZA_TRUSTED_PROXIES` to `private`, so that the server tells
+people apart: see [Whose address the server sees](#whose-address-the-server-sees).
 
 ## Configuring it
 
@@ -111,6 +112,7 @@ The settings an operator is most likely to touch:
 | `server.session_lifetime`  | `720h`               | How long a session lasts unrenewed                   |
 | `server.keepalive`         | `45s`                | How often an idle live connection is pinged          |
 | `server.allowed_origins`   | —                    | Browser origins allowed to call the API cross-origin |
+| `trusted_proxies`          | `loopback`           | [Proxies to believe](#whose-address-the-server-sees) |
 | `server.default_language`  | `en`                 | Interface language for somebody who has not chosen   |
 | `database.url`             | —                    | Required; `postgres://…`                             |
 | `database.auto_migrate`    | `true`               | Apply pending migrations at startup                  |
@@ -446,7 +448,9 @@ page, and need no restart:
 notification, still counted and still listed — the list already shows one entry
 per conversation — so what the window changes is how often somebody's phone
 lights up during a busy exchange. Reading the conversation ends the window
-early, so the next message after that is news again.
+early, so the next message after that is news again. A message in a channel that
+mentions somebody is pushed to them inside the window too, unless another
+message that mentions them came within it.
 
 **Summaries** are each member's own choice: a daily or weekly email, at an hour
 in their own time zone, listing the conversations where something went unread
@@ -486,8 +490,9 @@ enrolled against, so one made at `chat.example.org` works only there — which i
 the point, since it is what makes a passkey unphishable. It also means the
 hostname must be right and must stay right: **changing your canonical address
 invalidates every passkey already enrolled**, and everybody who relied on one
-will need their password to get back in and enrol again. Decide the address
-before people start using it.
+will need their password to get back in and enrol again. Links and printed codes
+hold the old address too, and people using the desktop application must add the
+server again under its new one. Decide the address before people start using it.
 
 A server with no canonical address offers none rather than binding them to a
 guess, and says so in `/api/server` so clients do not draw a button that cannot
@@ -613,6 +618,41 @@ including for somebody signing up with one. With `registration.policy` set to
 `invitation`, that means nobody new can join until it is switched on again.
 
 ![Server settings: what the server holds against its limits, then each capability it offers with a switch, those changed from the default marked changed](images/hosting/server-settings.webp)
+
+#### Limits on signing in and joining
+
+These protect passwords and invitations from being guessed. They are fixed: there
+is no setting for them. Whoever meets one is told to try again later.
+
+| What                                                          | How many                              | Then                        |
+| ------------------------------------------------------------- | ------------------------------------- | --------------------------- |
+| Signing in to one account with a password                     | 8 tries in 15 minutes                 | That account waits 15 min   |
+| Wrong passwords or passkeys from one internet address         | 30 in 15 minutes                      | That address waits 5 min    |
+| Signing in from one internet address, right ones included     | 300 in 15 minutes                     | Until the 15 minutes are up |
+| New accounts from one internet address, without an invitation | 5 an hour                             | Until the hour is up        |
+| New accounts from one internet address, in all                | 200 an hour                           | Until the hour is up        |
+| Invitations that do not work, from one internet address       | 20 short codes, or 300 links, an hour | Codes: wait 15 min          |
+| Asking for a recovery link, from one internet address         | 5 an hour                             | That address waits an hour  |
+| Turning off two-step sign-in, for one account                 | 5 tries an hour                       | That account waits an hour  |
+
+- **The right password or passkey is not counted** among the 30, so people who
+  sign in without a mistake do not use it up. A sign-in that still waits for
+  its second step does count.
+- **An invitation that works is not counted** either, whether it is a link or a
+  code, and neither is the account made with it among the five. How many may come
+  is then the invitation's own number of uses, up to the 200. Those who sign up
+  through a provider are part of the 200.
+- **Calls have limits of their own**, for links with a passcode and for guests:
+  see [Who may do what in a call](#who-may-do-what-in-a-call).
+
+**People at a meetup share one internet address.** Let them join with one
+invitation, as a link or as a code to scan. If everybody types the short code,
+twenty mistakes in the room stop the rest from using it for 15 minutes.
+
+**Behind a reverse proxy, name the proxy.** The server then counts by the address
+of each person, as the proxy gives it. A proxy it has not been told about counts
+as one address for everybody behind it. See
+[Whose address the server sees](#whose-address-the-server-sees).
 
 #### Changing usernames
 
@@ -742,7 +782,8 @@ The rows can add up to more than the total: a file sent twice is stored once,
 and counted in each conversation it is in and for each person who sent it. Previews,
 profile pictures and backups are not counted, nor is a file from another server
 that nobody here has opened. Backups have a page of their own; see
-[Backup](#backup).
+[Backup](#backup). The picture somebody put behind their own chats counts
+towards what they take, but is not among the files: only they can see it.
 
 **You see what a file is called only where you could open it.** Everybody's
 files are listed with their size, type, date, uploader and conversation. The
@@ -1684,7 +1725,8 @@ decision first.
 from elsewhere on the server to a conversation's call without joining the
 conversation. Links are stored hashed; a protected link's passcode is stored as
 a password is, and guessing is limited per address and per link and recorded in
-the audit log.
+the audit log. One person can make 60 links with a passcode an hour; links
+without one are not limited.
 
 **Guests in calls.** `calls.guests` (off by default) lets people without an
 account join a call through a link made to allow them. A guest gets an account
@@ -1877,14 +1919,74 @@ Once TLS is in front, remove `BARAZA_SERVER_SECURE_COOKIES: "false"` from the
 compose file, and bind the server's port to loopback so that the plain-HTTP port
 is not reachable from anywhere else.
 
-One thing to know about client addresses behind a proxy. Rate limiting on
-sign-in and registration is per source address, and the server takes that
-address from the forwarded headers a trusted proxy sets rather than believing
-any caller that sends one — taking a forwarded header at face value would let
-anybody forge an address and evade the limit entirely. The consequence for you
-is that the proxy has to set `X-Forwarded-For`. One that does not leaves every
-request looking as though it came from the proxy itself, and one noisy client's
-allowance becomes everybody's.
+### Whose address the server sees
+
+With a proxy in front, every connection comes from the proxy. The proxy says in
+the `X-Forwarded-For` header who a request is really from. The server reads that
+header only from proxies you trust, named in `BARAZA_TRUSTED_PROXIES`, and ignores
+it from everybody else. The address it arrives at is the one it uses everywhere:
+for the [limits on signing in and joining](#limits-on-signing-in-and-joining), in
+the audit log, and in each person's list of sessions.
+
+The value is a list with commas between: addresses (`203.0.113.7`), ranges
+(`10.0.5.0/24`), and two words. `loopback` is the machine or container the server
+itself runs in, and is the default. `private` is every private address (`10.x`,
+`172.16.x` to `172.31.x`, `192.168.x`, and `fc00::/7`). `none` trusts nobody. The
+server does not start with a value it cannot read. A change needs a restart, and
+with several nodes each one needs the same value.
+
+| Where the proxy is                                                | What to set                                                                                        |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| On the same machine, the server run without Docker                | Nothing; `loopback` is the default                                                                 |
+| On the same machine, the server in Docker, as with `compose.yaml` | Publish the port as `127.0.0.1:8080:8080`, and `BARAZA_TRUSTED_PROXIES: "private"`                 |
+| In another container on the same Docker network                   | Remove the server's port 8080 from `ports`, and `BARAZA_TRUSTED_PROXIES: "private"`                |
+| On another machine                                                | That machine's address, `BARAZA_TRUSTED_PROXIES: "203.0.113.7"`, and a firewall for everybody else |
+
+**Trust `private` only where nobody but the proxy can reach the port.** Docker
+hands some connections on with an address of its own, so with the port published
+as `8080:8080` the server cannot always tell your proxy from somebody outside.
+That is why `compose.yaml` does not come with `private` already set: change both
+lines together.
+
+**Let the proxy give one address, the visitor's.** Caddy does that by itself. In
+nginx, write:
+
+```nginx
+proxy_set_header X-Forwarded-For $remote_addr;
+```
+
+**Cloudflare in front of your own proxy.** Your proxy then has to work out the
+visitor first, and pass only that on; Baraza's own setting stays as in the table
+above. Cloudflare publishes [its ranges](https://www.cloudflare.com/ips/). With
+Caddy:
+
+```
+{
+    servers {
+        trusted_proxies static 173.245.48.0/20 103.21.244.0/22  # and the rest
+        client_ip_headers Cf-Connecting-Ip
+    }
+}
+
+chat.example.org {
+    reverse_proxy localhost:8080 {
+        header_up X-Forwarded-For {client_ip}
+    }
+}
+```
+
+With nginx, beside the line above:
+
+```nginx
+set_real_ip_from 173.245.48.0/20;  # one line for each range
+real_ip_header CF-Connecting-IP;
+```
+
+**To see whether it is right,** sign in from a phone on mobile data and look at
+your sessions, or at the audit log: the address there should be the phone's, and
+not one that begins with `172.` or `10.`. When the server ignores the header it
+says so once in its log after each start, naming the setting. Without a proxy, that
+line can be left alone: somebody sent the header themselves.
 
 ## Backup
 

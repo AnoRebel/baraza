@@ -27,18 +27,20 @@ ORDER BY rooms.name;
 -- name: DirectCounterparts :many
 -- For each direct conversation somebody is in, everybody else in it: a
 -- username here (address empty), or the address of somebody elsewhere.
-SELECT others.room_id, others.username, others.address
+SELECT others.room_id, others.username, others.display_name, others.address
 FROM (
-    SELECT room_members.room_id, users.username, ''::TEXT AS address
+    SELECT room_members.room_id, users.username, users.display_name, ''::TEXT AS address
     FROM room_members
     JOIN users ON users.id = room_members.user_id
     WHERE room_members.user_id <> sqlc.arg(user_id)
     UNION ALL
-    SELECT remote_members.room_id, ''::TEXT AS username, remote_members.address
+    SELECT remote_members.room_id, ''::TEXT AS username, ''::TEXT AS display_name, remote_members.address
     FROM remote_members
 ) AS others
 JOIN rooms ON rooms.id = others.room_id AND rooms.kind = 'direct'
-JOIN room_members AS mine ON mine.room_id = others.room_id AND mine.user_id = sqlc.arg(user_id);
+JOIN room_members AS mine ON mine.room_id = others.room_id AND mine.user_id = sqlc.arg(user_id)
+-- The same order each time, since they are what the conversation is called.
+ORDER BY others.room_id, lower(others.display_name), others.username, others.address;
 
 -- name: ListRoomsUserIsIn :many
 SELECT rooms.*
@@ -68,12 +70,39 @@ UPDATE rooms SET archived_at = NULL, archived_by = NULL, updated_at = NOW()
 WHERE id = $1;
 
 -- name: AddRoomMember :exec
+-- However they went before, they are in now.
+WITH back AS (
+    DELETE FROM room_removals WHERE room_id = $1 AND user_id = $2
+)
 INSERT INTO room_members (room_id, user_id, invited_by)
 VALUES ($1, $2, $3)
 ON CONFLICT (room_id, user_id) DO NOTHING;
 
 -- name: RemoveRoomMember :exec
 DELETE FROM room_members WHERE room_id = $1 AND user_id = $2;
+
+-- name: PutOutRoomMember :exec
+-- RemoveRoomMember, by somebody else: it is kept that they did not leave.
+-- Nothing is kept of somebody who was not there to be put out.
+WITH gone AS (
+    DELETE FROM room_members WHERE room_members.room_id = $1 AND room_members.user_id = $2
+    RETURNING room_members.room_id, room_members.user_id
+)
+INSERT INTO room_removals (room_id, user_id)
+SELECT gone.room_id, gone.user_id FROM gone
+ON CONFLICT (room_id, user_id) DO UPDATE SET removed_at = now();
+
+-- name: WasPutOutOfRoom :one
+-- Whether somebody is out of a room because somebody else took them out. A row
+-- says nothing of a member: a restored backup may bring them back beside one.
+SELECT EXISTS (
+    SELECT 1 FROM room_removals AS gone
+    WHERE gone.room_id = $1 AND gone.user_id = $2
+      AND NOT EXISTS (
+          SELECT 1 FROM room_members AS here
+          WHERE here.room_id = gone.room_id AND here.user_id = gone.user_id
+      )
+);
 
 -- name: IsRoomMember :one
 SELECT EXISTS (

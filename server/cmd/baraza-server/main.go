@@ -451,6 +451,12 @@ func run() (restartRequest, error) {
 		Backups:      backups,
 	}
 
+	// Read without a mistake when the configuration was loaded.
+	trustedProxies, err := config.ProxyRanges(cfg.Server.TrustedProxies)
+	if err != nil {
+		return restartRequest{}, err
+	}
+
 	server := httpapi.New(httpapi.Config{
 		// Described once at startup: the values cannot change without a
 		// restart, so re-resolving them per request would report the same
@@ -474,6 +480,7 @@ func run() (restartRequest, error) {
 		},
 		DefaultLanguage: cfg.Server.DefaultLanguage,
 		AllowedOrigins:  cfg.Server.AllowedOrigins,
+		TrustedProxies:  trustedProxies,
 		SecureCookies:   cfg.Server.SecureCookies,
 		SessionLifetime: cfg.Server.SessionLifetime,
 		Keepalive:       cfg.Server.Keepalive,

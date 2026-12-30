@@ -22,10 +22,11 @@ export interface ProgressRow {
 export function progressFigures(
   progress: Progress,
   names: { completed: string; total: string; describedAs: string },
+  locale?: string,
 ): { rows: ProgressRow[]; spec: ChartSpec } {
   const rows = progress.trend.map((point) => ({
     day: point.day,
-    label: onCalendarWeekday(point.day),
+    label: onCalendarWeekday(point.day, locale),
     completed: point.completed,
     total: point.total,
   }));

@@ -4,11 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"github.com/coder/websocket"
+
+	"github.com/AnoRebel/baraza/apps/desktop/internal/guard"
 )
 
 /*
@@ -37,16 +42,38 @@ subscriptions — stays in the webview. This is only the socket it was missing.
 // a desktop session behind it: showing a banner needs a notification daemon,
 // and a test that required one would not run anywhere useful.
 type Notifier interface {
-	Show(title, body string, target Target) error
+	Show(title, body string, kind Kind, target Target, how How) error
 	// Withdraw takes down the banner about a target, if one is showing.
 	Withdraw(target Target) error
+	// Removed and Edited are that a message there may be a banner about has
+	// gone, or says something else.
+	Removed(server, room, message string)
+	Edited(server, room, message, body string)
 }
 
-// Target is where a notification takes somebody when it is pressed.
+// How is what else is known of a message, which decides when it is shown. See
+// notify.How.
+type How struct{ Mention, Direct, Beside bool }
+
+// Kind is what a banner is about, which decides the buttons it has.
+type Kind string
+
+const (
+	KindMessage Kind = "message"
+	KindCall    Kind = "call"
+	KindPlain   Kind = "plain"
+)
+
+// Target is where a notification takes somebody when it is pressed, and what
+// acting on it without opening anything needs. See notify.Target.
 type Target struct {
-	Server  string `json:"server"`
-	Room    string `json:"room"`
-	Message string `json:"message,omitempty"`
+	Server          string `json:"server"`
+	Room            string `json:"room"`
+	Message         string `json:"message,omitempty"`
+	Thread          string `json:"thread,omitempty"`
+	Call            string `json:"call,omitempty"`
+	Who             string `json:"who,omitempty"`
+	HostedElsewhere bool   `json:"hostedElsewhere,omitempty"`
 }
 
 type LiveBridge struct {
@@ -54,7 +81,15 @@ type LiveBridge struct {
 	emit     func(name string, data ...any) bool
 	notifier Notifier
 
-	mu     sync.Mutex
+	// How often the server is asked whether it is there, and for how long an
+	// answer is waited for.
+	pingEvery, pingWithin time.Duration
+
+	// Held while one is opened, so that there are never two.
+	opening sync.Mutex
+
+	mu sync.Mutex
+	// The connection, once it is open, and what ends it, from before then.
 	conn   *websocket.Conn
 	cancel context.CancelFunc
 
@@ -83,7 +118,12 @@ The notifier may be nil, which is how a build without one behaves rather than a
 special case to test for: no banners, everything else unchanged.
 */
 func NewLiveBridge(service *Service, emit func(name string, data ...any) bool, notifier Notifier) *LiveBridge {
-	return &LiveBridge{service: service, emit: emit, notifier: notifier}
+	b := &LiveBridge{
+		service: service, emit: emit, notifier: notifier,
+		pingEvery: 30 * time.Second, pingWithin: 10 * time.Second,
+	}
+	service.hangUp = b.hangUp
+	return b
 }
 
 // ErrNotConnected is what sending before the socket is open reports.
@@ -95,21 +135,19 @@ Connect opens the socket to the current server and starts pumping frames.
 Idempotent in the sense that opening a second time closes the first: the webview
 reconnects by calling this again, and two sockets to one server would deliver
 every frame twice.
+
+Closing it, or leaving the server or the session it is for, ends one that is
+only being opened as well.
 */
 func (b *LiveBridge) Connect() error {
-	s := b.service
-	s.mu.RLock()
-	base, client := s.current, s.clients[s.current]
-	s.mu.RUnlock()
-
-	if base == "" || client == nil {
-		return ErrNoServer
-	}
+	b.opening.Lock()
+	defer b.opening.Unlock()
 
 	// Any previous connection goes first, so a reconnection does not leave two.
 	b.Close()
-
-	url := strings.Replace(base, "http", "ws", 1) + "/api/live"
+	// The webview says again what is in front, if something still is.
+	s := b.service
+	LookAway(s)
 
 	/*
 		The connection's own context, not the call's.
@@ -123,13 +161,28 @@ func (b *LiveBridge) Connect() error {
 		This one lives as long as the connection, and Close is what ends it.
 	*/
 	pumpCtx, cancel := context.WithCancel(context.Background())
+	b.mu.Lock()
+	b.cancel = cancel
+	b.mu.Unlock()
+
+	// Read only now, when whoever changes it ends this.
+	s.mu.RLock()
+	base, client := s.current, s.clients[s.current]
+	s.mu.RUnlock()
+	if base == "" || client == nil {
+		cancel()
+		return ErrNoServer
+	}
+	url := strings.Replace(base, "http", "ws", 1) + "/api/live"
 
 	// Bounded only for the handshake: dialling should not hang forever, but
 	// what follows must outlive it.
 	dialCtx, endDial := context.WithTimeout(pumpCtx, 30*time.Second)
 	defer endDial()
 
-	conn, _, err := websocket.Dial(dialCtx, url, &websocket.DialOptions{HTTPClient: client})
+	home := *client
+	home.CheckRedirect = mayFollowHome
+	conn, _, err := websocket.Dial(dialCtx, url, &websocket.DialOptions{HTTPClient: &home})
 	if err != nil {
 		cancel()
 		return err
@@ -140,17 +193,52 @@ func (b *LiveBridge) Connect() error {
 	conn.SetReadLimit(mediaLimit)
 
 	b.mu.Lock()
-	b.conn = conn
-	b.cancel = cancel
+	ended := pumpCtx.Err()
+	if ended == nil {
+		b.conn = conn
+	}
 	b.mu.Unlock()
+	if ended != nil {
+		_ = conn.CloseNow()
+		return ended
+	}
 
 	b.emit(LiveOpenEvent)
-	go b.pump(pumpCtx, conn)
+	go b.pump(pumpCtx, conn, base)
+	go b.keepAsking(pumpCtx, conn)
 	return nil
 }
 
+/*
+keepAsking asks the server now and then whether it is still there, and closes
+the connection when nothing answers. One that died without a word, as after
+sleep or on another network, looks open for minutes otherwise. The pump then
+says that it is gone, as for any other loss, and the webview connects again.
+*/
+func (b *LiveBridge) keepAsking(ctx context.Context, conn *websocket.Conn) {
+	next := time.NewTicker(b.pingEvery)
+	defer next.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-next.C:
+		}
+		asked, done := context.WithTimeout(ctx, b.pingWithin)
+		err := conn.Ping(asked)
+		done()
+		if err != nil {
+			// Not one that is being closed already, and properly.
+			if ctx.Err() == nil {
+				_ = conn.CloseNow()
+			}
+			return
+		}
+	}
+}
+
 // pump reads frames until the connection closes, forwarding each to the webview.
-func (b *LiveBridge) pump(ctx context.Context, conn *websocket.Conn) {
+func (b *LiveBridge) pump(ctx context.Context, conn *websocket.Conn, server string) {
 	for {
 		_, data, err := conn.Read(ctx)
 		if err != nil {
@@ -174,8 +262,14 @@ func (b *LiveBridge) pump(ctx context.Context, conn *websocket.Conn) {
 			}
 			return
 		}
+		if !b.isOpen(conn) {
+			// Read just before it was closed, and nobody's to be shown now.
+			return
+		}
 		b.emit(LiveFrameEvent, string(data))
-		b.notify(data)
+		// By itself: a banner that cannot be made is no reason to lose the
+		// connection, or the application.
+		guard.Run("a banner for what the server sent", func() { b.notify(server, data) })
 	}
 }
 
@@ -187,6 +281,8 @@ as a text frame unchanged, so the protocol lives in one place, the webview,
 rather than being half here.
 */
 func (b *LiveBridge) Send(message json.RawMessage) error {
+	b.service.lookingAt(message)
+
 	b.mu.Lock()
 	conn := b.conn
 	b.mu.Unlock()
@@ -204,8 +300,25 @@ func (b *LiveBridge) Send(message json.RawMessage) error {
 	return conn.Write(ctx, websocket.MessageText, message)
 }
 
+func (b *LiveBridge) isOpen(conn *websocket.Conn) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.conn == conn
+}
+
+// hangUp ends the connection because whose it was is not here any more. The
+// webview did not ask for that, and is told.
+func (b *LiveBridge) hangUp() {
+	if b.close() {
+		b.emit(LiveCloseEvent)
+	}
+}
+
 // Close ends the connection if one is open. Safe to call when none is.
-func (b *LiveBridge) Close() {
+func (b *LiveBridge) Close() { b.close() }
+
+// close ends the connection, or the opening of one, and says whether it was open.
+func (b *LiveBridge) close() bool {
 	b.mu.Lock()
 	conn, cancel := b.conn, b.cancel
 	b.conn, b.cancel = nil, nil
@@ -218,6 +331,7 @@ func (b *LiveBridge) Close() {
 		// Normal closure; the webview asked, or is replacing this connection.
 		_ = conn.Close(websocket.StatusNormalClosure, "")
 	}
+	return conn != nil
 }
 
 /*
@@ -229,7 +343,9 @@ about a person saying something or is already visible to somebody looking at
 the conversation.
 */
 type liveFrame struct {
-	Type    string `json:"type"`
+	Type string `json:"type"`
+	// Room is the conversation's address, which ends in the server hosting it.
+	Room    string `json:"room"`
 	RoomID  string `json:"roomId"`
 	Payload struct {
 		ID     string `json:"id"`
@@ -239,9 +355,17 @@ type liveFrame struct {
 		// another server.
 		SenderName string `json:"senderName"`
 		Content    struct {
-			Body string `json:"body"`
+			Body *string `json:"body"`
+			// The message that a deletion, an edit or an update is about.
+			Redacts  string `json:"redacts"`
+			Replaces string `json:"replaces"`
+			Updates  string `json:"updates"`
 		} `json:"content"`
-		Redacted bool `json:"redacted"`
+		Redacted   bool   `json:"redacted"`
+		ThreadRoot string `json:"threadRoot"`
+		// Mentions are the usernames a message names, left out where there are
+		// none, and by a server that does not know to say so.
+		Mentions []string `json:"mentions"`
 	} `json:"payload"`
 }
 
@@ -253,12 +377,20 @@ that has been closed to the tray has no page running, so a notification asked
 for by JavaScript would never be asked for at all. Go is still holding the
 socket, and this is what it is holding it for.
 
-Whether the conversation is on screen is the server's decision, not this one —
-it knows which room each socket is watching and does not send an event the
-person is looking at arrive. What is decided here is narrower: that this is a
-message, that it has words in it, and that somebody else wrote it.
+What is decided here is that this is a message, that it has words in it, that
+somebody else wrote it, that it is not in front of the person already, and that
+they want to hear of it. The
+server sends what is said in the conversation they are looking at like anything
+else, since the window has to show it.
+
+A message that is deleted or changed is told of as well, or a banner would go on
+saying what somebody took back. One that expires is not heard of here: the server
+does not say so.
+
+The server is the one this socket is open to, which is not always the current
+one: another may have been chosen a moment ago.
 */
-func (b *LiveBridge) notify(data []byte) {
+func (b *LiveBridge) notify(server string, data []byte) {
 	if b.notifier == nil {
 		return
 	}
@@ -269,7 +401,7 @@ func (b *LiveBridge) notify(data []byte) {
 	}
 
 	if frame.Type == "call.ring" {
-		b.announceRing(data)
+		b.announceRing(server, data)
 		return
 	}
 	if frame.Type == "call.ring_ended" {
@@ -277,11 +409,15 @@ func (b *LiveBridge) notify(data []byte) {
 		return
 	}
 	if frame.Type == "event.reminder" {
-		b.announceReminder(data)
+		b.announceReminder(server, data)
 		return
 	}
 
-	if frame.Type != "event" || frame.Payload.Type != "message.sent" {
+	if frame.Type != "event" {
+		return
+	}
+	if frame.Payload.Type != "message.sent" {
+		b.changed(server, frame)
 		return
 	}
 	// A removed message has no body to show, and announcing one would be
@@ -289,18 +425,31 @@ func (b *LiveBridge) notify(data []byte) {
 	if frame.Payload.Redacted {
 		return
 	}
-	if strings.TrimSpace(frame.Payload.Content.Body) == "" {
+	if words := frame.Payload.Content.Body; words == nil || strings.TrimSpace(*words) == "" {
 		return
 	}
 	// A banner for something this person just typed is the interruption that
 	// teaches people to switch notifications off.
-	if b.service.isMe(frame.Payload.Sender) {
+	if b.service.isMe(server, frame.Payload.Sender) {
 		return
 	}
-
-	b.service.mu.RLock()
-	server := b.service.current
-	b.service.mu.RUnlock()
+	inFront := b.service.inFront(server, frame.RoomID)
+	if inFront && frame.Payload.ThreadRoot == "" {
+		return
+	}
+	me := b.service.signedInTo(server)
+	words := plainText(*frame.Payload.Content.Body)
+	how := How{
+		Mention: names(frame.Payload.Mentions, words, me),
+		Direct:  isDirect(frame.Room),
+		Beside:  inFront,
+	}
+	// As much as they chose to hear of from this conversation. The frame does
+	// not say that a reply is in a thread they follow, so it is one like any
+	// other message there.
+	if !b.service.wants(server, frame.RoomID, how.Mention || how.Direct) {
+		return
+	}
 
 	// Who wrote it is the title: the room's name is not in the frame, and a
 	// person's name says more about whether to look than a channel identifier
@@ -312,11 +461,79 @@ func (b *LiveBridge) notify(data []byte) {
 	if title == "" {
 		title = frame.Payload.Sender
 	}
-	_ = b.notifier.Show(title, b.service.bannerBody(plainText(frame.Payload.Content.Body)), Target{
-		Server:  server,
-		Room:    frame.RoomID,
-		Message: frame.Payload.ID,
+	body, hidden := b.service.bannerBody(words)
+
+	// With its words hidden, somebody would be answering or marking as read
+	// what they cannot see. And there is nobody to do either as before the
+	// interface has said who is signed in.
+	kind := KindMessage
+	if hidden || me == "" {
+		kind = KindPlain
+	}
+	_ = b.notifier.Show(title, body, kind, Target{
+		Server:          server,
+		Room:            frame.RoomID,
+		Message:         frame.Payload.ID,
+		Thread:          frame.Payload.ThreadRoot,
+		Who:             me,
+		HostedElsewhere: !sameServer(frame.Room, me),
+	}, how)
+}
+
+// changed passes on what became of a message there may be a banner about.
+func (b *LiveBridge) changed(server string, frame liveFrame) {
+	content := frame.Payload.Content
+	switch frame.Payload.Type {
+	case "message.deleted":
+		if content.Redacts != "" {
+			b.notifier.Removed(server, frame.RoomID, content.Redacts)
+		}
+	case "message.edited", "message.updated":
+		about := content.Replaces + content.Updates
+		if about == "" || content.Body == nil {
+			return
+		}
+		if body, hidden := b.service.bannerBody(plainText(*content.Body)); !hidden {
+			b.notifier.Edited(server, frame.RoomID, about, body)
+		}
+	}
+}
+
+// aMention is a username in a message, as the server finds one.
+var aMention = regexp.MustCompile(`(?:^|\s)@([a-zA-Z0-9._-]{1,64})\b`)
+
+// names is whether somebody is among those a message names. Where the server
+// names none, which may be for not knowing how to, its words are looked at. One
+// in a piece of code then counts as well.
+func names(mentions []string, words, address string) bool {
+	username, _, _ := strings.Cut(address, "@")
+	if len(mentions) == 0 {
+		for _, found := range aMention.FindAllStringSubmatch(words, -1) {
+			mentions = append(mentions, found[1])
+		}
+	}
+	return username != "" && slices.ContainsFunc(mentions, func(name string) bool {
+		return strings.EqualFold(name, username)
 	})
+}
+
+// isDirect is whether an address is a direct conversation's. Those have no name
+// of their own, and go by an identifier.
+func isDirect(room string) bool {
+	name, _, _ := strings.Cut(room, "@")
+	_, err := uuid.Parse(name)
+	return err == nil
+}
+
+/*
+sameServer reports whether two addresses are on one server, as a conversation
+hosted by the server somebody is signed in to is. Not knowing is no, which costs
+a second try and never posts twice.
+*/
+func sameServer(one, other string) bool {
+	_, first, found := strings.Cut(one, "@")
+	_, second, _ := strings.Cut(other, "@")
+	return found && strings.EqualFold(first, second)
 }
 
 /*
@@ -326,7 +543,7 @@ The call itself rings in the window, which may be hidden behind others or
 closed to the tray; the banner is what reaches somebody then, and pressing it
 brings them to the conversation, where the call can be answered.
 */
-func (b *LiveBridge) announceRing(data []byte) {
+func (b *LiveBridge) announceRing(server string, data []byte) {
 	var ring struct {
 		RoomID  string `json:"roomId"`
 		Payload struct {
@@ -354,16 +571,14 @@ func (b *LiveBridge) announceRing(data []byte) {
 			map[string]string{"room": ring.Payload.RoomName})
 	}
 
-	b.service.mu.RLock()
-	server := b.service.current
-	b.service.mu.RUnlock()
-
 	// Called by their display name, or their username without one.
 	from := ring.Payload.From.DisplayName
 	if strings.TrimSpace(from) == "" {
 		from = ring.Payload.From.Username
 	}
-	target := Target{Server: server, Room: ring.RoomID}
+	target := Target{
+		Server: server, Room: ring.RoomID, Call: ring.Payload.Call, Who: b.service.signedInTo(server),
+	}
 	if ring.Payload.Call != "" {
 		b.ringsMu.Lock()
 		if b.rings == nil {
@@ -372,8 +587,14 @@ func (b *LiveBridge) announceRing(data []byte) {
 		b.rings[ring.Payload.Call] = target
 		b.ringsMu.Unlock()
 	}
+	// Declining names the conversation, which an invitation to a merged call
+	// has none of: it is simply not taken, as in the window.
+	kind := KindCall
+	if target.Room == "" || target.Who == "" {
+		kind = KindPlain
+	}
 	_ = b.notifier.Show(b.service.banner(func(w BannerWords) string { return w.Calling },
-		map[string]string{"name": from}), where, target)
+		map[string]string{"name": from}), where, kind, target, How{})
 }
 
 /*
@@ -406,7 +627,7 @@ about to start. The server sends the frame only to people taking part who have
 not muted the event; pressing the banner opens the event's conversation, which
 the shared interface turns into the event's page.
 */
-func (b *LiveBridge) announceReminder(data []byte) {
+func (b *LiveBridge) announceReminder(server string, data []byte) {
 	var reminder struct {
 		RoomID  string `json:"roomId"`
 		Payload struct {
@@ -419,9 +640,7 @@ func (b *LiveBridge) announceReminder(data []byte) {
 	}
 	body := b.service.startsIn(reminder.Payload.Minutes)
 
-	b.service.mu.RLock()
-	server := b.service.current
-	b.service.mu.RUnlock()
-
-	_ = b.notifier.Show(reminder.Payload.Title, body, Target{Server: server, Room: reminder.RoomID})
+	_ = b.notifier.Show(reminder.Payload.Title, body, KindPlain, Target{
+		Server: server, Room: reminder.RoomID, Who: b.service.signedInTo(server),
+	}, How{})
 }

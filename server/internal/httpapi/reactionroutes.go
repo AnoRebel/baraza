@@ -25,6 +25,7 @@ type reactionResponse struct {
 }
 
 type reactionRequest struct {
+	forAccount
 	Emoji string `json:"emoji"`
 }
 
@@ -39,6 +40,9 @@ func (s *Server) handleReact(c *echo.Context) error {
 	var request reactionRequest
 	if err := c.Bind(&request); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
+	}
+	if err := request.refuse(user); err != nil {
+		return err
 	}
 
 	ctx := c.Request().Context()

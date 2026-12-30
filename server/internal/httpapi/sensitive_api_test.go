@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // markSensitive marks or unmarks an attachment.
@@ -461,6 +462,27 @@ func TestAnObscuredPlaceholderIsNotCached(t *testing.T) {
 	}
 	if covered.Header().Get("X-Baraza-Cover") == "" {
 		t.Error("a placeholder does not say that it is one")
+	}
+}
+
+// A cover may wait its turn to be drawn without an end, and is then given some
+// minutes to be read.
+func TestACoverIsNotWrittenForEver(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "general", "public")
+	attachmentID := uploadImage(t, handler, owner, roomID, "picha.png")
+	markSensitive(t, handler, owner, attachmentID, true)
+
+	request := httptest.NewRequest(http.MethodGet, "/api/attachments/"+attachmentID+"/preview", nil)
+	request.AddCookie(&http.Cookie{Name: "baraza_session", Value: owner})
+	answer := &deadlines{ResponseRecorder: httptest.NewRecorder()}
+	handler.ServeHTTP(answer, request)
+	if answer.Code != http.StatusOK || len(answer.set) != 2 || !answer.set[0].IsZero() {
+		t.Fatalf("returned %d, and may be written until %v", answer.Code, answer.set)
+	}
+	if left := time.Until(answer.set[1]); left < time.Minute || left > 10*time.Minute {
+		t.Errorf("has %s to be read", left)
 	}
 }
 

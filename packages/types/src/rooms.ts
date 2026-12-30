@@ -25,6 +25,11 @@ export interface Room {
    */
   mayDeleteAny?: boolean;
   /**
+   * Whether the requester may invite people to this channel. Absent where
+   * mayDeleteAny is.
+   */
+  mayInvite?: boolean;
+  /**
    * The other person's address, in a direct conversation between two, so
    * their picture can be shown beside it. Absent for anything else.
    */

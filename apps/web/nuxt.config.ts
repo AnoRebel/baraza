@@ -7,6 +7,9 @@ import manifest from "./package.json" with { type: "json" };
 
 const { version } = manifest;
 
+/** The reader of codes, whose name is only known once it is built. */
+const codeReader = new Set<string>();
+
 export default defineNuxtConfig({
   compatibilityDate: "2026-08-29",
 
@@ -189,12 +192,30 @@ export default defineNuxtConfig({
   ],
 
   hooks: {
-    // The window about a new version is fetched when there is one to show, not
-    // ahead of time on every visit in case there might be.
+    // The window about a new version is fetched when there is one to show, and
+    // what gives back an unsent reply when there may be one: neither ahead of
+    // time on every visit in case there might be.
     "build:manifest": (built) => {
-      for (const chunk of Object.values(built)) {
-        chunk.dynamicImports = chunk.dynamicImports?.filter((at) => at !== "lib/updateNews.ts");
+      for (const [name, chunk] of Object.entries(built)) {
+        if (name.includes("/barcode-detector/")) codeReader.add(`_nuxt/${chunk.file}`);
+        chunk.dynamicImports = chunk.dynamicImports?.filter(
+          (at) => !["lib/updateNews.ts", "lib/keptReplies.ts"].includes(at),
+        );
       }
+    },
+
+    /*
+     * The worker does not keep the reader of codes: it is of no use without
+     * its program, which is not kept either, and few people scan anything.
+     *
+     * Added to the module's own transform here, since one set under
+     * injectManifest above replaces it: that is what lists the page as "/",
+     * without which the worker cannot start.
+     */
+    "pwa:beforeBuildServiceWorker": ({ injectManifest }) => {
+      injectManifest.manifestTransforms!.push((entries) => ({
+        manifest: entries.filter(({ url }) => !codeReader.has(url)),
+      }));
     },
 
     /*

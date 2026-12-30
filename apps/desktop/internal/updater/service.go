@@ -11,10 +11,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/AnoRebel/baraza/apps/desktop/internal/buildinfo"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/guard"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/whatsnew"
 	wails "github.com/wailsapp/wails/v3/pkg/updater"
 	"github.com/wailsapp/wails/v3/pkg/updater/providers/endpoint"
@@ -126,7 +128,7 @@ func NewService(manifestURL string, publicKey []byte, settingsPath string) *Serv
 		publicKey:   publicKey,
 		store:       OpenStore(settingsPath),
 		Eligibility: CanSelfUpdate,
-		client:      httpClient(),
+		client:      httpClient(manifestURL),
 		changed:     make(chan struct{}, 1),
 		downloads:   make(chan struct{}, 1),
 		state:       State{Current: buildinfo.Version},
@@ -211,17 +213,26 @@ httpClient bounds connecting and waiting for headers, not the whole request:
 a whole-request limit would cut off a large download on a slow link. A
 missing manifest is an error, so a release without one reads as a failed
 check rather than as being up to date.
+
+A release may lie anywhere, but where the list of them is read over https so is
+everything else, whether the list names it or something leads there.
 */
-func httpClient() *http.Client {
+func httpClient(manifestURL string) *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DialContext = (&net.Dialer{Timeout: 30 * time.Second}).DialContext
 	transport.ResponseHeaderTimeout = 30 * time.Second
-	return &http.Client{Transport: notFoundIsError{transport}}
+	return &http.Client{Transport: notFoundIsError{transport, strings.HasPrefix(manifestURL, "https://")}}
 }
 
-type notFoundIsError struct{ base http.RoundTripper }
+type notFoundIsError struct {
+	base   http.RoundTripper
+	secure bool
+}
 
 func (t notFoundIsError) RoundTrip(r *http.Request) (*http.Response, error) {
+	if t.secure && r.URL.Scheme != "https" {
+		return nil, fmt.Errorf("%s is not https", r.URL.Host)
+	}
 	response, err := t.base.RoundTrip(r)
 	if err == nil && response.StatusCode == http.StatusNotFound {
 		_ = response.Body.Close()
@@ -576,7 +587,13 @@ func (s *Service) Start(ctx context.Context) {
 				// Checking sooner, because the settings were just saved, is the
 				// check after starting too.
 				settled.Stop()
-				s.checkAndMaybeDownload(ctx)
+				if !guard.Run("checking for a new version", func() { s.checkAndMaybeDownload(ctx) }) {
+					// Not still checking, and not due again at the next look.
+					s.mu.Lock()
+					s.state.Checking = false
+					s.mu.Unlock()
+					s.store.MarkChecked(time.Now())
+				}
 			}
 		}
 	}()

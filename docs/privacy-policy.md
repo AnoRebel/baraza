@@ -67,6 +67,10 @@ send typing indication, whether links you post are fetched for previews, whether
 push notifications may carry message text, who may open a direct conversation
 with you, and which introductions you have already been shown.
 
+How your own chats look, if you change it: the colours, the background, and the
+picture behind your chats if you add one. The picture is drawn again when it
+arrives, which removes what the file said besides, such as where it was taken.
+
 ### How you sign in
 
 One record per way you can prove who you are. A password is stored only as an
@@ -143,8 +147,11 @@ written to the audit log each time.
 ### Notifications
 
 What you have been notified about, why, and whether you have read it — kept on
-the server so that reading something on your phone stops it showing on your
+the server so that reading something on your phone takes it off the list on your
 laptop.
+
+A reply you type in a notification is kept on your own device until this server
+has it. See [what is kept on your device](#cookies).
 
 ### The audit log
 
@@ -258,10 +265,59 @@ because there is no analytics and no advertising.
 
 **Kept on your own device.** So that you can read without a connection, the
 application keeps the last 100 messages of the 20 conversations you opened most
-recently, your list of conversations, what you have started writing, and up to 200
-pictures and files you have looked at. These are removed when you sign out, when
-your session ends, or when somebody else signs in on the same browser. Messages
-still waiting to be sent are kept until you sign in again.
+recently, your list of conversations, up to 200 pictures and files you have
+looked at, and how your chats look, with the picture behind them. These are
+removed when you sign out, when your session ends, or when somebody else signs in
+on the same browser.
+
+**Messages that have not been sent** are kept on the device with their
+conversation and the account that wrote them, also after you sign out. One that
+waits goes when you sign in again. One marked as not sent, or that may not have
+been, stays until you send it, delete it or move it back to the message box. The
+application does not show them to anybody else who signs in there.
+
+What you have started writing is kept until you send it, clear it or sign out. If
+your session ends by itself, it stays on the device for you, and the application
+does not show it to anybody else who signs in there.
+
+**Replies typed in a notification** are kept on the device from the moment you
+send them until this server has them. One that was not sent, or may not have been,
+is kept with the conversation and thread it was for and the account that wrote
+it. There is no time limit. It goes when it is put in your message box, where it
+is kept like anything else you have started writing, when you delete it, or when
+you sign out. If your session ends by itself, it stays for you until you sign in
+again. The desktop application keeps these in a file in your own user folder; a
+browser keeps them in its storage for this site.
+
+**The barazas you added** to the desktop application are kept in a file beside
+it: their addresses, which one you used last and whether you chose to stay signed
+in there, and not who you are. An address goes when you remove that baraza, or, if your
+keychain is locked then, once it has been opened and what it holds for that
+baraza is gone.
+
+**Staying signed in to the desktop application** is your choice. If you tick
+"Keep me signed in on this machine", your username, your address and your session
+are kept in your system's keychain, and never your password. The session is sent
+only to the baraza it is from. It goes from the keychain when you sign out,
+remove that baraza or take the tick away. When the session ends by itself, or you
+end it from another device, it no longer works; the application takes it out the
+next time it asks, and your username stays so that it can be filled in. Without
+the tick nothing is kept after the application closes. An earlier version also
+kept your password there. This one takes it out the first time it starts.
+
+After you sign out, a browser also keeps the identifier of your account, so that
+a reply typed in an old notification is neither sent nor kept. That goes when you
+sign in there again.
+
+**Removing a baraza from the desktop application** takes its address, your session
+and replies from notifications that were not sent. What you had started writing
+there, and messages that were not sent, stay on the device, and so do files you
+saved. Sign out before you remove it, and what you had started writing goes too,
+with the messages and pictures kept for reading without a connection.
+
+**The camera** is used when you scan a code and in video calls, when you turn it on.
+What it sees while you scan, and a picture you choose to find a code in, is read
+on your device. It is not kept and not sent to this server or anybody else.
 
 ## What leaves this server
 
@@ -313,8 +369,24 @@ your browser. This server cannot read a notification it sent, and neither can
 the push service — but the push service does see that a notification was sent to
 your device, and when.
 
+A notification about a message carries the sender's name, the channel's name if
+it is in a public one, and up to 140 characters of the text. So that you can
+open the message and reply to it, it also carries the identifiers of the
+conversation, the message, the thread if there is one, and your account; whether
+a reply can be offered; and whether another server hosts the conversation. One
+about a call says who is calling and where, with the identifiers of the
+conversation, the call and your account. One about an event has its text and the
+identifiers of the event and your account.
+
+A reply you type in a notification goes from your device to this server. It does
+not pass through the push service.
+
 You can choose to keep message text out of notifications entirely, in your
-settings. Then a notification says only that something arrived.
+settings. Then a notification says only that something arrived, and in which
+channel if that channel is public. It still carries the identifiers of the
+conversation, the message and your account, but not the thread, and it offers no
+reply. A call still names the caller. The desktop application, which does not
+use push, hides the text too but names the sender.
 
 `[This server has push notifications ON / OFF.]`
 
@@ -377,6 +449,11 @@ type, size and caption, and a fingerprint of its contents, until the message is
 deleted too. The application does not show these. A file uploaded but never sent
 is reclaimed.
 
+**The picture behind your chats** is deleted when you replace it, remove it, or
+go back to the normal look, and with your account if that is erased. A backup
+made before then still has it, until that backup is deleted. The colours go when
+you go back to the normal look.
+
 **Sessions** expire at their stated time, or when you revoke them.
 
 **Audit entries** are kept `[indefinitely / for N days]`.
@@ -425,9 +502,10 @@ command runs it yet: the operator needs a developer to run it. This is exactly
 what it does — worth reading before anybody promises more than it delivers.
 
 Removed: your account and everything attached to it (credentials, sessions, push
-subscriptions, notifications, memberships, reactions, blocks, preferences); the
-content of every message you sent; the search index's copies of them; the copies
-any moderation report kept of your words; and your name from the audit log.
+subscriptions, notifications, memberships, reactions, blocks, preferences, the
+picture behind your chats); the content of every message you sent; the search
+index's copies of them; the copies any moderation report kept of your words; and
+your name from the audit log.
 
 Kept, and why:
 
@@ -465,6 +543,11 @@ imply it.]`
 
 **Other members** see what you post in the channels you share, your username and
 display name, your presence and status, and your reactions.
+
+**Only you** see how your chats look and the picture behind them. Nobody else on
+the server is shown either, and neither is sent to other servers. Whoever runs
+this server has the picture in its storage and backups, as with everything else
+it holds.
 
 **Moderators and administrators** see reports, the moderation queue, the audit
 log, account details including email addresses, and session metadata.

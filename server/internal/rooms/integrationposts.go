@@ -86,8 +86,8 @@ func (s *Service) PostAs(
 	if trimmed == "" {
 		return dbgen.Event{}, ErrEmptyMessage
 	}
-	if len(trimmed) > MaxMessageLength {
-		return dbgen.Event{}, fmt.Errorf("%w: limit is %d characters", ErrMessageTooLong, MaxMessageLength)
+	if err := CheckBody(trimmed); err != nil {
+		return dbgen.Event{}, err
 	}
 	if err := actions.Check(offered); err != nil {
 		return dbgen.Event{}, err
@@ -118,7 +118,7 @@ func (s *Service) PostAs(
 		return dbgen.Event{}, fmt.Errorf("encode message: %w", err)
 	}
 
-	return s.appendAs(ctx, room, nil, s.UserAddress(localPart), events.TypeMessageSent, content, "", nil)
+	return s.appendAs(ctx, room, nil, s.UserAddress(localPart), events.TypeMessageSent, content, nil)
 }
 
 /*

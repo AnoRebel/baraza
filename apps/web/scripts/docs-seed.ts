@@ -167,7 +167,7 @@ export async function seed(base: string, receiver: string): Promise<Seeded> {
   for (const username of Object.keys(people)) {
     // The introduction is for a first arrival, not for a photograph.
     await api(username, "PUT", "/api/me/preferences/tours", {
-      seen: ["chat", "files"],
+      seen: ["chat", "files", "codes"],
       reached: {},
     });
   }
@@ -1275,7 +1275,7 @@ export async function seedElsewhere(base: string): Promise<SeededElsewhere> {
   await fetch(new URL("/api/me/preferences/tours", base), {
     method: "PUT",
     headers: { Authorization: `Bearer ${session.token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ seen: ["chat", "files"], reached: {} }),
+    body: JSON.stringify({ seen: ["chat", "files", "codes"], reached: {} }),
   });
   return {
     people: { imani: { username, displayName, token: session.token, id: session.user.id } },

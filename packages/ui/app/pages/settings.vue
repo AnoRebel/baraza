@@ -63,10 +63,10 @@ async function confirmUnblock() {
  * Forgotten first, so they start at step one rather than resuming wherever
  * they were last left — somebody asking to be shown around wants the whole
  * thing, not the tail of it. Leaving settings so the first has something to
- * point at; the one to files follows in the next conversation opened.
+ * point at; the others follow in the next conversations opened.
  */
 async function showTourAgain() {
-  tour.forget("chat", "files");
+  tour.forget("chat", "files", "codes");
   await navigateTo(localeRoute({ name: "index" }));
 }
 
@@ -228,7 +228,7 @@ function moveBetweenTabs(event: KeyboardEvent) {
 }
 
 /*
- * A link to a part of the page by its anchor (#location, #translation) opens
+ * A link to a part of the page by its anchor (#location, #chats) opens
  * the tab that part is on, then scrolls to it: an anchor in a hidden tab
  * would otherwise lead nowhere.
  */
@@ -236,7 +236,7 @@ watch(
   () => route.hash,
   async (hash) => {
     if (!hash || import.meta.server) return;
-    // Both anchors are on parts loaded on their own, which may not be drawn
+    // These anchors are on parts loaded on their own, which may not be drawn
     // yet: given two seconds to arrive.
     const id = decodeURIComponent(hash.slice(1));
     let target = document.getElementById(id);
@@ -572,6 +572,7 @@ function deviceName(userAgent: string): string {
                and accent: the same chooser as the appearance dialog and the
                desktop client's appearance window. -->
           <AppearanceChooser class="mt-3" />
+          <ChatLookChooser id="chats" class="mt-5" />
         </section>
 
         <MediaLoadingSettings />

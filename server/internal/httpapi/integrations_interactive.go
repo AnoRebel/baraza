@@ -84,6 +84,7 @@ func init() {
 // pressRequest is what a press may carry. All of it is optional: a button
 // pressed by a client that predates menus sends nothing at all.
 type pressRequest struct {
+	forAccount
 	Value string `json:"value"`
 	// Version is the version of the controls the person was looking at.
 	Version *int32 `json:"version"`
@@ -111,6 +112,9 @@ func (s *Server) pressInteractive(c *echo.Context) error {
 		if err := json.Unmarshal(raw, &request); err != nil {
 			return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 		}
+	}
+	if err := request.refuse(user); err != nil {
+		return err
 	}
 
 	if refusal := s.throttlePress(c, "press:user:"+user.ID.String(), settings.PressesPerUserPerMinute); refusal != nil {
@@ -285,8 +289,8 @@ func (s *Server) handlePrivateReply(c *echo.Context) error {
 	if len(request.Body) == 0 {
 		return echo.NewHTTPError(http.StatusBadRequest, rooms.ErrEmptyMessage.Error())
 	}
-	if len(request.Body) > rooms.MaxMessageLength {
-		return echo.NewHTTPError(http.StatusBadRequest, rooms.ErrMessageTooLong.Error())
+	if err := rooms.CheckBody(request.Body); err != nil {
+		return roomError(err)
 	}
 
 	invocation, err := s.rooms.PrivateReplyTarget(ctx, roomID, user.ID, c.Param("eventId"))

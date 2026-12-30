@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { PhoneOff } from "lucide-vue-next";
+import { Button } from "#layers/ui/app/components/ui/button";
+
 /**
  * Everything about calls that has to be there wherever somebody is.
  *
@@ -7,6 +10,7 @@
  * whoever is ringing and the call window. Pages only offer to start or join.
  */
 
+const { $t } = useI18n();
 const c = useCall();
 // Listening for asks to control a shared screen, wherever somebody is.
 useRemoteControl();
@@ -40,8 +44,35 @@ const joining = computed(() => c.joining.value || c.waitingIn.value?.outcome ===
 </script>
 
 <template>
-  <CallIncoming v-if="ringing.length" :rings="ringing" />
-  <CallRecordingNotice v-if="c.recordingNotice.value" />
-  <CallWindow />
+  <CrashGuard away :reset="ringing.length">
+    <CallIncoming v-if="ringing.length" :rings="ringing" />
+    <CallRecordingNotice v-if="c.recordingNotice.value" />
+  </CrashGuard>
+  <!-- The call itself is not the window's: it goes on, and can be left. -->
+  <CrashGuard
+    :away="!c.joined.value"
+    :reset="c.roomId.value"
+    class="fixed right-4 bottom-4 z-40 w-[min(24rem,calc(100vw-2rem))] rounded-xl border bg-background shadow-xl"
+  >
+    <CallWindow />
+    <template #more>
+      <Button variant="destructive" class="pointer-coarse:h-11" @click="c.leave()">
+        <PhoneOff class="size-3.5" aria-hidden="true" />
+        {{ $t("calls.leave") }}
+      </Button>
+      <!-- The window's own pictures of people are what plays their sound, so
+           here it is played by the same, unseen. -->
+      <!-- eslint-disable-next-line vuejs-accessibility/media-has-caption -->
+      <video
+        v-for="[person, stream] in c.remote.value"
+        :key="person"
+        :srcObject.prop="stream"
+        :muted="c.onHold.value"
+        autoplay
+        playsinline
+        class="invisible absolute size-px"
+      />
+    </template>
+  </CrashGuard>
   <span v-if="joining" data-call-joining hidden />
 </template>

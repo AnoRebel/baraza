@@ -13,6 +13,8 @@ services:
       dockerfile: server/Dockerfile
     restart: unless-stopped
     ports:
+      # With a reverse proxy on this machine, make this "127.0.0.1:8080:8080"
+      # and change BARAZA_TRUSTED_PROXIES below with it.
       - "8080:8080"
       # The call forwarding unit's media port, used only when the calls.sfu
       # setting is on. Nothing listens on it until a call is forwarded.
@@ -38,6 +40,12 @@ services:
       BARAZA_SERVER_SECURE_COOKIES: "false"
       BARAZA_LOG_FORMAT: "json"
       BARAZA_LOG_LEVEL: "info"
+      # Whose X-Forwarded-For is believed. Behind a reverse proxy set this to
+      # "private", so that people are told apart by their own addresses, and
+      # only together with the port above: "private" is right where nobody but
+      # the proxy can reach the port. See "Whose address the server sees" in
+      # docs/hosting.md.
+      BARAZA_TRUSTED_PROXIES: "${BARAZA_TRUSTED_PROXIES:-loopback}"
       # The secret the call relay (the turn service below) shares with this
       # server; empty means no relay is offered. Set the same value for both.
       BARAZA_CALLS_TURN_SECRET: "${BARAZA_CALLS_TURN_SECRET:-}"

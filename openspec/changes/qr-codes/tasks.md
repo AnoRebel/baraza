@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Tasks 1 and 2 are the repairs: branch `invitation-repairs`, cut from `media-and-files` once that work is finished, and built before the notification replies. Tasks 3 to 6: branch `qr-codes`, cut from `notification-replies` once that is finished. Never commit `openspec/config.yaml` or `.agents/`.
+- Tasks 1 and 2 are the repairs: branch `invitation-repairs`, cut from `media-and-files` once that work is finished, and built before the notification replies. Tasks 3 to 7: branch `chats-replies-codes`, after the notification replies. Never commit `openspec/config.yaml` or `.agents/`.
 - Commit messages describe the software in plain sentences: no task numbers, no tool references, no `Co-Authored-By` or session trailers. Never `--no-verify`.
 - After changing a handler's request or response: `go generate ./internal/httpapi`, and give each new route an entry in `internal/httpapi/documentation.go`.
 - Interface text ships in `packages/ui/locales/en.json` and `sw.json` together, with the design's words. A server is a "baraza" in both, a channel is "kijiwe" in Swahili, and "room" is never shown.
@@ -135,7 +135,18 @@ useCodeReader(): { fromVideo(el: HTMLVideoElement): Promise<string>; fromPicture
 - [ ] **Step 6: Run** the interface checks and `bunx playwright test scanning accessibility keyboard`. Expected: PASS.
 - [ ] **Step 7: Commit** "Scan a code to join, message or add a baraza".
 
-### Task 6: Tell people about it
+### Task 6: Let a room full of people in
+
+At a meeting everybody shares one internet address, and today five of them an hour can sign up. Decided by Ano on 2026-12-28: signing up with an invitation that works does not count towards that limit; the invitation's own limits decide.
+
+**Files:** Modify `server/internal/httpapi/authroutes.go`, `invitationroutes.go`, `cache` limiter if it cannot yet ask without counting, their tests, `docs/hosting.md`
+
+- [ ] **Step 1: Write the failing tests:** 40 people sign up from one address with one working link, and with one working code; a sign-up without an invitation, or with a wrong, used-up, expired or cancelled one, still stops at five; wrong codes stop at five and lock out as today, whatever working ones were tried between them; opening a working invitation does not use up the allowance for guesses; one address cannot make more than 200 accounts an hour even with an invitation; the invitation's own number of uses holds when 20 sign up at once.
+- [ ] **Step 2: Run them.** Expected: FAIL. **Step 3: Implement.** Only failures count towards the limits on guessing. Refusals read the same as before, so the limit says nothing about which codes exist.
+- [ ] **Step 4: Run** the invitation and registration tests. Expected: PASS.
+- [ ] **Step 5: Commit** "Let everybody with an invitation sign up from one address".
+
+### Task 7: Tell people about it
 
 **Files:** Modify `docs/using-baraza.md` (Invitations, Direct messages, two-step sign-in), `docs/integrating.md` (the two routes), `docs/privacy-policy.md` (the camera)
 

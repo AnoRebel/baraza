@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work on branch `notification-replies`, cut from `media-and-files` once that work is finished. Never commit `openspec/config.yaml` or `.agents/`.
+- Work on branch `chats-replies-codes`, after the chat colours. Never commit `openspec/config.yaml` or `.agents/`.
 - Commit messages describe the software in plain sentences: no task numbers, no tool references, no `Co-Authored-By` or session trailers. Never `--no-verify`.
 - After changing a handler's request or response: `go generate ./internal/httpapi`, and give each new route an entry in `internal/httpapi/documentation.go`.
 - Go uses the standard library `uuid` package, where `uuid.Nil()` is a function.
@@ -51,11 +51,11 @@ Thread string `json:"thread,omitempty"` // the thread's root, if the message is 
 Reply  bool   `json:"reply,omitempty"`  // whether Reply and Mark as read may be offered
 ```
 
-- [ ] **Step 1: Write the failing tests:** `TestAnAnswerGoesWhereTheMessageWas` (channel, direct chat, and a thread's reply lands in the thread); `TestAnAnswerMarksItRead`, thread and channel each, and never moves the mark backwards; `TestAnAnswerTwiceIsPostedOnce` with one token; `TestAnAnswerIsRefusedAsSendingIs` for a non-member, a banned and a silenced person, and a message that is deleted, expired, from a blocked person, or in another conversation; `TestAnAnswerReachesTheHostingBaraza` for a conversation hosted elsewhere; `TestSeenMarksReadUpToThatMessage`; `TestAPushOffersAReplyOnlyWithItsWords`: `reply` and `thread` are set with content shown, and absent with it hidden, for calls and for events.
-- [ ] **Step 2: Run them.** `go test ./internal/httpapi ./internal/push -run 'Answer|Seen|OffersAReply'`. Expected: FAIL.
-- [ ] **Step 3: Implement.** `answer` carries `s.requirePosting()`, finds the message as the reader may see it, then calls `postMessage` with its thread root, or the code behind `handleSendToRemoteRoom` when the conversation has a home elsewhere. It marks read after sending; a failure to mark read is logged and does not fail the answer.
-- [ ] **Step 4: Run the server checks.** Expected: PASS.
-- [ ] **Step 5: Commit** "Answer a message by naming it".
+- [x] **Step 1: Write the failing tests:** `TestAnAnswerGoesWhereTheMessageWas` (channel, direct chat, and a thread's reply lands in the thread); `TestAnAnswerMarksItRead`, thread and channel each, and never moves the mark backwards; `TestAnAnswerTwiceIsPostedOnce` with one token; `TestAnAnswerIsRefusedAsSendingIs` for a non-member, a banned and a silenced person, and a message that is deleted, expired, from a blocked person, or in another conversation; `TestAnAnswerReachesTheHostingBaraza` for a conversation hosted elsewhere; `TestSeenMarksReadUpToThatMessage`; `TestAPushOffersAReplyOnlyWithItsWords`: `reply` and `thread` are set with content shown, and absent with it hidden, for calls and for events.
+- [x] **Step 2: Run them.** `go test ./internal/httpapi ./internal/push -run 'Answer|Seen|OffersAReply'`. Expected: FAIL.
+- [x] **Step 3: Implement.** `answer` carries `s.requirePosting()`, finds the message as the reader may see it, then calls `postMessage` with its thread root, or the code behind `handleSendToRemoteRoom` when the conversation has a home elsewhere. It marks read after sending; a failure to mark read is logged and does not fail the answer.
+- [x] **Step 4: Run the server checks.** Expected: PASS.
+- [x] **Step 5: Commit** "Answer a message by naming it".
 
 ### Task 2: Actions on the desktop app's notifications
 
@@ -84,11 +84,11 @@ func (s *Service) Decline(ctx context.Context, target Target) error
 add(key: string, text: string): void
 ```
 
-- [ ] **Step 1: Write the failing tests** with the fake `Platform`: a message offers Reply and Mark as read, a call Decline, a reminder neither, and a message with its content hidden neither; each response becomes the right `Action`, with the typed text; an empty reply is an open. With a test server: `Answer` goes to the notification's baraza when another is current; retries once with the same token after a dropped connection, and not after a refusal; does not send when that baraza was signed out of, or signed in as somebody else since. And `useDrafts().add` with and without existing text.
-- [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement.** `Target` records who was signed in when the notification was shown. A failed answer shows "Your reply wasn't sent" as a plain notification whose target carries the text; opening it emits `notification:open` with `text`, and the interface calls `add` with the composer's key (`roomId`, or `roomId/thread/rootId`) before going there. A failed Mark as read or Decline is logged only.
-- [ ] **Step 4: Run the desktop and interface checks,** and `GOOS=windows go vet ./...`. Expected: PASS.
-- [ ] **Step 5: Commit** "Reply to a message from its notification on the desktop".
+- [x] **Step 1: Write the failing tests** with the fake `Platform`: a message offers Reply and Mark as read, a call Decline, a reminder neither, and a message with its content hidden neither; each response becomes the right `Action`, with the typed text; an empty reply is an open. With a test server: `Answer` goes to the notification's baraza when another is current; retries once with the same token after a dropped connection, and not after a refusal; does not send when that baraza was signed out of, or signed in as somebody else since. And `useDrafts().add` with and without existing text.
+- [x] **Step 2: Run them.** Expected: FAIL.
+- [x] **Step 3: Implement.** `Target` records who was signed in when the notification was shown. A failed answer shows "Your reply wasn't sent" as a plain notification whose target carries the text; opening it emits `notification:open` with `text`, and the interface calls `add` with the composer's key (`roomId`, or `roomId/thread/rootId`) before going there. A failed Mark as read or Decline is logged only.
+- [x] **Step 4: Run the desktop and interface checks,** and `GOOS=windows go vet ./...`. Expected: PASS.
+- [x] **Step 5: Commit** "Reply to a message from its notification on the desktop".
 
 ### Task 3: Typed replies on Linux
 
@@ -98,11 +98,11 @@ add(key: string, text: string): void
 
 **Interfaces, produces:** `func NewPlatform() Platform`: our own on Linux, Wails' service elsewhere. It takes over what Wails' did there: replacing a notification by its ID, removing one, and opening on a click.
 
-- [ ] **Step 1: Write the failing tests** against a small stand-in notification service on a private bus (`dbus-run-session`, skipped with a reason where it is missing): with `inline-reply` offered, Reply is an action of that name with the placeholder hint, and `NotificationReplied` gives the text; without it, Reply is a button that opens; without `actions`, nothing extra is sent; a second message replaces the first; a signal for somebody else's notification is ignored; the service restarting does not lose later notifications; no bus at all is quiet.
-- [ ] **Step 2: Run them.** Expected: FAIL.
-- [ ] **Step 3: Implement.** Ask `GetCapabilities` again when the service's owner changes. Escape the body where `body-markup` is offered, so a message cannot add links or formatting.
-- [ ] **Step 4: Run the desktop checks.** Expected: PASS.
-- [ ] **Step 5: Commit** "Type a reply in the notification on Linux".
+- [x] **Step 1: Write the failing tests** against a small stand-in notification service on a private bus (`dbus-run-session`, skipped with a reason where it is missing): with `inline-reply` offered, Reply is an action of that name with the placeholder hint, and `NotificationReplied` gives the text; without it, Reply is a button that opens; without `actions`, nothing extra is sent; a second message replaces the first; a signal for somebody else's notification is ignored; the service restarting does not lose later notifications; no bus at all is quiet.
+- [x] **Step 2: Run them.** Expected: FAIL.
+- [x] **Step 3: Implement.** Ask `GetCapabilities` again when the service's owner changes. Escape the body where `body-markup` is offered, so a message cannot add links or formatting.
+- [x] **Step 4: Run the desktop checks.** Expected: PASS.
+- [x] **Step 5: Commit** "Type a reply in the notification on Linux".
 
 ### Task 4: Actions on the web's notifications
 

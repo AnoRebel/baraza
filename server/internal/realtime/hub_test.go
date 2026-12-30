@@ -58,7 +58,7 @@ func TestSubscribedMemberReceivesEvents(t *testing.T) {
 	conn.Subscribe(room)
 	hub.Add(conn)
 
-	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, RoomID: room.String(), Sequence: 1})
+	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, RoomID: room.String(), Sequence: 1}, nil)
 
 	frame, ok := receive(conn)
 	if !ok {
@@ -82,7 +82,7 @@ func TestUnsubscribedMemberReceivesNothing(t *testing.T) {
 	conn := NewConnection(user)
 	hub.Add(conn)
 
-	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, RoomID: room.String()})
+	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, RoomID: room.String()}, nil)
 
 	if _, ok := receive(conn); ok {
 		t.Error("an unsubscribed connection received a room's events")
@@ -104,7 +104,7 @@ func TestNonMemberReceivesNothingEvenWhenSubscribed(t *testing.T) {
 	conn.Subscribe(room)
 	hub.Add(conn)
 
-	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, RoomID: room.String()})
+	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, RoomID: room.String()}, nil)
 
 	if _, ok := receive(conn); ok {
 		t.Error("a non-member received a room's events by subscribing to it")
@@ -131,7 +131,7 @@ func TestRemovedMemberStopsReceivingWithoutReconnecting(t *testing.T) {
 	hub.Add(leavingConn)
 
 	ctx := context.Background()
-	hub.Publish(ctx, room, Frame{Type: FrameEvent, RoomID: room.String(), Sequence: 1})
+	hub.Publish(ctx, room, Frame{Type: FrameEvent, RoomID: room.String(), Sequence: 1}, nil)
 
 	if _, ok := receive(stayingConn); !ok {
 		t.Fatal("the staying member received nothing before the removal")
@@ -143,7 +143,7 @@ func TestRemovedMemberStopsReceivingWithoutReconnecting(t *testing.T) {
 	// Removed from the room. The connection stays open.
 	membership.set(room, staying)
 
-	hub.Publish(ctx, room, Frame{Type: FrameEvent, RoomID: room.String(), Sequence: 2})
+	hub.Publish(ctx, room, Frame{Type: FrameEvent, RoomID: room.String(), Sequence: 2}, nil)
 
 	if _, ok := receive(stayingConn); !ok {
 		t.Error("the remaining member stopped receiving events")
@@ -170,7 +170,7 @@ func TestEveryDeviceOfAMemberReceives(t *testing.T) {
 	second.Subscribe(room)
 	hub.Add(second)
 
-	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, RoomID: room.String()})
+	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, RoomID: room.String()}, nil)
 
 	if _, ok := receive(first); !ok {
 		t.Error("the first device received nothing")
@@ -199,19 +199,19 @@ func TestSubscriptionsChangeInPlace(t *testing.T) {
 
 	// Adding a room mid-connection starts delivery for it.
 	conn.Subscribe(second)
-	hub.Publish(ctx, second, Frame{Type: FrameEvent, RoomID: second.String()})
+	hub.Publish(ctx, second, Frame{Type: FrameEvent, RoomID: second.String()}, nil)
 	if _, ok := receive(conn); !ok {
 		t.Error("a newly subscribed room delivered nothing")
 	}
 
 	// Removing one stops delivery for it, and leaves the other alone.
 	conn.Unsubscribe(first)
-	hub.Publish(ctx, first, Frame{Type: FrameEvent, RoomID: first.String()})
+	hub.Publish(ctx, first, Frame{Type: FrameEvent, RoomID: first.String()}, nil)
 	if _, ok := receive(conn); ok {
 		t.Error("an unsubscribed room still delivers")
 	}
 
-	hub.Publish(ctx, second, Frame{Type: FrameEvent, RoomID: second.String()})
+	hub.Publish(ctx, second, Frame{Type: FrameEvent, RoomID: second.String()}, nil)
 	if _, ok := receive(conn); !ok {
 		t.Error("unsubscribing from one room stopped delivery for another")
 	}
@@ -234,7 +234,7 @@ func TestSlowClientIsDropped(t *testing.T) {
 	ctx := context.Background()
 	// Publish far more than the buffer holds, without reading any of it.
 	for i := range sendBuffer * 2 {
-		hub.Publish(ctx, room, Frame{Type: FrameEvent, RoomID: room.String(), Sequence: int64(i)})
+		hub.Publish(ctx, room, Frame{Type: FrameEvent, RoomID: room.String(), Sequence: int64(i)}, nil)
 	}
 
 	if hub.Count() != 0 {
@@ -308,7 +308,7 @@ func TestConcurrentUseIsSafe(t *testing.T) {
 	go func() {
 		defer wait.Done()
 		for i := range 50 {
-			hub.Publish(ctx, room, Frame{Type: FrameEvent, Sequence: int64(i)})
+			hub.Publish(ctx, room, Frame{Type: FrameEvent, Sequence: int64(i)}, nil)
 		}
 	}()
 
@@ -360,8 +360,9 @@ func TestPublishSkipsOnlyThePeopleLeftOut(t *testing.T) {
 	readerConn := connect(reader)
 	phone, laptop := connect(leftOut), connect(leftOut)
 
-	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, Sequence: 1}, leftOut)
-	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, Sequence: 2})
+	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, Sequence: 1},
+		func(conn *Connection) bool { return conn.UserID == leftOut })
+	hub.Publish(context.Background(), room, Frame{Type: FrameEvent, Sequence: 2}, nil)
 
 	if frame, ok := receive(readerConn); !ok || frame.Sequence != 1 {
 		t.Errorf("the reader received %v first, want the first event", frame.Sequence)
@@ -370,5 +371,79 @@ func TestPublishSkipsOnlyThePeopleLeftOut(t *testing.T) {
 		if frame, ok := receive(conn); !ok || frame.Sequence != 2 {
 			t.Errorf("the person left out received %v first, want only the second event", frame.Sequence)
 		}
+	}
+}
+
+// elsewhere stands in for the broker between two nodes: it hands a frame to the
+// other one, and answers as soon as as many as were expected have acknowledged
+// it, or when it has waited long enough.
+type elsewhere struct {
+	Alone
+	node *Hub
+}
+
+func (e elsewhere) Whisper(_ context.Context, userID uuid.UUID, frame Frame, expect int, wait time.Duration) (int, error) {
+	reached := e.node.SendToUser(userID, frame)
+	if reached < expect {
+		time.Sleep(wait)
+	}
+	return reached, nil
+}
+
+// A connection that may not have a frame has still been found, here or on
+// another node: nobody waits for it to be reached somewhere else.
+func TestNobodyWaitsForAConnectionThatMayNotHaveAFrame(t *testing.T) {
+	here, there := NewHub(newStubMembership(), discardLogger()), NewHub(newStubMembership(), discardLogger())
+	person := uuid.New()
+	connect := func(hub *Hub, permits func(Frame) bool) *Connection {
+		conn := NewConnection(person)
+		conn.Permits = permits
+		hub.Add(conn)
+		return conn
+	}
+	nothing := func(Frame) bool { return false }
+	withheld := []*Connection{connect(here, nothing), connect(there, nothing)}
+	device := connect(there, nil)
+	const connections = 3
+
+	frame := Frame{Type: FrameCallSignal}
+	found := here.SendToUser(person, frame)
+	if found != 1 {
+		t.Errorf("%d connections found here, want 1", found)
+	}
+	const wait = 2 * time.Second
+	began := time.Now()
+	found, _ = elsewhere{node: there}.Whisper(t.Context(), person, frame, connections-found, wait)
+	if found != 2 || time.Since(began) >= wait {
+		t.Errorf("%d connections found elsewhere after %s, want 2 at once", found, time.Since(began))
+	}
+	if _, ok := receive(device); !ok {
+		t.Error("the device that may have it did not receive it")
+	}
+	for _, conn := range withheld {
+		if _, ok := receive(conn); ok {
+			t.Error("a connection received what it may not have")
+		}
+	}
+}
+
+// What is on screen counts only for a conversation the connection receives,
+// whichever of the two it said first.
+func TestViewingCountsOnlyWhereSubscribed(t *testing.T) {
+	hub := NewHub(newStubMembership(), discardLogger())
+	conn, room := NewConnection(uuid.New()), uuid.New()
+	hub.Add(conn)
+
+	conn.Viewing(&room)
+	if hub.IsWatching(conn.UserID, room) {
+		t.Error("watching a conversation it is not subscribed to")
+	}
+	conn.Subscribe(room)
+	if !hub.IsWatching(conn.UserID, room) {
+		t.Error("not watching the conversation it is subscribed to and has on screen")
+	}
+	conn.Unsubscribe(room)
+	if hub.IsWatching(conn.UserID, room) {
+		t.Error("still watching a conversation it no longer receives")
 	}
 }

@@ -5,16 +5,25 @@ import type { AnyFieldApi } from "@tanstack/vue-form";
 import * as v from "valibot";
 
 import { isApiError } from "@baraza/types";
-import { ArrowLeft, Check, Copy, KeyRound, ShieldAlert, UserPlus, UserX } from "lucide-vue-next";
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  KeyRound,
+  QrCode,
+  ShieldAlert,
+  UserPlus,
+  UserX,
+} from "lucide-vue-next";
 import { Avatar } from "#layers/ui/app/components/ui/avatar";
 import type { Person } from "#layers/ui/app/composables/usePeople";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Select } from "#layers/ui/app/components/ui/select";
 import { Textarea } from "#layers/ui/app/components/ui/textarea";
-import { onDate, onDayAtTime } from "#layers/ui/app/lib/dates";
+import { dayAndMonth, onDayAtTime } from "#layers/ui/app/lib/dates";
 import { Field } from "#layers/ui/app/components/ui/field";
 
-const { $t, $ts, $localeRoute: localeRoute } = useI18n();
+const { $t, $ts, $getLocale, $localeRoute: localeRoute } = useI18n();
 
 /**
  * Who is on this server: suspending somebody, lifting it, and inviting people.
@@ -30,6 +39,7 @@ useHead({ title: $ts("nav.people") });
 
 const people = usePeople();
 const { can } = useAuth();
+const { info, branding } = useServerInfo();
 
 const error = ref<string | null>(null);
 const suspending = ref<Person | null>(null);
@@ -53,7 +63,12 @@ function firstError(field: AnyFieldApi): string | undefined {
   return typeof issue === "string" ? issue : (issue as { message?: string }).message;
 }
 const inviting = ref(false);
-const issued = ref<{ url?: string; code?: string } | null>(null);
+const issued = ref<ServerInvitation | null>(null);
+const showingCode = ref(false);
+/** Whether a code would work: it needs an address to hold, and sign-ups to be taken. */
+const codeOffered = computed(
+  () => Boolean(info.value?.canonicalAddress) && info.value?.registration !== "closed",
+);
 const copied = ref(false);
 
 onMounted(() => void people.refresh());
@@ -86,7 +101,14 @@ async function confirmWithdrawal() {
   if (!invitation) return;
 
   withdrawing.value = null;
-  await people.revoke(invitation.id);
+  error.value = null;
+  try {
+    await people.revoke(invitation.id);
+    // Its link and code are of no more use.
+    if (issued.value?.id === invitation.id) issued.value = null;
+  } catch {
+    error.value = $ts("invitation.couldNotCancel");
+  }
 }
 
 const suspendForm = useForm({
@@ -129,10 +151,10 @@ async function createInvitation() {
   error.value = null;
 
   try {
-    const invitation = await people.invite({ expiresInHours: 168, withCode: true });
     // Shown once, because the server returns the link and code only when they
     // are issued — afterwards it holds a hash and cannot show them again.
-    issued.value = { url: invitation.url, code: invitation.code };
+    issued.value = await people.invite({ expiresInHours: 168, withCode: true });
+    showingCode.value = codeOffered.value;
   } catch (cause) {
     error.value = isApiError(cause) ? cause.message : $ts("admin.invitationNotIssued");
   }
@@ -151,10 +173,6 @@ function until(person: Person): string {
   if (!person.suspendedUntil) return $ts("admin.untilLifted");
 
   return $ts("admin.untilWhen", { when: onDayAtTime(person.suspendedUntil) });
-}
-
-function when(value: string): string {
-  return onDate(value);
 }
 </script>
 
@@ -222,9 +240,22 @@ function when(value: string): string {
               <code class="min-w-0 flex-1 truncate rounded bg-surface px-2 py-1 font-mono text-xs">
                 {{ issued.url }}
               </code>
-              <Button variant="outline" class="shrink-0" @click="copyInvitation">
+              <Button
+                variant="outline"
+                class="shrink-0 pointer-coarse:h-11"
+                @click="copyInvitation"
+              >
                 <component :is="copied ? Check : Copy" class="size-3.5" />
                 {{ copied ? $t("action.copied") : $t("action.copy") }}
+              </Button>
+              <Button
+                v-if="codeOffered"
+                variant="outline"
+                class="shrink-0 pointer-coarse:h-11"
+                @click="showingCode = true"
+              >
+                <QrCode class="size-3.5" aria-hidden="true" />
+                {{ $t("code.show") }}
               </Button>
             </div>
             <p v-if="issued.code" class="mt-2 text-xs text-muted-foreground">
@@ -237,45 +268,12 @@ function when(value: string): string {
             {{ $t("admin.noInvitationsOutstanding") }}
           </p>
 
-          <ul v-else class="mt-3 space-y-1">
-            <li
-              v-for="invitation in people.invitations.value"
-              :key="invitation.id"
-              class="flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-accent"
-            >
-              <span class="min-w-0 flex-1">
-                <span class="block text-sm">
-                  {{ invitation.boundTo || $t("admin.anybodyWithTheLink") }}
-                  <span
-                    v-if="!invitation.usable"
-                    class="ml-1.5 rounded bg-muted px-1.5 py-0.5 text-[0.6875rem] text-muted-foreground"
-                  >
-                    {{ invitation.revokedAt ? $t("admin.withdrawn") : $t("admin.expired") }}
-                  </span>
-                </span>
-                <span class="block text-xs text-muted-foreground">
-                  <template v-if="invitation.maxUses">
-                    {{
-                      $t("admin.usedOfTimes", {
-                        uses: invitation.uses,
-                        max: invitation.maxUses,
-                      })
-                    }}
-                  </template>
-                  <template v-else>{{ $t("admin.usedTimes", { uses: invitation.uses }) }}</template>
-                  · {{ $t("admin.issuedWhen", { when: when(invitation.createdAt) }) }}
-                </span>
-              </span>
-              <Button
-                variant="ghost"
-                class="h-7 px-2 text-xs"
-                v-if="invitation.usable"
-                @click="withdrawing = invitation"
-              >
-                {{ $t("admin.withdraw") }}
-              </Button>
-            </li>
-          </ul>
+          <InvitationList
+            v-else
+            class="mt-3"
+            :invitations="people.invitations.value"
+            @cancel="withdrawing = $event"
+          />
         </section>
 
         <section v-if="can('user.suspend')">
@@ -443,7 +441,17 @@ function when(value: string): string {
     :title="$ts('admin.withdrawThisInvitation')"
     :detail="$ts('admin.withdrawConsequenceHint')"
     :confirm-label="$ts('admin.withdraw')"
+    :cancel-label="$ts('invitation.keep')"
     @cancel="withdrawing = null"
     @confirm="confirmWithdrawal"
+  />
+
+  <LazyShareCode
+    v-if="showingCode && issued?.url && issued.expiresAt"
+    v-model:open="showingCode"
+    :title="branding.name"
+    :hint="$ts('invitation.accountUntil', { when: dayAndMonth(issued.expiresAt, $getLocale()) })"
+    :url="issued.url"
+    file-name="baraza.png"
   />
 </template>

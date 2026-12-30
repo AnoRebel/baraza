@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/AnoRebel/baraza/server/internal/guard"
 )
 
 /*
@@ -54,14 +56,7 @@ func (s *Server) inBackground(ctx context.Context, name string, work func(contex
 	go func() {
 		defer s.background.done()
 		defer cancel()
-		defer func() {
-			if recovered := recover(); recovered != nil {
-				s.log.Error("background work panicked",
-					"work", name, "panic", recovered)
-			}
-		}()
-
-		work(detachedCtx)
+		guard.Run(s.log, name, func() { work(detachedCtx) })
 	}()
 }
 

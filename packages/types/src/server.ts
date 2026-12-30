@@ -210,6 +210,27 @@ export interface Appearance {
 }
 
 /**
+ * How somebody has their own chats look, which nobody else is told.
+ *
+ * Kept apart from their appearance so that saving one never touches the other.
+ * An empty value means nothing was chosen there.
+ */
+export interface ChatLook {
+  /** What colours their own messages: a CSS colour, or empty. */
+  mine: string;
+  /** What colours everybody else's. */
+  others: string;
+  background: "" | "colour" | "pattern" | "picture";
+  /** Both kept while another background is in use, for going back to. */
+  colour: string;
+  pattern: "" | "dots" | "lines" | "waves" | "weave";
+  /** How clearly the picture shows, from 10 to 100. */
+  strength: number;
+  /** Where the picture is, or empty. Decided by the server alone. */
+  picture: string;
+}
+
+/**
  * An optional capability a server may or may not offer.
  *
  * Every capability here is one an operator can switch off, so clients must

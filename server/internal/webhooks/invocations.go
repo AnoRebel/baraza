@@ -13,7 +13,6 @@ import (
 
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/delivery"
-	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
 /*
@@ -145,18 +144,21 @@ A failure is retried exactly as a webhook's is. What does not happen is the
 application being switched off after a run of failures: it is installed by an
 administrator's decision, and only an administrator's decision removes it.
 */
-func (s *Service) attemptInvocation(ctx context.Context, claimed dbgen.WebhookDelivery) {
+func (s *Service) attemptInvocation(ctx context.Context, claimed dbgen.WebhookDelivery) (outcome delivery.Outcome, tried bool) {
 	application, err := s.store.GetApplication(ctx, *claimed.ApplicationID)
 	if err != nil || application.State != "approved" || application.InvocationUrl == "" ||
 		!s.actsIn(ctx, application.ID, claimed.Payload) {
 		s.complete(ctx, claimed.ID, "cancelled")
-		return
+		return outcome, false
 	}
 
-	outcome := s.config.Send(ctx, application.InvocationUrl, claimed.ID.String(), claimed.Kind,
-		claimed.Payload, []byte(application.InvocationSecret))
+	return s.config.Send(ctx, application.InvocationUrl, claimed.ID.String(), claimed.Kind,
+		claimed.Payload, []byte(application.InvocationSecret)), true
+}
 
-	limit := int32(s.setting(ctx, settings.WebhookMaxAttempts, 12))
+// finishInvocation records an attempt and what happens next.
+func (s *Service) finishInvocation(ctx context.Context, claimed dbgen.WebhookDelivery, outcome delivery.Outcome) {
+	limit := s.maxAttempts(ctx)
 	state := "delivered"
 	var next *time.Time
 	switch {
@@ -185,7 +187,7 @@ func (s *Service) attemptInvocation(ctx context.Context, claimed dbgen.WebhookDe
 		s.log.Error("cannot record an invocation attempt", "delivery", claimed.ID, "error", err)
 	}
 	if state == "abandoned" {
-		s.log.Warn("gave up on an invocation", "application", application.ID, "delivery", claimed.ID,
+		s.log.Warn("gave up on an invocation", "application", claimed.ApplicationID, "delivery", claimed.ID,
 			"attempts", claimed.Attempts)
 	}
 }

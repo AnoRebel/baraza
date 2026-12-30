@@ -637,13 +637,10 @@ func (s *Service) makePreview(
 		return result
 	}
 
-	// Bounded, so a sidecar that stops answering cannot hold an upload open.
-	// The upload itself is already stored by this point either way: a preview
-	// is a convenience, and losing one must never lose the file.
-	processCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-
-	thumbnail, err := s.processor.Process(processCtx, spooled, contentType)
+	// No limit on the time here: a picture may wait its turn, and a sidecar has
+	// the limit the operator gave it, so one that stops answering cannot hold
+	// an upload open.
+	thumbnail, err := s.processor.Process(ctx, spooled, contentType)
 	if err != nil {
 		if !errors.Is(err, ErrNotThumbnailable) {
 			// A configured sidecar that is unreachable is worth an operator

@@ -10,10 +10,13 @@
  * Measured gzipped, because that is what actually crosses the wire, and from
  * the built output rather than a bundler's report — the report is what a tool
  * believes and the output is what people download.
+ *
+ * And, since it reads that output anyway, that the service worker in it starts.
  */
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 
 const OUTPUT = ".output/public";
@@ -73,9 +76,16 @@ const BUDGETS = {
    *
    * And to 228 for leaving that out, for somebody who would rather not see it:
    * the choice has to be read before the page draws anything.
+   *
+   * And down to 170 and 55, the first time either has been lowered. The date
+   * picker had been in every first visit for the two dialogs that show a
+   * calendar, 65 KB with its styles, and the form for a new channel had been
+   * fetched ahead for everybody. Both now come when somebody opens them.
+   * Lowered with them, so that what was won is not spent by accident: the room
+   * left is for the features still to come.
    */
-  blocking: 228,
-  prefetched: 90,
+  blocking: 170,
+  prefetched: 55,
 };
 
 /** Gzipped size in kilobytes, or zero for something that is not there. */
@@ -90,9 +100,52 @@ function matchAll(html: string, pattern: RegExp): string[] {
   return [...html.matchAll(pattern)].map((match) => match[1]!);
 }
 
+/**
+ * What is wrong with the built service worker, or nothing.
+ *
+ * One that throws as it is read is never installed, and nobody is told: a new
+ * visitor has no notifications and nothing offline, and somebody who has an
+ * older worker stays on that version. So it is read here as a browser reads
+ * it, with stand-ins for the little it touches before anything happens.
+ */
+function wrongWithWorker(): string | undefined {
+  const worker = readFileSync(join(OUTPUT, "sw.js"), "utf8");
+  const kept = [...worker.matchAll(/\{[^{}]*"?url"?:"[^{}]*\}/g)].map(([entry]) => entry);
+  const entry = (url: string) => kept.find((each) => each.includes(`"${url}"`));
+
+  if (!entry("/")) return 'It does not keep the application\'s own page, "/".';
+  if (/revision"?:null/.test(entry("_nuxt/builds/latest.json") ?? "revision:null")) {
+    return "It keeps _nuxt/builds/latest.json without a revision, and so the first one for good.";
+  }
+
+  const nothing = () => {};
+  const scope = {
+    URL,
+    Request,
+    Response,
+    Headers,
+    console,
+    setTimeout,
+    location: new URL("https://baraza.example/sw.js"),
+    registration: { scope: "https://baraza.example/" },
+    addEventListener: nothing,
+  };
+  try {
+    runInNewContext(worker, { ...scope, self: scope });
+  } catch (cause) {
+    return `It cannot start: ${String(cause)}`;
+  }
+}
+
 function main() {
   if (!existsSync(SHELL)) {
     console.error(`No build to measure at ${SHELL}. Run the build first.`);
+    process.exit(1);
+  }
+
+  const wrong = wrongWithWorker();
+  if (wrong) {
+    console.error(`The service worker would not work. ${wrong}`);
     process.exit(1);
   }
 

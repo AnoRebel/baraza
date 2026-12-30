@@ -40,7 +40,7 @@ const sw = {
     toggleElapsed: "Badilisha kati ya muda uliopita na uliobaki.",
     toggleDuration: "Badilisha kati ya urefu na muda uliobaki.",
     position: "{current} kati ya {duration}",
-    unknown: "Haijapakiwa, muda haujulikani.",
+    unknown: "Haijafunguka, muda haujulikani.",
   },
   playback: { rate: "Kasi ya kucheza, {rate}" },
   volume: {
@@ -62,11 +62,11 @@ const sw = {
   container: { label: "Kicheza video" },
   errors: {
     aborted: "Ulisimamisha uchezaji kabla haujaisha.",
-    network: "Haikuweza kupakiwa kwa sababu ya tatizo la mtandao au seva.",
+    network: "Haikuweza kufunguka kwa sababu ya tatizo la mtandao au seva.",
     decode:
       "Haikuweza kuchezwa. Huenda imeharibika, au kivinjari chako hakiitumii aina hii ya faili.",
     source:
-      "Haikuweza kupakiwa. Huenda haipatikani, au kivinjari chako hakiitumii aina hii ya faili.",
+      "Haikuweza kufunguka. Huenda haipatikani, au kivinjari chako hakiitumii aina hii ya faili.",
     encrypted: "Haikuweza kuchezwa kwa sababu haikuweza kufunguliwa.",
     unplayable: "Kicheza hiki hakiitumii faili hili.",
     title: "Kuna tatizo.",

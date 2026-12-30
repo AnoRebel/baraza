@@ -55,20 +55,14 @@ func (s *Service) ReplyInThreadWithFiles(
 	if err := actions.Check(offered); err != nil {
 		return dbgen.Event{}, err
 	}
-	if len(trimmed) > MaxMessageLength {
-		return dbgen.Event{}, fmt.Errorf("%w: limit is %d characters", ErrMessageTooLong, MaxMessageLength)
+	if err := CheckBody(trimmed); err != nil {
+		return dbgen.Event{}, err
 	}
 
-	if clientToken != "" {
-		existing, err := s.store.FindIdempotentSubmission(ctx, dbgen.FindIdempotentSubmissionParams{
-			SenderID: senderID, ClientToken: clientToken,
-		})
-		if err == nil {
-			return s.store.GetEventByID(ctx, existing)
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return dbgen.Event{}, fmt.Errorf("check submission: %w", err)
-		}
+	if sent, err := s.Submitted(ctx, roomID, senderID, clientToken); err != nil {
+		return dbgen.Event{}, err
+	} else if sent != nil {
+		return *sent, nil
 	}
 
 	room, err := s.RequireMembership(ctx, roomID, senderID)
@@ -349,9 +343,10 @@ func (s *Service) SetThreadFollowing(ctx context.Context, roomID, userID uuid.UU
 /*
 TookPart records what a reply means for who follows its thread: whoever
 replied, and whoever started it, follow it unless they decided otherwise, and
-the replier has read up to their own reply.
+the replier has read as far as readUpTo: their own reply, for one written in the
+thread.
 */
-func (s *Service) TookPart(ctx context.Context, reply dbgen.Event) error {
+func (s *Service) TookPart(ctx context.Context, reply dbgen.Event, readUpTo int64) error {
 	if reply.ThreadRootID == nil || reply.SenderID == nil {
 		return nil
 	}
@@ -369,7 +364,7 @@ func (s *Service) TookPart(ctx context.Context, reply dbgen.Event) error {
 		}
 	}
 	return s.store.MarkThreadRead(ctx, dbgen.MarkThreadReadParams{
-		UserID: *reply.SenderID, RootEventID: rootID, ReadSequence: reply.Sequence,
+		UserID: *reply.SenderID, RootEventID: rootID, ReadSequence: readUpTo,
 	})
 }
 

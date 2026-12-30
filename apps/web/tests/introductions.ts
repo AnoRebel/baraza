@@ -1,11 +1,11 @@
 import { expect, type Page } from "@playwright/test";
 
-/** What an account that has had both introductions holds. */
-export const SEEN = { seen: ["chat", "files"], reached: {} };
+/** What an account that has had every introduction holds. */
+export const SEEN = { seen: ["chat", "files", "codes"], reached: {} };
 
 /**
  * Leaves the introduction a first arrival is given, as a person would, and
- * records the second as given too, so that it does not open over a
+ * records the others as given too, so that they do not open over a
  * conversation later. For a page that has just signed in.
  */
 export async function pastIntroductions(page: Page) {

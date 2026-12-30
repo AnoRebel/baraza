@@ -369,6 +369,23 @@ func (q *Queries) ListRoomEvents(ctx context.Context, arg ListRoomEventsParams) 
 	return items, nil
 }
 
+const lockSubmission = `-- name: LockSubmission :exec
+SELECT pg_advisory_xact_lock(hashtextextended(
+    'submission:' || $1::uuid || ':' || $2::text, 0))
+`
+
+type LockSubmissionParams struct {
+	SenderID    uuid.UUID
+	ClientToken string
+}
+
+// Holds one sender's client token until this transaction ends, so that the same
+// one sent twice at once is looked up by the second when the first is stored.
+func (q *Queries) LockSubmission(ctx context.Context, arg LockSubmissionParams) error {
+	_, err := q.db.Exec(ctx, lockSubmission, arg.SenderID, arg.ClientToken)
+	return err
+}
+
 const nextRoomSequence = `-- name: NextRoomSequence :one
 INSERT INTO room_sequences (room_id, next_seq)
 VALUES ($1, 2)

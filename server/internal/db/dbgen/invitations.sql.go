@@ -113,6 +113,31 @@ func (q *Queries) FindInvitationByTokenHash(ctx context.Context, tokenHash []byt
 	return i, err
 }
 
+const getInvitation = `-- name: GetInvitation :one
+SELECT id, token_hash, code_hash, room_id, created_by, created_by_address, bound_to, max_uses, uses, expires_at, revoked_at, revoked_by, created_at FROM invitations WHERE id = $1
+`
+
+func (q *Queries) GetInvitation(ctx context.Context, id uuid.UUID) (Invitation, error) {
+	row := q.db.QueryRow(ctx, getInvitation, id)
+	var i Invitation
+	err := row.Scan(
+		&i.ID,
+		&i.TokenHash,
+		&i.CodeHash,
+		&i.RoomID,
+		&i.CreatedBy,
+		&i.CreatedByAddress,
+		&i.BoundTo,
+		&i.MaxUses,
+		&i.Uses,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.RevokedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const hasUsedInvitation = `-- name: HasUsedInvitation :one
 SELECT EXISTS (
     SELECT 1 FROM invitation_uses WHERE invitation_id = $1 AND user_id = $2
@@ -167,10 +192,17 @@ func (q *Queries) ListInvitationUsers(ctx context.Context, invitationID uuid.UUI
 }
 
 const listInvitationsForRoom = `-- name: ListInvitationsForRoom :many
-SELECT id, token_hash, code_hash, room_id, created_by, created_by_address, bound_to, max_uses, uses, expires_at, revoked_at, revoked_by, created_at FROM invitations
-WHERE room_id = $1
-ORDER BY created_at DESC
-LIMIT $2
+SELECT id, token_hash, code_hash, room_id, created_by, created_by_address, bound_to, max_uses, uses, expires_at, revoked_at, revoked_by, created_at FROM invitations i
+WHERE i.room_id = $1 AND (
+    (i.revoked_at IS NULL
+     AND (i.expires_at IS NULL OR i.expires_at > now())
+     AND (i.max_uses IS NULL OR i.uses < i.max_uses))
+    OR i.id IN (SELECT newest.id FROM invitations newest
+                WHERE newest.room_id = $1
+                ORDER BY newest.created_at DESC LIMIT $2))
+ORDER BY (i.revoked_at IS NULL
+    AND (i.expires_at IS NULL OR i.expires_at > now())
+    AND (i.max_uses IS NULL OR i.uses < i.max_uses)) DESC, i.created_at DESC
 `
 
 type ListInvitationsForRoomParams struct {
@@ -178,10 +210,9 @@ type ListInvitationsForRoomParams struct {
 	Limit  int32
 }
 
-// What a channel has outstanding, for whoever manages it.
-//
-// Includes revoked and expired ones: somebody auditing what was issued needs
-// to see what has been withdrawn, not only what still works.
+// What a channel has outstanding, for whoever manages it: every one that still
+// works first, since this list is the only way to cancel it, then the newest of
+// those that are over.
 func (q *Queries) ListInvitationsForRoom(ctx context.Context, arg ListInvitationsForRoomParams) ([]Invitation, error) {
 	rows, err := q.db.Query(ctx, listInvitationsForRoom, arg.RoomID, arg.Limit)
 	if err != nil {
@@ -217,12 +248,20 @@ func (q *Queries) ListInvitationsForRoom(ctx context.Context, arg ListInvitation
 }
 
 const listServerInvitations = `-- name: ListServerInvitations :many
-SELECT id, token_hash, code_hash, room_id, created_by, created_by_address, bound_to, max_uses, uses, expires_at, revoked_at, revoked_by, created_at FROM invitations
-WHERE room_id IS NULL
-ORDER BY created_at DESC
-LIMIT $1
+SELECT id, token_hash, code_hash, room_id, created_by, created_by_address, bound_to, max_uses, uses, expires_at, revoked_at, revoked_by, created_at FROM invitations i
+WHERE i.room_id IS NULL AND (
+    (i.revoked_at IS NULL
+     AND (i.expires_at IS NULL OR i.expires_at > now())
+     AND (i.max_uses IS NULL OR i.uses < i.max_uses))
+    OR i.id IN (SELECT newest.id FROM invitations newest
+                WHERE newest.room_id IS NULL
+                ORDER BY newest.created_at DESC LIMIT $1))
+ORDER BY (i.revoked_at IS NULL
+    AND (i.expires_at IS NULL OR i.expires_at > now())
+    AND (i.max_uses IS NULL OR i.uses < i.max_uses)) DESC, i.created_at DESC
 `
 
+// The same for invitations to the server itself.
 func (q *Queries) ListServerInvitations(ctx context.Context, limit int32) ([]Invitation, error) {
 	rows, err := q.db.Query(ctx, listServerInvitations, limit)
 	if err != nil {

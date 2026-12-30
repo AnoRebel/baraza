@@ -324,9 +324,19 @@ func TestErasureRemovesWhatItSaysAndKeepsWhatItSays(t *testing.T) {
 		t.Fatalf("sending: %v", err)
 	}
 
+	// And a picture behind their chats, which only they saw.
+	background := "backgrounds/" + leaving.ID.String() + "/0a1b2c"
+	if _, err := pool.Exec(ctx, "UPDATE users SET chat_background_key = $1 WHERE id = $2", background, leaving.ID); err != nil {
+		t.Fatalf("choosing a background: %v", err)
+	}
+
 	erased, err := service.Erase(ctx, leaving.ID)
 	if err != nil {
 		t.Fatalf("erasing: %v", err)
+	}
+	var queued bool
+	if err := pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM storage_deletions WHERE key = $1)", background).Scan(&queued); err != nil || !queued {
+		t.Errorf("the picture behind their chats is not queued for deletion: %v", err)
 	}
 	if erased.MessagesEmptied == 0 {
 		t.Error("erasure reports emptying nothing")

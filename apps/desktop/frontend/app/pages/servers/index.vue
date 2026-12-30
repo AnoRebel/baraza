@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ScanQrCode } from "lucide-vue-next";
+
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Input } from "#layers/ui/app/components/ui/input";
 import * as Api from "#bindings/api";
@@ -17,7 +19,22 @@ useHead({ title: $ts("nav.servers") });
 const { servers, loading, refresh, add, use, forget } = useServers();
 
 const typed = ref("");
+// Somebody's code has the address in it, and leads further than the list.
+const scanning = ref(false);
 const refusal = ref("");
+/** What can be added instead: one that did not say what it is, or the one it leads to. */
+const offer = ref<{ label: string; address: string; anyway: boolean } | null>(null);
+// The offer is for what was typed, and not for the next address.
+watch(typed, () => {
+  refusal.value = "";
+  offer.value = null;
+});
+
+const { unfinished } = useUnfinished();
+let left = false;
+onBeforeRouteLeave(() => {
+  left = true;
+});
 
 /*
  * Where this machine can keep a session, which somebody needs to know before
@@ -52,20 +69,42 @@ async function confirmRemoval() {
   await forget(server.url);
 }
 
-async function addServer() {
-  refusal.value = "";
+const hostOf = (address: string) =>
+  URL.parse(address.includes("://") ? address : `https://${address}`)?.host ?? address;
 
-  const failure = await add(typed.value);
+async function addServer(address = typed.value.trim(), anyway = false) {
+  refusal.value = "";
+  offer.value = null;
+  // Whoever presses this is here: the page may have been nearly left.
+  left = false;
+
+  const failure = await add(address, {
+    anyway,
+    held: () => (left ? "stopped" : unfinished().length ? "busy" : undefined),
+  });
   if (failure) {
-    refusal.value = failure.message;
+    const { reason, to } = failure;
+    const host = hostOf(address);
+    // What there is to add: the one it leads to, where it leads to another.
+    const other = to ? hostOf(to) : host;
+    if (reason === "refused") refusal.value = failure.message;
+    else if (reason !== "stopped" && reason !== "leads")
+      refusal.value = $ts(`scan.${reason}`, { host: other });
+    if (to) refusal.value = `${$ts("scan.leadsTo", { host, other })} ${refusal.value}`.trim();
+    if (reason === "unsure")
+      offer.value = { label: $ts("scan.addAnyway"), address: to || address, anyway: true };
+    if (reason === "leads" && to)
+      offer.value = { label: $ts("scan.add", { host: other }), address: to, anyway: false };
+    // The field was shut meanwhile, and the button that was pressed may be gone.
+    await nextTick();
+    if (document.activeElement === document.body) document.getElementById("address")?.focus();
     return;
   }
 
   typed.value = "";
 
-  // A server was chosen, so the next thing is signing in to it. The reachable
-  // check inside add() has already passed, so this does not send anybody to a
-  // form that cannot work.
+  // A server was chosen, so the next thing is signing in to it. Something
+  // answered there, and whoever chose one that did not say what it is was told.
   await navigateTo(localeRoute({ name: "signin" }));
 }
 
@@ -84,7 +123,7 @@ async function useAndSignIn(url: string) {
         {{ $t("desktop.servers.hint") }}
       </p>
 
-      <form class="mt-6 flex gap-2" @submit.prevent="addServer">
+      <form class="mt-6 flex gap-2" @submit.prevent="addServer()">
         <label class="sr-only" for="address">{{ $t("desktop.servers.address") }}</label>
         <Input
           id="address"
@@ -102,12 +141,30 @@ async function useAndSignIn(url: string) {
         </Button>
       </form>
 
-      <!-- The server's own words. It refused for a reason it knows and this
-           does not, and the reason is usually actionable: a certificate, a
-           name that does not resolve, nothing listening. -->
-      <p v-if="refusal" id="refusal" role="alert" class="mt-2 text-xs text-destructive">
+      <Button variant="outline" class="mt-3 h-11 w-full" @click="scanning = true">
+        <ScanQrCode class="size-4" aria-hidden="true" />
+        {{ $t("scan.title") }}
+      </Button>
+
+      <!-- Why not: nothing answered, or what did may not be a baraza. An address
+           that is not used at all is refused in the application's own words. -->
+      <p
+        v-if="refusal"
+        id="refusal"
+        role="alert"
+        class="mt-2 text-xs wrap-anywhere text-destructive"
+      >
         {{ refusal }}
       </p>
+      <Button
+        v-if="offer"
+        variant="outline"
+        class="mt-3 h-auto min-h-11 w-full py-2 whitespace-normal wrap-anywhere"
+        :disabled="loading"
+        @click="addServer(offer.address, offer.anyway)"
+      >
+        {{ offer.label }}
+      </Button>
 
       <!-- Said before signing in, not after. Somebody who is not going to be
            remembered should know that while choosing, and be told what would
@@ -125,9 +182,10 @@ async function useAndSignIn(url: string) {
         <li
           v-for="server in servers"
           :key="server.url"
-          class="flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2"
+          class="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2"
         >
-          <span class="min-w-0 flex-1 truncate text-sm">{{ server.url }}</span>
+          <!-- Whole: its end says whose it is. -->
+          <span dir="ltr" class="min-w-40 flex-1 text-sm wrap-anywhere">{{ server.url }}</span>
 
           <NuxtLink
             v-if="server.current"
@@ -163,6 +221,8 @@ async function useAndSignIn(url: string) {
 
       <p v-else class="mt-6 text-xs text-muted-foreground">{{ $t("desktop.servers.none") }}</p>
     </div>
+
+    <LazyScanDialog v-if="scanning" @close="scanning = false" />
 
     <ConfirmDialog
       v-if="removing"

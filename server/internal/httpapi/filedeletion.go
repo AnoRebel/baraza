@@ -212,5 +212,5 @@ func (s *Server) tellOfFile(ctx context.Context, file *attachments.Attachment, f
 	}
 	s.hub.Publish(ctx, file.RoomID, realtime.Frame{
 		Type: frame, Room: event.RoomAddress, RoomID: file.RoomID.String(), Payload: payload,
-	}, s.hiddenFrom(ctx, event)...)
+	}, s.hiddenLive(ctx, event))
 }

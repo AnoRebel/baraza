@@ -238,6 +238,7 @@ func (c Config) values() []settingValue {
 		{"server.session_lifetime", c.Server.SessionLifetime.String(), defaults.Server.SessionLifetime.String()},
 		{"server.web_root", c.Server.WebRoot, defaults.Server.WebRoot},
 		{"server.allowed_origins", strings.Join(c.Server.AllowedOrigins, ","), ""},
+		{"trusted_proxies", strings.Join(c.Server.TrustedProxies, ","), strings.Join(defaults.Server.TrustedProxies, ",")},
 		{"attachments.scanner_address", c.Attachments.ScannerAddress, defaults.Attachments.ScannerAddress},
 		{"attachments.link_previews", fmt.Sprint(c.Attachments.LinkPreviews), fmt.Sprint(defaults.Attachments.LinkPreviews)},
 		{"attachments.media_sidecar_address", c.Attachments.MediaSidecarAddress, defaults.Attachments.MediaSidecarAddress},

@@ -19,14 +19,18 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/AnoRebel/baraza/server/internal/applications"
+	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/identity"
 )
 
 /*
@@ -68,6 +72,9 @@ type Invitation struct {
 	ExpiresAt *time.Time
 	RevokedAt *time.Time
 	CreatedAt time.Time
+	// MakerStopped says it would work, were its maker still allowed to let
+	// people in. Worked out when it is read, and never stored.
+	MakerStopped bool
 }
 
 // Usable reports whether an invitation would be accepted right now.
@@ -76,7 +83,7 @@ type Invitation struct {
 // against the database so that two people cannot both take the last use.
 func (i Invitation) Usable() bool {
 	switch {
-	case i.RevokedAt != nil:
+	case i.RevokedAt != nil, i.MakerStopped:
 		return false
 	case i.ExpiresAt != nil && !i.ExpiresAt.After(time.Now()):
 		return false
@@ -112,14 +119,14 @@ type Terms struct {
 }
 
 /*
-maxLifetime bounds how long an invitation may last.
+MaxLifetime bounds how long an invitation may last.
 
 A year, which is far longer than any real invitation and short enough that a
 link forgotten in a chat log eventually stops working. An operator wanting a
 permanent join link gets one by not setting an expiry at all, which is a
 deliberate choice rather than a number that drifted.
 */
-const maxLifetime = 365 * 24 * time.Hour
+const MaxLifetime = 365 * 24 * time.Hour
 
 // Issue creates an invitation and returns its secrets, once.
 func (s *Service) Issue(
@@ -128,7 +135,7 @@ func (s *Service) Issue(
 	byAddress string,
 	terms Terms,
 ) (Invitation, error) {
-	if terms.ExpiresIn > maxLifetime {
+	if terms.ExpiresIn > MaxLifetime {
 		return Invitation{}, fmt.Errorf("an invitation may last at most a year")
 	}
 
@@ -219,6 +226,14 @@ func (s *Service) Redeem(
 			return ErrAlreadyUsed
 		}
 
+		stopped, err := makerStopped(ctx, queries, invitation)
+		if err != nil {
+			return err
+		}
+		if stopped {
+			return ErrNotUsable
+		}
+
 		claimed, err := queries.RecordInvitationUse(ctx, invitation.ID)
 		if err != nil {
 			return fmt.Errorf("invitations: claiming a use: %w", err)
@@ -287,10 +302,78 @@ func (s *Service) Look(
 	if invitation.BoundTo != "" && !strings.EqualFold(strings.TrimSpace(email), invitation.BoundTo) {
 		return Invitation{}, false, ErrNotUsable
 	}
+	if invitation.Usable() {
+		invitation.MakerStopped, err = makerStopped(ctx, s.queries, invitation)
+		if err != nil {
+			return Invitation{}, false, err
+		}
+	}
 	if !invitation.Usable() {
 		return Invitation{}, false, ErrNotUsable
 	}
 	return invitation, false, nil
+}
+
+/*
+makerStopped reports whether whoever made an invitation may no longer let people
+in: suspended, banned from its channel, put out of it by somebody else, or
+without the right to invite there, or to the server for one of the server's.
+
+An application is judged by what it was approved for, wherever its account is,
+and may do nothing once it is removed. Having left the channel is none of these,
+and an account that was closed has nothing to be judged by.
+*/
+func makerStopped(ctx context.Context, queries *dbgen.Queries, invitation Invitation) (bool, error) {
+	if invitation.CreatorID == nil {
+		return false, nil
+	}
+	maker, err := queries.GetUserByID(ctx, *invitation.CreatorID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("invitations: reading who made one: %w", err)
+	}
+	if identity.IsSuspended(maker) {
+		return true, nil
+	}
+
+	var held authz.Permissions
+	application, err := queries.GetApplicationByAccount(ctx, &maker.ID)
+	isApplication := err == nil
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		held, err = authz.NewService(queries).PermissionsFor(ctx, maker.ID)
+	case err == nil && application.State != "approved":
+		return true, nil
+	case err == nil:
+		held, err = applications.PermissionsOf(ctx, queries, application)
+	}
+	if err != nil {
+		return false, fmt.Errorf("invitations: what the maker of one may do: %w", err)
+	}
+	if invitation.RoomID == nil {
+		return !held.AllowsServer(authz.PermUserInvite).Allowed, nil
+	}
+	if !held.AllowsChannel(authz.PermChannelInvite, *invitation.RoomID).Allowed {
+		return true, nil
+	}
+	banned, err := queries.IsBannedFromChannel(ctx, dbgen.IsBannedFromChannelParams{
+		RoomID: *invitation.RoomID, UserID: maker.ID,
+	})
+	if err != nil {
+		return false, fmt.Errorf("invitations: whether the maker of one is banned: %w", err)
+	}
+	if banned || isApplication {
+		return banned, nil
+	}
+	putOut, err := queries.WasPutOutOfRoom(ctx, dbgen.WasPutOutOfRoomParams{
+		RoomID: *invitation.RoomID, UserID: maker.ID,
+	})
+	if err != nil {
+		return false, fmt.Errorf("invitations: how the maker of one left: %w", err)
+	}
+	return putOut, nil
 }
 
 // Revoke stops an invitation working, immediately.
@@ -313,7 +396,20 @@ func (s *Service) Revoke(ctx context.Context, id, by uuid.UUID) (Invitation, err
 	return invitationOf(row), nil
 }
 
-// ForRoom lists a channel's invitations, including withdrawn ones.
+// Get finds an invitation by its identifier, which is not its secret.
+func (s *Service) Get(ctx context.Context, id uuid.UUID) (Invitation, error) {
+	row, err := s.queries.GetInvitation(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Invitation{}, ErrNotUsable
+	}
+	if err != nil {
+		return Invitation{}, fmt.Errorf("invitations: reading: %w", err)
+	}
+	return invitationOf(row), nil
+}
+
+// ForRoom lists a channel's invitations: all that still work, and the newest of
+// those that are over, up to the limit.
 func (s *Service) ForRoom(ctx context.Context, roomID uuid.UUID, limit int32) ([]Invitation, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
@@ -327,7 +423,7 @@ func (s *Service) ForRoom(ctx context.Context, roomID uuid.UUID, limit int32) ([
 		return nil, fmt.Errorf("invitations: listing: %w", err)
 	}
 
-	return invitationsOf(rows), nil
+	return s.listed(ctx, rows)
 }
 
 // ForServer lists invitations to the server itself.
@@ -341,15 +437,43 @@ func (s *Service) ForServer(ctx context.Context, limit int32) ([]Invitation, err
 		return nil, fmt.Errorf("invitations: listing: %w", err)
 	}
 
-	return invitationsOf(rows), nil
+	return s.listed(ctx, rows)
 }
 
-func invitationsOf(rows []dbgen.Invitation) []Invitation {
+/*
+listed puts those that still work first, then the newest.
+
+The database ordered them by what is written on each; whether its maker may
+still let people in is asked here, once for each maker, since one list is for
+one channel or for the server.
+*/
+func (s *Service) listed(ctx context.Context, rows []dbgen.Invitation) ([]Invitation, error) {
 	out := make([]Invitation, 0, len(rows))
+	stopped := make(map[uuid.UUID]bool)
 	for _, row := range rows {
-		out = append(out, invitationOf(row))
+		invitation := invitationOf(row)
+		if invitation.Usable() && invitation.CreatorID != nil {
+			maker := *invitation.CreatorID
+			if _, asked := stopped[maker]; !asked {
+				var err error
+				if stopped[maker], err = makerStopped(ctx, s.queries, invitation); err != nil {
+					return nil, err
+				}
+			}
+			invitation.MakerStopped = stopped[maker]
+		}
+		out = append(out, invitation)
 	}
-	return out
+	slices.SortStableFunc(out, func(a, b Invitation) int {
+		if a.Usable() != b.Usable() {
+			if a.Usable() {
+				return -1
+			}
+			return 1
+		}
+		return b.CreatedAt.Compare(a.CreatedAt)
+	})
+	return out, nil
 }
 
 func invitationOf(row dbgen.Invitation) Invitation {

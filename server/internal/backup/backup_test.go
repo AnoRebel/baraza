@@ -72,6 +72,8 @@ type fixture struct {
 	attachmentBytes    []byte
 	avatarKey          string
 	avatarBytes        []byte
+	backgroundKey      string
+	backgroundBytes    []byte
 	deletedEventMarker string
 }
 
@@ -90,9 +92,11 @@ func seed(t *testing.T, pool *pgxpool.Pool, store storage.Store) fixture {
 		attachmentKey:      "attachments/" + uuid.New().String(),
 		attachmentBytes:    []byte("the bytes of a file somebody shared"),
 		avatarBytes:        []byte("the bytes of a picture somebody chose"),
+		backgroundBytes:    []byte("the bytes of the picture behind somebody's chats"),
 		deletedEventMarker: "a message somebody will delete",
 	}
 	f.avatarKey = "avatars/" + f.bob.String() + "/0a1b2c"
+	f.backgroundKey = "backgrounds/" + f.alice.String() + "/3d4e5f"
 	role, project2, state, priority, skill, app, sub := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	_ = project2
 
@@ -109,6 +113,8 @@ func seed(t *testing.T, pool *pgxpool.Pool, store storage.Store) fixture {
 			[]any{f.alice, f.bob, f.admin}},
 		{`UPDATE users SET suspended_by = $1, suspended_at = NOW() WHERE id = $2`, []any{f.admin, f.alice}},
 		{`UPDATE users SET avatar_key = $1, avatar_type = 'image/png' WHERE id = $2`, []any{f.avatarKey, f.bob}},
+		{`UPDATE users SET chat_background_key = $1, chat_background_type = 'image/jpeg', chat_background_size = $2,
+			chat_look = '{"background":"picture"}' WHERE id = $3`, []any{f.backgroundKey, len(f.backgroundBytes), f.alice}},
 		{`INSERT INTO credentials (id, user_id, kind, secret) VALUES ($1, $2, 'password', 'argon2id-hash')`, []any{uuid.New(), f.alice}},
 		{`INSERT INTO roles (id, name) VALUES ($1, 'Moderator')`, []any{role}},
 		{`INSERT INTO role_permissions (role_id, permission) VALUES ($1, 'message.delete.any')`, []any{role}},
@@ -157,6 +163,10 @@ func seed(t *testing.T, pool *pgxpool.Pool, store storage.Store) fixture {
 	if err := store.Put(ctx, f.avatarKey, bytes.NewReader(f.avatarBytes),
 		int64(len(f.avatarBytes)), "image/png"); err != nil {
 		t.Fatalf("seed picture: %v", err)
+	}
+	if err := store.Put(ctx, f.backgroundKey, bytes.NewReader(f.backgroundBytes),
+		int64(len(f.backgroundBytes)), "image/jpeg"); err != nil {
+		t.Fatalf("seed background: %v", err)
 	}
 	if err := store.Put(ctx, f.attachmentKey, bytes.NewReader(f.attachmentBytes),
 		int64(len(f.attachmentBytes)), "text/plain"); err != nil {

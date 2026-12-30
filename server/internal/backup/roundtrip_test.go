@@ -63,9 +63,9 @@ func TestEachPartRoundTripsIntoAnEmptyDatabase(t *testing.T) {
 					t.Errorf("%s was backed up without %s, which it needs", part, needed)
 				}
 			}
-			// The attachment, and the picture Bob chose.
-			if part == PartFiles && summary.Files != 2 {
-				t.Errorf("files part wrote %d files, want 2", summary.Files)
+			// The attachment, the picture Bob chose and the one behind Alice's chats.
+			if part == PartFiles && summary.Files != 3 {
+				t.Errorf("files part wrote %d files, want 3", summary.Files)
 			}
 
 			result, err := Restore(ctx, target, targetStore, bytes.NewReader(archive), RestoreOptions{
@@ -100,6 +100,15 @@ func TestEachPartRoundTripsIntoAnEmptyDatabase(t *testing.T) {
 				_ = picture.Close()
 				if !bytes.Equal(got, f.avatarBytes) {
 					t.Errorf("restored picture holds %q", got)
+				}
+				background, stored, err := targetStore.Get(ctx, f.backgroundKey)
+				if err != nil {
+					t.Fatalf("restored chat background: %v", err)
+				}
+				got, _ = io.ReadAll(background)
+				_ = background.Close()
+				if !bytes.Equal(got, f.backgroundBytes) || stored.ContentType != "image/jpeg" {
+					t.Errorf("restored chat background holds %q as %s", got, stored.ContentType)
 				}
 			}
 

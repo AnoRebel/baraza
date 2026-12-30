@@ -18,6 +18,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/federation"
+	"github.com/AnoRebel/baraza/server/internal/guard"
 	"github.com/AnoRebel/baraza/server/internal/identity"
 	"github.com/AnoRebel/baraza/server/internal/realtime"
 	"github.com/AnoRebel/baraza/server/internal/rooms"
@@ -439,7 +440,7 @@ func (s *Server) handleFederatedCallSignal(c *echo.Context) error {
 	if err != nil || len(request.Signal) == 0 {
 		return echo.NewHTTPError(http.StatusBadRequest, "a signal names whom it is for and carries something")
 	}
-	if err := s.Signal(ctx, shadow.ID, call.ID, to, request.Signal); err != nil {
+	if err := s.signalCall(ctx, shadow.ID, call.ID, to, request.Signal); err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "that signal cannot be passed on")
 	}
 	return c.NoContent(http.StatusAccepted)
@@ -468,13 +469,13 @@ func (s *Server) ringRemote(ctx context.Context, caller dbgen.User, call rooms.C
 	request.From.DisplayName = identity.NameOf(caller.Username, caller.DisplayName)
 	peer := s.peerAddressFor(ctx, host)
 	sender := s.callSender(ctx)
-	go func() {
+	go guard.Run(s.log, "ringing somebody on another server", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		if err := sender.Call(ctx, peer, "ring", request, nil); err != nil {
 			s.log.Info("could not ring somebody on another server", "server", host, "error", err)
 		}
-	}()
+	})
 	return true
 }
 
@@ -512,11 +513,13 @@ type remoteDelivery struct {
 
 func (s *Server) deliverRemotely(queue chan remoteDelivery) {
 	for delivery := range queue {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		if err := s.callSender(ctx).Call(ctx, delivery.peer, "deliver", delivery.request, nil); err != nil {
-			s.log.Info("could not pass a call frame to another server", "to", delivery.request.To, "error", err)
-		}
-		cancel()
+		guard.Run(s.log, "passing a call frame to another server", func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := s.callSender(ctx).Call(ctx, delivery.peer, "deliver", delivery.request, nil); err != nil {
+				s.log.Info("could not pass a call frame to another server", "to", delivery.request.To, "error", err)
+			}
+		})
 	}
 }
 
@@ -854,9 +857,11 @@ func (s *Server) vouchForRemoteCallers(ctx context.Context) {
 			}
 		}
 		wait.Go(func() {
-			if err := s.askHome(ctx, rc.HomeAddress, user, federatedCallRequest{action: action, Call: rc.CallID.String()}, nil); err != nil {
-				s.log.Info("could not tell another server about somebody in its call", "error", err)
-			}
+			guard.Run(s.log, "vouching for somebody in another server's call", func() {
+				if err := s.askHome(ctx, rc.HomeAddress, user, federatedCallRequest{action: action, Call: rc.CallID.String()}, nil); err != nil {
+					s.log.Info("could not tell another server about somebody in its call", "error", err)
+				}
+			})
 		})
 	}
 	wait.Wait()

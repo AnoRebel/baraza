@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { violations } from "./axe.helpers";
+import { canFail } from "./crash.helpers";
 import { asFounder } from "./stored-session";
 
 /*
@@ -205,4 +206,28 @@ test.describe("with many notifications waiting", () => {
 
     expect(await violations(page)).toEqual([]);
   });
+});
+
+test.describe("what stands where something could not be shown", () => {
+  // Its answers would not pass through what makes a part of the page fail.
+  test.use({ serviceWorkers: "block" });
+  test.beforeEach(() => test.slow());
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`a page's panel has no accessibility violations (${colorScheme})`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme });
+      await canFail(page, "settings");
+      await page.goto("/settings");
+      await page.locator("[data-crash]").getByText("More details").click();
+      expect(await violations(page)).toEqual([]);
+    });
+
+    test(`the error page has no accessibility violations (${colorScheme})`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme });
+      await canFail(page, "app");
+      await page.goto("/");
+      await page.getByText("More details").click();
+      expect(await violations(page)).toEqual([]);
+    });
+  }
 });

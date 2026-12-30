@@ -100,7 +100,8 @@ func TestTheServerAcceptsWhatTheClientCanDerive(t *testing.T) {
 }
 
 func TestAColourThatCannotBeMeasuredIsRefused(t *testing.T) {
-	for _, value := range []string{"rebeccapurple", "rgb(1 2 3)", "not a colour"} {
+	for _, value := range []string{"rebeccapurple", "rgb(1 2 3)", "not a colour",
+		"oklch(0.5 0.1 20);background:url(//x)", "oklch(0.5 0.1 20 / 0)", "oklch(0.5 0.1 20"} {
 		if err := readableAccent(value); err == nil {
 			t.Errorf("%q was accepted without being measured", value)
 		}
@@ -110,7 +111,7 @@ func TestAColourThatCannotBeMeasuredIsRefused(t *testing.T) {
 // The palettes are written in oklch, so a parser that only did hex would
 // refuse the application's own colours.
 func TestOklchIsRead(t *testing.T) {
-	for _, value := range []string{"oklch(0.53 0.16 269)", "oklch(53% 0.16 269)"} {
+	for _, value := range []string{"oklch(0.53 0.16 269)", "oklch(53% 0.16 269)", " OKLCH( 0.53 0.16 269 ) "} {
 		if _, ok := parseColour(value); !ok {
 			t.Errorf("%q could not be read", value)
 		}

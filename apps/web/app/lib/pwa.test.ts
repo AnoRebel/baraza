@@ -171,7 +171,7 @@ describe.skipIf(!existsSync(WORKER))("what the cached shell may answer", () => {
   it("still answers the application's own pages from the cache", () => {
     const denylist = shippedDenylist();
 
-    for (const path of ["/", "/rooms/abc", "/settings", "/people", "/audit"]) {
+    for (const path of ["/", "/rooms/abc", "/settings", "/people", "/audit", "/u/jane.doe"]) {
       expect(servedFromShell(denylist, path), path).toBe(true);
     }
   });

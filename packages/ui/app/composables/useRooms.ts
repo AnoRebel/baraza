@@ -18,6 +18,12 @@ import { learnNames } from "#layers/ui/app/lib/names";
 /** Reading and writing rooms and their messages. */
 export function useRooms() {
   const api = useApi();
+  const { user } = useAuth();
+  /*
+   * Which account what is written here is from. The browser may have signed
+   * somebody else in since, in another window, and the server then refuses it.
+   */
+  const from = () => user.value?.id;
 
   function list(): Promise<Room[]> {
     return api.get<Room[]>("/api/rooms");
@@ -71,7 +77,11 @@ export function useRooms() {
   ): Promise<{ id: string; sequence: number }> {
     // Files are uploaded here, where the person has an account, and copied
     // from here by the home server and everybody else in the room.
-    return api.post(`/api/rooms/${roomId}/remote/messages`, { body, attachmentIds });
+    return api.post(`/api/rooms/${roomId}/remote/messages`, {
+      from: from(),
+      body,
+      attachmentIds,
+    });
   }
 
   function leave(roomId: string): Promise<void> {
@@ -113,6 +123,7 @@ export function useRooms() {
     attachmentIds: string[] = [],
   ): Promise<Message> {
     return api.post<Message>(`/api/rooms/${roomId}/messages`, {
+      from: from(),
       body,
       clientToken,
       attachmentIds,
@@ -163,7 +174,7 @@ export function useRooms() {
   ): Promise<Message> {
     return api.post<Message>(
       `/api/rooms/${roomId}/messages/${encodeURIComponent(eventId)}/forward`,
-      { to, comment, clientToken: crypto.randomUUID() },
+      { from: from(), to, comment, clientToken: crypto.randomUUID() },
     );
   }
 
@@ -186,7 +197,7 @@ export function useRooms() {
   ): Promise<Message> {
     return api.post<Message>(
       `/api/rooms/${roomId}/messages/${encodeURIComponent(eventId)}/actions/${encodeURIComponent(action)}`,
-      press,
+      { from: from(), ...press },
     );
   }
 
@@ -235,6 +246,7 @@ export function useRooms() {
     threadRoot?: string,
   ): Promise<ScheduledMessage> {
     return api.post<ScheduledMessage>(`/api/rooms/${roomId}/scheduled`, {
+      from: from(),
       body,
       sendAt: sendAt.toISOString(),
       attachments,
@@ -264,6 +276,7 @@ export function useRooms() {
     attachmentIds: string[] = [],
   ): Promise<Message> {
     return api.post<Message>(`/api/rooms/${roomId}/threads/${rootId}/replies`, {
+      from: from(),
       body,
       clientToken,
       attachmentIds,

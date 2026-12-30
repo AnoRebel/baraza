@@ -235,6 +235,7 @@ describe("a planned day", () => {
 
       expect(onCalendarDay("2026-10-18")).toBe("18 Oct 2026");
       expect(onCalendarWeekday("2026-10-18")).toBe("Sun 18 Oct");
+      expect(onCalendarWeekday("2026-10-18", "sw")).toBe("Jumapili, 18 Okt");
       expect(daysAfter("2026-10-05", 13)).toBe("2026-10-18");
       expect(daysAfter("2026-12-25", 14)).toBe("2027-01-08");
     });

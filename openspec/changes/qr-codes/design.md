@@ -33,6 +33,7 @@ Each is the ordinary link, drawn as a QR code, with the name in words above it a
 
 - **A private channel's code lasts 7 days** unless another time is chosen: 1 day, 7 days, 30 days, or no end. The screen says "Anyone with this code can join until 31 December".
 - **Invitations are listed with Cancel** in the channel's menu. A code is shown once, as now, because the server keeps no copy of it; to show it again, make a new one.
+- **An invitation works only while its maker may still invite people.** It stops while they are suspended, banned from its channel, or without the right to invite, and works again once they may. It also stops when somebody else puts them out of its channel, by removing or banning them, until they are a member again. An application is judged by what it was approved for. The list says so. It goes on working if they left the channel themselves, or closed their account.
 - **Direct conversations have no code,** with one person or several. They are the people in them, and adding somebody starts another.
 - Codes are always dark on white with a clear edge, in every look and in dark mode, so that cameras can read them.
 
@@ -72,6 +73,8 @@ Each is the ordinary link, drawn as a QR code, with the name in words above it a
 3. **Show codes, and leave scanning to the phone's camera.** Much less work, and enough on phones. It leaves computers out, and opens the browser instead of the app somebody is already in.
 
 For reading codes, one library is used everywhere, loaded only when the scanner opens. Browsers' own readers are missing from some of them.
+- **A baraza that does not say what it is, in the desktop app:** a private or limited one tells a stranger nothing about itself, and so answers like any website. The app says so and offers to add it anyway, for a code, a pasted link and a typed address alike. Nothing is added before that is pressed. Where nothing answers at all, it is not offered.
+- **An address that leads to another, in the desktop app:** where a baraza answers there, the app says "example.org leads to www.example.org." and offers to add that one, under its own address. Where that one does not say that it is a baraza either, both are said, and "Add it anyway" adds that one. An address is kept and shown in one form, as a browser writes it, so that a letter of another alphabet is seen (`xn--…`). Only reading follows such an address, and nothing leaves https. A baraza on the list whose address has begun to lead elsewhere is refused with where it leads.
 
 ## Words
 
@@ -80,8 +83,10 @@ For reading codes, one library is used everywhere, loaded only when the scanner 
 | My code | Code yangu |
 | Scan a code | Skani code |
 | Choose a picture | Chagua picha |
-| Paste a link | Bandika kiungo |
+| Paste a link | Bandika link |
 | This isn't a Baraza code | Hii si code ya Baraza |
+| {host} did not say that it is a baraza. It may be a private one, or the address may be wrong. Add it only if you trust whoever gave you the address. | {host} halikujitambulisha kama baraza. Huenda ni baraza binafsi, au anwani si sahihi. Liongeze tu kama unamwamini aliyekupa anwani hii. |
+| Add it anyway | Liongeze hata hivyo |
 | This invitation can't be used. Ask for a new one. | Mwaliko huu hauwezi kutumika. Omba mwingine. |
 
 ## Calls made here
@@ -95,4 +100,6 @@ Easy to change now:
 
 ## What is known about the camera on Linux
 
-Checked on 2026-12-24 with WebKitGTK 2.54.5 and a pretend camera, off-screen: the web view asks for permission and opens the camera, but its picture did not appear in the page, and why is not known. The real app and a real camera have not been tried. If the picture cannot be shown there, Linux keeps **Choose a picture** and **Paste a link**.
+Checked again on 2026-12-29 with WebKitGTK 2.54.5 and a pretend camera, off-screen. A video often does not begin the first time it is given the camera, which is why its picture did not appear in the earlier check; why that is, is not known. It begins once it is given the camera again, so the scanner does that each second until there is a picture. In the real app the pretend camera's picture then appears.
+
+A real camera has not been tried. If no picture arrives within five seconds, **Choose a picture** and **Paste a link** are still there, as everywhere.

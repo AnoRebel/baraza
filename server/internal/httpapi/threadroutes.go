@@ -85,7 +85,7 @@ func (s *Server) handleReplyInThread(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
 
-	return s.postMessage(c, roomID, user, request, c.Param("eventId"))
+	return s.postMessage(c, roomID, user, request, c.Param("eventId"), nil)
 }
 
 // handleMarkThreadRead records how far the reader has read one thread.
@@ -199,7 +199,7 @@ func (s *Server) handleOpenDirect(c *echo.Context) error {
 		A moderator is exempt, so that somebody cannot put themselves beyond
 		contact by the people responsible for the server.
 	*/
-	if s.moderation != nil && !s.mayContactAll(ctx, user, participants) {
+	if s.moderation != nil && !s.mayContactAll(c, user, participants) {
 		return echo.NewHTTPError(http.StatusForbidden,
 			"that conversation cannot be opened")
 	}
@@ -208,21 +208,29 @@ func (s *Server) handleOpenDirect(c *echo.Context) error {
 	if err != nil {
 		return roomError(err)
 	}
+	if room, err = s.namedFor(ctx, room, user.ID); err != nil {
+		return err
+	}
 
 	return c.JSON(http.StatusOK, s.roomResponse(room, true))
 }
 
 func (s *Server) handleListDirect(c *echo.Context) error {
 	user, _ := currentUser(c)
+	ctx := c.Request().Context()
 
-	direct, err := s.rooms.DirectRooms(c.Request().Context(), user.ID)
+	direct, err := s.rooms.DirectRooms(ctx, user.ID)
+	if err != nil {
+		return err
+	}
+	others, err := s.counterparts(ctx, user.ID)
 	if err != nil {
 		return err
 	}
 
 	response := make([]roomResponse, 0, len(direct))
 	for _, room := range direct {
-		response = append(response, s.roomResponse(room, true))
+		response = append(response, s.roomResponse(namedAfter(room, others[room.ID]), true))
 	}
 	return c.JSON(http.StatusOK, response)
 }

@@ -84,9 +84,24 @@ type Payload struct {
 	Room string `json:"room,omitempty"`
 	// Event names the message, so opening it can land on the right one.
 	Event string `json:"event,omitempty"`
+	// Thread is the root of the thread the message is in, if it is in one, so
+	// that opening it opens the thread.
+	Thread string `json:"thread,omitempty"`
+	// Reply is whether answering the message, or marking it as read, may be
+	// offered: only where its words are shown. Whether this person may post
+	// there is for the answer to find out, since asking here would be more
+	// queries for everybody a message reaches.
+	Reply bool `json:"reply,omitempty"`
+	// HostedElsewhere, beside Reply, is that another server hosts the
+	// conversation. An answer there has no token, so one sent twice is posted
+	// twice.
+	HostedElsewhere bool `json:"hostedElsewhere,omitempty"`
 	// Call marks a ring, which a device already showing the application
 	// rings for itself, and which ends when the call stops ringing.
 	Call string `json:"call,omitempty"`
+	// Person is the account it is for, which Send fills in. Somebody else may
+	// be signed in to that browser by now, and an answer must not go as them.
+	Person string `json:"person,omitempty"`
 }
 
 // Service sends push notifications.
@@ -195,6 +210,7 @@ func (s *Service) Send(ctx context.Context, userID uuid.UUID, payload Payload) e
 	if !s.Enabled() {
 		return nil
 	}
+	payload.Person = userID.String()
 	return s.send(ctx, userID, payload)
 }
 

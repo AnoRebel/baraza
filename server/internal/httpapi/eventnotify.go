@@ -12,6 +12,7 @@ import (
 
 	"github.com/AnoRebel/baraza/server/internal/calendar"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/guard"
 	"github.com/AnoRebel/baraza/server/internal/notify"
 	"github.com/AnoRebel/baraza/server/internal/push"
 )
@@ -67,11 +68,11 @@ func (s *Server) pushEvent(person uuid.UUID, event dbgen.CalendarEvent, title, b
 	if s.push == nil || !s.push.Enabled() {
 		return
 	}
-	go func() {
+	go guard.Run(s.log, "pushing an event's notice", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		_ = s.push.Send(ctx, person, push.Payload{Title: title, Body: body, Room: event.ID.String()})
-	}()
+	})
 }
 
 // anchorOf is the entry an event began with, which notices about the event as

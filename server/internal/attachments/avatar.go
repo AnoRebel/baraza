@@ -62,28 +62,55 @@ func (s *Service) PutAvatar(ctx context.Context, userID uuid.UUID, body io.Reade
 		return nil, ErrNotAnImage
 	}
 
-	rewritten, err := GenerateThumbnail(bytes.NewReader(data), contentType)
+	rewritten, err := drawPicture(ctx, data, contentType, ThumbnailMaxDimension)
+	if errors.Is(err, ErrSourceTooLarge) {
+		return nil, ErrAvatarTooLarge
+	}
 	if err != nil {
-		if errors.Is(err, ErrSourceTooLarge) {
-			return nil, ErrAvatarTooLarge
-		}
-		return nil, ErrNotAnImage
+		return nil, err
 	}
 
-	token := make([]byte, 12)
-	if _, err := rand.Read(token); err != nil {
-		return nil, fmt.Errorf("attachments: naming the picture: %w", err)
-	}
-	key := "avatars/" + userID.String() + "/" + hex.EncodeToString(token)
-
-	if err := s.store.Put(ctx, key, bytes.NewReader(rewritten.Data), int64(len(rewritten.Data)), rewritten.ContentType); err != nil {
-		return nil, fmt.Errorf("attachments: storing the picture: %w", err)
+	key, err := s.putPicture(ctx, "avatars/", userID, rewritten)
+	if err != nil {
+		return nil, err
 	}
 	return &Avatar{Key: key, ContentType: rewritten.ContentType}, nil
 }
 
-// OpenAvatar reads a stored picture. The caller closes it.
-func (s *Service) OpenAvatar(ctx context.Context, key string) (io.ReadCloser, error) {
+// drawPicture draws a chosen picture again, unless whoever sent it gives up
+// first.
+func drawPicture(ctx context.Context, data []byte, contentType string, maxDimension int) (*Thumbnail, error) {
+	drawn, err := GenerateThumbnail(ctx, bytes.NewReader(data), contentType, maxDimension)
+	if err != nil && ctx.Err() == nil && !errors.Is(err, ErrSourceTooLarge) {
+		return nil, ErrNotAnImage
+	}
+	return drawn, err
+}
+
+// putPicture stores a picture somebody chose, at a key nobody can guess.
+func (s *Service) putPicture(ctx context.Context, prefix string, userID uuid.UUID, picture *Thumbnail) (string, error) {
+	token := make([]byte, 12)
+	if _, err := rand.Read(token); err != nil {
+		return "", fmt.Errorf("attachments: naming the picture: %w", err)
+	}
+	key := prefix + userID.String() + "/" + hex.EncodeToString(token)
+
+	if err := s.store.Put(ctx, key, bytes.NewReader(picture.Data), int64(len(picture.Data)), picture.ContentType); err != nil {
+		// The bytes may have landed all the same.
+		s.DiscardPicture(ctx, key)
+		return "", fmt.Errorf("attachments: storing the picture: %w", err)
+	}
+	return key, nil
+}
+
+// DiscardPicture removes a stored picture that was not recorded as anybody's,
+// now or, where the store cannot, later.
+func (s *Service) DiscardPicture(ctx context.Context, key string) {
+	s.discardStored(ctx, key, "")
+}
+
+// OpenPicture reads a picture somebody chose. The caller closes it.
+func (s *Service) OpenPicture(ctx context.Context, key string) (io.ReadCloser, error) {
 	body, _, err := s.store.Get(ctx, key)
 	return body, err
 }

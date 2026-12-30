@@ -384,3 +384,78 @@ func TestATokenIsNotListedAmongSessions(t *testing.T) {
 		t.Error("a token appeared in the list of signed-in devices")
 	}
 }
+
+/*
+A token answers as its account does in every single channel.
+
+What an operator decides for one channel holds for whoever acts there, whether
+a person or a program with their token: withdrawn in one channel, given in one
+channel only, and whatever an administrator is exempt from.
+*/
+func TestATokenAnswersAsItsAccountInEachChannel(t *testing.T) {
+	handler := newTestAPI(t)
+	admin := completeSetup(t, handler)
+	withdrawn := makeRoom(t, handler, admin, "matangazo", "public")
+	ordinary := makeRoom(t, handler, admin, "soga", "public")
+	amina := registerAndSignIn(t, handler, "amina")
+	promoted := registerAndSignIn(t, handler, "chausiku")
+	for _, person := range []string{amina, promoted} {
+		for _, room := range []string{withdrawn, ordinary} {
+			mustCall(t, handler, http.MethodPost, "/api/rooms/"+room+"/join", nil, person, http.StatusOK)
+		}
+	}
+	mustCall(t, handler, http.MethodPost,
+		"/api/admin/roles/"+roleNamed(t, handler, admin, "Administrator")+"/members",
+		map[string]string{"user": accountID(t, handler, promoted)}, admin, http.StatusNoContent)
+
+	scope := []string{"channel.invite", "channel.post"}
+	token, _ := issueToken(t, handler, amina, "bot", scope)
+	promotedToken, _ := issueToken(t, handler, promoted, "bot", scope)
+	narrow, _ := issueToken(t, handler, amina, "invites only", scope[:1])
+
+	invite := func(room, as string) int {
+		return call(t, handler, http.MethodGet, "/api/rooms/"+room+"/invitations", nil, as).Code
+	}
+	post := func(room, as string) int {
+		return call(t, handler, http.MethodPost, "/api/rooms/"+room+"/messages",
+			map[string]any{"body": "habari"}, as).Code
+	}
+	check := func(when, room, session, token string, allowed bool) {
+		t.Helper()
+		inviting, posting := http.StatusForbidden, http.StatusForbidden
+		if allowed {
+			inviting, posting = http.StatusOK, http.StatusCreated
+		}
+		for name, as := range map[string]string{"session": session, "token": token} {
+			if code := invite(room, as); code != inviting {
+				t.Errorf("%s, inviting with the %s: %d, want %d", when, name, code, inviting)
+			}
+			if code := post(room, as); code != posting {
+				t.Errorf("%s, posting with the %s: %d, want %d", when, name, code, posting)
+			}
+		}
+	}
+
+	for _, permission := range scope {
+		withdraw(t, handler, admin, permission, withdrawn)
+	}
+	check("withdrawn in this channel", withdrawn, amina, token, false)
+	check("withdrawn in another channel", ordinary, amina, token, true)
+	check("withdrawn, for an administrator", withdrawn, promoted, promotedToken, true)
+
+	// Given back here by another role, and then only here.
+	grantInChannel(t, handler, admin, amina, withdrawn, scope...)
+	check("given in this channel", withdrawn, amina, token, true)
+	for _, permission := range scope {
+		mustCall(t, handler, http.MethodPut,
+			"/api/admin/roles/"+roleNamed(t, handler, admin, "Member")+"/permissions",
+			map[string]any{"permission": permission, "granted": false}, admin, http.StatusNoContent)
+	}
+	check("given in this channel only", withdrawn, amina, token, true)
+	check("given in another channel only", ordinary, amina, token, false)
+
+	// Never more than the token was given, wherever its account has more.
+	if code := post(withdrawn, narrow); code != http.StatusForbidden {
+		t.Errorf("a token posted without being given that: %d", code)
+	}
+}

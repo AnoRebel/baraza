@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import en from "../../locales/en.json";
 import sw from "../../locales/sw.json";
-import { busy, chatTour, filesTour } from "./introductions";
+import { busy, chatTour, codesTour, filesTour } from "./introductions";
 
 describe("not interrupting", () => {
   beforeEach(() => (document.body.innerHTML = "<main><textarea></textarea></main>"));
@@ -40,7 +40,7 @@ describe("what marks itself as open", () => {
     ["components/ThreadPanel.vue", "data-panel"],
     ["components/NotificationPanel.vue", "data-panel"],
     ["components/ChatRoom.vue", "data-panel"],
-    ["layouts/app.vue", "data-panel"],
+    ["components/NewChannelPanel.vue", "data-panel"],
     ["components/UploadTray.vue", "data-uploads"],
     ["components/call/CallWindow.vue", "data-call-window"],
   ])("%s", (file, mark) => {
@@ -61,13 +61,15 @@ describe("what the introductions say", () => {
     ["English", en],
     ["Swahili", sw],
   ])("has every word in %s", (_, words) => {
-    for (const { popover } of [...chatTour(lookUp(words)), ...filesTour(lookUp(words))]) {
+    const every = [chatTour, filesTour, codesTour].flatMap((tour) => tour(lookUp(words)));
+    for (const { popover } of every) {
       expect(popover?.title).toBeTypeOf("string");
       expect(popover?.description).toBeTypeOf("string");
     }
   });
 
-  it("keeps the one to files to three steps", () => {
+  it("keeps the later ones to three steps each", () => {
     expect(filesTour((key) => key)).toHaveLength(3);
+    expect(codesTour((key) => key)).toHaveLength(3);
   });
 });

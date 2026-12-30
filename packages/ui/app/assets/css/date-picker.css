@@ -1,0 +1,82 @@
+/*
+ * The date picker's own styles, and ours after them so that ours win. It is
+ * themed through its CSS variables, which is why it fits here rather than
+ * needing its markup overridden.
+ *
+ * Loaded with the picker (lib/calendar.ts), not with main.css, so it is not
+ * in everybody's first load. The palette's own tokens rather than Tailwind's
+ * --color-* names for them, which exist only in main.css and only while
+ * something there uses them.
+ */
+@import "@vuepic/vue-datepicker/dist/main.css";
+
+/*
+ * The class names below are v14's. The documentation still shows the v13
+ * spelling (dp__theme_dark), which does not match anything the component
+ * emits — so variables written against it silently never applied and the
+ * picker kept its own grey.
+ */
+.dp--theme-dark,
+.dp--theme-light,
+.dp--menu-wrapper,
+.dp__main {
+  --dp-background-color: var(--surface);
+  --dp-text-color: var(--foreground);
+  --dp-hover-color: var(--accent);
+  --dp-hover-text-color: var(--accent-foreground);
+  --dp-hover-icon-color: var(--foreground);
+  --dp-primary-color: var(--primary);
+  --dp-primary-text-color: var(--primary-foreground);
+  --dp-primary-disabled-color: var(--muted);
+  --dp-secondary-color: var(--muted-foreground);
+  --dp-border-color: var(--border);
+  --dp-menu-border-color: var(--border);
+  --dp-border-color-hover: var(--border-strong);
+  --dp-border-color-focus: var(--ring);
+  --dp-disabled-color: var(--muted);
+  --dp-disabled-color-text: var(--muted-foreground);
+  --dp-scroll-bar-background: var(--surface);
+  --dp-scroll-bar-color: var(--border-strong);
+  --dp-success-color: var(--success);
+  --dp-icon-color: var(--muted-foreground);
+  --dp-danger-color: var(--destructive);
+  --dp-marker-color: var(--primary);
+  --dp-tooltip-color: var(--surface-raised);
+  --dp-highlight-color: color-mix(in oklab, var(--primary) 15%, transparent);
+
+  /* Matching the rest of the interface rather than the library's defaults. */
+  --dp-font-family: inherit;
+  --dp-border-radius: var(--radius-md);
+  --dp-cell-border-radius: var(--radius-sm);
+  --dp-font-size: 0.8125rem;
+  --dp-preview-font-size: 0.75rem;
+  --dp-time-font-size: 0.8125rem;
+  --dp-cell-size: 32px;
+  --dp-button-height: 32px;
+  --dp-menu-min-width: 17rem;
+}
+
+/*
+ * The menu is teleported to the body, so it sits outside the dialog that
+ * opened it — as a sibling of that dialog rather than a child.
+ *
+ * It therefore has to out-rank the dialog's own backdrop, not merely the page
+ * beneath it. A value equal to the dialog's loses on document order alone,
+ * which is why the calendar was appearing behind the panel that opened it.
+ */
+.dp--menu-wrapper {
+  /*
+   * Fixed rather than absolute, which is what the library uses by default.
+   * The dialog that opens this is fixed, and a fixed element paints above an
+   * absolute sibling regardless of z-index — so the calendar kept appearing
+   * behind the panel it belongs to.
+   */
+  position: fixed;
+  z-index: 70;
+}
+
+/* The library draws its own shadow; this matches the application's. */
+.dp--menu {
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--border);
+}

@@ -329,24 +329,43 @@ An application that asks before it has shown anybody anything is asking about
 something they have no opinion on yet, and the usual answer to that is no —
 which on some platforms cannot be undone from inside the application.
 
-Pressing one opens the conversation it was about. The room and message travel
-inside the notification and come back on activation, so one pressed an hour
-later still knows where it was going without this keeping an index of pending
-notifications correct.
+Pressing one opens the conversation it was about. On Windows and macOS the room
+and message travel inside the notification and come back on activation, so one
+pressed after a restart still knows where it was going.
 
 Quiet hours are respected by not overriding them: notifications go out at
 ordinary priority rather than time-sensitive, because whether a message is
 worth interrupting for is a judgement the person made about their own
 attention.
 
-A second notification for one conversation replaces the first, so an hour away
-does not produce forty banners for the same channel.
+A message's notification has a box to answer in, so the next message does not
+replace it: what somebody has half typed there is the system's, and would be
+gone. The first is shown at once, and what comes in the same conversation (or
+thread) soon after is gathered into one more: after ten seconds, then less
+often, up to once a minute while it goes on. A direct conversation stays at ten
+seconds, and a message that names the person does not wait at all. Those of a
+conversation are taken down together when it is opened, or when one of them is
+answered or marked as read. One goes when its message is deleted, and any others
+told in the same one go with it. A message that expires is not heard of, so its
+notification stays. Nothing is shown for the conversation in front of somebody,
+as long as the window is the one they are using. One with nothing to type in,
+because message text is hidden, is replaced by the next. Windows offers no way
+to take one down.
+
+On Linux the application talks to the desktop's notification service itself.
+The box is KDE's `inline-reply`, which is in no specification; Plasma,
+SwayNotificationCenter and Quickshell have it. Elsewhere Reply is a button that
+opens the conversation. What a notification is about is not sent with it, so
+one from an earlier run would do nothing. On quitting, everything that can be
+answered is taken down, and every call. One stays only if the application was
+ended without quitting or the service did not answer within a second.
 
 ## Identity
 
-`net.anorebel.baraza`, everywhere: the bundle identifier, the keychain service
-name, the GTK application id, the Wayland surface's app_id, the name the icons
-are installed under, and the desktop entry's `StartupWMClass`.
+`net.anorebel.baraza`, everywhere: the bundle identifier, the GTK application id,
+the Wayland surface's app_id, the name the icons are installed under, and the
+desktop entry's `StartupWMClass`. Only the keychain has another: its entries are
+under `baraza`, with the server's address.
 
 They have to agree. When they do not, a desktop environment cannot match the
 running window to the entry that launched it — the application shows up as a
@@ -380,20 +399,27 @@ the build; where it is absent, macOS falls back to `icons.icns`.
 
 ## Staying signed in
 
-Two things are kept per server: the session the server issued, and the password
-that would obtain a new one. Storing both is what makes an expiring session
-invisible — the client renews it rather than showing a sign-in form every few
-weeks — and it is also why where they live matters. A session can be revoked
-from another device and expires on its own; a password is the account until it
-is changed.
+For somebody who ticks "Keep me signed in on this machine", the session the
+server issued is kept per server, with the time it ends. Never the password: a
+session can be ended from another device and expires on its own, and a password
+is the account until it is changed. Earlier versions kept both; the first start
+of this one writes every entry again without the password.
 
-So they go in the operating system's keychain: Keychain on macOS, Credential
+It goes in the operating system's keychain: Keychain on macOS, Credential
 Manager on Windows, Secret Service or KWallet on Linux. Encrypted at rest, and
-unlocked by the person's own login.
+unlocked by the person's own login. `servers.json` says only whether there is
+one that may be used, and that is written before the keychain is touched: a
+session somebody signed out of is not used again, even if the keychain refused
+to let go of it.
 
-The webview never sees them. `Recall` returns only the username, because a
-script in the page reaching a password would defeat the point of a keychain
-entirely — the Go side signs in with what it holds.
+The webview never sees it. The server puts the session in its answer to a sign-in
+too, for programs that keep it themselves; Go takes it out before it hands the
+answer on. `Recall` returns the username and whether the box was ticked, and
+`SessionHere` whether there is a session and whose.
+
+A keychain that is locked may ask for its password, for as long as somebody
+takes. Nothing waits for that but what needs it: after a few seconds the
+application opens signed out, and signs in once the keychain is unlocked.
 
 ### When there is no keychain
 
@@ -405,7 +431,7 @@ rather be remembered.
 
 What never happens is a quiet fall back to something weaker. `keyring`'s own
 default backend list ends with a file backend chosen automatically when no
-keychain is present, which would write a password to disk on exactly the
+keychain is present, which would write a session to disk on exactly the
 machines least able to protect it — so this names the backends it will accept,
 and a test reads that list to be sure a file backend has not crept back in.
 

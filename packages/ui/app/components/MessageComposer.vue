@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useElementSize } from "@vueuse/core";
 import { nameOf } from "#layers/ui/app/lib/names";
-import type { RoomMember } from "@baraza/types";
+import type { Attachment, RoomMember } from "@baraza/types";
 import { isApiError } from "@baraza/types";
 import {
   Clock,
@@ -20,6 +20,7 @@ import { Button } from "#layers/ui/app/components/ui/button";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";
 import { formatField, messageKeys } from "#layers/ui/app/lib/composer-keys";
 import type { Format } from "#layers/ui/app/lib/formatting";
+import { whyNotSent } from "#layers/ui/app/lib/not-sent";
 import { completeMention, mentionAt, type MentionQuery } from "#layers/ui/app/lib/timeline";
 import { readableSize } from "#layers/ui/app/lib/sizes";
 
@@ -45,7 +46,12 @@ const props = defineProps<{
    * it, which puts the text back; resolving means it was sent or is being held
    * to send, and either way the box is cleared.
    */
-  send: (message: { body: string; attachmentIds: string[]; clientToken: string }) => Promise<void>;
+  send: (message: {
+    body: string;
+    attachmentIds: string[];
+    files: Attachment[];
+    clientToken: string;
+  }) => Promise<void>;
   /** The up arrow in an empty box: edit the last thing sent. True if it did. */
   editLast?: () => boolean;
   /**
@@ -82,16 +88,32 @@ const pending = new Map<string, File>();
  * What was being written here, restored — per conversation and per thread, so
  * switching between half-written messages finds each where it was left.
  */
+const written = () => draft.value;
+const leaveBox = (key: string) => drafts.boxes.get(key) === written && drafts.boxes.delete(key);
 watch(
   () => props.draftKey,
   (now, before) => {
-    if (before && before !== now) drafts.keep(before, draft.value);
+    if (before && before !== now) {
+      drafts.keep(before, draft.value);
+      leaveBox(before);
+    }
     draft.value = drafts.of(now);
+    drafts.boxes.set(now, written);
     void nextTick().then(fitComposer);
   },
   { immediate: true },
 );
 watch(draft, (text) => drafts.keep(props.draftKey, text));
+// Words added here from outside, such as a reply that was not sent.
+watch(
+  drafts.added,
+  ({ key }) => {
+    if (key !== props.draftKey) return;
+    draft.value = drafts.of(key);
+    void nextTick().then(fitComposer);
+  },
+  { flush: "sync" },
+);
 
 /** Grows the box with the message, up to a limit, then scrolls. */
 function fitComposer() {
@@ -308,26 +330,54 @@ async function submit() {
   closeMention();
 
   // A fresh token per message, so a retry after a lost response returns the
-  // original rather than posting twice.
-  const clientToken = crypto.randomUUID();
-  const previous = draft.value;
-  draft.value = "";
-  await nextTick();
-  fitComposer();
+  // original rather than posting twice. Words that were sent before keep
+  // theirs, but not with files, which that message did not have.
+  const clientToken = (ready.length === 0 && drafts.tokenOf(props.draftKey)) || crypto.randomUUID();
+  const putBack = takeWords(ready.length === 0 ? clientToken : undefined);
 
   try {
-    await props.send({ body, attachmentIds: ready.map((file) => file.id), clientToken });
+    const attachmentIds = ready.map((file) => file.id);
+    await props.send({ body, attachmentIds, files: ready, clientToken });
     uploads.clearFinished();
     pending.clear();
   } catch (cause) {
     // The text is restored, so a refusal does not lose what was typed.
-    draft.value = previous;
-    await nextTick();
-    fitComposer();
-    emit("error", isApiError(cause) ? cause.message : $ts("room.couldNotSend"));
+    putBack();
+    sayWhy(cause, body, ready, "room.couldNotSend");
   } finally {
     sending.value = false;
   }
+}
+
+/** Says why something was refused, or only that it was where that is not known. */
+function sayWhy(cause: unknown, body: string, files: Attachment[], otherwise: string) {
+  const attachmentIds = files.map((file) => file.id);
+  const status = isApiError(cause) ? cause.status : 0;
+  const why = whyNotSent({ state: "refused", status, body, attachmentIds }, { archived: false });
+  const names = files.map((file) => file.filename).join(", ");
+  emit("error", $ts(why ?? otherwise, { files: names }));
+}
+
+let closed = false;
+onBeforeUnmount(() => {
+  closed = true;
+  leaveBox(props.draftKey);
+});
+
+/**
+ * Takes the words out of the box to be sent, and returns how to put them back
+ * where they came from. More may be written there meanwhile, or added from a
+ * notification, and another conversation may be open by then.
+ */
+function takeWords(clientToken?: string) {
+  const putBack = drafts.take(props.draftKey, draft.value, clientToken);
+  draft.value = "";
+  void nextTick().then(fitComposer);
+  return () => {
+    // What was written since may not have been kept yet.
+    if (!closed) drafts.keep(props.draftKey, draft.value);
+    putBack();
+  };
 }
 
 /** Sends the message later rather than now — a reply stays a reply. */
@@ -337,20 +387,22 @@ async function scheduleDraft(sendAt: Date) {
   // A message may be nothing but its files, later as much as now.
   if (!body && uploads.completed.value.length === 0) return;
 
+  const files = uploads.completed.value;
+  const putBack = takeWords();
   try {
     await roomsApi.schedule(
       props.roomId,
       body,
       sendAt,
-      uploads.completed.value.map((file) => file.id),
+      files.map((file) => file.id),
       props.threadRoot,
     );
-    draft.value = "";
     uploads.clearFinished();
     scheduled.value = true;
     void scheduledMessages.refresh();
   } catch (cause) {
-    emit("error", isApiError(cause) ? cause.message : $ts("room.couldNotSchedule"));
+    putBack();
+    sayWhy(cause, body, files, "room.couldNotSchedule");
   }
 }
 
@@ -471,11 +523,16 @@ function keys(event: KeyboardEvent) {
 defineExpose({
   focus: () => composer.value?.focus(),
   addFiles,
-  /** Puts text back into an empty box — never over something half-typed. */
-  restore(text: string) {
-    if (draft.value.trim()) return;
-    draft.value = text;
-    void nextTick().then(fitComposer);
+  /** Whether there is nothing in it, neither words nor files. */
+  isEmpty: () => !draft.value.trim() && uploads.uploads.value.length === 0,
+  /**
+   * Takes back a message that did not go: after anything already being written.
+   * The token is the one it was sent under, for one that was only words.
+   */
+  takeBack(text: string, files: Attachment[], token?: string) {
+    if (text) drafts.add(props.draftKey, text, token);
+    for (const file of files) uploads.takeBack(file);
+    void nextTick(() => composer.value?.focus());
   },
 });
 </script>

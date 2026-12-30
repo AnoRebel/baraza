@@ -37,6 +37,8 @@ type fakePeer struct {
 	// stream, when set, is a room's events served to a catch-up, a page of
 	// at most 200 from the sequence asked for.
 	stream []events.Event
+	// posted is what this server's people sent into the peer's rooms.
+	posted []events.Event
 }
 
 func newFakePeer(t *testing.T, id string, named ...string) *fakePeer {
@@ -69,6 +71,21 @@ func newFakePeer(t *testing.T, id string, named ...string) *fakePeer {
 			peer.asked++
 			peer.mu.Unlock()
 			_ = json.NewEncoder(w).Encode(map[string]any{"events": page, "more": len(page) == 200})
+			return
+		}
+		if digest == "post" {
+			var sent struct {
+				Event events.Event `json:"event"`
+			}
+			err := json.NewDecoder(r.Body).Decode(&sent)
+			peer.posted = append(peer.posted, sent.Event)
+			peer.mu.Unlock()
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": sent.Event.ID, "sequence": 100, "sender": sent.Event.Sender})
 			return
 		}
 		data, ok := peer.files[digest]

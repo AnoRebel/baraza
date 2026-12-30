@@ -150,6 +150,7 @@ var partTables = map[Part][]tableSpec{
 		roomScoped("notifications"),
 		roomScoped("notification_preferences"),
 		roomScoped("channel_bans"),
+		roomScoped("room_removals"),
 		roomScoped("posting_restrictions"),
 		roomScoped("invitations"),
 		childOf("invitation_uses", "invitation_id", "invitations"),

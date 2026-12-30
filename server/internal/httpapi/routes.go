@@ -303,9 +303,10 @@ func (s *Server) routes() {
 	// Invitations to a channel. Issuing takes the invite permission, since an
 	// invitation admits somebody to a conversation and that is the channel's
 	// decision rather than any member's.
-	rooms.GET("/:id/invitations", s.handleListChannelInvitations)
+	rooms.GET("/:id/invitations", s.handleListChannelInvitations,
+		requireChannelPermission(authz.PermChannelInvite))
 	rooms.POST("/:id/invitations", s.handleIssueChannelInvitation,
-		requirePermission(authz.PermChannelInvite),
+		requireChannelPermission(authz.PermChannelInvite),
 		s.requireFeature(settings.FeatureInvitations))
 
 	// Reactions. Read for the whole timeline at once, for the same reason
@@ -348,6 +349,14 @@ func (s *Server) routes() {
 	rooms.PUT("/:id/threads/:eventId/follow", s.handleFollowThread)
 	rooms.DELETE("/:id/threads/:eventId/follow", s.handleUnfollowThread)
 	rooms.POST("/:id/read", s.handleMarkRead)
+
+	// Answering a message, or having read it, from a notification that names
+	// it. Both say whether the message is there, so both take reading it. Whose
+	// it was is asked first, by requirePosting for an answer.
+	rooms.POST("/:id/messages/:eventId/answer", s.handleAnswer,
+		s.requirePosting(), requireChannelPermission(authz.PermChannelRead))
+	rooms.POST("/:id/messages/:eventId/seen", s.handleSeen,
+		requireSameAccount, requireChannelPermission(authz.PermChannelRead))
 	rooms.GET("/:id/presence", s.handleRoomPresence, requireChannelPermission(authz.PermChannelRead))
 	rooms.POST("/:id/typing", s.handleStartTyping)
 	rooms.GET("/:id/typing", s.handleListTyping, requireChannelPermission(authz.PermChannelRead))
@@ -451,8 +460,7 @@ func (s *Server) routes() {
 		s.requireFeature(settings.FeatureInvitations))
 	s.echo.POST("/api/invitations/redeem", s.handleRedeemInvitation, requireAuthentication,
 		s.requireFeature(settings.FeatureInvitations))
-	s.echo.DELETE("/api/invitations/:id", s.handleRevokeInvitation, requireAuthentication,
-		requirePermission(authz.PermChannelInvite))
+	s.echo.DELETE("/api/invitations/:id", s.handleRevokeInvitation, requireAuthentication)
 
 	s.echo.GET("/api/gifs", s.handleSearchGifs, requireAuthentication,
 		s.requireFeature(settings.FeatureGifSearch))
@@ -475,6 +483,8 @@ func (s *Server) routes() {
 	// One box, one question: messages, conversations and people together,
 	// rather than three requests resolving at different times.
 	s.echo.GET("/api/search/everything", s.handleSearchEverything, requireAuthentication)
+	// One person by their username, for the page their code leads to.
+	s.echo.GET("/api/people/:username", s.handleFindPerson, requireAuthentication)
 
 	// Link previews. A POST because the link is private: a query string ends
 	// up in access logs, proxy logs and browser history, and a body does not.
@@ -511,6 +521,16 @@ func (s *Server) routes() {
 	me.DELETE("/avatar", s.handleRemoveAvatar)
 	s.echo.GET("/api/avatars", s.handleListAvatars, requireAuthentication)
 	s.echo.GET("/api/avatars/:user/:token", s.handleAvatar)
+	/*
+		How somebody chose to have their own chats look, which nobody else
+		sees. The picture is outside the group so that being signed out is
+		answered as any other address that is not one's own: not found.
+	*/
+	me.GET("/preferences/chats", s.handleGetChatLook)
+	me.PUT("/preferences/chats", s.handleSetChatLook)
+	me.PUT("/chat-background", s.handleSetChatBackground)
+	me.DELETE("/chat-background", s.handleRemoveChatBackground)
+	s.echo.GET("/api/me/chat-background/:token", s.handleChatBackground)
 	/*
 		Which introductions have been given, on the account for the same
 		reason: one shown on the web client should not be shown again on the

@@ -69,6 +69,10 @@ func TestAnEnquiryReachesItsRecipient(t *testing.T) {
 		t.Fatalf("sending an enquiry returned %d: %s", code, body)
 	}
 	roomID := sent["roomId"].(string)
+	// Its conversation is called what it is about, not after its people.
+	if room := decode(t, mustCall(t, handler, http.MethodGet, "/api/rooms/"+roomID, nil, juma, http.StatusOK)); room["name"] != "Clinic booking app" {
+		t.Errorf("the enquiry's conversation is called %q", room["name"])
+	}
 
 	received := enquiriesOf(t, handler, juma, "")
 	if len(received) != 1 || received[0]["subject"] != "Clinic booking app" || received[0]["with"] != "client" {

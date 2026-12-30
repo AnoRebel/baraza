@@ -94,6 +94,16 @@ export function dayOfMonth(
   return inLanguage(value, { day: "numeric", month: "short" }, locale, timeZone);
 }
 
+/** "31 December", or "4 January 2027" in another year — a day, in a sentence. */
+export function dayAndMonth(
+  value: string | number | Date,
+  locale: string,
+  timeZone?: string,
+): string {
+  const year = isSameYear(instant(value), Date.now(), zone(timeZone)) ? undefined : "numeric";
+  return inLanguage(value, { day: "numeric", month: "long", year }, locale, timeZone);
+}
+
 /** "Tue 14:32" — a weekday and a time, for something being scheduled. */
 export function onWeekdayAtTime(value: string | number | Date, timeZone?: string): string {
   return format(instant(value), "EEE HH:mm", zone(timeZone));
@@ -131,8 +141,8 @@ export function onCalendarDay(day: string): string {
 }
 
 /** "Sun 18 Oct" — a planned day, with its weekday, where the year goes without saying. */
-export function onCalendarWeekday(day: string): string {
-  return format(calendarDay(day), "EEE d MMM");
+export function onCalendarWeekday(day: string, locale = "en"): string {
+  return inLanguage(calendarDay(day), { weekday: "short", day: "numeric", month: "short" }, locale);
 }
 
 /** Today in a zone, as a day: "2026-10-18". What a project's calendar says now. */

@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 	"uuid"
+
+	"github.com/AnoRebel/baraza/server/internal/authz"
 )
 
 // Frame is one message sent to a client.
@@ -93,6 +95,13 @@ type Connection struct {
 	ID     uuid.UUID
 	UserID uuid.UUID
 
+	// Rights is what this connection may do now: what its person may, or what
+	// the program holding it may.
+	Rights func(ctx context.Context) (authz.Permissions, error)
+	// Permits is whether it may be sent a frame meant for its person. Nil where
+	// it may be sent all of them, as somebody signed in may.
+	Permits func(frame Frame) bool
+
 	// send carries frames to the writer goroutine. Buffered so a slow reader
 	// does not block the sender; a full buffer means the client cannot keep up
 	// and is disconnected rather than allowed to stall everyone else.
@@ -169,7 +178,8 @@ func (c *Connection) Unsubscribe(roomIDs ...uuid.UUID) {
 Viewing records which room this client has on screen, if any.
 
 A nil room means it is looking at nothing — the window is in the background, or
-the person is on a settings page. Either way, notifications resume.
+the person is on a settings page. Either way, notifications resume. It counts
+only while the connection is subscribed to the room; see IsViewing.
 */
 func (c *Connection) Viewing(roomID *uuid.UUID) {
 	c.mu.Lock()
@@ -177,11 +187,13 @@ func (c *Connection) Viewing(roomID *uuid.UUID) {
 	c.viewing = roomID
 }
 
-// IsViewing reports whether this connection has a room on screen.
+// IsViewing reports whether this connection has a room on screen, and receives
+// it. Asked here rather than when it is said, since a client coming back says
+// what is on screen before it subscribes.
 func (c *Connection) IsViewing(roomID uuid.UUID) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.viewing != nil && *c.viewing == roomID
+	return c.viewing != nil && *c.viewing == roomID && c.subscribed[roomID]
 }
 
 // SubscribedTo reports whether this connection wants a room's events.
@@ -331,10 +343,10 @@ func (h *Hub) Count() int {
 // connection whose user is no longer in the room stops receiving its events
 // without having to reconnect.
 //
-// Nobody in except receives it, whatever they subscribed to. Who they are is
-// the caller's to say: the hub knows who is in a room, not what they have
-// asked not to see.
-func (h *Hub) Publish(ctx context.Context, roomID uuid.UUID, frame Frame, except ...uuid.UUID) {
+// No connection that hidden names receives it, whatever it subscribed to; nil
+// names none. Which they are is the caller's to say: the hub knows who is in a
+// room, not what they have asked not to see.
+func (h *Hub) Publish(ctx context.Context, roomID uuid.UUID, frame Frame, hidden func(*Connection) bool) {
 	members, err := h.membership.MemberIDs(ctx, roomID)
 	if err != nil {
 		h.log.Error("cannot determine room members for delivery",
@@ -347,9 +359,6 @@ func (h *Hub) Publish(ctx context.Context, roomID uuid.UUID, frame Frame, except
 	entitled := make(map[uuid.UUID]bool, len(members))
 	for _, id := range members {
 		entitled[id] = true
-	}
-	for _, id := range except {
-		delete(entitled, id)
 	}
 
 	h.mu.RLock()
@@ -367,6 +376,9 @@ func (h *Hub) Publish(ctx context.Context, roomID uuid.UUID, frame Frame, except
 	h.mu.RUnlock()
 
 	for _, conn := range targets {
+		if hidden != nil && hidden(conn) {
+			continue
+		}
 		if !conn.deliver(frame) {
 			h.log.Warn("dropping a connection that cannot keep up",
 				slog.String("connectionId", conn.ID.String()),

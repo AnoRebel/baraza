@@ -75,25 +75,29 @@ function adapters(answer: Answer): { name: string; client: ApiClient; sent: Sent
   );
 
   const wails = createApiClient(
-    createWailsTransport({
-      async Send(request) {
-        wailsSent.push({ method: request.method, path: request.path, body: request.body });
+    createWailsTransport(
+      {
+        async Send(request) {
+          wailsSent.push({ method: request.method, path: request.path, body: request.body });
 
-        if (answer.unreachable) {
-          // What Go returns when it could not reach the server: an error,
-          // rather than an answer with ok false.
-          throw new Error("reaching http://server.test: connection refused");
-        }
+          if (answer.unreachable) {
+            // What Go returns when it could not reach the server: an error,
+            // rather than an answer with ok false.
+            throw new Error("reaching http://server.test: connection refused");
+          }
 
-        const ok = answer.status === undefined || answer.status < 400;
-        return {
-          ok,
-          status: answer.status,
-          body: answer.body,
-          retryAfterSeconds: answer.retryAfter,
-        };
+          const ok = answer.status === undefined || answer.status < 400;
+          return {
+            ok,
+            status: answer.status,
+            body: answer.body,
+            retryAfterSeconds: answer.retryAfter,
+          };
+        },
       },
-    }),
+      () => "",
+      () => "",
+    ),
   );
 
   return [
@@ -305,5 +309,22 @@ describe("what is told as a page is left", () => {
     await client.post("/api/rooms/1/read", { shown: ["a"] });
     await client.post("/api/rooms/1/messages", { body: "x" });
     expect(kept).toEqual({ "/api/rooms/1/read": true, "/api/rooms/1/messages": false });
+  });
+});
+
+describe("a message that hangs", () => {
+  it("is given up after a minute, and nothing else is", async () => {
+    const limits: unknown[] = [];
+    const client = createApiClient(
+      createHttpTransport(
+        async (_, { timeout }) => void limits.push(timeout),
+        "http://server.test",
+      ),
+    );
+    await client.post("/api/rooms/1/messages", { body: "x" });
+    await client.post("/api/rooms/1/remote/messages", { body: "x" });
+    await client.get("/api/rooms/1/messages");
+    await client.post("/api/rooms", {});
+    expect(limits).toEqual([60_000, 60_000, undefined, undefined]);
   });
 });

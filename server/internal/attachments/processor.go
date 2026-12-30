@@ -33,8 +33,8 @@ type Processor interface {
 // LocalProcessor decodes in this process.
 type LocalProcessor struct{}
 
-func (LocalProcessor) Process(_ context.Context, content io.Reader, contentType string) (*Thumbnail, error) {
-	return GenerateThumbnail(content, contentType)
+func (LocalProcessor) Process(ctx context.Context, content io.Reader, contentType string) (*Thumbnail, error) {
+	return GenerateThumbnail(ctx, content, contentType, ThumbnailMaxDimension)
 }
 
 // SidecarProcessor sends the work to another container.

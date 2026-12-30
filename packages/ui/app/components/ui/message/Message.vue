@@ -3,11 +3,10 @@ import type { HTMLAttributes } from "vue";
 import { cn } from "#layers/ui/app/lib/utils";
 
 /**
- * One message row: the bubble, and whatever sits beside it.
+ * One message row: the message, with what is beside and under it.
  *
- * The reader's own messages go right, everyone else's left. Items are aligned
- * to their ends rather than their tops so that hover actions sit level with
- * the bottom of a tall bubble instead of floating at the top of it.
+ * The reader's own messages go right, everyone else's left. Pointing anywhere
+ * in the row shows the message's hover actions.
  */
 
 interface Props {
@@ -29,7 +28,7 @@ const props = defineProps<Props>();
         // Sizing to content keeps them beside the bubble — but max-w-full is
         // needed with it, or a long message would overflow the timeline
         // instead of wrapping.
-        'group/row flex w-fit max-w-full items-end gap-1.5',
+        'group/row flex w-fit max-w-full',
         props.mine ? 'self-end' : 'self-start',
         props.class,
       )

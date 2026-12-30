@@ -4,23 +4,17 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zalando/go-keyring"
 )
 
 /*
-Where a password may and may not be kept.
-
-Both a session and a password are stored, so an expiring session is invisible
-rather than a sign-in form appearing every few weeks. That makes where they
-live the whole question: a session can be revoked and expires on its own, but a
-password is the account until it is changed.
-*/
-
-/*
-And the absence of a keychain is reported rather than worked around.
+The absence of a keychain is reported rather than worked around.
 
 Somebody who thinks they are being remembered and is not will conclude the
 application is broken. The caller can only say so if this says so first.
@@ -37,7 +31,7 @@ func TestNoKeychainIsAnError(t *testing.T) {
 	if absent.Kind() != KindNone {
 		t.Errorf("a store that could not be opened reports %q", absent.Kind())
 	}
-	if err := absent.Save("https://tdc.or.tz", Credential{Password: "hunter2"}); !errors.Is(err, ErrNoStore) {
+	if err := absent.Save("https://tdc.or.tz", Credential{Username: "amina"}); !errors.Is(err, ErrNoStore) {
 		t.Errorf("saving without a store gave %v", err)
 	}
 	if _, _, err := absent.Load("https://tdc.or.tz"); !errors.Is(err, ErrNoStore) {
@@ -81,7 +75,10 @@ behaviour this package configures rather than inherits.
 func TestACredentialSurvivesBeingSaved(t *testing.T) {
 	store := fileStore(t)
 
-	saved := Credential{Session: "session-value", Password: "hunter2", Username: "amina"}
+	saved := Credential{
+		Username: "amina", Address: "amina@tdc.or.tz",
+		Session: &Session{Value: "session-value", Secure: true, Ends: time.Now().Add(time.Hour).UTC().Round(0)},
+	}
 	if err := store.Save("https://tdc.or.tz", saved); err != nil {
 		t.Fatalf("saving: %v", err)
 	}
@@ -93,7 +90,7 @@ func TestACredentialSurvivesBeingSaved(t *testing.T) {
 	if !found {
 		t.Fatal("what was just saved was not found")
 	}
-	if loaded != saved {
+	if !reflect.DeepEqual(loaded, saved) {
 		t.Errorf("what came back is %+v", loaded)
 	}
 }
@@ -120,18 +117,21 @@ func TestAMissingCredentialIsNotAnError(t *testing.T) {
 func TestCredentialsAreKeptPerServer(t *testing.T) {
 	store := fileStore(t)
 
-	_ = store.Save("https://one.example", Credential{Password: "first"})
-	_ = store.Save("https://two.example", Credential{Password: "second"})
+	_ = store.Save("https://one.example", Credential{Username: "first"})
+	_ = store.Save("https://two.example", Credential{Username: "second"})
 
 	loaded, _, _ := store.Load("https://one.example")
-	if loaded.Password != "first" {
-		t.Errorf("one server's credential is %q", loaded.Password)
+	if loaded.Username != "first" {
+		t.Errorf("one server's credential is %q", loaded.Username)
+	}
+	if servers, err := store.Servers(); err != nil || !slices.Equal(servers, []string{"https://one.example", "https://two.example"}) {
+		t.Errorf("something is held for %v (%v)", servers, err)
 	}
 }
 
 func TestForgettingRemovesACredential(t *testing.T) {
 	store := fileStore(t)
-	_ = store.Save("https://tdc.or.tz", Credential{Password: "hunter2"})
+	_ = store.Save("https://tdc.or.tz", Credential{Username: "amina"})
 
 	if err := store.Forget("https://tdc.or.tz"); err != nil {
 		t.Fatalf("forgetting: %v", err)
@@ -159,15 +159,15 @@ func TestForgettingWhatIsNotThereSucceeds(t *testing.T) {
 The encrypted file is encrypted.
 
 The reason it is offered at all is that it is not plaintext. A file with a
-password readable in it would be worse than not remembering anything, because
+session readable in it would be worse than not remembering anything, because
 somebody would have been told it was safe.
 */
-func TestTheEncryptedFileHoldsNoReadablePassword(t *testing.T) {
+func TestTheEncryptedFileIsNotReadable(t *testing.T) {
 	directory := t.TempDir()
 	store := fileStoreIn(t, directory)
 
 	if err := store.Save("https://tdc.or.tz", Credential{
-		Session: "session-value", Password: "hunter2-unmistakable", Username: "amina",
+		Session: &Session{Value: "session-value"}, Username: "amina-unmistakable",
 	}); err != nil {
 		t.Fatalf("saving: %v", err)
 	}
@@ -183,8 +183,8 @@ func TestTheEncryptedFileHoldsNoReadablePassword(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if strings.Contains(string(contents), "hunter2-unmistakable") {
-			t.Errorf("%s holds the password in the clear", path)
+		if strings.Contains(string(contents), "amina-unmistakable") {
+			t.Errorf("%s holds the username in the clear", path)
 		}
 		if strings.Contains(string(contents), "session-value") {
 			t.Errorf("%s holds the session in the clear", path)
@@ -202,9 +202,8 @@ func TestTheEncryptedFileHoldsNoReadablePassword(t *testing.T) {
 /*
 An unreadable entry is reported rather than treated as absent.
 
-An entry written by an older version, or corrupted. Saying "not signed in"
-would leave somebody wondering why they are asked every time with nothing to
-go on.
+Saying "not signed in" would leave somebody wondering why they are asked every
+time with nothing to go on. What it says is not repeated: it may be a secret.
 */
 func TestAnUnreadableCredentialIsReported(t *testing.T) {
 	directory := t.TempDir()
@@ -212,12 +211,33 @@ func TestAnUnreadableCredentialIsReported(t *testing.T) {
 
 	// Written through the same backend, so it is encrypted correctly and
 	// merely holds something this package cannot read.
-	if err := store.backend.set("https://tdc.or.tz", "not json"); err != nil {
+	if err := store.backend.set("https://tdc.or.tz", `{"password":hunter2}`); err != nil {
 		t.Fatalf("writing a broken entry: %v", err)
 	}
 
-	if _, _, err := store.Load("https://tdc.or.tz"); err == nil {
-		t.Error("an unreadable credential was reported as absent")
+	_, _, err := store.Load("https://tdc.or.tz")
+	if !errors.Is(err, ErrUnreadable) || err.Error() != ErrUnreadable.Error() {
+		t.Errorf("an unreadable credential is reported as %v", err)
+	}
+}
+
+// Entries from before held the password. It is not read, and writing the entry
+// again leaves it out.
+func TestAPasswordFromBeforeIsNotKept(t *testing.T) {
+	store := fileStore(t)
+	before := `{"session":"","password":"hunter2","username":"amina"}`
+	if err := store.backend.set("https://one.example", before); err != nil {
+		t.Fatal(err)
+	}
+	held, found, err := store.Load("https://one.example")
+	if err != nil || !found || held != (Credential{Username: "amina"}) {
+		t.Fatalf("found=%v err=%v held=%+v", found, err, held)
+	}
+	if err := store.Save("https://one.example", held); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := store.backend.get("https://one.example"); raw != `{"username":"amina"}` {
+		t.Errorf("the entry is now %s", raw)
 	}
 }
 
@@ -252,7 +272,7 @@ func TestEncryptedFileRoundTrip(t *testing.T) {
 	directory := t.TempDir()
 	store := fileStoreWith(t, directory, "p")
 
-	secret := Credential{Session: "sess-3f9a1c", Password: "pw-b7e2d4-unmistakable", Username: "amina"}
+	secret := Credential{Session: &Session{Value: "sess-3f9a1c"}, Username: "amina-b7e2d4"}
 	if err := store.Save("https://one.example", secret); err != nil {
 		t.Fatalf("saving: %v", err)
 	}
@@ -260,7 +280,7 @@ func TestEncryptedFileRoundTrip(t *testing.T) {
 	// Opened again, as a later launch would.
 	again := fileStoreWith(t, directory, "p")
 	got, found, err := again.Load("https://one.example")
-	if err != nil || !found || got != secret {
+	if err != nil || !found || !reflect.DeepEqual(got, secret) {
 		t.Fatalf("round trip: found=%v err=%v got=%+v", found, err, got)
 	}
 
@@ -273,7 +293,7 @@ func TestEncryptedFileRoundTrip(t *testing.T) {
 		t.Errorf("the file has mode %v", info.Mode().Perm())
 	}
 	raw, _ := os.ReadFile(filepath.Join(directory, entries[0].Name()))
-	for _, plain := range []string{"sess-3f9a1c", "pw-b7e2d4-unmistakable", "amina", "one.example"} {
+	for _, plain := range []string{"sess-3f9a1c", "amina-b7e2d4", "one.example"} {
 		if strings.Contains(string(raw), plain) {
 			t.Errorf("the file holds %q in the clear", plain)
 		}
@@ -290,7 +310,7 @@ func TestEncryptedFileRoundTrip(t *testing.T) {
 // A wrong passphrase is a failure to open, never "nothing is stored".
 func TestEncryptedFileWrongPassphrase(t *testing.T) {
 	directory := t.TempDir()
-	if err := fileStoreWith(t, directory, "p").Save("https://one.example", Credential{Password: "x"}); err != nil {
+	if err := fileStoreWith(t, directory, "p").Save("https://one.example", Credential{Username: "x"}); err != nil {
 		t.Fatalf("saving: %v", err)
 	}
 
@@ -304,11 +324,14 @@ func TestEncryptedFileWrongPassphrase(t *testing.T) {
 	}
 }
 
+// notLocked is for go-keyring's own stand-in, which is never locked.
+func notLocked() (func(), error) { return func() {}, nil }
+
 func TestKeyringRoundTrip(t *testing.T) {
 	keyring.MockInit()
 	t.Cleanup(keyring.MockRestore)
 
-	store, err := Open()
+	store, err := open(notLocked)
 	if err != nil {
 		t.Fatalf("opening: %v", err)
 	}
@@ -316,13 +339,16 @@ func TestKeyringRoundTrip(t *testing.T) {
 		t.Fatalf("the store reports %q", store.Kind())
 	}
 
-	want := Credential{Session: "s", Password: "p", Username: "amina"}
+	want := Credential{Session: &Session{Value: "s"}, Username: "amina"}
 	if err := store.Save("https://one.example", want); err != nil {
 		t.Fatalf("saving: %v", err)
 	}
 	got, found, err := store.Load("https://one.example")
-	if err != nil || !found || got != want {
+	if err != nil || !found || !reflect.DeepEqual(got, want) {
 		t.Fatalf("round trip: found=%v err=%v got=%+v", found, err, got)
+	}
+	if servers, err := store.Servers(); err != nil || !slices.Equal(servers, []string{"https://one.example"}) {
+		t.Errorf("something is held for %v (%v)", servers, err)
 	}
 	if _, found, err := store.Load("https://other.example"); found || err != nil {
 		t.Errorf("an absent entry gave found=%v err=%v", found, err)
@@ -349,12 +375,12 @@ func TestKeyringUnavailableIsReported(t *testing.T) {
 	keyring.MockInitWithError(locked)
 	t.Cleanup(keyring.MockRestore)
 
-	store := &Store{backend: keyringBackend{}, kind: KindKeychain}
+	store := &Store{backend: keyringBackend{notLocked}, kind: KindKeychain}
 
 	if _, found, err := store.Load("https://one.example"); !errors.Is(err, locked) || found {
 		t.Errorf("Load gave found=%v err=%v", found, err)
 	}
-	if err := store.Save("https://one.example", Credential{Password: "p"}); !errors.Is(err, locked) {
+	if err := store.Save("https://one.example", Credential{Username: "p"}); !errors.Is(err, locked) {
 		t.Errorf("Save gave %v", err)
 	}
 	if err := store.Forget("https://one.example"); !errors.Is(err, locked) {
@@ -362,7 +388,7 @@ func TestKeyringUnavailableIsReported(t *testing.T) {
 	}
 
 	// And opening one reports there is none, rather than choosing a file.
-	if _, err := Open(); !errors.Is(err, ErrNoStore) {
+	if _, err := open(notLocked); !errors.Is(err, ErrNoStore) {
 		t.Errorf("Open gave %v", err)
 	}
 }

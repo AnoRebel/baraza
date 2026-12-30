@@ -23,7 +23,7 @@ func (q *Queries) CountUnreadNotifications(ctx context.Context, userID uuid.UUID
 	return count, err
 }
 
-const createNotification = `-- name: CreateNotification :exec
+const createNotification = `-- name: CreateNotification :execrows
 INSERT INTO notifications (id, user_id, room_id, event_id, reason, actor_address, detail)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (user_id, event_id, reason, actor_address) DO NOTHING
@@ -43,11 +43,13 @@ type CreateNotificationParams struct {
 //
 // The conflict clause is what stops a redelivered or edited message notifying
 // somebody twice.
+// One row, or none when they had been told already.
+//
 // The conflict target matches the constraint: one per person, event, reason
 // and actor. Two people reacting to the same message are two things worth
 // hearing about; the same person reacting twice is one.
-func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotificationParams) error {
-	_, err := q.db.Exec(ctx, createNotification,
+func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotificationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, createNotification,
 		arg.ID,
 		arg.UserID,
 		arg.RoomID,
@@ -56,7 +58,10 @@ func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotification
 		arg.ActorAddress,
 		arg.Detail,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deletePushSubscription = `-- name: DeletePushSubscription :execrows
@@ -332,6 +337,31 @@ type MarkNotificationReadParams struct {
 
 func (q *Queries) MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) error {
 	_, err := q.db.Exec(ctx, markNotificationRead, arg.ID, arg.UserID)
+	return err
+}
+
+const markNotificationsReadUpTo = `-- name: MarkNotificationsReadUpTo :exec
+UPDATE notifications n SET read_at = now()
+FROM events e, events upto
+WHERE e.id = n.event_id AND upto.id = $1 AND e.room_id = upto.room_id
+  AND n.user_id = $2 AND n.room_id = upto.room_id AND n.read_at IS NULL
+  AND e.thread_root_id IS NOT DISTINCT FROM upto.thread_root_id
+  AND e.sequence <= upto.sequence
+  AND (n.reason IN ('mention', 'direct', 'thread', 'reply')
+       OR n.created_at <= to_timestamp(upto.created_at / 1000.0))
+`
+
+type MarkNotificationsReadUpToParams struct {
+	EventID string
+	UserID  uuid.UUID
+}
+
+// Dismisses what one message of a conversation, or of one thread in it, leaves
+// nothing more to say about: the messages up to it, and whatever else had
+// happened by the time it was sent. A reaction to an earlier message may be
+// newer than this one, and then it is still news.
+func (q *Queries) MarkNotificationsReadUpTo(ctx context.Context, arg MarkNotificationsReadUpToParams) error {
+	_, err := q.db.Exec(ctx, markNotificationsReadUpTo, arg.EventID, arg.UserID)
 	return err
 }
 

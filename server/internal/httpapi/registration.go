@@ -91,8 +91,9 @@ invitation" during registration would make the registration form an oracle for
 guessing codes.
 */
 func (s *Server) invitationFor(
-	ctx context.Context, secret, email string, required bool,
+	c *echo.Context, secret, email string, required bool,
 ) (*seenInvitation, error) {
+	ctx := c.Request().Context()
 	if strings.TrimSpace(secret) == "" {
 		if required {
 			return nil, errInvitationRequired
@@ -103,12 +104,16 @@ func (s *Server) invitationFor(
 	err := invitations.ErrNotUsable
 	if s.invitationsOffered(ctx) {
 		var seen seenInvitation
-		seen, err = s.lookAtInvitation(ctx, secret, invitations.IsCode(secret), uuid.Nil(), email)
+		seen, err = s.tryInvitation(c, secret, invitations.IsCode(secret), uuid.Nil(), email)
 		if err == nil {
 			return &seen, nil
 		}
 	}
 	switch {
+	case isRateLimited(err) && !required:
+		// They go back to the invitation, which says the same if it is still so.
+		c.Response().Header().Del("Retry-After")
+		return nil, nil
 	case !errors.Is(err, invitations.ErrNotUsable):
 		return nil, err
 	case required:
@@ -137,7 +142,9 @@ queries are used: asking the database for a second connection while holding one
 is how many people signing up at once would leave each other waiting for ever.
 
 required is whether an account needs the invitation, as mayRegister said. attach
-is anything else the account cannot do without, or nil.
+is anything else the account cannot do without, or nil. uninvited is asked before
+an account stands without the invitation it was to be made with, and may refuse;
+nil never does.
 */
 func (s *Server) createAccount(
 	c *echo.Context,
@@ -145,6 +152,7 @@ func (s *Server) createAccount(
 	invited *seenInvitation,
 	required bool,
 	attach func(ctx context.Context, queries *dbgen.Queries, user dbgen.User) error,
+	uninvited func() error,
 ) (dbgen.User, error) {
 	ctx := c.Request().Context()
 	prepared, err := s.identity.PrepareUser(ctx, input)
@@ -177,6 +185,7 @@ func (s *Server) createAccount(
 		switch {
 		case err == nil:
 			accepted = true
+			return nil
 		case required && unusable:
 			return errInvitationUnusable
 		case required:
@@ -184,6 +193,9 @@ func (s *Server) createAccount(
 		case !unusable:
 			s.log.Error("cannot accept the invitation an account was made with",
 				"userId", user.ID, "error", err)
+		}
+		if uninvited != nil {
+			return uninvited()
 		}
 		return nil
 	})

@@ -19,6 +19,7 @@ permissions — it is handed bytes and returns a smaller picture.
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -119,7 +120,7 @@ func handleThumbnail(log *slog.Logger) http.HandlerFunc {
 		// Recovered rather than allowed to crash the process. A decoder panic
 		// on a malformed file is exactly the case this container exists to
 		// contain, and one bad upload must not take the others down with it.
-		thumbnail, err := generateSafely(body, contentType)
+		thumbnail, err := generateSafely(r.Context(), body, contentType)
 		if err != nil {
 			if errors.Is(err, attachments.ErrNotThumbnailable) ||
 				errors.Is(err, attachments.ErrSourceTooLarge) {
@@ -149,14 +150,14 @@ func handleThumbnail(log *slog.Logger) http.HandlerFunc {
 // takes down something disposable — but taking down the container on every
 // malformed file would make it useless. Recovering here means one bad upload
 // fails and the next is still served.
-func generateSafely(body io.Reader, contentType string) (thumbnail *attachments.Thumbnail, err error) {
+func generateSafely(ctx context.Context, body io.Reader, contentType string) (thumbnail *attachments.Thumbnail, err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			err = fmt.Errorf("the image decoder failed: %v", recovered)
 		}
 	}()
 
-	return attachments.GenerateThumbnail(body, contentType)
+	return attachments.GenerateThumbnail(ctx, body, contentType, attachments.ThumbnailMaxDimension)
 }
 
 func respond(w http.ResponseWriter, status int, body thumbnailResponse) {

@@ -13,6 +13,9 @@ import (
 )
 
 const addRoomMember = `-- name: AddRoomMember :exec
+WITH back AS (
+    DELETE FROM room_removals WHERE room_id = $1 AND user_id = $2
+)
 INSERT INTO room_members (room_id, user_id, invited_by)
 VALUES ($1, $2, $3)
 ON CONFLICT (room_id, user_id) DO NOTHING
@@ -24,6 +27,7 @@ type AddRoomMemberParams struct {
 	InvitedBy *uuid.UUID
 }
 
+// However they went before, they are in now.
 func (q *Queries) AddRoomMember(ctx context.Context, arg AddRoomMemberParams) error {
 	_, err := q.db.Exec(ctx, addRoomMember, arg.RoomID, arg.UserID, arg.InvitedBy)
 	return err
@@ -119,28 +123,31 @@ func (q *Queries) CreateRoom(ctx context.Context, arg CreateRoomParams) (Room, e
 }
 
 const directCounterparts = `-- name: DirectCounterparts :many
-SELECT others.room_id, others.username, others.address
+SELECT others.room_id, others.username, others.display_name, others.address
 FROM (
-    SELECT room_members.room_id, users.username, ''::TEXT AS address
+    SELECT room_members.room_id, users.username, users.display_name, ''::TEXT AS address
     FROM room_members
     JOIN users ON users.id = room_members.user_id
     WHERE room_members.user_id <> $1
     UNION ALL
-    SELECT remote_members.room_id, ''::TEXT AS username, remote_members.address
+    SELECT remote_members.room_id, ''::TEXT AS username, ''::TEXT AS display_name, remote_members.address
     FROM remote_members
 ) AS others
 JOIN rooms ON rooms.id = others.room_id AND rooms.kind = 'direct'
 JOIN room_members AS mine ON mine.room_id = others.room_id AND mine.user_id = $1
+ORDER BY others.room_id, lower(others.display_name), others.username, others.address
 `
 
 type DirectCounterpartsRow struct {
-	RoomID   uuid.UUID
-	Username string
-	Address  string
+	RoomID      uuid.UUID
+	Username    string
+	DisplayName string
+	Address     string
 }
 
 // For each direct conversation somebody is in, everybody else in it: a
 // username here (address empty), or the address of somebody elsewhere.
+// The same order each time, since they are what the conversation is called.
 func (q *Queries) DirectCounterparts(ctx context.Context, userID uuid.UUID) ([]DirectCounterpartsRow, error) {
 	rows, err := q.db.Query(ctx, directCounterparts, userID)
 	if err != nil {
@@ -150,7 +157,12 @@ func (q *Queries) DirectCounterparts(ctx context.Context, userID uuid.UUID) ([]D
 	items := []DirectCounterpartsRow{}
 	for rows.Next() {
 		var i DirectCounterpartsRow
-		if err := rows.Scan(&i.RoomID, &i.Username, &i.Address); err != nil {
+		if err := rows.Scan(
+			&i.RoomID,
+			&i.Username,
+			&i.DisplayName,
+			&i.Address,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -562,6 +574,28 @@ func (q *Queries) ListRoomsUserIsIn(ctx context.Context, userID uuid.UUID) ([]Ro
 	return items, nil
 }
 
+const putOutRoomMember = `-- name: PutOutRoomMember :exec
+WITH gone AS (
+    DELETE FROM room_members WHERE room_members.room_id = $1 AND room_members.user_id = $2
+    RETURNING room_members.room_id, room_members.user_id
+)
+INSERT INTO room_removals (room_id, user_id)
+SELECT gone.room_id, gone.user_id FROM gone
+ON CONFLICT (room_id, user_id) DO UPDATE SET removed_at = now()
+`
+
+type PutOutRoomMemberParams struct {
+	RoomID uuid.UUID
+	UserID uuid.UUID
+}
+
+// RemoveRoomMember, by somebody else: it is kept that they did not leave.
+// Nothing is kept of somebody who was not there to be put out.
+func (q *Queries) PutOutRoomMember(ctx context.Context, arg PutOutRoomMemberParams) error {
+	_, err := q.db.Exec(ctx, putOutRoomMember, arg.RoomID, arg.UserID)
+	return err
+}
+
 const removeRoomMember = `-- name: RemoveRoomMember :exec
 DELETE FROM room_members WHERE room_id = $1 AND user_id = $2
 `
@@ -673,4 +707,29 @@ func (q *Queries) SetRoomVisibility(ctx context.Context, arg SetRoomVisibilityPa
 		&i.Federated,
 	)
 	return i, err
+}
+
+const wasPutOutOfRoom = `-- name: WasPutOutOfRoom :one
+SELECT EXISTS (
+    SELECT 1 FROM room_removals AS gone
+    WHERE gone.room_id = $1 AND gone.user_id = $2
+      AND NOT EXISTS (
+          SELECT 1 FROM room_members AS here
+          WHERE here.room_id = gone.room_id AND here.user_id = gone.user_id
+      )
+)
+`
+
+type WasPutOutOfRoomParams struct {
+	RoomID uuid.UUID
+	UserID uuid.UUID
+}
+
+// Whether somebody is out of a room because somebody else took them out. A row
+// says nothing of a member: a restored backup may bring them back beside one.
+func (q *Queries) WasPutOutOfRoom(ctx context.Context, arg WasPutOutOfRoomParams) (bool, error) {
+	row := q.db.QueryRow(ctx, wasPutOutOfRoom, arg.RoomID, arg.UserID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

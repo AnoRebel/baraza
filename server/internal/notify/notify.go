@@ -197,6 +197,12 @@ type Delivery struct {
 	RoomID uuid.UUID
 	// EventID names the message, so opening it can land on the right one.
 	EventID string
+	// ThreadRoot is the root of the thread the message is in, if it is in one.
+	ThreadRoot string
+	// HostedElsewhere marks a conversation another server hosts.
+	HostedElsewhere bool
+	// NoReply marks a conversation the application has no place to write in.
+	NoReply bool
 	// Private marks a conversation whose contents are not already visible to
 	// everybody on the server.
 	Private bool
@@ -266,9 +272,11 @@ Two reasons. They asked for a summary instead of interruptions, which is what
 choosing one means. Or this is a burst: they were told about this conversation
 moments ago and have not read it since, so the conversation's entry in their
 list already stands for this message too, and a second push says nothing the
-first did not.
+first did not. Being named is news all the same, unless they just were.
 */
-func (s *Service) heldBack(ctx context.Context, userID, roomID uuid.UUID, eventID string) bool {
+func (s *Service) heldBack(
+	ctx context.Context, userID, roomID uuid.UUID, eventID string, reason Reason,
+) bool {
 	if s.digestChosen != nil && s.digestChosen(ctx, userID) {
 		return true
 	}
@@ -285,6 +293,7 @@ func (s *Service) heldBack(ctx context.Context, userID, roomID uuid.UUID, eventI
 		UserID:        userID,
 		RoomID:        roomID,
 		EventID:       eventID,
+		MentionsOnly:  reason == ReasonMention,
 		WindowSeconds: window.Seconds(),
 	})
 	if err != nil {
@@ -456,7 +465,7 @@ func (s *Service) forMessage(
 			continue
 		}
 
-		err := s.queries.CreateNotification(ctx, dbgen.CreateNotificationParams{
+		raised, err := s.queries.CreateNotification(ctx, dbgen.CreateNotificationParams{
 			ID:      uuid.New(),
 			UserID:  member.ID,
 			RoomID:  event.RoomID,
@@ -470,6 +479,11 @@ func (s *Service) forMessage(
 			// has no record of would open onto nothing.
 			continue
 		}
+		// Told already: a message sent again with its token, or a delivery
+		// repeated. It is not news twice.
+		if raised == 0 {
+			continue
+		}
 
 		/*
 			Reached only by a notification that survived every check above:
@@ -480,7 +494,7 @@ func (s *Service) forMessage(
 			looking at a channel should not have their phone light up about
 			the message they are reading, and that rule lives here.
 		*/
-		if s.pushing != nil && !s.heldBack(ctx, member.ID, event.RoomID, event.ID) {
+		if s.pushing != nil && !s.heldBack(ctx, member.ID, event.RoomID, event.ID, reason) {
 			delivery := about
 			delivery.Body = body
 			// A message that is only its files says which files, rather
@@ -490,6 +504,9 @@ func (s *Service) forMessage(
 			}
 			delivery.RoomID = event.RoomID
 			delivery.EventID = event.ID
+			if event.ThreadRootID != nil {
+				delivery.ThreadRoot = *event.ThreadRootID
+			}
 			delivery.Private = delivery.Private || directRoom
 
 			s.pushing.Deliver(ctx, member.ID, delivery)
@@ -670,6 +687,23 @@ func (s *Service) DismissRoom(ctx context.Context, userID, roomID uuid.UUID) err
 	return nil
 }
 
+/*
+MarkReadUpTo withdraws somebody's notifications about a conversation as far as
+one message, or about a thread if the message is in one.
+
+For somebody who has read that far without opening it. What came later stays,
+and what is said next reaches their devices rather than counting as more of a
+burst they have not looked at.
+*/
+func (s *Service) MarkReadUpTo(ctx context.Context, userID uuid.UUID, eventID string) error {
+	err := s.queries.MarkNotificationsReadUpTo(ctx,
+		dbgen.MarkNotificationsReadUpToParams{UserID: userID, EventID: eventID})
+	if err != nil {
+		return fmt.Errorf("notify: marking read up to a message: %w", err)
+	}
+	return nil
+}
+
 // UnreadCount is the number for a badge.
 func (s *Service) UnreadCount(ctx context.Context, userID uuid.UUID) (int64, error) {
 	count, err := s.queries.CountUnreadNotifications(ctx, userID)
@@ -838,7 +872,7 @@ func (s *Service) About(
 		return
 	}
 
-	err := s.queries.CreateNotification(ctx, dbgen.CreateNotificationParams{
+	_, err := s.queries.CreateNotification(ctx, dbgen.CreateNotificationParams{
 		ID:           uuid.New(),
 		UserID:       recipientID,
 		RoomID:       roomID,
@@ -887,7 +921,7 @@ func (s *Service) AboutRoom(
 			continue
 		}
 
-		err := s.queries.CreateNotification(ctx, dbgen.CreateNotificationParams{
+		_, err := s.queries.CreateNotification(ctx, dbgen.CreateNotificationParams{
 			ID:           uuid.New(),
 			UserID:       member.ID,
 			RoomID:       roomID,

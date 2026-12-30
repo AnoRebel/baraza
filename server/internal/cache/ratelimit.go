@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -36,7 +37,12 @@ is the only way several nodes can share a limit. A caller is written against
 this and the deployment decides which does the counting.
 */
 type Rates interface {
+	// Allow records an attempt and reports whether it may proceed.
 	Allow(ctx context.Context, key string, limit RateLimit) (Decision, error)
+	// Check answers as Allow would and records nothing, for where only a
+	// failure is to count and is recorded once it is known. With nothing left
+	// it refuses as Allow does, the lockout included.
+	Check(ctx context.Context, key string, limit RateLimit) (Decision, error)
 	Reset(ctx context.Context, key string) error
 }
 
@@ -50,6 +56,9 @@ type Rates interface {
 type Limiter struct {
 	cache Cache
 	now   func() time.Time
+	// deciding is held from reading a count to writing it, or attempts at the
+	// same instant would be counted as one.
+	deciding sync.Mutex
 }
 
 // NewLimiter builds a limiter over a cache.
@@ -88,9 +97,21 @@ func decodeCounter(buffer []byte) (counter, bool) {
 // The key should already be normalised by the caller: rate limiting keyed on
 // a raw identifier could be sidestepped by varying its case.
 func (l *Limiter) Allow(ctx context.Context, key string, limit RateLimit) (Decision, error) {
+	return l.decide(ctx, key, limit, true)
+}
+
+// Check answers as Allow would, and records nothing unless it refuses.
+func (l *Limiter) Check(ctx context.Context, key string, limit RateLimit) (Decision, error) {
+	return l.decide(ctx, key, limit, false)
+}
+
+func (l *Limiter) decide(ctx context.Context, key string, limit RateLimit, count bool) (Decision, error) {
 	if limit.Attempts <= 0 || limit.Window <= 0 {
 		return Decision{Allowed: true}, nil
 	}
+
+	l.deciding.Lock()
+	defer l.deciding.Unlock()
 
 	full := KeyRateLimit + key
 	now := l.now()
@@ -136,7 +157,9 @@ func (l *Limiter) Allow(ctx context.Context, key string, limit RateLimit) (Decis
 		return Decision{Allowed: false, RetryAfter: retryAfter}, nil
 	}
 
-	if err := l.store(ctx, full, state, limit); err != nil {
+	if !count {
+		state.attempts--
+	} else if err := l.store(ctx, full, state, limit); err != nil {
 		return Decision{}, err
 	}
 
@@ -149,6 +172,9 @@ func (l *Limiter) Allow(ctx context.Context, key string, limit RateLimit) (Decis
 // Reset clears the counter for a key, which a successful sign-in does so that
 // earlier failures do not count against a legitimate user.
 func (l *Limiter) Reset(ctx context.Context, key string) error {
+	l.deciding.Lock()
+	defer l.deciding.Unlock()
+
 	if err := l.cache.Delete(ctx, KeyRateLimit+key); err != nil {
 		return fmt.Errorf("reset rate limit counter: %w", err)
 	}

@@ -1,0 +1,198 @@
+/*
+ * How somebody has their own chats look.
+ *
+ * Loaded with the first conversation or with the settings (useChatLook), so
+ * none of it is in anybody's first download. It reads what drawLook puts on
+ * whatever scrolls the messages. Where nothing was chosen that is nothing, and
+ * no rule here applies.
+ *
+ * All of it is for a screen, and none of it for high contrast, whose one set of
+ * colours is the point of it: every rule says so itself, so that turning it on
+ * needs nobody to take the look off.
+ */
+
+@media screen {
+  /* Which of the two shades. The palettes have dark as their default too. */
+  :root:not([data-contrast]) :is([data-chat-mine], [data-chat-others], [data-chat-ground]) {
+    --chat-mine: var(--chat-mine-light);
+    --chat-mine-text: var(--chat-mine-text-light);
+    --chat-others: var(--chat-others-light);
+    --chat-others-text: var(--chat-others-text-light);
+    --chat-ground: var(--chat-ground-light);
+  }
+
+  :root:not(.light, [data-contrast]) :is([data-chat-mine], [data-chat-others], [data-chat-ground]) {
+    --chat-mine: var(--chat-mine-dark);
+    --chat-mine-text: var(--chat-mine-text-dark);
+    --chat-others: var(--chat-others-dark);
+    --chat-others-text: var(--chat-others-text-dark);
+    --chat-ground: var(--chat-ground-dark);
+  }
+
+  /* ------------------------------------------------------------- bubbles */
+
+  /*
+   * By the bubble's own variant, so that a deleted message, which is neither,
+   * keeps its look.
+   */
+  :root:not([data-contrast]) [data-chat-mine] [data-slot="bubble"][data-variant="mine"] {
+    --bubble-text: var(--chat-mine-text);
+    background-color: var(--chat-mine);
+    color: var(--bubble-text);
+  }
+
+  :root:not([data-contrast]) [data-chat-others] [data-slot="bubble"][data-variant="default"] {
+    --bubble-text: var(--chat-others-text);
+    background-color: var(--chat-others);
+    color: var(--bubble-text);
+  }
+
+  /*
+   * What is inside takes the words' colour, but for what brings a surface of
+   * its own: a block of code, a button, a field, a linked issue.
+   *
+   * Words the palette would have muted are as quiet as "edited" is, which is
+   * the least the shades are made to be read at. Short code has less behind it
+   * than on an ordinary bubble, since that comes off the same contrast.
+   */
+  :root:not([data-contrast])
+    :is(
+      [data-chat-mine] [data-slot="bubble"][data-variant="mine"],
+      [data-chat-others] [data-slot="bubble"][data-variant="default"]
+    ) {
+    & .message-body :not(pre) > code {
+      background: color-mix(in oklab, currentColor 5%, transparent);
+    }
+
+    & :is(.translation-note, [data-quiet]) {
+      color: color-mix(in srgb, var(--bubble-text) 85%, transparent);
+    }
+
+    & .translation-link:hover {
+      color: var(--bubble-text);
+    }
+
+    /* A program's answer to this reader alone: outlined, with no tint. */
+    & [data-private-answer] {
+      border-color: color-mix(in srgb, var(--bubble-text) 60%, transparent);
+      background: transparent;
+    }
+
+    & [data-private-answer] > [data-variant="ghost"]:not(:hover) {
+      color: inherit;
+    }
+
+    & :is(a, button, input):focus-visible:not(.code-block *) {
+      --tw-ring-color: var(--bubble-text);
+      outline-color: var(--bubble-text);
+    }
+  }
+
+  /* -------------------------------------------------------------- ground */
+
+  /*
+   * On the element that scrolls, where a background stays still while what is
+   * in it moves.
+   */
+  :root:not([data-contrast]) [data-chat-ground] {
+    /* A pattern is drawn in the palette's own colours, a little apart. */
+    --ink: color-mix(in oklab, var(--foreground) 9%, var(--background));
+    background-color: var(--background);
+  }
+
+  :root:not([data-contrast]) [data-chat-ground="colour"] {
+    background-color: var(--chat-ground);
+  }
+
+  /* The palette's background lies over the picture, by as much as it is faded. */
+  :root:not([data-contrast]) [data-chat-ground="picture"] {
+    --cover: color-mix(in srgb, var(--background) var(--chat-cover), transparent);
+    background-image: linear-gradient(var(--cover), var(--cover)), var(--chat-picture);
+    background-position: center;
+    /*
+     * The cover goes over and over, in tiles. Drawn once, it ends partway into
+     * the last line of a box whose size is not whole, and the picture shows
+     * through there at its full strength.
+     */
+    background-repeat: repeat, no-repeat;
+    background-size:
+      64px 64px,
+      cover;
+  }
+
+  :root:not([data-contrast]) [data-chat-ground="dots"] {
+    background-image: radial-gradient(circle, var(--ink) 1.5px, transparent 2px);
+    background-size: 20px 20px;
+  }
+
+  :root:not([data-contrast]) [data-chat-ground="lines"] {
+    background-image: repeating-linear-gradient(135deg, var(--ink) 0 1px, transparent 1px 12px);
+  }
+
+  /* Half a circle up and half a circle down, which meet at the tile's edge. */
+  :root:not([data-contrast]) [data-chat-ground="waves"] {
+    background-image:
+      radial-gradient(
+        circle at 11px 100%,
+        transparent 10px,
+        var(--ink) 10.5px 11.5px,
+        transparent 12px
+      ),
+      radial-gradient(
+        circle at 33px 0,
+        transparent 10px,
+        var(--ink) 10.5px 11.5px,
+        transparent 12px
+      );
+    background-size: 44px 26px;
+  }
+
+  /* Two threads across, then two down, turn about like a mat: each is a corner
+     of the tile, moved to its place. */
+  :root:not([data-contrast]) [data-chat-ground="weave"] {
+    --across: conic-gradient(from 270deg at 12px 1.5px, var(--ink) 25%, transparent 0);
+    --down: conic-gradient(from 270deg at 1.5px 12px, var(--ink) 25%, transparent 0);
+    background-image:
+      var(--across), var(--across), var(--across), var(--across), var(--down), var(--down),
+      var(--down), var(--down);
+    background-position:
+      1px 4px,
+      1px 9px,
+      15px 18px,
+      15px 23px,
+      18px 1px,
+      23px 1px,
+      4px 15px,
+      9px 15px;
+    background-size: 28px 28px;
+  }
+
+  /*
+   * Words that sit straight on the ground: names, times, dates, what is under
+   * a message. Behind them goes the palette's background, whole, because a
+   * picture can be anything. As a shadow rather than padding, so that nothing
+   * moves; and not where they have a surface of their own. Never on a control
+   * itself, whose focus ring is a shadow as well, but on what it is in.
+   */
+  :root:not([data-contrast]) [data-chat-ground] [data-on-ground]:not([data-own-ground] *) {
+    border-radius: 0.625rem;
+    background-color: var(--background);
+    box-shadow: 0 0 0 0.1875rem var(--background);
+  }
+
+  :root:not([data-contrast])
+    [data-chat-ground]
+    :is([data-slot="bubble"][data-variant="redacted"], [data-file-removed]):not(
+      [data-own-ground] *
+    ) {
+    background-color: var(--background);
+  }
+
+  /* Somebody's own set of colours, asked of the whole device. It takes over
+     every colour, and would leave the picture where it is. */
+  @media (forced-colors: active) {
+    :root:not([data-contrast]) [data-chat-ground] {
+      background-image: none;
+    }
+  }
+}

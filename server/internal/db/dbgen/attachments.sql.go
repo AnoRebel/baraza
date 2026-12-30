@@ -989,7 +989,7 @@ SELECT held.uploader_id, held.address::text AS address,
        COALESCE(users.display_name, '')::text AS display_name,
        held.bytes, held.files
 FROM (
-    SELECT uploader_id, address, SUM(size_bytes)::bigint AS bytes, count(*) AS files
+    SELECT uploader_id, address, SUM(size_bytes)::bigint AS bytes, count(storage_key) AS files
     FROM (
         SELECT DISTINCT ON (uploader_id, address, storage_key) uploader_id, address, storage_key, size_bytes
         FROM (
@@ -998,6 +998,8 @@ FROM (
             FROM attachments
             WHERE origin_server IS NULL OR fetched_at IS NOT NULL
         ) AS stored
+        UNION ALL
+        SELECT id, '', NULL, chat_background_size FROM users WHERE chat_background_size IS NOT NULL
     ) AS unique_objects
     GROUP BY uploader_id, address
 ) AS held
@@ -1021,7 +1023,8 @@ type StorageByPersonRow struct {
 }
 
 // The same for each person's files, wherever they sent them. Somebody without
-// an account here is known by address alone.
+// an account here is known by address alone. The picture behind somebody's
+// chats takes room, but is private, so it is not one of the files counted.
 func (q *Queries) StorageByPerson(ctx context.Context, arg StorageByPersonParams) ([]StorageByPersonRow, error) {
 	rows, err := q.db.Query(ctx, storageByPerson, arg.Skip, arg.MaxRows)
 	if err != nil {
@@ -1051,11 +1054,13 @@ func (q *Queries) StorageByPerson(ctx context.Context, arg StorageByPersonParams
 
 const storedObjectInUse = `-- name: StoredObjectInUse :one
 SELECT (EXISTS (SELECT 1 FROM attachments WHERE storage_key = $1::text)
-     OR EXISTS (SELECT 1 FROM attachments WHERE preview_key = $1::text))::boolean AS in_use
+     OR EXISTS (SELECT 1 FROM attachments WHERE preview_key = $1::text)
+     OR EXISTS (SELECT 1 FROM users WHERE avatar_key = $1::text OR chat_background_key = $1::text))::boolean AS in_use
 `
 
 // Whether any file still points at a stored object, as its bytes or as its
-// preview's, so the object is only removed once none does.
+// preview's, or anybody has it as their picture or behind their chats, so the
+// object is only removed once none does.
 func (q *Queries) StoredObjectInUse(ctx context.Context, key string) (bool, error) {
 	row := q.db.QueryRow(ctx, storedObjectInUse, key)
 	var in_use bool
@@ -1064,7 +1069,8 @@ func (q *Queries) StoredObjectInUse(ctx context.Context, key string) (bool, erro
 }
 
 const totalAttachmentBytes = `-- name: TotalAttachmentBytes :one
-SELECT COALESCE(SUM(size_bytes), 0)::bigint
+SELECT (COALESCE(SUM(size_bytes), 0)
+    + (SELECT COALESCE(SUM(chat_background_size), 0) FROM users))::bigint
 FROM (
     SELECT DISTINCT ON (storage_key) storage_key, size_bytes FROM attachments
     WHERE origin_server IS NULL OR fetched_at IS NOT NULL
@@ -1078,6 +1084,7 @@ FROM (
 // against space that is not being used.
 // A file from another server counts once its bytes have been copied here, and
 // not before: until then it occupies nothing.
+// The pictures people put behind their chats are counted with the files.
 func (q *Queries) TotalAttachmentBytes(ctx context.Context) (int64, error) {
 	row := q.db.QueryRow(ctx, totalAttachmentBytes)
 	var column_1 int64

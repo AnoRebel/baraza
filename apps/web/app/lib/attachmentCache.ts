@@ -30,3 +30,20 @@ export async function dropAttachment(id: string): Promise<void> {
     kept.filter(({ url }) => attachmentAt(url) === id).map((request) => cache.delete(request)),
   );
 }
+
+/**
+ * Where the picture behind somebody's own chats is served, which is kept with
+ * their attachments: as private, and gone when they are.
+ */
+export const chatPictures = "/api/me/chat-background/";
+
+/** Drops every such picture but the one in use, given by its path, or empty for none. */
+export async function dropChatPicturesBut(inUse: string): Promise<void> {
+  if (!(await caches.has(attachmentCache))) return;
+  const cache = await caches.open(attachmentCache);
+  const gone = (await cache.keys()).filter(({ url }) => {
+    const { pathname } = new URL(url);
+    return pathname.startsWith(chatPictures) && pathname !== inUse;
+  });
+  await Promise.all(gone.map((request) => cache.delete(request)));
+}

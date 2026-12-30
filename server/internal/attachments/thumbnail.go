@@ -2,6 +2,7 @@ package attachments
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"image"
@@ -43,15 +44,47 @@ const (
 	// about its length cannot be streamed indefinitely.
 	maxSourceBytes = 64 << 20
 
-	// thumbnailMaxDimension is the longest edge of a generated preview. Large
+	// ThumbnailMaxDimension is the longest edge of a generated preview. Large
 	// enough to look right on a dense display, small enough that a phone on
 	// metered data is not paying for the full image.
-	thumbnailMaxDimension = 512
+	ThumbnailMaxDimension = 512
 
 	// thumbnailQuality trades size against artefacts. 80 is the point where
 	// most images stop looking obviously compressed.
 	thumbnailQuality = 80
 )
+
+// unpacking holds a place for each picture being unpacked, whatever it is for:
+// a few megabytes sent can be hundreds once unpacked. One for the whole program,
+// since what it keeps from running out is the program's memory.
+var unpacking = make(chan struct{}, 2)
+
+/*
+unpack decodes a picture and scales it once there is a place to, unless whoever
+asked gives up first.
+
+The bytes are read, and their dimensions checked, before this: a place is never
+held while waiting for a network or a database.
+*/
+func unpack(ctx context.Context, source []byte, scale func(image.Rectangle) (width, height int)) (*image.RGBA, error) {
+	select {
+	case unpacking <- struct{}{}:
+	case <-ctx.Done():
+		return nil, fmt.Errorf("attachments: waiting to unpack the image: %w", ctx.Err())
+	}
+	defer func() { <-unpacking }()
+	// With both at once, either may have been taken.
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("attachments: waiting to unpack the image: %w", err)
+	}
+
+	decoded, _, err := image.Decode(bytes.NewReader(source))
+	if err != nil {
+		return nil, fmt.Errorf("attachments: decoding the image: %w", err)
+	}
+	width, height := scale(decoded.Bounds())
+	return resize(decoded, width, height), nil
+}
 
 // ErrNotThumbnailable means no preview can be made from this file.
 //
@@ -90,7 +123,13 @@ func CanThumbnail(contentType string) bool {
 // The reader is consumed. A file that cannot be previewed — because of its
 // type, its dimensions, or because it is malformed — produces an error rather
 // than a partial result, and the caller stores the attachment without one.
-func GenerateThumbnail(r io.Reader, contentType string) (*Thumbnail, error) {
+//
+// maxDimension is the longest edge of what is made: ThumbnailMaxDimension for
+// a preview, more for a picture kept to be looked at.
+//
+// Only a few pictures are unpacked at once, and this waits its turn until the
+// context ends.
+func GenerateThumbnail(ctx context.Context, r io.Reader, contentType string, maxDimension int) (*Thumbnail, error) {
 	if !CanThumbnail(contentType) {
 		return nil, ErrNotThumbnailable
 	}
@@ -121,23 +160,22 @@ func GenerateThumbnail(r io.Reader, contentType string) (*Thumbnail, error) {
 		return nil, ErrSourceTooLarge
 	}
 
-	decoded, _, err := image.Decode(bytes.NewReader(source))
+	reduced, err := unpack(ctx, source, func(bounds image.Rectangle) (int, int) {
+		return fitWithin(bounds.Dx(), bounds.Dy(), maxDimension)
+	})
 	if err != nil {
-		return nil, fmt.Errorf("attachments: decoding the image: %w", err)
+		return nil, err
 	}
-
-	width, height := fitWithin(
-		decoded.Bounds().Dx(), decoded.Bounds().Dy(), thumbnailMaxDimension,
-	)
-	reduced := resize(decoded, width, height)
 
 	// PNG for images that may be transparent, JPEG otherwise: a photograph
 	// stored as PNG is several times larger for no visible gain, and a logo
-	// stored as JPEG loses its transparency and gains artefacts.
+	// stored as JPEG loses its transparency and gains artefacts. Past the size of
+	// a preview the difference is megabytes, so there a picture with nothing to
+	// see through is a JPEG whatever it was sent as.
 	var encoded bytes.Buffer
 	outputType := "image/jpeg"
 
-	if hasAlpha(contentType) {
+	if hasAlpha(contentType) && (maxDimension <= ThumbnailMaxDimension || !reduced.Opaque()) {
 		if err := png.Encode(&encoded, reduced); err != nil {
 			return nil, fmt.Errorf("attachments: encoding the preview: %w", err)
 		}
@@ -149,8 +187,8 @@ func GenerateThumbnail(r io.Reader, contentType string) (*Thumbnail, error) {
 	return &Thumbnail{
 		Data:        encoded.Bytes(),
 		ContentType: outputType,
-		Width:       width,
-		Height:      height,
+		Width:       reduced.Rect.Dx(),
+		Height:      reduced.Rect.Dy(),
 	}, nil
 }
 
@@ -192,7 +230,7 @@ func fitWithin(width, height, bound int) (int, int) {
 // developer community. A full Lanczos filter would look marginally better and
 // cost considerably more, on a server that may be doing this while also serving
 // a conversation.
-func resize(source image.Image, width, height int) image.Image {
+func resize(source image.Image, width, height int) *image.RGBA {
 	bounds := source.Bounds()
 	if bounds.Dx() == width && bounds.Dy() == height {
 		// Already the right size; still converted to RGBA so the encoder gets a

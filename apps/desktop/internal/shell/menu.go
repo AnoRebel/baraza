@@ -47,6 +47,10 @@ const (
 	*/
 	EventOpenConversation = "notification:open"
 
+	// EventReplyNotSent says that a reply typed in a notification was not sent,
+	// for a message box already on the screen to ask for it.
+	EventReplyNotSent = "notification:reply-not-sent"
+
 	/*
 		Somebody asked to quit, from the tray or the menu.
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 	"uuid"
 
@@ -43,6 +44,10 @@ type roomResponse struct {
 	// enough in a room not joined. Only where one room is asked for, joined or
 	// changed.
 	MayDeleteAny *bool `json:"mayDeleteAny,omitempty"`
+	// MayInvite says whether the requester may invite people to this channel:
+	// a member who holds the permission for it here. False for a conversation
+	// nobody is invited to that way. Given where MayDeleteAny is.
+	MayInvite *bool `json:"mayInvite,omitempty"`
 	// Counterpart is the other person's address, in a direct conversation
 	// between two people, so a client can show their picture beside it.
 	Counterpart string `json:"counterpart,omitempty"`
@@ -282,28 +287,24 @@ func (s *Server) handleListRooms(c *echo.Context) error {
 		member[room.ID] = true
 	}
 
-	// The other person in each conversation between two, by room.
-	others, err := s.queries.DirectCounterparts(ctx, user.ID)
+	others, err := s.counterparts(ctx, user.ID)
 	if err != nil {
 		return err
-	}
-	counterparts := make(map[uuid.UUID][]string, len(others))
-	for _, other := range others {
-		address := other.Address
-		if address == "" {
-			address = s.rooms.UserAddress(other.Username)
-		}
-		counterparts[other.RoomID] = append(counterparts[other.RoomID], address)
 	}
 
 	response := make([]roomResponse, 0, len(discoverable))
 	for _, room := range discoverable {
-		entry := s.roomResponse(room, member[room.ID])
-		if people := counterparts[room.ID]; len(people) == 1 {
-			entry.Counterpart = people[0]
+		people := others[room.ID]
+		entry := s.roomResponse(namedAfter(room, people), member[room.ID])
+		if len(people) == 1 {
+			entry.Counterpart = people[0].Address
 		}
 		response = append(response, entry)
 	}
+	// Again, as a direct conversation is stored under another name than is shown.
+	slices.SortStableFunc(response, func(a, b roomResponse) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
 
 	return c.JSON(http.StatusOK, response)
 }
@@ -371,7 +372,58 @@ func (s *Server) handleGetRoom(c *echo.Context) error {
 	}
 
 	_, membershipErr := s.rooms.RequireMembership(ctx, roomID, user.ID)
+	if room, err = s.namedFor(ctx, room, user.ID); err != nil {
+		return err
+	}
 	return c.JSON(http.StatusOK, s.openedRoomResponse(c, room, membershipErr == nil))
+}
+
+// counterparts is everybody else in each direct conversation somebody is in,
+// by room, each with their address.
+func (s *Server) counterparts(ctx context.Context, userID uuid.UUID) (map[uuid.UUID][]dbgen.DirectCounterpartsRow, error) {
+	others, err := s.queries.DirectCounterparts(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	rooms := make(map[uuid.UUID][]dbgen.DirectCounterpartsRow, len(others))
+	for _, other := range others {
+		if other.Address == "" {
+			other.Address = s.rooms.UserAddress(other.Username)
+		} else {
+			other.Username, _, _ = strings.Cut(other.Address, "@")
+		}
+		rooms[other.RoomID] = append(rooms[other.RoomID], other)
+	}
+	return rooms, nil
+}
+
+/*
+namedAfter calls a direct conversation by the others in it, as they are called now.
+
+The name it is stored with is of everybody, the reader too, as they were called
+when it was opened. It stays where nobody else is left, and on an enquiry, whose
+name is what it is about.
+*/
+func namedAfter(room dbgen.Room, others []dbgen.DirectCounterpartsRow) dbgen.Room {
+	enquiry := room.ParticipantKey != nil && strings.HasPrefix(*room.ParticipantKey, "enquiry:")
+	if room.Kind != "direct" || enquiry || len(others) == 0 {
+		return room
+	}
+	names := make([]string, 0, len(others))
+	for _, other := range others {
+		names = append(names, identity.NameOf(other.Username, other.DisplayName))
+	}
+	room.Name = strings.Join(names, ", ")
+	return room
+}
+
+// namedFor is one room, called what this reader calls it.
+func (s *Server) namedFor(ctx context.Context, room dbgen.Room, userID uuid.UUID) (dbgen.Room, error) {
+	if room.Kind != "direct" {
+		return room, nil
+	}
+	others, err := s.counterparts(ctx, userID)
+	return namedAfter(room, others[room.ID]), err
 }
 
 // openedRoomResponse is roomResponse with what the requester may do there.
@@ -379,6 +431,9 @@ func (s *Server) openedRoomResponse(c *echo.Context, room dbgen.Room, member boo
 	response := s.roomResponse(room, member)
 	may := member && currentPermissions(c).AllowsChannel(authz.PermMessageDeleteAny, room.ID).Allowed
 	response.MayDeleteAny = &may
+	mayInvite := member && s.rooms.Administrable(room) &&
+		currentPermissions(c).AllowsChannel(authz.PermChannelInvite, room.ID).Allowed
+	response.MayInvite = &mayInvite
 	return response
 }
 
@@ -492,6 +547,7 @@ func (s *Server) messagesFor(ctx context.Context, page []dbgen.Event) ([]message
 }
 
 type sendMessageRequest struct {
+	forAccount
 	// AttachmentIDs are uploads to bind to this message. They were uploaded
 	// beforehand, so a refusal here costs only the binding, not the transfer.
 	AttachmentIDs []string `json:"attachmentIds,omitempty"`
@@ -518,20 +574,23 @@ func (s *Server) handleSendMessage(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "no such room")
 	}
 
-	// A ban or a posting restriction has already stopped this, in
-	// requirePosting, as it has every other way of posting.
+	// A ban or a posting restriction, or somebody else being signed in, has
+	// already stopped this in requirePosting, as every other way of posting.
 
 	var request sendMessageRequest
 	if err := c.Bind(&request); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
 
-	return s.postMessage(c, roomID, user, request, "")
+	return s.postMessage(c, roomID, user, request, "", nil)
 }
 
 /*
 postMessage posts a message to a room, or a reply into one of its threads when
 threadRoot names one.
+
+answered is the message it answers, for somebody who answered it by name and not
+from the conversation. That is then how far they have read, whatever came since.
 
 One path for both, so a reply is checked exactly as a message is — its files,
 its buttons, the content filter — and is followed by everything a message is.
@@ -543,15 +602,40 @@ func (s *Server) postMessage(
 	user dbgen.User,
 	request sendMessageRequest,
 	threadRoot string,
+	answered *dbgen.Event,
 ) error {
 	ctx := c.Request().Context()
 
-	// Checked before the message is accepted, so a refusal does not leave a
-	// message posted with its files missing.
 	attachmentIDs, err := parseAttachmentIDs(request.AttachmentIDs)
 	if err != nil {
 		return err
 	}
+
+	/*
+		A retry is answered with what was sent, before anything that may have
+		changed since is asked: its files are on it by now, and no longer to be
+		had for a message. One that was cut off before that has them put on it:
+		those it names, and none if it has been deleted.
+	*/
+	sent, err := s.rooms.Submitted(ctx, roomID, user.ID, request.ClientToken)
+	if err != nil {
+		return roomError(err)
+	}
+	if sent != nil {
+		named := rooms.FilesIn(sent.Content)
+		own := slices.DeleteFunc(attachmentIDs, func(id uuid.UUID) bool {
+			return !slices.ContainsFunc(named, func(file rooms.FileRef) bool { return file.ID == id.String() })
+		})
+		if len(own) > 0 && sent.RedactedAt == nil {
+			if _, err := s.attachments.Bind(ctx, sent.ID, roomID, user.ID, own); err != nil {
+				return attachmentError(err)
+			}
+		}
+		return c.JSON(http.StatusCreated, s.withAttachments(ctx, messageResponseOf(*sent), *sent))
+	}
+
+	// Checked before the message is accepted, so a refusal does not leave a
+	// message posted with its files missing.
 	var files []rooms.FileRef
 	if len(attachmentIDs) > 0 {
 		if err := s.attachments.CheckBatch(ctx, attachmentIDs); err != nil {
@@ -589,6 +673,11 @@ func (s *Server) postMessage(
 		return roomError(err)
 	}
 
+	// Stored, so all that follows is done whether or not the connection lasts:
+	// its files are attached, and whoever has the conversation open is shown it.
+	ctx, cancel := detached(ctx, backgroundLimit)
+	defer cancel()
+
 	// Delivered first, then queued for review: a moderation queue that could
 	// not accept an entry must not turn a successful send into an error.
 	if filtered.Flagged {
@@ -610,7 +699,15 @@ func (s *Server) postMessage(
 		s.log.Error("cannot withdraw typing indication", "error", err)
 	}
 
-	s.afterMessage(ctx, event, request.Body)
+	readUpTo := event.Sequence
+	if answered != nil {
+		readUpTo = answered.Sequence
+		// The answer is posted, and that is what they are told.
+		if err := s.markReadUpTo(ctx, user.ID, *answered); err != nil {
+			s.log.Error("cannot mark an answered message read", "eventId", answered.ID, "error", err)
+		}
+	}
+	s.afterMessage(ctx, event, request.Body, readUpTo)
 
 	return c.JSON(http.StatusCreated, s.withAttachments(ctx, messageResponseOf(event), event))
 }
@@ -620,14 +717,15 @@ afterMessage is what follows a message being stored, however it was sent — by
 somebody now, or by the scheduler on their behalf.
 
 body is what the sender wrote, before any masking, which is what search and
-mentions are worked out from.
+mentions are worked out from. readUpTo is how far a reply's author has read its
+thread.
 */
-func (s *Server) afterMessage(ctx context.Context, event dbgen.Event, body string) {
+func (s *Server) afterMessage(ctx context.Context, event dbgen.Event, body string, readUpTo int64) {
 	// A reply follows its thread for whoever wrote it and whoever started
 	// it, before anybody is notified: the thread's author must be among the
 	// followers this very reply reaches.
 	if event.ThreadRootID != nil {
-		if err := s.rooms.TookPart(ctx, event); err != nil {
+		if err := s.rooms.TookPart(ctx, event, readUpTo); err != nil {
 			s.log.Error("cannot record taking part in a thread", "eventId", event.ID, "error", err)
 		}
 	}
@@ -968,7 +1066,8 @@ func (s *Server) handleRoomMembers(c *echo.Context) error {
 		asked to look past somebody's settings should not have done so — nor
 		collected an audit entry saying they did.
 	*/
-	asModerator := c.QueryParam("moderating") == "true" && s.mayModerate(ctx, user)
+	asModerator := c.QueryParam("moderating") == "true" &&
+		currentPermissions(c).AllowsServer(authz.PermModerationReview).Allowed
 
 	members, err := s.rooms.MembersWithDisclosure(ctx, roomID, user.ID, asModerator, int16(viewerRankOf(user)))
 	if err != nil {
@@ -1045,24 +1144,6 @@ func withheldNames(member dbgen.ListRoomMembersWithDisclosureRow) []string {
 	return withheld
 }
 
-/*
-mayModerate reports whether somebody holds the moderation permission.
-
-Separate from the route middleware because this is not a moderation route: the
-member list is for everybody, and moderating is a thing one caller may
-additionally be doing. A server with no authz configured moderates nobody.
-*/
-func (s *Server) mayModerate(ctx context.Context, actor dbgen.User) bool {
-	if s.authz == nil {
-		return false
-	}
-	permissions, err := s.authz.PermissionsFor(ctx, actor.ID)
-	if err != nil {
-		return false
-	}
-	return permissions.AllowsServer(authz.PermModerationReview).Allowed
-}
-
 // roomError maps a rooms failure to a response.
 //
 // A room the requester may not see is reported as missing, identically to one
@@ -1075,6 +1156,10 @@ func roomError(err error) error {
 		return echo.NewHTTPError(http.StatusForbidden, "you are not a member of this room")
 	case errors.Is(err, rooms.ErrArchived):
 		return echo.NewHTTPError(http.StatusConflict, "this room is archived")
+	case errors.Is(err, rooms.ErrNotHome):
+		return echo.NewHTTPError(http.StatusConflict, "another server hosts this room")
+	case errors.Is(err, rooms.ErrTokenUsedElsewhere):
+		return echo.NewHTTPError(http.StatusConflict, err.Error())
 	case errors.Is(err, rooms.ErrNoSuchAction):
 		// Missing rather than a bad request: a press naming something the
 		// message does not offer is a press of a button that is not there.
@@ -1093,6 +1178,7 @@ func roomError(err error) error {
 	case errors.Is(err, rooms.ErrInvalidSlug),
 		errors.Is(err, rooms.ErrEmptyMessage),
 		errors.Is(err, rooms.ErrMessageTooLong),
+		errors.Is(err, rooms.ErrNotText),
 		/*
 			A message whose buttons are not acceptable.
 
@@ -1187,12 +1273,18 @@ func (s *Server) notifyRecipients(
 		// A private channel is one whose contents are not already public on
 		// this server. Direct conversations are added to this by the notifier,
 		// which is told about them separately.
-		Private: room.Visibility != "public",
+		Private:         room.Visibility != "public",
+		HostedElsewhere: !s.rooms.HostedHere(room),
+		// An event's page shows no conversation, so what is written there from
+		// a notification would not be seen, nor could it be given back.
+		NoReply: room.Kind == "event",
 	}
 	if event.SenderID != nil {
 		if sender, err := s.queries.GetUserByID(ctx, *event.SenderID); err == nil {
 			about.Sender = identity.NameOf(sender.Username, sender.DisplayName)
 		}
+	} else {
+		about.Sender = nameWithoutAccount(event)
 	}
 
 	// A direct conversation notifies whoever is in it regardless of their
@@ -1209,6 +1301,20 @@ func (s *Server) notifyRecipients(
 		s.log.Error("cannot read a thread's followers", "eventId", event.ID, "error", err)
 	}
 	s.notify.ForReplyIn(ctx, event, body, members, direct, about, followers)
+}
+
+// nameWithoutAccount is what to call a sender who has no account here, as the
+// interface does: the name a program posts under, or else the first part of an
+// address elsewhere.
+func nameWithoutAccount(event dbgen.Event) string {
+	var content struct {
+		Via rooms.Via `json:"via"`
+	}
+	if err := events.ReadContent(event.Content, &content); err == nil && content.Via.Name != "" {
+		return content.Via.Name
+	}
+	name, _, _ := strings.Cut(event.SenderAddress, "@")
+	return name
 }
 
 /*

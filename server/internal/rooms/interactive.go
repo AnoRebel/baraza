@@ -125,8 +125,8 @@ func (s *Service) UpdateMessage(ctx context.Context, update Update) (dbgen.Event
 	if body == "" {
 		return dbgen.Event{}, Controls{}, ErrEmptyMessage
 	}
-	if len(body) > MaxMessageLength {
-		return dbgen.Event{}, Controls{}, fmt.Errorf("%w: limit is %d characters", ErrMessageTooLong, MaxMessageLength)
+	if err := CheckBody(body); err != nil {
+		return dbgen.Event{}, Controls{}, err
 	}
 	if err := actions.Check(update.Actions); err != nil {
 		return dbgen.Event{}, Controls{}, err

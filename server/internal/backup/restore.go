@@ -847,6 +847,9 @@ func (r *restoreRun) allowFiles(ctx context.Context) error {
 		UNION ALL
 		SELECT avatar_key, avatar_type FROM users
 		WHERE avatar_key <> '' AND $1::uuid[] IS NULL
+		UNION ALL
+		SELECT chat_background_key, COALESCE(chat_background_type, 'application/octet-stream') FROM users
+		WHERE chat_background_key IS NOT NULL AND $1::uuid[] IS NULL
 		ON CONFLICT (key) DO NOTHING`, rooms)
 	if err != nil {
 		return fmt.Errorf("backup: listing files to restore: %w", err)

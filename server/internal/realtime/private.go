@@ -18,10 +18,12 @@ const FramePrivate = "private"
 
 /*
 SendToUser delivers a frame to every connection one person holds, and reports
-how many received it.
+how many were found to take it, those it was kept from included.
 
 Every connection rather than the one they pressed from: somebody who pressed on
-their phone and picked up their laptop should find the answer there too.
+their phone and picked up their laptop should find the answer there too. Less
+those that may not have it: a program connected for somebody may read less than
+they do.
 
 Only this node's connections. The other nodes are reached through the
 broker's Whisper, which carries the frame in the notification itself rather
@@ -37,6 +39,12 @@ func (h *Hub) SendToUser(userID uuid.UUID, frame Frame) int {
 
 	delivered := 0
 	for _, conn := range targets {
+		if conn.Permits != nil && !conn.Permits(frame) {
+			// Found all the same. Left out of the count, it would be looked
+			// for on the other nodes, and waited for, with every frame.
+			delivered++
+			continue
+		}
 		if !conn.deliver(frame) {
 			h.log.Warn("dropping a connection that cannot keep up",
 				slog.String("connectionId", conn.ID.String()),

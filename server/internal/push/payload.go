@@ -26,6 +26,12 @@ type Describing struct {
 	Room string
 	// Body is what was said.
 	Body string
+	// Thread is the root of the thread it was said in, if it was in one.
+	Thread string
+	// HostedElsewhere marks a conversation another server hosts.
+	HostedElsewhere bool
+	// NoReply marks a conversation the application has no place to write in.
+	NoReply bool
 	// Private marks a direct conversation or a private channel — somewhere
 	// whose contents are not already visible to everybody on the server.
 	Private bool
@@ -43,6 +49,10 @@ wherever the bytes ran out.
 */
 const maxBodyLength = 140
 
+// maxNameLength bounds the sender's name. No name given here is longer than
+// this, but one that came from another server may be.
+const maxNameLength = 80
+
 /*
 Describe turns a message into what may be said about it.
 
@@ -54,16 +64,19 @@ something" at two in the morning discloses the thing worth hiding.
 */
 func Describe(about Describing) Payload {
 	if !about.HideContent {
+		// The body is Markdown source, and a lock screen shows text: the
+		// markers come off before the cut, so they cannot use up its length.
+		words := truncate(markup.PlainText(about.Body), maxBodyLength)
+		reply := words != "" && !about.NoReply
 		return Payload{
-			Title: titleFor(about),
-			// The body is Markdown source, and a lock screen shows text: the
-			// markers come off before the cut, so they cannot use up its length.
-			Body: truncate(markup.PlainText(about.Body), maxBodyLength),
+			Title: titleFor(about), Body: words, Thread: about.Thread,
+			Reply: reply, HostedElsewhere: reply && about.HostedElsewhere,
 		}
 	}
 
 	/*
-		Content hidden.
+		Content hidden, and no reply offered with it: that would be answering
+		what they have not been shown.
 
 		A private conversation says nothing about who: the fact of the
 		correspondence is what somebody hiding content is usually hiding. A
@@ -81,12 +94,13 @@ func Describe(about Describing) Payload {
 }
 
 func titleFor(about Describing) string {
+	sender := truncate(about.Sender, maxNameLength)
 	if about.Private || about.Room == "" {
-		return about.Sender
+		return sender
 	}
 	// "Amina in general", which says both things somebody needs to decide
 	// whether to look now.
-	return about.Sender + " in " + about.Room
+	return sender + " in " + about.Room
 }
 
 func truncate(text string, limit int) string {

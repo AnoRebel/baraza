@@ -11,12 +11,12 @@ import (
 const goodPassword = "correct horse battery staple"
 
 func TestHashAndVerifyRoundTrip(t *testing.T) {
-	hash, err := identity.HashPassword(goodPassword)
+	hash, err := identity.HashPassword(t.Context(), goodPassword)
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}
 
-	match, err := identity.VerifyPassword(goodPassword, hash)
+	match, err := identity.VerifyPassword(t.Context(), goodPassword, hash)
 	if err != nil {
 		t.Fatalf("VerifyPassword: %v", err)
 	}
@@ -26,12 +26,12 @@ func TestHashAndVerifyRoundTrip(t *testing.T) {
 }
 
 func TestVerifyRejectsWrongPassword(t *testing.T) {
-	hash, err := identity.HashPassword(goodPassword)
+	hash, err := identity.HashPassword(t.Context(), goodPassword)
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}
 
-	match, err := identity.VerifyPassword("not the password at all", hash)
+	match, err := identity.VerifyPassword(t.Context(), "not the password at all", hash)
 	if err != nil {
 		t.Fatalf("VerifyPassword: %v", err)
 	}
@@ -43,7 +43,7 @@ func TestVerifyRejectsWrongPassword(t *testing.T) {
 // The stored hash must never contain the password, so a database disclosure
 // does not hand over credentials.
 func TestHashDoesNotContainPassword(t *testing.T) {
-	hash, err := identity.HashPassword(goodPassword)
+	hash, err := identity.HashPassword(t.Context(), goodPassword)
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}
@@ -58,11 +58,11 @@ func TestHashDoesNotContainPassword(t *testing.T) {
 // Two hashes of one password must differ, or a database disclosure would
 // reveal which accounts share a password.
 func TestHashesAreSalted(t *testing.T) {
-	first, err := identity.HashPassword(goodPassword)
+	first, err := identity.HashPassword(t.Context(), goodPassword)
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}
-	second, err := identity.HashPassword(goodPassword)
+	second, err := identity.HashPassword(t.Context(), goodPassword)
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}
@@ -82,7 +82,7 @@ func TestWeakPasswordsAreRejected(t *testing.T) {
 
 	for name, password := range cases {
 		t.Run(name, func(t *testing.T) {
-			if _, err := identity.HashPassword(password); !errors.Is(err, identity.ErrWeakPassword) {
+			if _, err := identity.HashPassword(t.Context(), password); !errors.Is(err, identity.ErrWeakPassword) {
 				t.Errorf("HashPassword(%q) error = %v, want ErrWeakPassword", password, err)
 			}
 		})

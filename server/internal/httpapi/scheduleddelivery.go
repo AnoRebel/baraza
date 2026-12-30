@@ -9,6 +9,7 @@ import (
 
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/guard"
 	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
 
@@ -39,7 +40,7 @@ func (s *Server) RunScheduled(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.DeliverScheduled(ctx)
+			guard.Run(s.log, "scheduled messages", func() { s.DeliverScheduled(ctx) })
 		}
 	}
 }
@@ -73,7 +74,7 @@ func (s *Server) scheduledDelivery() rooms.ScheduledDelivery {
 	delivery := rooms.ScheduledDelivery{
 		MayPost: s.mayStillPost,
 		Sent: func(ctx context.Context, event dbgen.Event, row dbgen.ScheduledMessage) {
-			s.afterMessage(ctx, event, row.Body)
+			s.afterMessage(ctx, event, row.Body, event.Sequence)
 		},
 	}
 	if s.attachments != nil {

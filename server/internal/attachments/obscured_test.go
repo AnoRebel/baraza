@@ -50,7 +50,7 @@ A fine checkerboard is the strongest case: every pair of neighbouring pixels
 differs as much as pixels can. If that survives, nothing is being destroyed.
 */
 func TestDetailIsDestroyedNotHidden(t *testing.T) {
-	obscured, err := GenerateObscured(bytes.NewReader(checkerboard(320, 320, 2)))
+	obscured, err := GenerateObscured(t.Context(), bytes.NewReader(checkerboard(320, 320, 2)))
 	if err != nil {
 		t.Fatalf("GenerateObscured: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestTheShapeSurvives(t *testing.T) {
 		t.Fatalf("encoding: %v", err)
 	}
 
-	obscured, err := GenerateObscured(bytes.NewReader(source.Bytes()))
+	obscured, err := GenerateObscured(t.Context(), bytes.NewReader(source.Bytes()))
 	if err != nil {
 		t.Fatalf("GenerateObscured: %v", err)
 	}
@@ -129,7 +129,7 @@ func TestTheShapeSurvives(t *testing.T) {
 // TestProportionsAreKept stops the conversation jumping when media is
 // revealed.
 func TestProportionsAreKept(t *testing.T) {
-	obscured, err := GenerateObscured(bytes.NewReader(checkerboard(400, 200, 8)))
+	obscured, err := GenerateObscured(t.Context(), bytes.NewReader(checkerboard(400, 200, 8)))
 	if err != nil {
 		t.Fatalf("GenerateObscured: %v", err)
 	}
@@ -151,7 +151,7 @@ media, so a placeholder heavier than what it replaces would make marking
 something sensitive cost the conversation more than not marking it.
 */
 func TestThePlaceholderIsSmall(t *testing.T) {
-	obscured, err := GenerateObscured(bytes.NewReader(checkerboard(1200, 800, 3)))
+	obscured, err := GenerateObscured(t.Context(), bytes.NewReader(checkerboard(1200, 800, 3)))
 	if err != nil {
 		t.Fatalf("GenerateObscured: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestThePlaceholderIsSmall(t *testing.T) {
 // TestSomethingThatIsNotAnImageIsRefused keeps a decoder failure from becoming
 // a served file.
 func TestSomethingThatIsNotAnImageIsRefused(t *testing.T) {
-	if _, err := GenerateObscured(bytes.NewReader([]byte("not an image"))); err == nil {
+	if _, err := GenerateObscured(t.Context(), bytes.NewReader([]byte("not an image"))); err == nil {
 		t.Error("bytes that are not an image produced a placeholder")
 	}
 }

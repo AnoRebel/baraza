@@ -228,12 +228,23 @@ const recentlyNotifiedInRoom = `-- name: RecentlyNotifiedInRoom :one
 Whether somebody has already been told about this conversation, recently, and
 has not yet read it — which is what makes the next message part of a burst
 rather than news.
+
+One raised before they last read anything of the conversation does not count.
+It may itself have been held back, so reading ends the burst it was part of.
+
+Being named is held back only by having been named: what gathered before it
+said nothing of that.
 */
 SELECT EXISTS (
-    SELECT 1 FROM notifications
-    WHERE user_id = $1 AND room_id = $2 AND read_at IS NULL
-      AND event_id <> $3::text
-      AND created_at > now() - make_interval(secs => $4::double precision)
+    SELECT 1 FROM notifications n
+    WHERE n.user_id = $1 AND n.room_id = $2 AND n.read_at IS NULL
+      AND n.event_id <> $3::text
+      AND (n.reason = 'mention' OR NOT $4::boolean)
+      AND n.created_at > now() - make_interval(secs => $5::double precision)
+      AND NOT EXISTS (
+          SELECT 1 FROM notifications r
+          WHERE r.user_id = n.user_id AND r.room_id = n.room_id AND r.read_at >= n.created_at
+      )
 )::boolean
 `
 
@@ -241,6 +252,7 @@ type RecentlyNotifiedInRoomParams struct {
 	UserID        uuid.UUID
 	RoomID        uuid.UUID
 	EventID       string
+	MentionsOnly  bool
 	WindowSeconds float64
 }
 
@@ -249,6 +261,7 @@ func (q *Queries) RecentlyNotifiedInRoom(ctx context.Context, arg RecentlyNotifi
 		arg.UserID,
 		arg.RoomID,
 		arg.EventID,
+		arg.MentionsOnly,
 		arg.WindowSeconds,
 	)
 	var column_1 bool

@@ -217,6 +217,53 @@ func TestABurstInOneConversationIsPushedOnce(t *testing.T) {
 	}
 }
 
+// Being named is news in a conversation that is gathering, once: a stream of
+// mentions is gathered like anything else.
+func TestAMentionIsNotHeldBackByOrdinaryMessages(t *testing.T) {
+	pool := testPool(t)
+	queries := dbgen.New(pool)
+	ctx := context.Background()
+
+	sender := createUser(t, queries, "amina")
+	recipient := createUser(t, queries, "juma")
+	room := createRoom(t, queries, "general")
+
+	devices := &recorder{}
+	digest := false
+	service := notify.NewService(pool, quietLogger()).WithPush(devices).
+		WithBatching(func(context.Context) time.Duration { return time.Minute }).
+		WithDigests(func(context.Context, uuid.UUID) bool { return digest })
+	if err := service.SetPreference(ctx, recipient.id, &room, notify.Preference{Level: notify.LevelAll}); err != nil {
+		t.Fatal(err)
+	}
+
+	sequence := int64(0)
+	send := func(body string, want int) {
+		t.Helper()
+		sequence++
+		event := eventIn(t, queries, room, sender.id, sequence)
+		service.ForMessageIn(ctx, event, body, members(recipient), false, notify.Delivery{})
+		if len(devices.reached) != want {
+			t.Errorf("after message %d, %q, the devices were reached %d times, want %d",
+				sequence, body, len(devices.reached), want)
+		}
+	}
+
+	send("habari", 1)
+	send("nzuri", 1)
+	send("@juma unakuja?", 2)
+	send("@juma upo?", 2)
+	send("sawa", 2)
+
+	// Somebody who chose a summary gets only that.
+	digest = true
+	if err := service.MarkRoomRead(ctx, recipient.id, room); err != nil {
+		t.Fatal(err)
+	}
+	send("habari", 2)
+	send("@juma unakuja?", 2)
+}
+
 // A window of zero is the operator choosing to push every notification.
 func TestAZeroBatchWindowPushesEveryNotification(t *testing.T) {
 	pool := testPool(t)

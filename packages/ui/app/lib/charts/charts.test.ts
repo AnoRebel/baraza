@@ -8,9 +8,12 @@
  * @vitest-environment jsdom
  */
 import type { ChartAdapter, ChartHandle, ChartSpec } from "@baraza/types";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { svgCharts } from "./svg";
+import { lookOf, svgCharts } from "./svg";
 
 /*
  * Whether a caller has to know which library is drawing.
@@ -250,5 +253,48 @@ describe("the fallback that needs nothing", () => {
     expect(svg.querySelectorAll("path, rect")).toHaveLength(0);
     // And it still says what it would have shown, for anybody reading it.
     expect(svg.getAttribute("aria-label")).toBe(aSpec.describedAs);
+  });
+
+  const issues: ChartSpec = {
+    kind: "line",
+    describedAs: "Issues done each day",
+    series: ["Done", "All issues"].map((name, each) => ({
+      name,
+      points: Array.from({ length: 15 }, (_, day) => ({ at: `Day ${day + 1}`, value: day * each })),
+    })),
+  };
+  const drawn = (spec: ChartSpec) => {
+    const element = anElement();
+    svgCharts().draw(element, spec);
+    return element.querySelector("svg")!;
+  };
+  const words = (svg: Element) => [...svg.querySelectorAll("text")].map((one) => one.textContent);
+
+  /*
+   * Two lines were once both black: the colours asked for were never in the
+   * theme, and what a browser does with those is to say nothing.
+   */
+  it("draws each series in its own colour of the theme, and its own stroke", () => {
+    const lines = [...drawn(issues).querySelectorAll("path")];
+    const of = (name: string) => lines.map((line) => line.getAttribute(name));
+    expect(new Set(of("stroke")).size).toBe(2);
+    expect(new Set(of("stroke-dasharray")).size).toBe(2);
+
+    const theme = readFileSync(join(import.meta.dirname, "../../assets/css/main.css"), "utf8");
+    for (const index of [0, 1, 2, 3]) {
+      const [, name] = lookOf({}, index).colour.match(/^var\((--[\w-]+)\)$/)!;
+      expect(theme, `${name} is in the theme`).toContain(`  ${name}: `);
+    }
+  });
+
+  it("says how much, and when, along its edges", () => {
+    expect(words(drawn(issues))).toEqual(["0", "5", "10", "15", "Day 1", "Day 8", "Day 15"]);
+    // Nobody finishes half an issue.
+    const few = issues.series.map(({ name }) => ({ name, points: [{ at: "Mon", value: 1 }] }));
+    expect(words(drawn({ ...issues, series: few }))).toEqual(["0", "1", "Mon"]);
+    const none = issues.series.map(({ name }) => ({ name, points: [{ at: "Mon", value: 0 }] }));
+    expect(words(drawn({ ...issues, series: none }))).toEqual(["0", "1", "Mon"]);
+    const parts = [{ name: "Share", points: [{ at: "Mon", value: 0.3 }] }];
+    expect(words(drawn({ ...issues, series: parts }))).toEqual(["0", "0.1", "0.2", "0.3", "Mon"]);
   });
 });

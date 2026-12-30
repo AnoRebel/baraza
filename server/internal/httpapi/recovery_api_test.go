@@ -1,9 +1,17 @@
 package httpapi_test
 
 import (
+	"context"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/AnoRebel/baraza/server/internal/identity"
 )
 
 /*
@@ -118,6 +126,79 @@ func TestALinkResetsThePassword(t *testing.T) {
 	if recorder := call(t, handler, http.MethodPost, "/api/auth/signin",
 		map[string]string{"username": "amina", "password": testPassword}, ""); recorder.Code == http.StatusOK {
 		t.Error("the old password still signs somebody in")
+	}
+}
+
+// A page closed after its link is spent, while the new password still waits its
+// turn, leaves the new password in place and the change in the audit log.
+func TestAPageClosedMeanwhileStillChangesThePassword(t *testing.T) {
+	handler, post := withMail(t)
+	admin := completeSetup(t, handler)
+	registerVerified(t, handler, "amina", "amina@example.test")
+	mustCall(t, handler, http.MethodPost, "/api/auth/recover",
+		map[string]string{"email": "amina@example.test"}, "", http.StatusAccepted)
+	token := tokenFromMail(t, post)
+
+	// A long line of others, kept long until the page has been closed.
+	others, enough := context.WithCancel(t.Context())
+	var line sync.WaitGroup
+	for range 10 * runtime.GOMAXPROCS(0) {
+		line.Go(func() {
+			for others.Err() == nil {
+				_, _ = identity.HashPasscode(others, "1234")
+			}
+		})
+	}
+	defer line.Wait()
+	defer enough()
+
+	const chosen = "a completely different passphrase"
+	page, closed := context.WithCancel(t.Context())
+	defer closed()
+	request := httptest.NewRequestWithContext(page, http.MethodPost, "/api/auth/recover/redeem",
+		strings.NewReader(fmt.Sprintf(`{"token":%q,"password":%q}`, token, chosen)))
+	request.Header.Set("Content-Type", "application/json")
+	answered := make(chan struct{})
+	go func() {
+		defer close(answered)
+		handler.ServeHTTP(httptest.NewRecorder(), request)
+	}()
+
+	spent := false
+	for deadline := time.Now().Add(time.Minute); !spent && time.Now().Before(deadline); {
+		spent = call(t, handler, http.MethodGet, "/api/auth/recover?token="+token, nil, "").Code == http.StatusNotFound
+	}
+	if !spent {
+		t.Fatal("the link was never spent")
+	}
+	select {
+	case <-answered:
+		t.Fatal("the password was changed before the page could be closed")
+	default:
+	}
+	closed()
+	enough()
+	<-answered
+
+	if code := trySignIn(t, handler, "amina", chosen); code != http.StatusOK {
+		t.Errorf("the link is spent, and signing in with the new password is answered %d", code)
+	}
+	if log := call(t, handler, http.MethodGet, "/api/admin/audit", nil, admin).Body.String(); !strings.Contains(log, "auth.password.changed") {
+		t.Error("the change is not in the audit log")
+	}
+}
+
+// The answer may be written for as long as the change may take.
+func TestALateNewPasswordIsStillAnswered(t *testing.T) {
+	handler, _ := withMail(t)
+	completeSetup(t, handler)
+	request := httptest.NewRequest(http.MethodPost, "/api/auth/recover/redeem",
+		strings.NewReader(`{"token":"none","password":"a completely different passphrase"}`))
+	request.Header.Set("Content-Type", "application/json")
+	answer := &deadlines{ResponseRecorder: httptest.NewRecorder()}
+	handler.ServeHTTP(answer, request)
+	if len(answer.set) != 1 || time.Until(answer.set[0]) < 2*time.Minute || time.Until(answer.set[0]) > 3*time.Minute {
+		t.Errorf("returned %d, and may be written until %v", answer.Code, answer.set)
 	}
 }
 

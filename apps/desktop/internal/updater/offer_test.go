@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -168,7 +169,7 @@ func (f *feed) service(publicKey []byte, settingsPath string, self bool) *Servic
 		settingsPath = filepath.Join(f.t.TempDir(), "updates.json")
 	}
 	s := NewService("http://feed.test/latest/baraza-update-manifest.json", publicKey, settingsPath)
-	s.client = &http.Client{Transport: notFoundIsError{f}}
+	s.client = &http.Client{Transport: notFoundIsError{base: f}}
 	s.Eligibility = func() (bool, string) { return self, "not running from an AppImage" }
 	if err := s.Use(wails.New(stubHost{})); err != nil {
 		f.t.Fatalf("Use: %v", err)
@@ -349,6 +350,34 @@ func TestAnAutomaticCheckOffersOnce(t *testing.T) {
 		after(25 * time.Hour)
 		if got := offered(); !slices.Equal(got, []string{"2.0.0", "2.1.0"}) || !s.UpdateState().Offer {
 			t.Errorf("with a newer one, offered %v", got)
+		}
+	})
+}
+
+// A check that panics is one check missed: it is made again the next day, and
+// nobody is left looking at one that never ends.
+func TestACheckThatPanicsIsMadeAgainTheNextDay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		key, public := newKey(t)
+		f := &feed{t: t, key: key, version: "2.0.0"}
+		var asked atomic.Int32
+		f.during = map[string]func(*http.Request) error{"baraza-update-manifest.json": func(*http.Request) error {
+			if asked.Add(1) == 1 {
+				panic("a feed that cannot be read")
+			}
+			return nil
+		}}
+		s := f.service(public, "", true)
+		_, quit := running(s)
+		defer quit()
+
+		after(20 * time.Hour)
+		if state := s.UpdateState(); asked.Load() != 1 || state.Checking {
+			t.Errorf("within the day it was asked %d times, and it says %+v", asked.Load(), state)
+		}
+		after(6 * time.Hour)
+		if asked.Load() != 2 || !s.UpdateState().Offer {
+			t.Errorf("the next day it was asked %d times, and it says %+v", asked.Load(), s.UpdateState())
 		}
 	})
 }

@@ -141,6 +141,22 @@ func (s *Service) Invite(ctx context.Context, roomID, actorID, inviteeID uuid.UU
 
 // Leave removes the caller from a room.
 func (s *Service) Leave(ctx context.Context, roomID, userID uuid.UUID) error {
+	return s.leave(ctx, roomID, userID, func(ctx context.Context) error {
+		return s.store.RemoveRoomMember(ctx, dbgen.RemoveRoomMemberParams{RoomID: roomID, UserID: userID})
+	})
+}
+
+// PutOut takes somebody out of a room who has just been banned from it. The
+// room sees them leave; that it was not their choice is kept.
+func (s *Service) PutOut(ctx context.Context, roomID, userID uuid.UUID) error {
+	return s.leave(ctx, roomID, userID, func(ctx context.Context) error {
+		return s.store.PutOutRoomMember(ctx, dbgen.PutOutRoomMemberParams{RoomID: roomID, UserID: userID})
+	})
+}
+
+func (s *Service) leave(
+	ctx context.Context, roomID, userID uuid.UUID, remove func(context.Context) error,
+) error {
 	room, err := s.RequireMembership(ctx, roomID, userID)
 	if err != nil {
 		if errors.Is(err, ErrNotAMember) {
@@ -165,9 +181,7 @@ func (s *Service) Leave(ctx context.Context, roomID, userID uuid.UUID) error {
 		return err
 	}
 
-	if err := s.store.RemoveRoomMember(ctx, dbgen.RemoveRoomMemberParams{
-		RoomID: roomID, UserID: userID,
-	}); err != nil {
+	if err := remove(ctx); err != nil {
 		return fmt.Errorf("remove member: %w", err)
 	}
 

@@ -1,4 +1,5 @@
 import * as Api from "#bindings/api";
+import * as Notify from "#bindings/notify";
 
 /**
  * Keeps Go told who is signed in.
@@ -7,7 +8,7 @@ import * as Api from "#bindings/api";
  * know whose messages are this person's own — a banner for something somebody
  * just typed is the interruption that teaches people to switch notifications
  * off. Only the address travels, which is a label rather than a credential: the
- * session and the password are already on the Go side and never come back.
+ * session is already on the Go side and never comes back.
  *
  * Watched rather than called at each site. Signing out happens from the command
  * palette, which lives in the shared layer and cannot call a Wails binding, and
@@ -20,6 +21,7 @@ export default defineNuxtPlugin({
     const { user } = useAuth();
     // Asked for here, in setup, and used whenever somebody signs in.
     const privacy = useBannerPrivacy();
+    const { preferences } = useNotificationPreferences();
     const { $ts, $getLocale } = useI18n();
 
     /*
@@ -42,23 +44,56 @@ export default defineNuxtPlugin({
         startsInMinute: word("startsInMinute"),
         startsInMinutes: word("startsInMinutes"),
         updateReady: $ts("update.newsTitle", { version: "{version}" }),
+        replyNotSent: $ts("notification.actions.replyNotSent"),
+        openToTryAgain: $ts("notification.actions.openToTryAgain"),
+        replyMaybeNotSent: $ts("notification.actions.replyMaybeNotSent"),
+        checkConversation: $ts("notification.actions.checkConversation"),
+        signedOut: $ts("notification.actions.signedOut"),
+        notMarkedRead: $ts("notification.actions.notMarkedRead"),
+        openToRead: $ts("notification.actions.openToRead"),
+      }).catch(() => {});
+      // And on their buttons.
+      void Notify.Service.UseWords({
+        reply: $ts("action.reply"),
+        writeReply: $ts("notification.actions.writeReply"),
+        markRead: $ts("notification.actions.markRead"),
+        decline: $ts("calls.decline"),
       }).catch(() => {});
     }
     watch(() => $getLocale(), sendBannerWords, { immediate: true });
 
     watch(
-      () => user.value?.address ?? "",
-      (address, previous) => {
-        if (address === previous) return;
+      () => user.value,
+      (now, last) => {
+        // The next person has their own, which are read once they are here.
+        if (last && last.id !== now?.id)
+          preferences.value = { default: { level: "mentions", muted: false }, rooms: {} };
+
+        const address = now?.address ?? "";
+        if (address === (last?.address ?? "")) return;
 
         // Failure here costs a banner for one's own message, or one missed for
         // somebody else's. Neither is worth interrupting anything over.
         if (address) {
-          void Api.Service.SignedInAs(address).catch(() => {});
+          // The same person, under a new username.
+          const renamedFrom = last && last.id === now?.id ? last.address : "";
+          void Api.Service.SignedInAs(address, renamedFrom).catch(() => {});
           // Whether their banners show what was written: an account setting,
           // so read once they are somebody.
           void privacy.refresh().catch(() => {});
-        } else void Api.Service.SignedOut().catch(() => {});
+        } else {
+          void Api.Service.SignedOut(last!.address).catch(() => {});
+        }
+      },
+      { immediate: true },
+    );
+
+    // How much they want to hear of from each conversation, each time that is
+    // read or changed.
+    watch(
+      [() => user.value?.address, preferences],
+      ([address, chosen]) => {
+        if (address) void Api.Service.UseChoices(address, chosen).catch(() => {});
       },
       { immediate: true },
     );

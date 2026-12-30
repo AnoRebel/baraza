@@ -29,7 +29,9 @@ What remains, and why:
     made it.
 
 Everything else goes with the account: credentials, sessions, push
-subscriptions, notifications, memberships, reactions, blocks, preferences.
+subscriptions, notifications, memberships, reactions, blocks, preferences, and
+the pictures they chose for themselves and for behind their chats, whose files
+the next sweep of the storage removes.
 */
 
 // Erasure is what was removed, so a request can be answered with specifics.

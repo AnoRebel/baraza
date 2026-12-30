@@ -116,6 +116,15 @@ type personHit struct {
 	Address     string `json:"address"`
 }
 
+func (s *Server) personHit(person search.PersonResult) personHit {
+	return personHit{
+		ID:          person.ID.String(),
+		Username:    person.Username,
+		DisplayName: person.DisplayName,
+		Address:     s.rooms.UserAddress(person.Username),
+	}
+}
+
 // everythingResponse is one search across the whole product.
 //
 // Returned together rather than as three requests, because somebody typing
@@ -191,12 +200,7 @@ func (s *Server) handleSearchEverything(c *echo.Context) error {
 		return err
 	}
 	for _, person := range people {
-		response.People = append(response.People, personHit{
-			ID:          person.ID.String(),
-			Username:    person.Username,
-			DisplayName: person.DisplayName,
-			Address:     s.rooms.UserAddress(person.Username),
-		})
+		response.People = append(response.People, s.personHit(person))
 	}
 
 	// Messages are the only part that touches a large table, so they are

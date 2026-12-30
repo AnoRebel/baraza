@@ -28,16 +28,6 @@ passed through rather than reshaped: they are defined by the specification, and
 a client that has to translate them is a client that can translate them wrongly.
 */
 
-// passkeySignInPerAddress bounds guessing at a sign-in.
-//
-// Tighter than passwords, because there is no account name to spread attempts
-// across: every attempt is against whatever this server holds.
-var passkeySignInPerAddress = cache.RateLimit{
-	Attempts:     20,
-	Window:       15 * time.Minute,
-	LockoutAfter: 15 * time.Minute,
-}
-
 // passkeyEnrolPerUser bounds how many ceremonies one account may start. Each
 // writes a row that lives five minutes; the allowance is generous because
 // abandoning one is ordinary.
@@ -132,20 +122,16 @@ func (s *Server) handleBeginPasskeySignIn(c *echo.Context) error {
 		return passkeysUnavailable()
 	}
 
-	ctx := c.Request().Context()
-	address := requestIP(c)
-
-	if address.IsValid() {
-		decision, err := s.limiter.Allow(ctx, "passkey:signin:"+address.String(), passkeySignInPerAddress)
-		if err != nil {
-			return err
-		}
-		if !decision.Allowed {
-			return retryAfter(c, decision.RetryAfter)
-		}
+	// The address's two limits are those of a password, and one count with them:
+	// every sign-in is counted here, and one that fails when it is finished.
+	if err := withinRate(c, s.countAnyway, "signin:any:", anySignInPerAddress); err != nil {
+		return err
+	}
+	if err := withinRate(c, s.limiter.Check, "signin:address:", signInPerAddress); err != nil {
+		return err
 	}
 
-	assertion, err := s.passkeys.BeginSignIn(ctx)
+	assertion, err := s.passkeys.BeginSignIn(c.Request().Context())
 	if err != nil {
 		return err
 	}
@@ -162,9 +148,16 @@ func (s *Server) handleFinishPasskeySignIn(c *echo.Context) error {
 	ctx := c.Request().Context()
 	address := requestIP(c)
 
+	if err := withinRate(c, s.limiter.Check, "signin:address:", signInPerAddress); err != nil {
+		return err
+	}
+
 	user, err := s.passkeys.FinishSignIn(ctx, c.Request())
 	if err != nil {
 		if !errors.Is(err, passkeys.ErrCeremonyInvalid) && !errors.Is(err, passkeys.ErrNoPasskey) {
+			return err
+		}
+		if err := withinRate(c, s.countAnyway, "signin:address:", signInPerAddress); err != nil {
 			return err
 		}
 

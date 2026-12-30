@@ -215,6 +215,16 @@ describe("measuring contrast", () => {
     expect(parseColour("oklch(53% 0.16 269)")).not.toBeNull();
   });
 
+  it("reads a whole colour and nothing beside it", () => {
+    for (const wrong of [
+      "oklch(0.5 0.1 20);background:url(//x)",
+      "oklch(0.5 0.1 20 / 0)",
+      "oklch(0.5 0.1 20",
+    ])
+      expect(parseColour(wrong), wrong).toBeNull();
+    expect(parseColour(" oklch( 0.5 0.1 20 ) ")).not.toBeNull();
+  });
+
   it("says so rather than guessing at a colour it cannot read", () => {
     expect(parseColour("rebeccapurple")).toBeNull();
     expect(parseColour("rgb(1 2 3)")).toBeNull();

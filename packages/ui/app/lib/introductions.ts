@@ -99,6 +99,46 @@ export function filesTour(say: (key: string) => string): DriveStep[] {
 }
 
 /**
+ * The introduction to codes and to how chats look, for somebody who has had the
+ * other two: what they would not come across, and what was not there when they
+ * had them.
+ *
+ * All in the sidebar. The one to somebody's own code is passed over on a baraza
+ * whose address is not known, where there is none.
+ */
+export function codesTour(say: (key: string) => string): DriveStep[] {
+  return [
+    {
+      element: "[data-scan]",
+      popover: {
+        title: say("scan.title"),
+        description: say("tour.scan.body"),
+        side: "right",
+        align: "start",
+      },
+    },
+    {
+      element: "[data-tour='code']",
+      popover: {
+        title: say("code.myCode"),
+        description: say("tour.code.body"),
+        side: "top",
+        align: "start",
+      },
+    },
+    {
+      element: "[data-tour='settings']",
+      popover: {
+        title: say("tour.look.title"),
+        description: say("tour.look.body"),
+        side: "top",
+        align: "start",
+      },
+    },
+  ];
+}
+
+/**
  * Whether somebody is in the middle of something an introduction would
  * interrupt: a message being written, a call, or anything open over or beside
  * the conversation.

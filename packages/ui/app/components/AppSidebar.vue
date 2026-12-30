@@ -88,6 +88,7 @@ async function openRowMenu(room: Room, at: { x: number; y: number } | Element) {
 }
 
 const newMessage = useNewMessage();
+const scanning = useState("scan.open", () => false);
 const scheduled = useScheduled();
 
 /*
@@ -135,18 +136,26 @@ async function openUserMenu(event: MouseEvent) {
     clear: () => {
       ownStatus.clear().catch(() => say($ts("status.couldNotSave")));
     },
+    showCode: info.value?.canonicalAddress ? () => (showingCode.value = true) : undefined,
     openSettings: () => void router.push(localeRoute({ name: "settings" })),
   });
   userMenu.showFrom(opener, items);
 }
 const { say } = useNotice();
 
+function closeMenus() {
+  userMenu.close();
+  rowMenu.close();
+  showingCode.value = false;
+}
+
 /**
  * The modifier this platform actually uses, so the hint is not a lie on one of
  * them. Guarded for the server render, where there is no navigator.
  */
 const notifications = useNotifications();
-const { branding, offers } = useServerInfo();
+const { branding, info, offers } = useServerInfo();
+const showingCode = ref(false);
 const showNotifications = ref(false);
 const showAppearance = ref(false);
 const router = useRouter();
@@ -345,7 +354,17 @@ function isCurrent(roomId: string): boolean {
         <template #action>
           <button
             type="button"
-            class="mr-1 mb-1 grid size-5 cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+            class="mb-1 grid size-5 cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:size-11"
+            :aria-label="$ts('scan.title')"
+            :title="$ts('scan.title')"
+            data-scan
+            @click="scanning = true"
+          >
+            <Icon name="lucide:scan-qr-code" class="size-3.5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            class="mr-1 mb-1 grid size-5 cursor-pointer place-items-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground pointer-coarse:size-11"
             :aria-label="$ts('newMessage.title')"
             :title="$ts('newMessage.title')"
             data-new-message
@@ -446,6 +465,7 @@ function isCurrent(roomId: string): boolean {
         class="-m-1 flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg p-1 text-left transition-colors hover:bg-accent"
         aria-haspopup="menu"
         data-user-menu
+        :data-tour="info?.canonicalAddress ? 'code' : undefined"
         :title="statusLine ?? undefined"
         @click="openUserMenu"
       >
@@ -482,22 +502,25 @@ function isCurrent(roomId: string): boolean {
         <span class="sr-only">{{ $ts("status.menu") }}</span>
       </button>
 
-      <LazyContextMenu
-        v-if="userMenu.open.value"
-        :items="userMenu.items.value"
-        :x="userMenu.position.value.x"
-        :y="userMenu.position.value.y"
-        :label="$ts('status.menu')"
-        @close="userMenu.close"
-      />
-      <LazyContextMenu
-        v-if="rowMenu.open.value"
-        :items="rowMenu.items.value"
-        :x="rowMenu.position.value.x"
-        :y="rowMenu.position.value.y"
-        :label="$ts('conversation.optionsFor', { name: menuFor?.name ?? '' })"
-        @close="rowMenu.close"
-      />
+      <CrashGuard away @failed="closeMenus">
+        <LazyContextMenu
+          v-if="userMenu.open.value"
+          :items="userMenu.items.value"
+          :x="userMenu.position.value.x"
+          :y="userMenu.position.value.y"
+          :label="$ts('status.menu')"
+          @close="userMenu.close"
+        />
+        <LazyMyCode v-if="showingCode" v-model:open="showingCode" />
+        <LazyContextMenu
+          v-if="rowMenu.open.value"
+          :items="rowMenu.items.value"
+          :x="rowMenu.position.value.x"
+          :y="rowMenu.position.value.y"
+          :label="$ts('conversation.optionsFor', { name: menuFor?.name ?? '' })"
+          @close="rowMenu.close"
+        />
+      </CrashGuard>
       <Button
         variant="ghost"
         size="icon"
@@ -525,7 +548,9 @@ function isCurrent(roomId: string): boolean {
         </span>
       </Button>
 
-      <NotificationPanel v-model="showNotifications" @open="goToNotification" />
+      <CrashGuard away :reset="showNotifications" @failed="showNotifications = false">
+        <NotificationPanel v-model="showNotifications" @open="goToNotification" />
+      </CrashGuard>
 
       <!-- Beside the bell rather than only in settings: somebody trying
            colours wants to see the result immediately. -->

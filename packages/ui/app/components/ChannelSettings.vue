@@ -437,11 +437,9 @@ const others = computed(() => members.value.filter((member) => member.id !== use
         <!-- Who may do what here: roles' entries for this channel alone. Its
              own chunk, fetched only when somebody who may change roles opens
              this, so nobody else pays for it. -->
-        <LazyRolesChannelPermissions
-          v-if="can('role.manage') && admin.allowed.value.administrable"
-          :room-id="room.id"
-          :room-name="room.name"
-        />
+        <CrashGuard v-if="can('role.manage') && admin.allowed.value.administrable" fetched>
+          <LazyRolesChannelPermissions :room-id="room.id" :room-name="room.name" />
+        </CrashGuard>
 
         <!-- Who is in it. -->
         <section v-if="admin.allowed.value.removeMembers" class="mt-5 border-t pt-4">

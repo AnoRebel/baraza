@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"slices"
 	"sync"
 	"testing"
 )
@@ -14,27 +15,41 @@ one of them is a way to annoy somebody: a notification for their own message, a
 notification for a message that has been removed, a notification for a reaction.
 None of them is visible from a screenshot, so they are written down here.
 
-Whether the conversation is already on screen is deliberately not among them —
-the server knows which room each socket is watching and does not send an event
-somebody is looking at arrive, which is the right place for that decision
-because the web client needs it too.
+Whether the conversation is on screen is among them too: the server sends what is
+said there like anything else, as the interface needs it.
 */
 
 type recordedBanner struct {
 	title, body string
+	kind        Kind
 	target      Target
+	how         How
 }
 
 type spyNotifier struct {
 	mu        sync.Mutex
 	shown     []recordedBanner
 	withdrawn []Target
+	// What was said to have changed, as room, message and words.
+	changed []string
 }
 
-func (s *spyNotifier) Show(title, body string, target Target) error {
+func (s *spyNotifier) Removed(server, room, message string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.shown = append(s.shown, recordedBanner{title, body, target})
+	s.changed = append(s.changed, server+room+" "+message+" removed")
+}
+
+func (s *spyNotifier) Edited(server, room, message, body string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.changed = append(s.changed, server+room+" "+message+": "+body)
+}
+
+func (s *spyNotifier) Show(title, body string, kind Kind, target Target, how How) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.shown = append(s.shown, recordedBanner{title, body, kind, target, how})
 	return nil
 }
 
@@ -71,15 +86,17 @@ func bridgeWith(t *testing.T, signedInAs string) (*LiveBridge, *spyNotifier) {
 	t.Helper()
 	service := New()
 	if signedInAs != "" {
-		service.SignedInAs(signedInAs)
+		service.SignedInAs(signedInAs, "")
 	}
+	// So that what a check is about is what decides.
+	service.UseChoices(signedInAs, Choices{Default: Choice{Level: "all"}})
 	spy := &spyNotifier{}
 	return NewLiveBridge(service, func(string, ...any) bool { return true }, spy), spy
 }
 
 func TestAMessageFromSomebodyElseIsAnnounced(t *testing.T) {
 	bridge, spy := bridgeWith(t, "me@example.test")
-	bridge.notify(messageFrame("someone@example.test", "Are you around?", nil))
+	bridge.notify("", messageFrame("someone@example.test", "Are you around?", nil))
 
 	if spy.count() != 1 {
 		t.Fatalf("expected one banner, got %d", spy.count())
@@ -101,7 +118,7 @@ func TestAMessageFromSomebodyElseIsAnnounced(t *testing.T) {
 // Somebody with a display name is called by it, not by their address.
 func TestAMessageBannerCallsTheSenderByTheirName(t *testing.T) {
 	bridge, spy := bridgeWith(t, "me@example.test")
-	bridge.notify(messageFrame("amina@example.test", "Are you around?", func(f map[string]any) {
+	bridge.notify("", messageFrame("amina@example.test", "Are you around?", func(f map[string]any) {
 		f["payload"].(map[string]any)["senderName"] = "Amina Juma"
 	}))
 
@@ -117,7 +134,7 @@ Somebody who has just pressed Enter does not need to be told they did.
 */
 func TestOnesOwnMessageIsNotAnnounced(t *testing.T) {
 	bridge, spy := bridgeWith(t, "me@example.test")
-	bridge.notify(messageFrame("me@example.test", "Something I typed", nil))
+	bridge.notify("", messageFrame("me@example.test", "Something I typed", nil))
 
 	if spy.count() != 0 {
 		t.Fatalf("a banner was raised for this person's own message")
@@ -128,7 +145,7 @@ func TestOnesOwnMessageIsNotAnnounced(t *testing.T) {
 // — which errs towards showing rather than swallowing.
 func TestWithNobodySignedInNothingIsSuppressed(t *testing.T) {
 	bridge, spy := bridgeWith(t, "")
-	bridge.notify(messageFrame("someone@example.test", "Hello", nil))
+	bridge.notify("", messageFrame("someone@example.test", "Hello", nil))
 
 	if spy.count() != 1 {
 		t.Fatalf("expected the banner to be shown, got %d", spy.count())
@@ -139,13 +156,13 @@ func TestWithNobodySignedInNothingIsSuppressed(t *testing.T) {
 // mistaken for the last one.
 func TestSigningOutForgetsWhoItWas(t *testing.T) {
 	service := New()
-	service.SignedInAs("me@example.test")
-	if !service.isMe("me@example.test") {
+	service.SignedInAs("me@example.test", "")
+	if !service.isMe("", "me@example.test") {
 		t.Fatal("the signed-in address was not recorded")
 	}
 
-	service.SignedOut()
-	if service.isMe("me@example.test") {
+	service.SignedOut("")
+	if service.isMe("", "me@example.test") {
 		t.Error("the address survived signing out")
 	}
 }
@@ -182,7 +199,7 @@ func TestOnlyAMessageIsAnnounced(t *testing.T) {
 
 	for _, test := range cases {
 		bridge, spy := bridgeWith(t, "me@example.test")
-		bridge.notify(test.frame)
+		bridge.notify("", test.frame)
 		if spy.count() != 0 {
 			t.Errorf("%s: a banner was raised anyway", test.why)
 		}
@@ -193,7 +210,7 @@ func TestOnlyAMessageIsAnnounced(t *testing.T) {
 // case every caller has to check for.
 func TestWithoutANotifierNothingHappens(t *testing.T) {
 	bridge := NewLiveBridge(New(), func(string, ...any) bool { return true }, nil)
-	bridge.notify(messageFrame("someone@example.test", "Hello", nil))
+	bridge.notify("", messageFrame("someone@example.test", "Hello", nil))
 }
 
 // Somebody calling is announced, by name, and leads to the conversation.
@@ -206,7 +223,7 @@ func TestARingIsAnnounced(t *testing.T) {
 			"from": map[string]any{"userId": "u1", "username": "amina", "address": "amina@example.test"},
 		},
 	})
-	bridge.notify(raw)
+	bridge.notify("", raw)
 
 	if spy.count() != 1 {
 		t.Fatalf("a ring raised %d banners, want 1", spy.count())
@@ -228,16 +245,16 @@ func TestARingThatEndsTakesItsBannerDown(t *testing.T) {
 			"from": map[string]any{"userId": "u1", "username": "amina", "address": "amina@example.test"},
 		},
 	})
-	bridge.notify(raw)
+	bridge.notify("", raw)
 
 	other, _ := json.Marshal(map[string]any{"type": "call.ring_ended", "payload": map[string]any{"call": "call-9"}})
-	bridge.notify(other)
+	bridge.notify("", other)
 	if len(spy.withdrawn) != 0 {
 		t.Fatalf("a call that never rang here took down %v", spy.withdrawn)
 	}
 
 	ended, _ := json.Marshal(map[string]any{"type": "call.ring_ended", "payload": map[string]any{"call": "call-1"}})
-	bridge.notify(ended)
+	bridge.notify("", ended)
 	if len(spy.withdrawn) != 1 || spy.withdrawn[0].Room != "room-7" {
 		t.Errorf("the ended ring withdrew %v, want the banner for room-7", spy.withdrawn)
 	}
@@ -255,7 +272,7 @@ func TestARingCallsTheCallerByTheirName(t *testing.T) {
 			},
 		},
 	})
-	bridge.notify(raw)
+	bridge.notify("", raw)
 
 	if spy.count() != 1 || spy.shown[0].title != "Amina Juma is calling" {
 		t.Errorf("the ring's banner reads %+v", spy.shown)
@@ -273,7 +290,7 @@ func TestAConferenceInvitationIsAnnounced(t *testing.T) {
 			"from": map[string]any{"userId": "u1", "username": "amina", "address": "amina@example.test"},
 		},
 	})
-	bridge.notify(raw)
+	bridge.notify("", raw)
 	if spy.count() != 1 || spy.shown[0].body != "Invites you to join a conference call" {
 		t.Errorf("the conference invitation's banner reads %+v", spy.shown)
 	}
@@ -286,11 +303,12 @@ func TestAnEventReminderIsAnnounced(t *testing.T) {
 		"type": "event.reminder", "roomId": "event-3",
 		"payload": map[string]any{"event": "event-3", "title": "Go meetup", "minutes": 15},
 	})
-	bridge.notify(raw)
+	bridge.notify("", raw)
 	if spy.count() != 1 {
 		t.Fatalf("a reminder raised %d banners, want 1", spy.count())
 	}
-	if shown := spy.shown[0]; shown.title != "Go meetup" || shown.body != "Starts in 15 minutes" || shown.target.Room != "event-3" {
+	if shown := spy.shown[0]; shown.title != "Go meetup" || shown.body != "Starts in 15 minutes" || shown.target.Room != "event-3" ||
+		shown.target.Who != "me@example.test" {
 		t.Errorf("the reminder's banner reads %+v", shown)
 	}
 }
@@ -299,14 +317,14 @@ func TestAnEventReminderIsAnnounced(t *testing.T) {
 func TestAPrivateBannerKeepsTheWordsBack(t *testing.T) {
 	bridge, spy := bridgeWith(t, "me@example.test")
 	bridge.service.KeepContentPrivate(true, "New message")
-	bridge.notify(messageFrame("someone@example.test", "the launch date is 3 March", nil))
+	bridge.notify("", messageFrame("someone@example.test", "the launch date is 3 March", nil))
 
 	if spy.count() != 1 || spy.shown[0].body != "New message" {
 		t.Errorf("the private banner reads %+v", spy.shown)
 	}
 
 	bridge.service.KeepContentPrivate(false, "New message")
-	bridge.notify(messageFrame("someone@example.test", "the launch date is 3 March", nil))
+	bridge.notify("", messageFrame("someone@example.test", "the launch date is 3 March", nil))
 	if spy.shown[1].body != "the launch date is 3 March" {
 		t.Errorf("the banner after turning it off reads %q", spy.shown[1].body)
 	}
@@ -323,7 +341,7 @@ func TestBannersUseTheWordsTheyAreGiven(t *testing.T) {
 			"from": map[string]any{"userId": "u1", "username": "amina", "address": "amina@example.test"},
 		},
 	})
-	bridge.notify(raw)
+	bridge.notify("", raw)
 	if shown := spy.shown[0]; shown.title != "amina anapiga simu" || shown.body != "Katika #standup" {
 		t.Errorf("the ring's banner reads %+v", shown)
 	}
@@ -338,6 +356,77 @@ func TestAReminderCountsInWords(t *testing.T) {
 	} {
 		if got := bridge.service.startsIn(minutes); got != want {
 			t.Errorf("%d minutes reads %q, want %q", minutes, got, want)
+		}
+	}
+}
+
+func changeFrame(kind string, content map[string]any) []byte {
+	return messageFrame("someone@example.test", "", func(frame map[string]any) {
+		payload, _ := frame["payload"].(map[string]any)
+		payload["type"], payload["content"] = kind, content
+	})
+}
+
+// A banner does not go on saying what somebody has taken back.
+func TestAChangedMessageIsToldToWhatShowsIt(t *testing.T) {
+	bridge, spy := bridgeWith(t, "me@example.test")
+	for _, frame := range [][]byte{
+		changeFrame("message.deleted", map[string]any{"redacts": "$1"}),
+		changeFrame("message.edited", map[string]any{"replaces": "$2", "body": "**better**"}),
+		changeFrame("message.updated", map[string]any{"updates": "$3", "body": "closed", "version": 2}),
+		// Only its buttons.
+		changeFrame("message.updated", map[string]any{"updates": "$3", "version": 3}),
+		changeFrame("message.edited", map[string]any{"body": "of nothing"}),
+		changeFrame("message.deleted", nil),
+	} {
+		bridge.notify("https://s/", frame)
+	}
+	want := []string{"https://s/room-1 $1 removed", "https://s/room-1 $2: better", "https://s/room-1 $3: closed"}
+	if !slices.Equal(spy.changed, want) || spy.count() != 0 {
+		t.Errorf("it was told %q, and showed %d", spy.changed, spy.count())
+	}
+}
+
+// The server says who is named. One that does not know to say so sends the words
+// alone, and a mention in them counts.
+func TestAMentionIsTakenFromTheFrame(t *testing.T) {
+	for name, c := range map[string]struct {
+		mentions any
+		words    string
+		want     bool
+	}{
+		"me":                          {[]string{"juma", "asha"}, "@asha @juma", true},
+		"somebody else":               {[]string{"ash", "juma"}, "@ash @juma", false},
+		"me, on an older server":      {nil, "Ask **@asha**, or @juma.", true},
+		"like me, on an older server": {nil, "@ashas and asha@example.test", false},
+		"nobody, on whichever server": {nil, "hello", false},
+	} {
+		bridge, spy := bridgeWith(t, "Asha@example.test")
+		bridge.notify("", messageFrame("someone@example.test", c.words, func(frame map[string]any) {
+			if c.mentions != nil {
+				payload, _ := frame["payload"].(map[string]any)
+				payload["mentions"] = c.mentions
+			}
+		}))
+		if spy.count() != 1 || spy.shown[0].how.Mention != c.want {
+			t.Errorf("%s: it showed %+v", name, spy.shown)
+		}
+	}
+}
+
+// A direct conversation has no name of its own, and its address says so.
+func TestADirectConversationIsKnownByItsAddress(t *testing.T) {
+	for address, want := range map[string]bool{
+		"0197a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b@example.test": true,
+		"general@example.test":                              false,
+		"":                                                  false,
+	} {
+		bridge, spy := bridgeWith(t, "me@example.test")
+		bridge.notify("", messageFrame("someone@example.test", "hello", func(frame map[string]any) {
+			frame["room"] = address
+		}))
+		if spy.count() != 1 || spy.shown[0].how.Direct != want {
+			t.Errorf("%q: it showed %+v", address, spy.shown)
 		}
 	}
 }

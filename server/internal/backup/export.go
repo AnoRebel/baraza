@@ -301,6 +301,8 @@ func attachmentKeys(ctx context.Context, q querier, rooms []uuid.UUID) ([]string
 		-- People's pictures belong to no room, so only a whole-server backup
 		-- carries them: a room filter compares their null and leaves them out.
 		SELECT avatar_key, NULL::uuid FROM users WHERE avatar_key <> ''
+		UNION ALL
+		SELECT chat_background_key, NULL::uuid FROM users WHERE chat_background_key IS NOT NULL
 	) keys`
 	var args []any
 	if len(rooms) > 0 {

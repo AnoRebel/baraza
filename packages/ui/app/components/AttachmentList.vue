@@ -330,7 +330,11 @@ function previewStyle(attachment: Attachment) {
       <!-- The caption stays visible under a covered attachment: it is the
            sender's own words about what they sent, and it is often the thing
            that tells a viewer whether to uncover it. -->
-      <p v-if="attachment.caption" class="max-w-full text-xs text-muted-foreground">
+      <p
+        v-if="attachment.caption"
+        class="w-fit max-w-full text-xs text-muted-foreground"
+        data-on-ground
+      >
         {{ attachment.caption }}
       </p>
     </div>

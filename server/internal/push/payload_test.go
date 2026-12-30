@@ -1,10 +1,16 @@
 package push_test
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 	"testing"
+	"uuid"
+
+	webpush "github.com/SherClockHolmes/webpush-go"
 
 	"github.com/AnoRebel/baraza/server/internal/push"
+	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
 
 /*
@@ -128,6 +134,69 @@ func TestALockScreenShowsTheWordsNotTheMarkdown(t *testing.T) {
 
 	if want := "Build failed passed: go test ./...\nok"; payload.Body != want {
 		t.Errorf("Body = %q, want %q", payload.Body, want)
+	}
+}
+
+/*
+A reply is offered to what can be read: somebody shown only that something
+arrived would be answering what they have not seen.
+*/
+func TestAPayloadOffersAReplyOnlyWithItsWords(t *testing.T) {
+	about := push.Describing{Sender: "Amina", Room: "general", Body: "Unakuja?", Thread: "$root", HostedElsewhere: true}
+	if payload := push.Describe(about); !payload.Reply || !payload.HostedElsewhere || payload.Thread != "$root" {
+		t.Errorf("a message shown is pushed as %+v, want its thread and a reply offered", payload)
+	}
+	for _, private := range []bool{false, true} {
+		hidden := about
+		hidden.HideContent, hidden.Private = true, private
+		if payload := push.Describe(hidden); payload.Reply || payload.HostedElsewhere || payload.Thread != "" {
+			t.Errorf("a hidden message is pushed as %+v, want no thread and no reply", payload)
+		}
+	}
+	about.Body = "  "
+	if payload := push.Describe(about); payload.Reply || payload.HostedElsewhere {
+		t.Errorf("a push with no words offers a reply: %+v", payload)
+	}
+}
+
+// A push service refuses what is over its size, and the message is then never
+// announced. The longest names and words there can be, each character at its
+// longest once encoded, are well inside it. A name from elsewhere may be of any
+// length.
+func TestTheLargestPayloadFitsAPush(t *testing.T) {
+	const longest = "\u2028" // six bytes in JSON, where it is escaped
+	id := "$" + strings.Repeat("x", 43)
+	payload := push.Describe(push.Describing{
+		Sender: strings.Repeat(longest, 1000) + "a",
+		Room:   strings.Repeat(longest, rooms.MaxRoomNameLength),
+		Body:   "a" + strings.Repeat(longest, 1000) + "a",
+		Thread: id, HostedElsewhere: true,
+	})
+	payload.Room, payload.Event, payload.Person = uuid.New().String(), id, uuid.New().String()
+
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// What encrypting adds: a header of 86 bytes, a tag of 16 and a delimiter.
+	if size := len(encoded) + 103; size > int(webpush.MaxRecordSize) {
+		t.Errorf("the largest payload is %d bytes, over the %d a push may be", size, webpush.MaxRecordSize)
+	}
+}
+
+// A browser is shared, so what arrives says whose it is.
+func TestAPushSaysWhomItIsFor(t *testing.T) {
+	person, told := uuid.New(), push.Payload{}
+	service := push.NewService(nil, push.Keys{Public: "public", Private: "private"}, nil).
+		WithSending(func(_ context.Context, _ uuid.UUID, payload push.Payload) error {
+			told = payload
+			return nil
+		})
+	if err := service.Send(t.Context(), person, push.Payload{Title: "Amina"}); err != nil {
+		t.Fatal(err)
+	}
+	if told.Person != person.String() || told.Title != "Amina" {
+		t.Errorf("it was told %+v, want it to be for %s", told, person)
 	}
 }
 

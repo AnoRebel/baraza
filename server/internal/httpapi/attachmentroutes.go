@@ -161,6 +161,16 @@ func (s *Server) handleAttachmentLimits(c *echo.Context) error {
 	})
 }
 
+// answerWhenDrawn lets an answer take as long as the picture it is about.
+// Pictures are drawn two at a time, so one may wait for the others longer than
+// an answer may take, and would be stored with nobody told.
+func answerWhenDrawn(c *echo.Context) {
+	_ = http.NewResponseController(c.Response()).SetWriteDeadline(time.Time{})
+}
+
+// coverReadTimeout is how long a cover may take to be read once it is drawn.
+const coverReadTimeout = 5 * time.Minute
+
 // handleUploadAttachment accepts a file for a room.
 //
 // Uploaded before the message that carries it, so that a refusal costs the
@@ -180,6 +190,7 @@ func (s *Server) handleUploadAttachment(c *echo.Context) error {
 		return roomError(err)
 	}
 
+	answerWhenDrawn(c)
 	file, err := c.FormFile("file")
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request carried no file")
@@ -756,10 +767,15 @@ func (s *Server) streamObscured(
 	}
 	defer reader.Close()
 
-	obscured, err := attachments.GenerateObscured(reader)
+	answerWhenDrawn(c)
+	obscured, err := attachments.GenerateObscured(ctx, reader)
+	_ = http.NewResponseController(c.Response()).SetWriteDeadline(time.Now().Add(coverReadTimeout))
 	if err != nil {
-		s.log.Error("cannot obscure sensitive media",
-			"attachment", attachment.ID, "error", err)
+		// Somebody who left while it waited its turn is not a fault.
+		if ctx.Err() == nil {
+			s.log.Error("cannot obscure sensitive media",
+				"attachment", attachment.ID, "error", err)
+		}
 		return echo.NewHTTPError(http.StatusUnprocessableEntity,
 			"this media cannot be shown")
 	}

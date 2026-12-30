@@ -318,7 +318,13 @@ explicitly denied, which in this model beats even server administration — so a
 grant that somehow included it could still not reach past the list.
 */
 func (s *Service) Permissions(ctx context.Context, application dbgen.Application) (authz.Permissions, error) {
-	channels, err := s.store.ListApplicationChannels(ctx, application.ID)
+	return PermissionsOf(ctx, s.store, application)
+}
+
+// PermissionsOf is Permissions for whoever has only the database, such as
+// something asking within a transaction.
+func PermissionsOf(ctx context.Context, store dbgen.Querier, application dbgen.Application) (authz.Permissions, error) {
+	channels, err := store.ListApplicationChannels(ctx, application.ID)
 	if err != nil {
 		return authz.Permissions{}, fmt.Errorf("read channels: %w", err)
 	}

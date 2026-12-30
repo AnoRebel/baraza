@@ -3,13 +3,16 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 	"time"
 	"uuid"
 
 	"github.com/labstack/echo/v5"
 
 	"github.com/AnoRebel/baraza/server/internal/audit"
+	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/delivery"
 	"github.com/AnoRebel/baraza/server/internal/webhooks"
@@ -188,6 +191,10 @@ func (s *Server) handleCreateWebhook(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "scope is channel, project or server")
 	}
 
+	if err := tokenMayStart(c, scope, roomID, request.EventTypes); err != nil {
+		return webhookError(err)
+	}
+
 	subscription, err := service.Subscribe(c.Request().Context(), webhooks.NewSubscription{
 		OwnerID:    user.ID,
 		Scope:      scope,
@@ -208,6 +215,29 @@ func (s *Server) handleCreateWebhook(c *echo.Context) error {
 		webhookView: viewOfWebhook(subscription),
 		Secret:      subscription.Secret,
 	})
+}
+
+/*
+tokenMayStart refuses a token that would start a webhook, by making it or by
+turning it back on, for what the token may not itself read: a webhook reads on
+after the request. What its owner may read, an application's grant included, is
+asked by the service.
+*/
+func tokenMayStart(c *echo.Context, scope string, roomID uuid.UUID, types []string) error {
+	if token, ok := currentAPIToken(c); !ok || token.ApplicationID != nil {
+		return nil
+	}
+	held := currentPermissions(c)
+	if scope != webhooks.ScopeServer && !held.AllowsChannel(authz.PermChannelRead, roomID).Allowed {
+		return webhooks.ErrCannotRead
+	}
+	for _, name := range types {
+		kind, _ := webhooks.Lookup(strings.TrimSpace(name))
+		if kind.Permission != "" && !held.AllowsServer(authz.Permission(kind.Permission)).Allowed {
+			return fmt.Errorf("%w: %s needs %s", webhooks.ErrNotPermitted, kind.Name, kind.Permission)
+		}
+	}
+	return nil
 }
 
 // historyView is what has been tried for one subscription recently.
@@ -339,6 +369,17 @@ func (s *Server) handleEnableWebhook(c *echo.Context) error {
 	if err != nil {
 		return webhookError(webhooks.ErrNotFound)
 	}
+	subscription, err := service.Owned(c.Request().Context(), user.ID, id)
+	if err != nil {
+		return webhookError(err)
+	}
+	var roomID uuid.UUID
+	if subscription.RoomID != nil {
+		roomID = *subscription.RoomID
+	}
+	if err := tokenMayStart(c, subscription.Scope, roomID, subscription.EventTypes); err != nil {
+		return webhookError(err)
+	}
 	enabled, err := service.Enable(c.Request().Context(), user.ID, id)
 	if err != nil {
 		return webhookError(err)
@@ -364,18 +405,10 @@ type catalogueEntry struct {
 }
 
 func (s *Server) handleWebhookEventTypes(c *echo.Context) error {
-	user, _ := currentUser(c)
-	ctx := c.Request().Context()
-	held := map[string]bool{}
 	catalogue := make([]catalogueEntry, 0, len(webhooks.Catalogue))
 	for _, kind := range webhooks.Catalogue {
-		available := true
-		if kind.Permission != "" {
-			if _, asked := held[kind.Permission]; !asked {
-				held[kind.Permission] = s.holdsForWebhooks(ctx, user.ID, kind.Permission)
-			}
-			available = held[kind.Permission]
-		}
+		available := kind.Permission == "" ||
+			currentPermissions(c).AllowsServer(authz.Permission(kind.Permission)).Allowed
 		catalogue = append(catalogue, catalogueEntry{EventType: kind, Available: available})
 	}
 	return c.JSON(http.StatusOK, eventTypesView{

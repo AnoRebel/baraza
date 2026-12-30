@@ -40,6 +40,10 @@ var recoveryPerAddress = cache.RateLimit{
 	LockoutAfter: time.Hour,
 }
 
+// redeemTimeout is how long setting a new password by a link may take, though
+// nobody waits for the answer: far longer than the wait in a flood of sign-ins.
+const redeemTimeout = 2 * time.Minute
+
 // recoveryRedeemPerAddress bounds guessing at a token. The token has far too
 // much entropy to guess, so this is about the cost of trying rather than the
 // chance of succeeding.
@@ -177,6 +181,13 @@ func (s *Server) handleRedeemRecovery(c *echo.Context) error {
 	if err := c.Bind(&request); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
+
+	// The link works once and is spent before the new password is worked out,
+	// which may have to wait. So this is finished though the page is closed.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), redeemTimeout)
+	defer cancel()
+	// And answered however long it took, with a little over to write it in.
+	_ = http.NewResponseController(c.Response()).SetWriteDeadline(time.Now().Add(redeemTimeout + 30*time.Second))
 
 	user, err := s.recovery.Redeem(ctx, request.Token, request.Password, s.identity)
 	switch {

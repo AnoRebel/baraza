@@ -16,6 +16,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/delivery"
+	"github.com/AnoRebel/baraza/server/internal/guard"
 	"github.com/AnoRebel/baraza/server/internal/unfurl"
 )
 
@@ -222,13 +223,20 @@ how it went. Failing PauseAfter times in a row pauses it, so a calendar that
 has gone away is not fetched forever.
 */
 func (s *Service) Refresh(ctx context.Context, fetcher *Fetcher, subscription dbgen.CalendarSubscription, every time.Duration) (Synced, error) {
-	fetched, err := fetcher.Fetch(ctx, subscription.Url, subscription.Etag, subscription.LastModified)
+	var fetched Fetched
 	var synced Synced
-	if err == nil && !fetched.Unchanged {
-		var incoming []Incoming
-		if incoming, err = ParseICS(fetched.Body); err == nil {
-			synced, err = s.Sync(ctx, subscription, incoming)
+	var err error
+	if !guard.Run(s.log, "refreshing a followed calendar", func() {
+		fetched, err = fetcher.Fetch(ctx, subscription.Url, subscription.Etag, subscription.LastModified)
+		if err == nil && !fetched.Unchanged {
+			var incoming []Incoming
+			if incoming, err = ParseICS(fetched.Body); err == nil {
+				synced, err = s.Sync(ctx, subscription, incoming)
+			}
 		}
+	}) {
+		// A failed fetch like any other, tried again later and paused in time.
+		err = errors.New("something went wrong on this server")
 	}
 	record := dbgen.RecordCalendarFetchParams{
 		ID: subscription.ID, NextFetchAt: time.Now().Add(every),

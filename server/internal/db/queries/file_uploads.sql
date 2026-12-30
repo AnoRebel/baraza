@@ -41,9 +41,11 @@ FROM file_uploads WHERE uploader_id = $1;
 SELECT * FROM file_uploads WHERE updated_at < $1 ORDER BY updated_at LIMIT $2;
 
 -- What one person's files occupy, counted once per stored file: sending the
--- same file twice costs no more space, so it costs no more quota.
+-- same file twice costs no more space, so it costs no more quota. The picture
+-- behind their chats is theirs too.
 -- name: AttachmentBytesBy :one
-SELECT COALESCE(SUM(size_bytes), 0)::bigint
+SELECT (COALESCE(SUM(size_bytes), 0)
+    + COALESCE((SELECT chat_background_size FROM users WHERE users.id = $1), 0))::bigint
 FROM (
     SELECT DISTINCT ON (storage_key) storage_key, size_bytes
     FROM attachments

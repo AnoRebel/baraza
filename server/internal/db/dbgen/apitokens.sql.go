@@ -53,7 +53,7 @@ func (q *Queries) CreateAPIToken(ctx context.Context, arg CreateAPITokenParams) 
 }
 
 const getAPITokenByHash = `-- name: GetAPITokenByHash :one
-SELECT api_tokens.id, api_tokens.user_id, api_tokens.label, api_tokens.token_hash, api_tokens.scope, api_tokens.expires_at, api_tokens.revoked_at, api_tokens.last_used_at, api_tokens.created_at, api_tokens.application_id, users.id, users.username, users.username_folded, users.display_name, users.email, users.email_folded, users.email_verified, users.suspended_at, users.suspended_until, users.suspended_by, users.suspension_note, users.created_at, users.updated_at, users.sends_typing_indication, users.link_previews_enabled, users.hide_push_content, users.appearance_palette, users.appearance_mode, users.appearance_accent, users.tour_progress, users.webauthn_handle, users.pending_email, users.guest_call, users.remote_address, users.remote_server, users.avatar_key, users.avatar_type
+SELECT api_tokens.id, api_tokens.user_id, api_tokens.label, api_tokens.token_hash, api_tokens.scope, api_tokens.expires_at, api_tokens.revoked_at, api_tokens.last_used_at, api_tokens.created_at, api_tokens.application_id, users.id, users.username, users.username_folded, users.display_name, users.email, users.email_folded, users.email_verified, users.suspended_at, users.suspended_until, users.suspended_by, users.suspension_note, users.created_at, users.updated_at, users.sends_typing_indication, users.link_previews_enabled, users.hide_push_content, users.appearance_palette, users.appearance_mode, users.appearance_accent, users.tour_progress, users.webauthn_handle, users.pending_email, users.guest_call, users.remote_address, users.remote_server, users.avatar_key, users.avatar_type, users.chat_look, users.chat_background_key, users.chat_background_type, users.chat_background_size
 FROM api_tokens
 JOIN users ON users.id = api_tokens.user_id
 WHERE api_tokens.token_hash = $1
@@ -114,6 +114,10 @@ func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash []byte) (GetA
 		&i.User.RemoteServer,
 		&i.User.AvatarKey,
 		&i.User.AvatarType,
+		&i.User.ChatLook,
+		&i.User.ChatBackgroundKey,
+		&i.User.ChatBackgroundType,
+		&i.User.ChatBackgroundSize,
 	)
 	return i, err
 }

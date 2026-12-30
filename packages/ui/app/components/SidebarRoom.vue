@@ -137,7 +137,9 @@ onBeforeUnmount(cancelPress);
         :class="joinable ? 'opacity-40' : 'opacity-60'"
       />
 
-      <span class="truncate" :class="(muted || joinable) && 'opacity-60'">{{ name }}</span>
+      <span class="truncate" :class="(muted || joinable) && 'text-muted-foreground'">{{
+        name
+      }}</span>
 
       <!-- How many are in a group, since the names alone truncate. -->
       <span

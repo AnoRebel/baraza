@@ -125,7 +125,7 @@ func (s *Service) PrepareUser(ctx context.Context, input NewUser) (PreparedUser,
 
 	var passwordHash string
 	if input.Password != "" {
-		hash, err := HashPassword(input.Password)
+		hash, err := HashPassword(ctx, input.Password)
 		if err != nil {
 			return PreparedUser{}, err
 		}

@@ -60,10 +60,10 @@ export function movePinned(ids: string[], roomId: string, step: -1 | 1): string[
 /**
  * Who else is in a direct conversation, by name.
  *
- * The server names a direct conversation after everybody in it, the person
- * reading included, so the reader's own name is taken out — they know they are
- * there. A conversation with only oneself keeps its full name rather than
- * becoming blank.
+ * The server names a direct conversation after the others in it. An older one,
+ * which the desktop app may be signed in to, names the person reading too, so
+ * their own name is taken out: they know they are there. A conversation with
+ * only oneself keeps its full name rather than becoming blank.
  */
 export function otherParticipants(room: Pick<Room, "name">, ownName?: string): string[] {
   const names = room.name.split(", ").filter(Boolean);

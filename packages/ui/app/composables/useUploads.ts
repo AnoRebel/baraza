@@ -144,6 +144,13 @@ export function useUploads() {
     });
   }
 
+  /** Takes back a file that is on the server already, from a message that did not go. */
+  function takeBack(attachment: Attachment) {
+    if (find(attachment.id)) return;
+    const { id, filename, size } = attachment;
+    uploads.value.push({ id, filename, size, transferred: size, status: "done", attachment });
+  }
+
   /** Stops an upload in flight. Nothing is attached. */
   function cancel(id: string) {
     inFlight.get(id)?.abort();
@@ -181,5 +188,5 @@ export function useUploads() {
     inFlight.clear();
   });
 
-  return { uploads, active, completed, upload, cancel, retry, remove, clearFinished };
+  return { uploads, active, completed, upload, takeBack, cancel, retry, remove, clearFinished };
 }

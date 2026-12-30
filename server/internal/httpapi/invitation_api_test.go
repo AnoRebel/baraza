@@ -278,6 +278,236 @@ func TestTheSecretIsNeverShownAgain(t *testing.T) {
 	}
 }
 
+/*
+TestAChannelsInvitationsAreForWhoeverMayInviteThere: a member who may not invite
+sees nothing of them and can neither make nor cancel one, whether the permission
+is missing everywhere or in this channel alone. Whoever may invite in another
+channel only has no say here either.
+*/
+func TestAChannelsInvitationsAreForWhoeverMayInviteThere(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+	elsewhere := makeRoom(t, handler, owner, "wengine", "private")
+	issued := issueInvitation(t, handler, owner, roomID, nil)
+	other := issueInvitation(t, handler, owner, elsewhere, nil)
+	server := issueServerInvitation(t, handler, owner, nil)
+
+	amina := registerAndSignIn(t, handler, "amina")
+	juma := registerAndSignIn(t, handler, "juma")
+	invitations := "/api/rooms/" + roomID + "/invitations"
+	mayInvite := func(token string) any {
+		return decode(t, mustCall(t, handler, http.MethodGet, "/api/rooms/"+roomID, nil, token, http.StatusOK))["mayInvite"]
+	}
+	if code := redeem(t, handler, amina, map[string]any{"token": issued.Token}); code != http.StatusOK {
+		t.Fatalf("redeeming returned %d", code)
+	}
+
+	// Everybody may invite until somebody decides otherwise.
+	mustCall(t, handler, http.MethodGet, invitations, nil, amina, http.StatusOK)
+	if mayInvite(amina) != true {
+		t.Error("a member who may invite is not told so")
+	}
+
+	// Not in the channel: neither its invitations nor one of them by its ID.
+	mustCall(t, handler, http.MethodGet, invitations, nil, juma, http.StatusNotFound)
+	for _, id := range []string{other.ID, server.ID} {
+		mustCall(t, handler, http.MethodDelete, "/api/invitations/"+id, nil, amina, http.StatusNotFound)
+	}
+
+	withdraw(t, handler, owner, "channel.invite", roomID)
+	if mayInvite(amina) != false {
+		t.Error("a member who may not invite is told that they may")
+	}
+	refused := call(t, handler, http.MethodGet, invitations, nil, amina)
+	if refused.Code != http.StatusForbidden || strings.Contains(refused.Body.String(), issued.ID) {
+		t.Errorf("listing answered %d %s", refused.Code, truncate(refused.Body.String()))
+	}
+	mustCall(t, handler, http.MethodPost, invitations, nil, amina, http.StatusForbidden)
+	mustCall(t, handler, http.MethodDelete, "/api/invitations/"+issued.ID, nil, amina, http.StatusNotFound)
+
+	// Nothing they tried stopped any of them.
+	for _, one := range []issuedInvitation{issued, other, server} {
+		if recorder := look(t, handler, juma, map[string]any{"token": one.Token}); recorder.Code != http.StatusOK {
+			t.Errorf("%s no longer works: %d", one.ID, recorder.Code)
+		}
+	}
+}
+
+// TestInvitingToTheBarazaIsEnoughToTakeItBack: the People page's own
+// permission, and none in any channel.
+func TestInvitingToTheBarazaIsEnoughToTakeItBack(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+	amina := registerAndSignIn(t, handler, "amina")
+	member := roleNamed(t, handler, owner, "Member")
+	for permission, granted := range map[string]bool{"user.invite": true, "channel.invite": false} {
+		mustCall(t, handler, http.MethodPut, "/api/admin/roles/"+member+"/permissions",
+			map[string]any{"permission": permission, "granted": granted}, owner, http.StatusNoContent)
+	}
+
+	issued := issueServerInvitation(t, handler, amina, nil)
+	mustCall(t, handler, http.MethodDelete, "/api/invitations/"+issued.ID, nil, amina, http.StatusNoContent)
+	refusedAlike(t, handler, amina, issued.Token)
+
+	channels := issueInvitation(t, handler, owner, roomID, nil)
+	mustCall(t, handler, http.MethodDelete, "/api/invitations/"+channels.ID, nil, amina, http.StatusNotFound)
+}
+
+// TestADirectConversationHasNoInvitations: it is the people in it, so there is
+// no link into one, and one made before that was so leads nowhere.
+func TestADirectConversationHasNoInvitations(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	amina := registerAndSignIn(t, handler, "amina")
+	room := decode(t, mustCall(t, handler, http.MethodPost, "/api/direct",
+		map[string]any{"usernames": []string{"amina"}}, owner, http.StatusOK))
+	direct, _ := room["id"].(string)
+	mustCall(t, handler, http.MethodPost, "/api/rooms/"+direct+"/invitations", nil, owner, http.StatusNotFound)
+	if opened := decode(t, mustCall(t, handler, http.MethodGet, "/api/rooms/"+direct, nil, amina, http.StatusOK)); opened["mayInvite"] != false {
+		t.Errorf("mayInvite is %v in a direct conversation", opened["mayInvite"])
+	}
+
+	issued := issueInvitation(t, handler, owner, makeRoom(t, handler, owner, "wageni", "private"), nil)
+	if _, err := poolForTest.Exec(t.Context(),
+		"UPDATE invitations SET room_id = $1 WHERE id = $2", direct, issued.ID); err != nil {
+		t.Fatal(err)
+	}
+	refusedAlike(t, handler, registerAndSignIn(t, handler, "juma"), issued.Token)
+}
+
+/*
+TestARightToInviteInOneChannelIsForThatOne: given in one channel only, it is
+enough to make, list and cancel its invitations, and nothing elsewhere.
+*/
+func TestARightToInviteInOneChannelIsForThatOne(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	here := makeRoom(t, handler, owner, "wageni", "public")
+	elsewhere := makeRoom(t, handler, owner, "wengine", "public")
+	others := issueInvitation(t, handler, owner, elsewhere, nil)
+	amina := registerAndSignIn(t, handler, "amina")
+	for _, room := range []string{here, elsewhere} {
+		mustCall(t, handler, http.MethodPost, "/api/rooms/"+room+"/join", nil, amina, http.StatusOK)
+	}
+	mustCall(t, handler, http.MethodPut,
+		"/api/admin/roles/"+roleNamed(t, handler, owner, "Member")+"/permissions",
+		map[string]any{"permission": "channel.invite", "granted": false}, owner, http.StatusNoContent)
+	grantInChannel(t, handler, owner, amina, here, "channel.invite")
+
+	issued := issueInvitation(t, handler, amina, here, nil)
+	mustCall(t, handler, http.MethodGet, "/api/rooms/"+here+"/invitations", nil, amina, http.StatusOK)
+	mustCall(t, handler, http.MethodDelete, "/api/invitations/"+issued.ID, nil, amina, http.StatusNoContent)
+
+	mustCall(t, handler, http.MethodPost, "/api/rooms/"+elsewhere+"/invitations", nil, amina, http.StatusForbidden)
+	mustCall(t, handler, http.MethodGet, "/api/rooms/"+elsewhere+"/invitations", nil, amina, http.StatusForbidden)
+	mustCall(t, handler, http.MethodDelete, "/api/invitations/"+others.ID, nil, amina, http.StatusNotFound)
+}
+
+/*
+TestWorkingInvitationsAreListedFirst: one that still works can be cancelled only
+from the list, so none is ever left out for the sake of newer ones that are over.
+*/
+func TestWorkingInvitationsAreListedFirst(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+
+	for name, one := range map[string]struct {
+		path string
+		room any
+	}{
+		"a channel":  {"/api/rooms/" + roomID + "/invitations", roomID},
+		"the baraza": {"/api/admin/invitations", nil},
+	} {
+		// Sixty that work, each older than the one before; and newer than them
+		// all, sixty that are over: cancelled, ended, or used up.
+		if _, err := poolForTest.Exec(t.Context(), `
+			INSERT INTO invitations (id, token_hash, room_id, created_by_address, max_uses, uses,
+			                         expires_at, revoked_at, created_at)
+			SELECT gen_random_uuid(), decode(md5($2 || n), 'hex'), $1::uuid, 'neema@baraza.test',
+			       CASE WHEN n > 60 AND n % 3 = 0 THEN 1 END, CASE WHEN n > 60 THEN 1 ELSE 0 END,
+			       CASE WHEN n > 60 AND n % 3 = 1 THEN now() - interval '1 hour' END,
+			       CASE WHEN n > 60 AND n % 3 = 2 THEN now() END,
+			       now() - interval '1 day' + (CASE WHEN n > 60 THEN n ELSE -n END) * interval '1 minute'
+			FROM generate_series(1, 120) n`, one.room, name); err != nil {
+			t.Fatal(err)
+		}
+
+		var listed []struct {
+			Usable    bool      `json:"usable"`
+			CreatedAt time.Time `json:"createdAt"`
+		}
+		recorder := mustCall(t, handler, http.MethodGet, one.path, nil, owner, http.StatusOK)
+		if err := json.Unmarshal(recorder.Body.Bytes(), &listed); err != nil {
+			t.Fatal(err)
+		}
+		working := 0
+		for i, each := range listed {
+			if each.Usable {
+				working++
+			}
+			if i > 0 && (each.Usable && !listed[i-1].Usable ||
+				each.Usable == listed[i-1].Usable && each.CreatedAt.After(listed[i-1].CreatedAt)) {
+				t.Errorf("%s: number %d is out of order", name, i)
+			}
+		}
+		if working != 60 || len(listed) != 110 {
+			t.Errorf("%s: %d that work of %d listed, want 60 of 110", name, working, len(listed))
+		}
+	}
+}
+
+// TestAnInvitationThatCannotBeMeantIsNotMade: what could not be read, or makes
+// no sense, is said to be wrong rather than taken for one with no end.
+func TestAnInvitationThatCannotBeMeantIsNotMade(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "wageni", "private")
+
+	for _, path := range []string{"/api/rooms/" + roomID + "/invitations", "/api/admin/invitations"} {
+		for _, body := range []string{
+			`{"expiresInHours": "a week"}`, `{"expiresInHours": 24`, `not json`,
+			`{"expiresInHours": -1}`, `{"expiresInHours": 9000}`, `{"expiresInHours": 5124095576030432}`,
+			`{"maxUses": -1}`, `{"maxUses": 0}`,
+		} {
+			request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+			request.Header.Set("Content-Type", "application/json")
+			request.Header.Set("Authorization", "Bearer "+owner)
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+			if recorder.Code != http.StatusBadRequest {
+				t.Errorf("%s to %s answered %d", body, path, recorder.Code)
+			}
+		}
+		// None at all is one with no end, as it was.
+		made := decode(t, mustCall(t, handler, http.MethodPost, path, nil, owner, http.StatusCreated))
+		if made["usable"] != true || made["expiresAt"] != nil {
+			t.Errorf("with no body: %v, %v", made["usable"], made["expiresAt"])
+		}
+	}
+}
+
+// TestNoInvitationIsMadeWhereNoneCouldBeUsed: making one asks what using one
+// does.
+func TestNoInvitationIsMadeWhereNoneCouldBeUsed(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	for change, want := range map[string]int{
+		"archived_at = now()":               http.StatusConflict,
+		"home_server = 'elsewhere.example'": http.StatusConflict,
+		"kind = 'event'":                    http.StatusNotFound,
+	} {
+		roomID := makeRoom(t, handler, owner, "wageni"+fmt.Sprint(len(change)), "private")
+		if _, err := poolForTest.Exec(t.Context(),
+			"UPDATE rooms SET "+change+" WHERE id = $1", roomID); err != nil {
+			t.Fatal(err)
+		}
+		mustCall(t, handler, http.MethodPost, "/api/rooms/"+roomID+"/invitations", nil, owner, want)
+	}
+}
+
 // contains is a small helper so the assertions above read plainly.
 func contains(haystack, needle string) bool {
 	return needle != "" && len(haystack) >= len(needle) &&
@@ -453,8 +683,9 @@ func TestLookingRefusesAsRedeemingDoes(t *testing.T) {
 		}
 	}
 
-	// Five guesses at a code an hour, whichever way they are made.
-	for guess, route := range []string{"look", "redeem", "look", "redeem", "look"} {
+	// Twenty guesses at a code an hour, whichever way they are made.
+	for guess := range 20 {
+		route := []string{"look", "redeem"}[guess%2]
 		if code := call(t, handler, http.MethodPost, "/api/invitations/"+route,
 			map[string]any{"code": "AAAAAAAAAA"}, amina).Code; code != http.StatusNotFound {
 			t.Errorf("guess %d returned %d", guess+1, code)
@@ -463,7 +694,7 @@ func TestLookingRefusesAsRedeemingDoes(t *testing.T) {
 	for _, route := range []string{"look", "redeem"} {
 		if code := call(t, handler, http.MethodPost, "/api/invitations/"+route,
 			map[string]any{"code": "AAAAAAAAAA"}, amina).Code; code != http.StatusTooManyRequests {
-			t.Errorf("a sixth guess by %s returned %d", route, code)
+			t.Errorf("one guess more by %s returned %d", route, code)
 		}
 	}
 }

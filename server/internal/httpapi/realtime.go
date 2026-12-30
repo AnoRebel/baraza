@@ -6,14 +6,17 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"time"
 	"uuid"
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/AnoRebel/baraza/server/internal/apitokens"
 	"github.com/AnoRebel/baraza/server/internal/attachments"
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/notify"
 	"github.com/AnoRebel/baraza/server/internal/realtime"
 	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
@@ -33,17 +36,13 @@ const maxReplayEvents = 500
 type roomReplayer struct {
 	rooms       *rooms.Service
 	attachments *attachments.Service
-	// authz decides channel.read, which the live connection must honour as
-	// the timeline does — otherwise a role refused the timeline could read
-	// the same messages by subscribing.
-	authz *authz.Service
 }
 
-// CanSubscribe reports whether a user may receive a room's events.
-func (r roomReplayer) CanSubscribe(ctx context.Context, roomID, userID uuid.UUID) (bool, error) {
+// CanSubscribe reports whether a connection may receive a room's events.
+func (r roomReplayer) CanSubscribe(ctx context.Context, conn *realtime.Connection, roomID uuid.UUID) (bool, error) {
 	// Membership rather than visibility: a public room is visible to everyone
 	// on the server, but only members receive its live events.
-	if _, err := r.rooms.RequireMembership(ctx, roomID, userID); err != nil {
+	if _, err := r.rooms.RequireMembership(ctx, roomID, conn.UserID); err != nil {
 		// A refusal is not an error here; the caller only needs to know the
 		// answer is no, and must not learn whether the room exists.
 		return false, nil
@@ -51,41 +50,36 @@ func (r roomReplayer) CanSubscribe(ctx context.Context, roomID, userID uuid.UUID
 
 	/*
 		And allowed to read it, which membership alone does not settle: an
-		operator can withdraw channel.read for one channel. Checked when the
-		subscription is made, so a permission withdrawn later takes effect on
-		the next connection rather than mid-stream.
+		operator can withdraw channel.read for one channel, and a program may
+		have been given less than its account. The live connection honours it as
+		the timeline does. Checked when the subscription is made, so a permission
+		withdrawn later takes effect on the next connection rather than mid-stream.
 	*/
-	if r.authz != nil {
-		permissions, err := r.authz.PermissionsFor(ctx, userID)
-		if err != nil {
-			return false, err
-		}
-		if !permissions.AllowsChannel(authz.PermChannelRead, roomID).Allowed {
-			return false, nil
-		}
+	permissions, err := conn.Rights(ctx)
+	if err != nil {
+		return false, err
 	}
-	return true, nil
+	return permissions.AllowsChannel(authz.PermChannelRead, roomID).Allowed, nil
 }
 
 // EventsSince returns what a client missed, reporting whether the gap was
 // small enough to replay.
 func (r roomReplayer) EventsSince(
 	ctx context.Context,
-	roomID, userID uuid.UUID,
+	conn *realtime.Connection,
+	roomID uuid.UUID,
 	afterSequence int64,
 ) ([]realtime.Frame, bool, error) {
-	room, err := r.rooms.Visible(ctx, roomID, userID)
+	room, err := r.rooms.Visible(ctx, roomID, conn.UserID)
 	if err != nil {
 		return nil, false, err
 	}
-	var permissions authz.Permissions
-	if r.authz != nil {
-		if permissions, err = r.authz.PermissionsFor(ctx, userID); err != nil {
-			return nil, false, err
-		}
+	permissions, err := conn.Rights(ctx)
+	if err != nil {
+		return nil, false, err
 	}
 
-	missed, err := r.rooms.EventsSince(ctx, roomID, userID, afterSequence, blocksApply(room, permissions))
+	missed, err := r.rooms.EventsSince(ctx, roomID, conn.UserID, afterSequence, blocksApply(room, permissions))
 	if err != nil {
 		return nil, false, err
 	}
@@ -134,6 +128,18 @@ func eventFrame(event dbgen.Event, files messageFiles, senderName string) (realt
 	if len(files.removed) > 0 {
 		body["removedFiles"] = files.removed
 	}
+	// Whom a new message names, so that a client can tell somebody at once
+	// that they were addressed. The rules for that are kept here alone.
+	if events.Type(event.Type) == events.TypeMessageSent {
+		var content struct {
+			Body string `json:"body"`
+		}
+		if json.Unmarshal(event.Content, &content) == nil {
+			if names := notify.MentionsIn(content.Body); len(names) > 0 {
+				body["mentions"] = names
+			}
+		}
+	}
 	// A reply names the thread it belongs to, so a client can keep it out of
 	// the channel timeline rather than showing it in both places.
 	if event.ThreadRootID != nil {
@@ -169,7 +175,84 @@ func (s *Server) handleWebSocket(c *echo.Context) error {
 		origins = []string{s.serverName()}
 	}
 
-	return s.realtime.Handle(c.Response(), c.Request(), user.ID, origins)
+	conn := realtime.NewConnection(user.ID)
+	conn.Rights = func(ctx context.Context) (authz.Permissions, error) {
+		return s.authz.PermissionsFor(ctx, user.ID)
+	}
+	if token, ok := currentAPIToken(c); ok {
+		conn.Rights = func(ctx context.Context) (authz.Permissions, error) {
+			return s.tokenRights(ctx, user.ID, token)
+		}
+		conn.Permits = func(frame realtime.Frame) bool { return s.tokenMayHave(token, conn, frame) }
+	}
+	return s.realtime.Handle(c.Response(), c.Request(), conn, origins)
+}
+
+// tokenRights is what a token may do now, as a request made with it would be
+// held to: its scope within what its account holds, or its application's grant.
+func (s *Server) tokenRights(ctx context.Context, userID uuid.UUID, token apitokens.Token) (authz.Permissions, error) {
+	if token.ApplicationID == nil {
+		held, err := s.authz.PermissionsFor(ctx, userID)
+		return apitokens.Restrict(held, token.Scope), err
+	}
+	service := s.applicationService()
+	if service == nil {
+		return authz.Resolve(nil), nil
+	}
+	application, err := service.Get(ctx, *token.ApplicationID)
+	if err != nil || application.State != "approved" {
+		return authz.Resolve(nil), err
+	}
+	return service.Permissions(ctx, application)
+}
+
+/*
+tokenMayHave is whether a program connected with a token may be sent a frame
+meant for its account: whether it could read the same over HTTP.
+
+What cannot be decided is not sent. The person has it on their own devices, and
+the program can ask again.
+*/
+func (s *Server) tokenMayHave(token apitokens.Token, conn *realtime.Connection, frame realtime.Frame) bool {
+	application := token.ApplicationID != nil
+	switch frame.Type {
+	case realtime.FrameTransferOffered, realtime.FrameTransferUpdated, realtime.FrameTransferSignal:
+		// A transfer asks for no permission, and applications have none.
+		return !application
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	held, err := conn.Rights(ctx)
+	if err != nil {
+		s.log.Error("cannot tell what a token may be sent", "userId", conn.UserID, "error", err)
+		return false
+	}
+	about, err := uuid.Parse(frame.RoomID)
+	named := err == nil
+
+	switch frame.Type {
+	case realtime.FramePrivate, realtime.FrameEvent:
+		return named && held.AllowsChannel(authz.PermChannelRead, about).Allowed
+	case realtime.FrameEventReminder:
+		if application || !named {
+			return false
+		}
+		viewer, err := s.calendar.LoadViewer(ctx, conn.UserID, held)
+		if err != nil {
+			return false
+		}
+		_, err = s.calendar.Get(ctx, viewer, about)
+		return err == nil
+	}
+	// What is left is about a call, and some of it names no conversation.
+	if application {
+		return false
+	}
+	if named {
+		return held.AllowsChannel(authz.PermCallJoin, about).Allowed
+	}
+	return held.AllowsServer(authz.PermCallJoin).Allowed
 }
 
 /*
@@ -203,6 +286,38 @@ A failure hides nothing and is logged. Not being able to read who has blocked
 whom must not stop a conversation for everybody in it.
 */
 func (s *Server) hiddenFrom(ctx context.Context, event dbgen.Event) []uuid.UUID {
+	return slices.DeleteFunc(s.blockersOf(ctx, event), func(blocker uuid.UUID) bool {
+		permissions, err := s.authz.PermissionsFor(ctx, blocker)
+		return s.moderates(event, blocker, permissions, err)
+	})
+}
+
+// hiddenLive is hiddenFrom for each live connection, by its own rights: a
+// moderator's program is let past their blocks only if it may moderate too.
+func (s *Server) hiddenLive(ctx context.Context, event dbgen.Event) func(*realtime.Connection) bool {
+	blockers := s.blockersOf(ctx, event)
+	return func(conn *realtime.Connection) bool {
+		if !slices.Contains(blockers, conn.UserID) {
+			return false
+		}
+		permissions, err := conn.Rights(ctx)
+		return !s.moderates(event, conn.UserID, permissions, err)
+	}
+}
+
+// moderates is whether somebody with these permissions is shown an event
+// whoever sent it. It is so where they could not be read; see hiddenFrom.
+func (s *Server) moderates(event dbgen.Event, userID uuid.UUID, permissions authz.Permissions, err error) bool {
+	if err != nil {
+		s.log.Error("cannot tell whether somebody moderates a channel",
+			"userId", userID, "roomId", event.RoomID, "error", err)
+		return true
+	}
+	return permissions.AllowsChannel(authz.PermMessageDeleteAny, event.RoomID).Allowed
+}
+
+// blockersOf is who has blocked the sender of the message an event shows.
+func (s *Server) blockersOf(ctx context.Context, event dbgen.Event) []uuid.UUID {
 	switch events.Type(event.Type) {
 	case events.TypeMessageSent, events.TypeMessageEdited, events.TypeMessageUpdated:
 	default:
@@ -217,18 +332,7 @@ func (s *Server) hiddenFrom(ctx context.Context, event dbgen.Event) []uuid.UUID 
 	}
 
 	// Usually nobody, so permissions are resolved for few people if any.
-	return slices.DeleteFunc(blockers, func(blocker uuid.UUID) bool {
-		if s.authz == nil {
-			return false
-		}
-		permissions, err := s.authz.PermissionsFor(ctx, blocker)
-		if err != nil {
-			s.log.Error("cannot tell whether somebody moderates a channel",
-				"userId", blocker, "roomId", event.RoomID, "error", err)
-			return true
-		}
-		return permissions.AllowsChannel(authz.PermMessageDeleteAny, event.RoomID).Allowed
-	})
+	return blockers
 }
 
 /*
@@ -260,7 +364,7 @@ func (s *Server) publishEvent(ctx context.Context, event dbgen.Event) {
 			"eventId", event.ID, "error", err)
 		return
 	}
-	s.hub.Publish(ctx, event.RoomID, frame, s.hiddenFrom(ctx, event)...)
+	s.hub.Publish(ctx, event.RoomID, frame, s.hiddenLive(ctx, event))
 
 	// Webhooks are not queued here but where the event was stored, which
 	// every event passes and not every event is published from: see
@@ -331,5 +435,5 @@ func (s *Server) deliverAnnounced(ctx context.Context, announcement realtime.Ann
 		return
 	}
 
-	s.hub.Publish(ctx, event.RoomID, frame, s.hiddenFrom(ctx, event)...)
+	s.hub.Publish(ctx, event.RoomID, frame, s.hiddenLive(ctx, event))
 }

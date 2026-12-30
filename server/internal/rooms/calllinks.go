@@ -73,7 +73,7 @@ func (s *Service) CreateCallLink(ctx context.Context, roomID, creator uuid.UUID,
 
 	var passcode *string
 	if options.Passcode != "" {
-		hashed, err := identity.HashPasscode(options.Passcode)
+		hashed, err := identity.HashPasscode(ctx, options.Passcode)
 		if err != nil {
 			return dbgen.CallLink{}, "", err
 		}
@@ -165,7 +165,11 @@ func (s *Service) CheckPasscode(ctx context.Context, link dbgen.CallLink, passco
 		link.PasscodeFailuresFrom.After(time.Now().Add(-PasscodeFailureWindow)) {
 		return ErrLinkLocked
 	}
-	ok, err := identity.VerifyPassword(passcode, *link.PasscodeHash)
+	ok, err := identity.VerifyPassword(ctx, passcode, *link.PasscodeHash)
+	if ctx.Err() != nil {
+		// Nobody waits for the answer, and none is given.
+		return ctx.Err()
+	}
 	if err == nil && ok {
 		return nil
 	}

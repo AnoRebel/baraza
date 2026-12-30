@@ -329,6 +329,98 @@ func TestEachReceiverGetsTheCopyItAskedFor(t *testing.T) {
 	}
 }
 
+/*
+Media that cannot be passed on to somebody ends their connection, as an ordinary
+error does, and nobody else's: not the sender's either, who would be dropped
+again and again for somebody else's fault. Their client sees it close and
+connects again.
+*/
+func TestMediaThatPanicsEndsOnlyItsReceiversConnection(t *testing.T) {
+	clients := map[uuid.UUID]*testClient{}
+	var mu sync.Mutex
+	unit := testUnit(t, clients, &mu)
+	callID := uuid.New()
+	unit.Own(callID)
+
+	var people []*testClient
+	for range 3 {
+		client := newTestClient(t, unit, callID, false)
+		mu.Lock()
+		clients[client.user] = client
+		mu.Unlock()
+		people = append(people, client)
+		client.offer()
+	}
+	for _, person := range people {
+		eventually(t, 20*time.Second, "everybody receives the other two", func() bool {
+			return person.receiving("video") == 2 && person.receiving("audio") == 2
+		})
+	}
+
+	unit.mu.Lock()
+	forwarded := unit.calls[callID]
+	unit.mu.Unlock()
+	forwarded.mu.Lock()
+	failing, sender := forwarded.peers[people[0].user], forwarded.peers[people[1].user]
+	forwarded.mu.Unlock()
+	sender.mu.Lock()
+	camera := sender.published["camera"]
+	sender.mu.Unlock()
+	// Without a track to write to, the next packet panics.
+	camera.mu.Lock()
+	camera.subscribers[&forwarder{receiver: failing, from: camera}] = true
+	camera.mu.Unlock()
+
+	eventually(t, 10*time.Second, "the failing receiver's connection is closed", func() bool {
+		forwarded.mu.Lock()
+		defer forwarded.mu.Unlock()
+		return forwarded.peers[people[0].user] == nil && failing.pc.ConnectionState() == webrtc.PeerConnectionStateClosed
+	})
+	stream := people[2].user.String() + ":camera/video"
+	before := people[1].count(stream)
+	eventually(t, 10*time.Second, "the other two still have each other", func() bool {
+		return people[1].count(stream) > before+20
+	})
+	stream = people[1].user.String() + ":camera/video"
+	before = people[2].count(stream)
+	eventually(t, 10*time.Second, "the sender is still seen", func() bool {
+		return people[2].count(stream) > before+20
+	})
+
+	// Nothing is left locked: they can be in the call again.
+	again := newTestClient(t, unit, callID, false)
+	mu.Lock()
+	clients[again.user] = again
+	mu.Unlock()
+	again.offer()
+	eventually(t, 20*time.Second, "somebody can still join", func() bool { return again.receiving("video") == 2 })
+}
+
+/*
+Asking somebody for a whole picture is their connection's work, whoever wants the
+picture. It is taken out of the call though closing it panics as well.
+*/
+func TestAskingForAPictureThatPanicsLeavesWhoeverWantedIt(t *testing.T) {
+	unit := New(Config{}, nil, slog.New(slog.DiscardHandler))
+	forwarded := &call{id: uuid.New(), unit: unit, peers: map[uuid.UUID]*peer{}}
+	// Without a connection, whatever is asked of it panics.
+	sender := &peer{call: forwarded, user: uuid.New(), done: make(chan struct{})}
+	receiver := &peer{call: forwarded, user: uuid.New(), done: make(chan struct{})}
+	forwarded.peers[sender.user], forwarded.peers[receiver.user] = sender, receiver
+	camera := &publication{
+		owner: sender, layers: map[Layer]*webrtc.TrackRemote{LayerFull: {}}, lastPLI: map[Layer]time.Time{},
+	}
+	wanting := &forwarder{receiver: receiver, from: camera, current: noLayer}
+
+	receiver.guarded("choosing a call's pictures", func() { wanting.setTarget(LayerFull) })
+	if forwarded.peers[receiver.user] == nil {
+		t.Error("whoever wanted the picture was taken out of the call")
+	}
+	if forwarded.peers[sender.user] != nil {
+		t.Error("whoever could not be asked is still in the call")
+	}
+}
+
 func TestLayersFitTheBudget(t *testing.T) {
 	all := []Layer{LayerQuarter, LayerHalf, LayerFull}
 	for _, example := range []struct {

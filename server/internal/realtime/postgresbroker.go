@@ -12,7 +12,10 @@ import (
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/AnoRebel/baraza/server/internal/guard"
 )
 
 /*
@@ -417,33 +420,45 @@ func (b *PostgresBroker) listenOnce(ctx context.Context, receive Receivers) erro
 			return fmt.Errorf("waiting for an event: %w", err)
 		}
 
+		b.receive(notification, receive)
+	}
+}
+
+// receive handles one notification. One that cannot be handled is left out,
+// and the listening goes on.
+func (b *PostgresBroker) receive(notification *pgconn.Notification, receive Receivers) {
+	guard.Run(b.log, "handling something from another node", func() {
 		if notification.Channel == privateChannel {
 			b.receivePrivate(notification.Payload, receive)
-			continue
+			return
 		}
+		b.receiveAnnounced(notification.Payload, receive)
+	})
+}
 
-		var announcement Announcement
-		if err := json.Unmarshal([]byte(notification.Payload), &announcement); err != nil {
-			// A payload this cannot read is not worth stopping for: another
-			// node's newer version may say something this one does not know.
-			b.log.Warn("an announcement could not be read",
-				slog.String("error", err.Error()))
-			continue
-		}
-
-		/*
-			This node's own announcement, ignored.
-
-			NOTIFY reaches every listener including the one that sent it, and
-			the sender has already delivered to its own connections — doing it
-			again would show everybody on this node the same message twice.
-		*/
-		if announcement.Origin == b.node {
-			continue
-		}
-
-		receive.Announcement(announcement)
+// receiveAnnounced handles one notification on the channel of every room.
+func (b *PostgresBroker) receiveAnnounced(payload string, receive Receivers) {
+	var announcement Announcement
+	if err := json.Unmarshal([]byte(payload), &announcement); err != nil {
+		// A payload this cannot read is not worth stopping for: another
+		// node's newer version may say something this one does not know.
+		b.log.Warn("an announcement could not be read",
+			slog.String("error", err.Error()))
+		return
 	}
+
+	/*
+		This node's own announcement, ignored.
+
+		NOTIFY reaches every listener including the one that sent it, and
+		the sender has already delivered to its own connections — doing it
+		again would show everybody on this node the same message twice.
+	*/
+	if announcement.Origin == b.node {
+		return
+	}
+
+	receive.Announcement(announcement)
 }
 
 // Close does nothing: the connection is released when Listen returns, and the

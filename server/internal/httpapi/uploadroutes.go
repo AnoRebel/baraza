@@ -17,6 +17,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/AnoRebel/baraza/server/internal/attachments"
+	"github.com/AnoRebel/baraza/server/internal/guard"
 	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
@@ -102,7 +103,7 @@ func (s *Server) withinPersonQuota(ctx context.Context, userID uuid.UUID, adding
 
 // usedBy is what somebody's files occupy, with their uploads in progress.
 func (s *Server) usedBy(ctx context.Context, userID uuid.UUID) (int64, error) {
-	stored, err := s.queries.AttachmentBytesBy(ctx, &userID)
+	stored, err := s.queries.AttachmentBytesBy(ctx, userID)
 	if err != nil {
 		return 0, err
 	}
@@ -252,6 +253,7 @@ func (s *Server) handleFinishFileUpload(c *echo.Context) error {
 	if err != nil {
 		return uploadError(attachments.ErrUploadNotFound)
 	}
+	answerWhenDrawn(c)
 	attachment, err := s.attachments.FinishUpload(c.Request().Context(), id, user.ID,
 		s.rooms.UserAddress(user.Username))
 	if err != nil {
@@ -303,7 +305,7 @@ func (s *Server) RunFileSweeps(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.SweepFiles(ctx)
+			guard.Run(s.log, "file sweep", func() { s.SweepFiles(ctx) })
 		}
 	}
 }

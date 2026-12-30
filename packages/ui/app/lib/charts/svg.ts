@@ -1,4 +1,22 @@
-import type { ChartAdapter, ChartHandle, ChartPoint, ChartSpec } from "@baraza/types";
+import type { ChartAdapter, ChartHandle, ChartPoint, ChartSeries, ChartSpec } from "@baraza/types";
+
+/**
+ * How each series of a chart is drawn, in the chart and in its key.
+ *
+ * A colour of the theme, and a stroke of its own for whoever cannot tell the
+ * colours apart.
+ */
+const looks = [
+  { colour: "var(--primary)", dashes: "none" },
+  { colour: "var(--muted-foreground)", dashes: "6 4" },
+  { colour: "var(--success-text)", dashes: "2 3" },
+  { colour: "var(--destructive)", dashes: "10 3 2 3" },
+] as const;
+
+export function lookOf(series: Pick<ChartSeries, "colour">, index: number) {
+  const { colour, dashes } = looks[index % looks.length]!;
+  return { colour: series.colour ?? colour, dashes };
+}
 
 /**
  * A chart adapter that needs nothing.
@@ -59,6 +77,39 @@ export function svgCharts(): ChartAdapter {
 /** The drawable area, leaving room for the axes to have labels. */
 const padding = { top: 8, right: 8, bottom: 24, left: 40 };
 
+/**
+ * The values the vertical scale names: a few round ones, from at or below the
+ * lowest to at or above the highest. Whole ones where only whole ones are drawn.
+ */
+function scaleOf(values: number[], fromZero: boolean): number[] {
+  const lowest = Math.min(...values, ...(fromZero ? [0] : []));
+  const highest = Math.max(...values, ...(fromZero ? [0] : []));
+  // A flat series still needs a range, or every point lands on one line.
+  const rough = (highest - lowest || 1) / 3;
+  const size = 10 ** Math.floor(Math.log10(rough));
+  let step = [1, 2, 5, 10].map((times) => times * size).find((each) => each >= rough)!;
+  if (values.every(Number.isInteger)) step = Math.max(1, step);
+
+  const first = Math.floor(lowest / step);
+  const last = Math.max(first + 1, Math.ceil(highest / step));
+  // Rounded, since tenths added up are not tenths.
+  return Array.from({ length: last - first + 1 }, (_, index) =>
+    Number(((first + index) * step).toPrecision(12)),
+  );
+}
+
+function part(name: string, attributes: Record<string, string | number>): SVGElement {
+  const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, String(value));
+  return element;
+}
+
+function label(text: string, attributes: Record<string, string | number>): SVGElement {
+  const element = part("text", { fill: "var(--muted-foreground)", "font-size": 11, ...attributes });
+  element.textContent = text;
+  return element;
+}
+
 function paint(svg: SVGSVGElement, spec: ChartSpec) {
   const width = svg.parentElement?.clientWidth || 320;
   const height = svg.parentElement?.clientHeight || 180;
@@ -83,11 +134,9 @@ function paint(svg: SVGSVGElement, spec: ChartSpec) {
    * Zero is included unless the caller said otherwise, because a chart that
    * starts at its smallest value exaggerates every difference in it.
    */
-  const fromZero = spec.fromZero ?? true;
-  const lowest = fromZero ? Math.min(0, ...values) : Math.min(...values);
-  const highest = Math.max(...values);
-  // A flat series still needs a range, or every point lands on one line.
-  const span = highest - lowest || 1;
+  const scale = scaleOf(values, spec.fromZero ?? true);
+  const lowest = scale[0]!;
+  const span = scale.at(-1)! - lowest;
 
   const plotWidth = width - padding.left - padding.right;
   const plotHeight = height - padding.top - padding.bottom;
@@ -99,8 +148,38 @@ function paint(svg: SVGSVGElement, spec: ChartSpec) {
   const heightOf = (value: number) =>
     padding.top + plotHeight - ((value - lowest) / span) * plotHeight;
 
+  for (const value of scale) {
+    const y = heightOf(value);
+    svg.append(
+      part("line", {
+        x1: padding.left,
+        x2: width - padding.right,
+        y1: y,
+        y2: y,
+        stroke: "var(--border)",
+      }),
+      label(String(value), { x: padding.left - 8, y: y + 4, "text-anchor": "end" }),
+    );
+  }
+
+  // The names along the bottom that have room, evenly apart, the last among them.
+  const along = spec.series.find((series) => series.points.length)!.points;
+  const last = along.length - 1;
+  const every = Math.ceil(last / Math.max(1, Math.floor(plotWidth / 110) - 1)) || 1;
+  for (let index = last % every; index <= last; index += every) {
+    // Those at the ends stay inside the chart.
+    const anchor = !last ? "middle" : !index ? "start" : index === last ? "end" : "middle";
+    svg.append(
+      label(String(along[index]!.at), {
+        x: positionOf(along, index),
+        y: height - 6,
+        "text-anchor": anchor,
+      }),
+    );
+  }
+
   spec.series.forEach((series, seriesIndex) => {
-    const colour = series.colour ?? `var(--chart-${(seriesIndex % 4) + 1}, currentColor)`;
+    const { colour, dashes } = lookOf(series, seriesIndex);
 
     if (spec.kind === "bar") {
       const barWidth = (plotWidth / series.points.length) * 0.7;
@@ -142,6 +221,7 @@ function paint(svg: SVGSVGElement, spec: ChartSpec) {
     line.setAttribute("fill", "none");
     line.setAttribute("stroke", colour);
     line.setAttribute("stroke-width", "2");
+    line.setAttribute("stroke-dasharray", dashes);
     line.setAttribute("stroke-linejoin", "round");
     svg.append(line);
   });

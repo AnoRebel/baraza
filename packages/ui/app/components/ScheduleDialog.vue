@@ -123,35 +123,26 @@ function describe(when: Date): string {
           <label for="schedule-custom" class="mb-1 block text-xs font-medium">
             {{ $t("room.orPickATime") }}
           </label>
-          <ClientOnly>
-            <!-- Inline rather than a popup. A popup anchored to an input near
+          <!-- Inline rather than a popup. A popup anchored to an input near
                the bottom of a dialog opens upward across the dialog itself,
                and no amount of stacking fixes that: the calendar needs room,
                not a higher layer. Inline, the dialog simply grows. -->
-            <VueDatePicker
-              v-model="custom"
-              :min-date="earliest"
-              :dark="isDark"
-              inline
-              auto-apply
-              time-picker-inline
-              :clearable="false"
-              :enable-time-picker="true"
-              :action-row="{
-                showSelect: false,
-                showCancel: false,
-                showNow: false,
-                showPreview: false,
-              }"
-            />
-
-            <!-- Before the component loads, and if scripting is off entirely:
-               the presets above still work, so this says so rather than
-               showing a control that does nothing. -->
-            <template #fallback>
-              <p class="text-xs text-muted-foreground">{{ $t("room.loadingCalendar") }}</p>
-            </template>
-          </ClientOnly>
+          <DatePicker
+            v-model="custom"
+            :min-date="earliest"
+            :dark="isDark"
+            inline
+            auto-apply
+            time-picker-inline
+            :clearable="false"
+            :enable-time-picker="true"
+            :action-row="{
+              showSelect: false,
+              showCancel: false,
+              showNow: false,
+              showPreview: false,
+            }"
+          />
         </div>
       </div>
 

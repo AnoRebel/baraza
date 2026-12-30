@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +28,18 @@ type BannerWords struct {
 	StartsInMinute  string `json:"startsInMinute"`
 	StartsInMinutes string `json:"startsInMinutes"`
 	UpdateReady     string `json:"updateReady,omitempty"`
+
+	// A reply from a banner that was not sent, and one that may not have been,
+	// each with what to do about it.
+	ReplyNotSent      string `json:"replyNotSent"`
+	OpenToTryAgain    string `json:"openToTryAgain"`
+	ReplyMaybeNotSent string `json:"replyMaybeNotSent"`
+	CheckConversation string `json:"checkConversation"`
+	SignedOut         string `json:"signedOut"`
+
+	// A message that could not be marked as read from its banner.
+	NotMarkedRead string `json:"notMarkedRead"`
+	OpenToRead    string `json:"openToRead"`
 }
 
 var englishBanners = BannerWords{
@@ -41,6 +54,15 @@ var englishBanners = BannerWords{
 	StartsInMinute:  "Starts in a minute",
 	StartsInMinutes: "Starts in {count} minutes",
 	UpdateReady:     "Baraza {version} is ready",
+
+	ReplyNotSent:      "Your reply wasn't sent",
+	OpenToTryAgain:    "Open the conversation to try again",
+	ReplyMaybeNotSent: "Your reply may not have been sent",
+	CheckConversation: "Check the conversation",
+	SignedOut:         "You are signed out",
+
+	NotMarkedRead: "The message wasn't marked as read",
+	OpenToRead:    "Open the conversation to read it",
 }
 
 type bannerWords struct {
@@ -101,4 +123,27 @@ func UpdateReady(s *Service, version string) string {
 	}
 	return s.banner(func(w BannerWords) string { return w.UpdateReady },
 		map[string]string{"version": version})
+}
+
+// NotMarkedRead is what the banner says about a message that a baraza could not
+// mark as read. A function for the reason UpdateReady is.
+func NotMarkedRead(s *Service) (string, string) {
+	return s.banner(func(w BannerWords) string { return w.NotMarkedRead }, nil),
+		s.banner(func(w BannerWords) string { return w.OpenToRead }, nil)
+}
+
+// NotSent is what the banner about an answer that failed says: a title, and
+// what to do. A function for the reason UpdateReady is.
+func NotSent(s *Service, err error) (string, string) {
+	title, body := func(w BannerWords) string { return w.ReplyNotSent },
+		func(w BannerWords) string { return w.OpenToTryAgain }
+	if errors.Is(err, ErrMaybeSent) {
+		title, body = func(w BannerWords) string { return w.ReplyMaybeNotSent },
+			func(w BannerWords) string { return w.CheckConversation }
+	}
+	if errors.Is(err, ErrSignedOut) {
+		// Nothing was kept, so there is nothing to open it for.
+		body = func(w BannerWords) string { return w.SignedOut }
+	}
+	return s.banner(title, nil), s.banner(body, nil)
 }

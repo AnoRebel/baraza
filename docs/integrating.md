@@ -125,6 +125,11 @@ that identifiers stay unambiguous once servers do exchange messages. An operator
 who has not set a canonical address gets `localhost` in that position, which is
 one of several reasons to set it.
 
+Without a session, or with one that is over, a route that needs one answers 401
+with `{"code":"unauthenticated","message":"authentication is required"}`. A
+program that keeps a session can go by `code`: a 401 without it may come from
+something between the program and the server.
+
 A failed sign-in answers 401 with `{"message":"the username or password is
 incorrect"}` — the same message whether or not the account exists.
 
@@ -362,10 +367,10 @@ without OpenAPI.
 
 ## Errors
 
-Every error is the same shape — one key:
+Every error has a `message`:
 
 ```json
-{ "message": "authentication is required" }
+{ "message": "no such room" }
 ```
 
 The status code carries the category and the message carries the detail. A
@@ -376,7 +381,14 @@ a caller can ask for the right thing rather than guess:
 { "message": "permission channel.create is required" }
 ```
 
-Nothing else is in the body. A development server with
+Some have a `code` as well, where a program has to tell one refusal from another
+with the same status. The one every program meets is a 401 for want of a session:
+
+```json
+{ "code": "unauthenticated", "message": "authentication is required" }
+```
+
+Nothing else is in the body of most. A development server with
 `server.expose_internal_errors` on adds an `error` key with internal detail, and
 that setting exists for local debugging only — it can disclose internals to an
 unauthenticated caller, and the server warns about it at startup.
@@ -387,10 +399,11 @@ A refusal for rate is 429 with a `Retry-After` header in seconds. There are no
 `X-RateLimit-*` headers; read `Retry-After` and wait.
 
 Signing in is limited per account (8 attempts in 15 minutes, then a 15-minute
-lockout) and per source address (30 in 15 minutes, then 5 minutes). The
+lockout) and per source address (30 wrong ones in 15 minutes, then 5 minutes). The
 per-account limit is keyed on a normalised username, so varying the case does
-not buy a fresh allowance. A successful sign-in resets it. Registration is
-limited to 5 per hour per address.
+not buy a fresh allowance. A successful sign-in resets it. Registration without
+a working invitation is limited to 5 per hour per address. The rest are under
+[Limits on signing in and joining](hosting.md#limits-on-signing-in-and-joining).
 
 Filing a report is limited too, and is the one case that answers 429 without a
 `Retry-After` header.
@@ -477,6 +490,27 @@ topic 500; longer answers 400.
 caller holding `message.edit.any` in that channel. The edit is the caller's
 event, its content carries `"byModerator": true`, and a deleted message cannot
 be edited.
+
+### Invitations
+
+| Route                                | Permission                       | Does                                                                          |
+| ------------------------------------ | -------------------------------- | ----------------------------------------------------------------------------- |
+| `POST /api/rooms/:id/invitations`    | `channel.invite`, and membership | Make one to a channel                                                         |
+| `GET /api/rooms/:id/invitations`     | `channel.invite`, and membership | List them                                                                     |
+| `POST`, `GET /api/admin/invitations` | `user.invite`                    | The same, to the server itself                                                |
+| `POST /api/invitations/look`         | —                                | `{"token"}` or `{"code"}`: who it is from and what it leads to, using nothing |
+| `POST /api/invitations/redeem`       | —                                | The same body: join                                                           |
+| `DELETE /api/invitations/:id`        | As for making it                 | Cancel it, at once                                                            |
+
+Making one takes `{"expiresInHours", "maxUses", "boundTo", "withCode"}`, all
+optional: an hour to a year, how many times it may be used, the one email address
+it is for, and whether to make a short code too. Without `expiresInHours` it has
+no end. `token`, `code` and `url` are in that answer and never again. A QR code in
+the application holds the `url`.
+
+`usable` says whether it would be accepted now. `makerStopped` says that it is not
+because whoever made it may no longer invite; it works again if they may. A
+room's `mayInvite` says whether the caller may make one there.
 
 ### Reading a timeline
 
@@ -606,11 +640,20 @@ Notifications, push and search see the same message with its marks removed.
 Generate it before the first attempt and reuse it on every retry: a repeat with
 the same token returns the original message rather than posting a second one.
 Without it, a request that succeeded on the server and failed on the way back
-becomes a duplicate message every time the caller retries.
+becomes a duplicate message every time the caller retries. A token belongs to
+the conversation it was first sent to: used again in another, it is refused with
+**409** and nothing is posted. The first message is the answer even if its
+author may no longer post there. A conversation another server hosts is refused
+with **409** here as well: it is posted to through `/remote/messages`.
+
+A message that may have waited, on a device somebody else may be signed in on by
+then, can say [who it is from](#saying-who-it-is-from).
 
 `attachmentIds` carries files uploaded beforehand — see below. A message may be
 nothing but its files: with `attachmentIds`, `body` may be empty or absent.
 With neither, it is refused as empty.
+A body that contains a NUL character (U+0000) is refused with **400**, here and
+wherever else a message's words are taken.
 
 Editing and deleting are `PATCH` and `DELETE` on
 `/api/rooms/:id/messages/:eventId`, and both also answer **201** with the
@@ -628,7 +671,7 @@ curl -X POST "http://localhost:8080/api/rooms/$ROOM/threads/$MESSAGE/replies" \
 ```
 
 **A reply takes exactly what a message takes** — `body`, `clientToken`,
-`attachmentIds` and `actions` — and is refused for the same reasons, through
+`attachmentIds`, `actions` and `from` — and is refused for the same reasons, through
 the same code: a ban or posting restriction, the content filter, files that are
 not yours to attach, buttons that do not check out. It answers **201** with the
 reply, whose `threadRoot` names the thread. Replying to a reply joins the same
@@ -654,6 +697,75 @@ the caller has read; it never moves backwards. Reactions on a thread are
 list names the thread for anybody writing in one.
 
 A channel's unread count leaves replies out; each thread keeps its own.
+
+### Answering a message by naming it
+
+Two routes are for a program that knows which message it is about and nothing of
+the conversation around it, as a notification does. The server works out where
+the answer belongs.
+
+```sh
+curl -X POST "http://localhost:8080/api/rooms/$ROOM/messages/$MESSAGE/answer" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"body":"On my way.","clientToken":"3f9a2c7e-3"}'
+
+curl -X POST "http://localhost:8080/api/rooms/$ROOM/messages/$MESSAGE/seen" \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+A message's id begins with `$`. Encode it in the path (`%24`).
+
+**`answer`** posts `body` in the message's thread if it is in one, and otherwise
+in the room. It takes `body`, `clientToken` and [`from`](#saying-who-it-is-from)
+only, with no files and no buttons.
+It also marks the room, or the thread, as read up to the message answered, and
+withdraws the caller's notifications as far. It needs `channel.read` and
+`channel.post`.
+
+It answers **201** with the created message, as sending does, with `threadRoot`
+when it went into a thread. In a room another server hosts, it passes the answer
+on to that server and gives `{"id","sequence","sender"}`, as
+[posting there](#posting-takes-a-different-endpoint) does.
+
+**`seen`** marks the same as read and posts nothing. It needs no body, but may
+have `from`. It needs `channel.read`, and answers **204**. Neither route ever
+moves a read mark backwards. Neither counts as having shown the message, so `shown` is still
+[yours to send](#saying-what-has-been-read).
+
+| Status | Route    | What happened                                                                                                                                                                                                                     |
+| ------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `400`  | `answer` | The body could not be read, or the answer is empty or too long.                                                                                                                                                                   |
+| `401`  | both     | Not signed in.                                                                                                                                                                                                                    |
+| `403`  | both     | A permission is missing, or the caller is not a member of a public room. For `answer`, a room hosted here.                                                                                                                        |
+| `403`  | `answer` | The caller is banned, or may not post there now.                                                                                                                                                                                  |
+| `404`  | both     | `no such room`: the room or the message is not there for the caller. The message may be deleted, expired, in another room, not a message at all, or kept from them because they blocked its sender or whoever started its thread. |
+| `409`  | `answer` | The room is archived, or `clientToken` was used in another room.                                                                                                                                                                  |
+| `409`  | `answer` | Another server hosts the room, and it refused or could not be reached. That includes not being a member of a public room there.                                                                                                   |
+| `412`  | both     | `from` names another account than the one signed in.                                                                                                                                                                              |
+| `422`  | `answer` | The operator's content filter refused it. Rooms hosted here only.                                                                                                                                                                 |
+
+A server from before these routes answers **404** with `Not Found` as its
+message.
+
+**Trying again.** Send the same `clientToken`, as when sending: the first answer
+comes back with **201**, even if the message answered has gone since. An answer
+that was received is finished even if your connection drops. **In a room another
+server hosts, `clientToken` has no effect, and a second try may post twice.** A
+**409** there can mean that the hosting server took too long, and may still have
+it. Look at the room before you try again.
+
+#### Saying who it is from
+
+A notification may be pressed long after it was shown, when somebody else is
+signed in on that device. Send `from`, the id of the account the notification
+was for, and the request is refused with **412** if the caller is anybody else.
+Nothing is posted or marked as read then. This is checked before `clientToken`,
+so a second try is refused as well.
+
+`from` is optional. Without it, the caller acts, whoever they are.
+[Declining a call](#calls) takes it too, and so does sending a message, a reply
+or one for a conversation another server hosts.
 
 ### Offering a choice
 
@@ -883,7 +995,8 @@ the presser's open connections as a frame of its own:
 ```
 
 The answer is **201** with `{"delivered": 1}` — how many of their connections
-received it. **Nothing is kept.** Somebody not connected when you reply does not
+were found. A program of theirs that may not read the channel is counted, though
+it is not sent the answer. **Nothing is kept.** Somebody not connected when you reply does not
 see it later, so post an ordinary message for anything that must not be missed.
 On a server running several nodes it reaches their connections on every node,
 and the count includes them — an answer may take up to a second longer while
@@ -1273,6 +1386,12 @@ Fanout is scoped by authorisation on every frame, and that is evaluated live. A
 member removed from a channel stops receiving its events immediately, without
 the connection being re-established.
 
+A token's connection carries what the token may read over HTTP, and nothing
+else its account is sent. Subscribing to a channel needs `channel.read`, frames
+about a call and its negotiation need `call.join`, and an event's reminder comes
+only where the token could open the event. An application's connection follows
+its grant, in the channels it was given.
+
 ## Signed deliveries
 
 Some things arrive at **your** endpoint rather than over a connection you
@@ -1532,7 +1651,7 @@ past the mesh limit, where the operator has turned on the forwarding unit.
 | `PATCH /api/rooms/:id/call`                                                                     | Say what you are sending, and whether you are holding the call — `{"audio", "video", "held"}`                                                                                                                                                            |
 | `DELETE /api/rooms/:id/call`                                                                    | Leave                                                                                                                                                                                                                                                    |
 | `POST /api/rooms/:id/call/ring`                                                                 | Ring people into it — `{"users": [ids], "addresses": ["name@server"]}`; empty rings everybody else in a direct conversation. Addresses on other servers need `calls.federated` in `capabilities`                                                         |
-| `POST /api/rooms/:id/call/decline`                                                              | Decline a ring, optionally with `{"message": "…"}` for the caller                                                                                                                                                                                        |
+| `POST /api/rooms/:id/call/decline`                                                              | Decline a ring, optionally with `{"message": "…"}` for the caller. Takes [`from`](#saying-who-it-is-from)                                                                                                                                                |
 | `PUT`/`DELETE /api/rooms/:id/call/hand`, `DELETE …/hand/:userId`                                | Raise or lower your hand (`handRaisedAt` on the participant, oldest first); lowering somebody else's needs to be the presenter or hold `moderation.restrict`                                                                                             |
 | `POST /api/rooms/:id/call/reactions`                                                            | `{"kind": "clap"}` — one of `clap`, `laugh`, `heart`, `thumbs_up`, `surprise`, `celebrate` — passed to the call's participants as `call.reaction` and kept nowhere; 20 per person every 10 seconds                                                       |
 | `PUT`/`DELETE /api/rooms/:id/call/stage`                                                        | Start or stop presenting your screen; a second presenter is refused with 409 while the first is on the stage. `DELETE …/stage/presenter` takes whoever presents off it (needs `moderation.restrict`)                                                     |
@@ -1702,6 +1821,11 @@ Nothing you can put in `q` produces a syntax error. The text is treated as words
 to find rather than as a query language, so a caller passing through whatever a
 user typed does not need to sanitise it.
 
+`GET /api/people/:username` finds one person by their exact username, for a link
+such as `/u/amina`. It answers as people search does, or 404 where search would
+not find them. A username somebody gave up leads to them until somebody else takes
+it. One caller may ask 60 times in 5 minutes.
+
 Issues and their discussions have a search of their own,
 `GET /api/issues/search`, described in [Projects and issues](projects.md).
 
@@ -1838,6 +1962,9 @@ message appears in the room when the home server replicates it back, which is
 moments later and is the same copy everybody else sees. A program that posts
 and then immediately reads its own message from the timeline should retry
 rather than conclude the post failed.
+
+[Answering a message by naming it](#answering-a-message-by-naming-it) needs no
+branch: the same route serves both kinds of room.
 
 Joining follows the same shape: `/api/rooms/{id}/remote/join` rather than
 `/api/rooms/{id}/join`.

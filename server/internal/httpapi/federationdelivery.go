@@ -12,6 +12,7 @@ import (
 
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/federation"
+	"github.com/AnoRebel/baraza/server/internal/guard"
 	"github.com/AnoRebel/baraza/server/internal/settings"
 )
 
@@ -47,9 +48,9 @@ func (s *Server) deliverFederationPeriodically(ctx context.Context) {
 	defer ticker.Stop()
 	var checked time.Time
 	for {
-		s.deliverDue(ctx)
+		guard.Run(s.log, "federated deliveries", func() { s.deliverDue(ctx) })
 		if time.Since(checked) >= replicaHomeCheckInterval {
-			s.checkReplicaHomes(ctx)
+			guard.Run(s.log, "checking replicas' homes", func() { s.checkReplicaHomes(ctx) })
 			checked = time.Now()
 		}
 		select {
@@ -68,7 +69,8 @@ func (s *Server) deliverDue(ctx context.Context) {
 	}
 	sender := federation.NewSender(s.config.CanonicalAddress, s.rooms.Keyring(), s.federationTrust(ctx),
 		s.settings.Get(ctx, settings.FederationAllowPrivateAddresses) == "true")
-	s.offerAndWithdraw(ctx, sender)
+	// By itself, so that projects that cannot be offered do not hold up messages.
+	guard.Run(s.log, "offering projects", func() { s.offerAndWithdraw(ctx, sender) })
 
 	for ctx.Err() == nil {
 		peers, err := s.rooms.ClaimPeersDue(ctx, federationDeliveryBatch)
@@ -101,7 +103,14 @@ func (s *Server) deliverDue(ctx context.Context) {
 			if !found {
 				continue
 			}
-			if result := s.deliverToPeer(ctx, sender, room, peer); result["error"] != nil {
+			var result map[string]any
+			if !guard.Run(s.log, "federated delivery", func() { result = s.deliverToPeer(ctx, sender, room, peer) }) {
+				// Counted, so that it waits longer each time as any failure does.
+				if _, err := s.rooms.DeliveryFailed(ctx, room.ID, peer.Peer, "something went wrong on this server", int(peer.Failures)); err != nil {
+					s.log.Error("cannot record a delivery failure", "peer", peer.Peer, "error", err)
+				}
+			}
+			if result["error"] != nil {
 				s.log.Warn("a federated delivery failed", "peer", peer.Peer, "room", room.ID, "error", result["error"])
 			}
 		}
@@ -133,22 +142,26 @@ func (s *Server) checkReplicaHomes(ctx context.Context) {
 		return
 	}
 	for _, id := range replicas {
-		room, err := s.rooms.ByID(ctx, id)
-		if err != nil {
-			continue
-		}
-		_, _, err = s.catchUp(ctx, room)
-		var refused *catchUpRefusedError
-		reachable := err == nil || errors.As(err, &refused) && refused.status == http.StatusUnprocessableEntity
-		if !reachable {
-			s.log.Warn("a replica's home did not answer", "project", id, "error", err.Error())
-		}
-		if err := s.projects.SetHomeReachable(ctx, id, reachable); err != nil && ctx.Err() == nil {
-			s.log.Error("could not record whether a replica's home answered", "project", id, "error", err.Error())
-		}
-		if err := s.projects.ResumeIfStopped(ctx, room); err != nil && ctx.Err() == nil {
-			s.log.Warn("a stopped replica is still stopped", "project", id, "error", err.Error())
-		}
+		guard.Run(s.log, "checking a replica's home", func() { s.checkReplicaHome(ctx, id) })
+	}
+}
+
+func (s *Server) checkReplicaHome(ctx context.Context, id uuid.UUID) {
+	room, err := s.rooms.ByID(ctx, id)
+	if err != nil {
+		return
+	}
+	_, _, err = s.catchUp(ctx, room)
+	var refused *catchUpRefusedError
+	reachable := err == nil || errors.As(err, &refused) && refused.status == http.StatusUnprocessableEntity
+	if !reachable {
+		s.log.Warn("a replica's home did not answer", "project", id, "error", err.Error())
+	}
+	if err := s.projects.SetHomeReachable(ctx, id, reachable); err != nil && ctx.Err() == nil {
+		s.log.Error("could not record whether a replica's home answered", "project", id, "error", err.Error())
+	}
+	if err := s.projects.ResumeIfStopped(ctx, room); err != nil && ctx.Err() == nil {
+		s.log.Warn("a stopped replica is still stopped", "project", id, "error", err.Error())
 	}
 }
 

@@ -202,7 +202,7 @@ type rgb struct{ r, g, b float64 }
 
 var (
 	hexColour   = regexp.MustCompile(`^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$`)
-	oklchColour = regexp.MustCompile(`^oklch\(\s*([\d.]+%?)\s+([\d.]+)\s+([\d.]+)`)
+	oklchColour = regexp.MustCompile(`^oklch\(\s*([\d.]+%?)\s+([\d.]+)\s+([\d.]+)\s*\)$`)
 )
 
 /*

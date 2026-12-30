@@ -217,7 +217,10 @@ async function save() {
   saving.value = true;
   refusal.value = "";
   try {
-    const { url } = await api.put<{ url: string }>("/api/me/avatar", { image: await framed() });
+    const { url } = await api.put<{ url: string }>("/api/me/avatar", {
+      from: user.value?.id,
+      image: await framed(),
+    });
     if (user.value) avatars.setOwn(user.value.address, url);
     emit("done", url);
   } catch (cause) {

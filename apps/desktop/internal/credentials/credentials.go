@@ -1,17 +1,16 @@
 /*
-Package credentials keeps what lets somebody stay signed in.
+Package credentials keeps what lets somebody stay signed in: for each server,
+the session it gave them, and who they are there.
 
-Two things per server: the session the server issued, and the password that
-would obtain a new one. Storing both is what makes an expiring session
-invisible — the client renews it rather than presenting a sign-in form every
-few weeks — and it is also why where they are kept matters so much. A session
-is revocable and expires on its own; a password is the account itself.
+Never a password. A session is one application's, ends by itself, and can be
+ended from another device; a password is the account itself.
 
-So they go in the operating system's keychain, which is encrypted at rest and
-unlocked with the person's own login. Where there is no keychain, nothing is
-written unless somebody has explicitly chosen an encrypted file and set a
-passphrase for it. What never happens is a quiet fall back to something
-weaker: the whole point of a keychain is that its absence is visible.
+A session is still enough to act as somebody, so it goes in the operating
+system's keychain, which is encrypted at rest and unlocked with the person's own
+login. Where there is no keychain, nothing is written unless somebody has
+explicitly chosen an encrypted file and set a passphrase for it. What never
+happens is a quiet fall back to something weaker: the whole point of a keychain
+is that its absence is visible.
 */
 package credentials
 
@@ -20,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/zalando/go-keyring"
 )
@@ -36,26 +36,31 @@ const service = "baraza"
 // ErrNoStore is returned when nothing on this machine can hold a credential.
 var ErrNoStore = errors.New("no credential store")
 
+// ErrUnreadable is returned for an entry that is there and makes no sense.
+var ErrUnreadable = errors.New("the stored credential could not be read")
+
 /*
 Credential is what is kept for one server.
 
-Both fields are secret, and the distinction between them matters when one is
-lost: a session can be revoked from another device and expires on its own,
-where a password is the account until it is changed.
+Versions before this one kept the password as well. It is not read, and is gone
+as soon as the entry is written again.
 */
 type Credential struct {
-	// Session is the cookie the server issued, as it would be sent back.
-	Session string `json:"session"`
-	/*
-		Password obtains a new session when the old one expires.
-
-		Kept so an expiry is invisible rather than a sign-in form appearing
-		every few weeks. It is the reason this package refuses to write
-		anywhere that is not encrypted.
-	*/
-	Password string `json:"password"`
-	// Username identifies which account, since a server may have several.
+	// Username is what they sign in with, for the form.
 	Username string `json:"username"`
+	// Address is who the server said they are. Entries from before have none.
+	Address string `json:"address,omitempty"`
+	// Session is absent once it is over, and in entries from before.
+	Session *Session `json:"kept,omitempty"`
+}
+
+// Session is the cookie a server gave.
+type Session struct {
+	Value string `json:"value"`
+	// Secure is whether it may only be sent encrypted.
+	Secure bool `json:"secure,omitempty"`
+	// Ends is when the server said it does, or zero where it did not.
+	Ends time.Time `json:"ends,omitzero"`
 }
 
 /*
@@ -81,15 +86,28 @@ type secrets interface {
 	get(key string) (string, error)
 	set(key, value string) error
 	remove(key string) error
+	keys() ([]string, error)
 }
 
 // errNotFound is what a backend says for an entry that is not there.
 var errNotFound = errors.New("not found")
 
-// keyringBackend is the operating system's keychain, through go-keyring.
-type keyringBackend struct{}
+/*
+keyringBackend is the operating system's keychain, through go-keyring.
 
-func (keyringBackend) get(key string) (string, error) {
+It is unlocked first, by us where that is needed: see unlock. What that returns
+is called when the keychain has been used.
+*/
+type keyringBackend struct {
+	unlock func() (func(), error)
+}
+
+func (k keyringBackend) get(key string) (string, error) {
+	lock, err := k.unlock()
+	if err != nil {
+		return "", err
+	}
+	defer lock()
 	value, err := keyring.Get(service, key)
 	if errors.Is(err, keyring.ErrNotFound) {
 		return "", errNotFound
@@ -97,14 +115,35 @@ func (keyringBackend) get(key string) (string, error) {
 	return value, err
 }
 
-func (keyringBackend) set(key, value string) error { return keyring.Set(service, key, value) }
+func (k keyringBackend) set(key, value string) error {
+	lock, err := k.unlock()
+	if err != nil {
+		return err
+	}
+	defer lock()
+	return keyring.Set(service, key, value)
+}
 
-func (keyringBackend) remove(key string) error {
-	err := keyring.Delete(service, key)
+func (k keyringBackend) remove(key string) error {
+	lock, err := k.unlock()
+	if err != nil {
+		return err
+	}
+	defer lock()
+	err = keyring.Delete(service, key)
 	if errors.Is(err, keyring.ErrNotFound) {
 		return errNotFound
 	}
 	return err
+}
+
+func (k keyringBackend) keys() ([]string, error) {
+	lock, err := k.unlock()
+	if err != nil {
+		return nil, err
+	}
+	defer lock()
+	return keyring.ListUsers(service)
 }
 
 // Kind is where credentials are being kept.
@@ -136,14 +175,16 @@ secret service running, most often. That is not a failure to hide: the caller
 says so and offers the alternatives, because somebody who thinks they are being
 remembered and is not will assume the application is broken.
 */
-func Open() (*Store, error) {
+func Open() (*Store, error) { return open(unlock) }
+
+func open(unlock func() (func(), error)) (*Store, error) {
 	/*
 		go-keyring has no open step, so ask it something. An absent entry is
 		the healthy answer; anything else means there is no usable keychain,
 		and there is no quiet fall back to a file here — that is
 		OpenEncryptedFile, which somebody has to ask for.
 	*/
-	backend := keyringBackend{}
+	backend := keyringBackend{unlock}
 	if _, err := backend.get("keychain-probe"); err != nil && !errors.Is(err, errNotFound) {
 		return nil, fmt.Errorf("%w: %v", ErrNoStore, err)
 	}
@@ -224,15 +265,26 @@ func (s *Store) Load(server string) (Credential, bool, error) {
 	var credential Credential
 	if err := json.Unmarshal([]byte(value), &credential); err != nil {
 		/*
-			Unreadable rather than absent. An entry written by an older version,
-			or corrupted — reported rather than silently treated as "not signed
-			in", because the difference matters when somebody is wondering why
-			they keep being asked.
+			Unreadable rather than absent: reported, because the difference
+			matters when somebody is wondering why they keep being asked. Not
+			with the parser's words, which quote what they are about.
 		*/
-		return Credential{}, false, fmt.Errorf("the stored credential could not be read: %w", err)
+		return Credential{}, false, ErrUnreadable
 	}
 
 	return credential, true, nil
+}
+
+// Servers lists those something is held for.
+func (s *Store) Servers() ([]string, error) {
+	if s == nil {
+		return nil, ErrNoStore
+	}
+	servers, err := s.backend.keys()
+	if err != nil {
+		return nil, fmt.Errorf("listing the credentials: %w", err)
+	}
+	return servers, nil
 }
 
 /*

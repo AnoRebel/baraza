@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/guard"
 )
 
 var (
@@ -64,6 +65,9 @@ func (s *Service) Schedule(
 	// Refused now rather than at send time, when nobody is there to be told.
 	if strings.TrimSpace(body) == "" && len(attachmentIDs) == 0 {
 		return ScheduledMessage{}, ErrEmptyMessage
+	}
+	if err := CheckBody(strings.TrimSpace(body)); err != nil {
+		return ScheduledMessage{}, err
 	}
 	if _, err := s.RequireMembership(ctx, roomID, senderID); err != nil {
 		return ScheduledMessage{}, err
@@ -194,6 +198,10 @@ func (s *Service) DeliverDue(
 
 	sent := 0
 	for _, row := range due {
+		// Stopping: what is not begun goes out once its claim expires.
+		if ctx.Err() != nil {
+			break
+		}
 		if _, err := s.sendClaimed(ctx, row, delivery, log); err == nil {
 			sent++
 		}
@@ -202,14 +210,26 @@ func (s *Service) DeliverDue(
 	return sent, nil
 }
 
-// sendClaimed sends one message this server has claimed, and records how it went.
+// claimedLimit bounds sending one scheduled message and what follows it.
+const claimedLimit = 30 * time.Second
+
+/*
+sendClaimed sends one message this server has claimed, and records how it went.
+
+Finished once begun, though whoever asked for it now has gone or the server is
+stopping: one sent and not recorded as sent would be sent again.
+*/
 func (s *Service) sendClaimed(
 	ctx context.Context,
 	row dbgen.ScheduledMessage,
 	delivery ScheduledDelivery,
 	log *slog.Logger,
 ) (dbgen.Event, error) {
-	event, err := s.deliver(ctx, row, delivery)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), claimedLimit)
+	defer cancel()
+
+	event, err := dbgen.Event{}, errors.New("something went wrong on this server")
+	guard.Run(log, "sending a scheduled message", func() { event, err = s.deliver(ctx, row, delivery) })
 	if err != nil {
 		// Recorded rather than retried forever. The sender can see why.
 		if markErr := s.store.MarkScheduledMessageFailed(ctx,
@@ -224,17 +244,19 @@ func (s *Service) sendClaimed(
 		return dbgen.Event{}, err
 	}
 
-	if err := s.store.MarkScheduledMessageSent(ctx, dbgen.MarkScheduledMessageSentParams{
-		ID:          row.ID,
-		SentEventID: &event.ID,
-	}); err != nil {
-		// The message is out. Failing to record that is worth logging
-		// loudly, since a pass after the claim expires would send it again.
-		log.Error("a scheduled message was sent but not recorded as sent",
-			"id", row.ID, "eventId", event.ID, "error", err)
-	}
+	guard.Run(log, "recording a scheduled message as sent", func() {
+		if err := s.store.MarkScheduledMessageSent(ctx, dbgen.MarkScheduledMessageSentParams{
+			ID:          row.ID,
+			SentEventID: &event.ID,
+		}); err != nil {
+			// The message is out. Failing to record that is worth logging
+			// loudly, since a pass after the claim expires would send it again.
+			log.Error("a scheduled message was sent but not recorded as sent",
+				"id", row.ID, "eventId", event.ID, "error", err)
+		}
+	})
 	if delivery.Sent != nil {
-		delivery.Sent(ctx, event, row)
+		guard.Run(log, "telling of a scheduled message", func() { delivery.Sent(ctx, event, row) })
 	}
 	return event, nil
 }
@@ -387,9 +409,11 @@ func (s *Service) deliver(
 	// failure here leaves the message sent without its files rather than
 	// unsent, which is the better of the two: the words arrived.
 	if delivery.Bind != nil && len(row.AttachmentIds) > 0 {
-		if _, bindErr := delivery.Bind(ctx, event.ID, row.RoomID, row.SenderID, row.AttachmentIds); bindErr != nil {
-			return event, nil
-		}
+		guard.Run(s.log, "tying a scheduled message's files to it", func() {
+			if _, err := delivery.Bind(ctx, event.ID, row.RoomID, row.SenderID, row.AttachmentIds); err != nil {
+				s.log.Warn("a scheduled message was sent without its files", "id", row.ID, "error", err)
+			}
+		})
 	}
 
 	return event, nil

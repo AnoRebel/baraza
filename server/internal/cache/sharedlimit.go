@@ -35,6 +35,7 @@ ARGV[1]  attempts permitted in the window
 ARGV[2]  the window, in milliseconds
 ARGV[3]  the lockout, in milliseconds; zero for none
 ARGV[4]  now, in milliseconds
+ARGV[5]  1 to count this attempt, 0 to say only whether it would be allowed
 
 Returns { allowed, retryAfterMillis, remaining }.
 */
@@ -44,6 +45,7 @@ local permitted = tonumber(ARGV[1])
 local window    = tonumber(ARGV[2])
 local lockout   = tonumber(ARGV[3])
 local now       = tonumber(ARGV[4])
+local count     = ARGV[5] == "1"
 
 local attempts    = tonumber(redis.call("HGET", key, "attempts")) or 0
 local window_ends = tonumber(redis.call("HGET", key, "window_ends")) or 0
@@ -59,6 +61,10 @@ end
 if window_ends <= now then
   attempts = 0
   window_ends = now + window
+end
+
+if not count and attempts < permitted then
+  return { 1, 0, permitted - attempts }
 end
 
 attempts = attempts + 1
@@ -110,6 +116,15 @@ func NewSharedLimiter(cache *Valkey) *SharedLimiter {
 
 // Allow records an attempt and says whether it is permitted.
 func (l *SharedLimiter) Allow(ctx context.Context, key string, limit RateLimit) (Decision, error) {
+	return l.decide(ctx, key, limit, "1")
+}
+
+// Check answers as Allow would, and records nothing unless it refuses.
+func (l *SharedLimiter) Check(ctx context.Context, key string, limit RateLimit) (Decision, error) {
+	return l.decide(ctx, key, limit, "0")
+}
+
+func (l *SharedLimiter) decide(ctx context.Context, key string, limit RateLimit, count string) (Decision, error) {
 	if limit.Attempts <= 0 || limit.Window <= 0 {
 		return Decision{Allowed: true}, nil
 	}
@@ -121,6 +136,7 @@ func (l *SharedLimiter) Allow(ctx context.Context, key string, limit RateLimit) 
 			strconv.FormatInt(limit.Window.Milliseconds(), 10),
 			strconv.FormatInt(limit.LockoutAfter.Milliseconds(), 10),
 			strconv.FormatInt(l.now().UnixMilli(), 10),
+			count,
 		},
 	).ToArray()
 	if err != nil {

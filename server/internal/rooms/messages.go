@@ -24,8 +24,26 @@ const MaxMessageLength = 8000
 // ErrMessageTooLong reports a message beyond the limit.
 var ErrMessageTooLong = errors.New("message is too long")
 
+// ErrNotText reports a message that cannot be stored as text, now or later.
+var ErrNotText = errors.New("message contains a character that text cannot hold")
+
+// CheckBody refuses the words of a message that could never be stored.
+func CheckBody(body string) error {
+	if len(body) > MaxMessageLength {
+		return fmt.Errorf("%w: limit is %d characters", ErrMessageTooLong, MaxMessageLength)
+	}
+	if strings.ContainsRune(body, 0) {
+		return ErrNotText
+	}
+	return nil
+}
+
 // ErrEmptyMessage reports a message with no content.
 var ErrEmptyMessage = errors.New("message is empty")
+
+// ErrTokenUsedElsewhere reports a client token that its sender has already sent
+// a message with, in another conversation.
+var ErrTokenUsedElsewhere = errors.New("this client token was used for a message in another conversation")
 
 // append signs an event, allocates its position, and stores it.
 //
@@ -47,6 +65,11 @@ appendIn is append for an event that belongs to a thread: a reply, or anything
 acting on one — its edit, its deletion, a program replacing its controls, a
 press on it. Carrying the root is what keeps all of these in the thread rather
 than the channel, live and on replay alike. threadRootID nil is the channel.
+
+With a client token it is written once. The token is held until the message and
+the token are both committed, so the same one sent again meanwhile waits, and is
+then given that message. It is held before the room's place in the order is
+taken, never after: whoever has the place can then always finish.
 */
 func (s *Service) appendIn(
 	ctx context.Context,
@@ -57,7 +80,74 @@ func (s *Service) appendIn(
 	clientToken string,
 	threadRootID *string,
 ) (dbgen.Event, error) {
-	return s.appendAs(ctx, room, &sender.ID, s.UserAddress(sender.Username), eventType, content, clientToken, threadRootID)
+	address := s.UserAddress(sender.Username)
+	if clientToken == "" {
+		return s.appendAs(ctx, room, &sender.ID, address, eventType, content, threadRootID)
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return dbgen.Event{}, fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	within := s.within(dbgen.New(tx))
+	if err := within.store.LockSubmission(ctx, dbgen.LockSubmissionParams{
+		SenderID: sender.ID, ClientToken: clientToken,
+	}); err != nil {
+		return dbgen.Event{}, fmt.Errorf("hold submission: %w", err)
+	}
+	if sent, err := within.Submitted(ctx, room.ID, sender.ID, clientToken); err != nil {
+		return dbgen.Event{}, err
+	} else if sent != nil {
+		return *sent, nil
+	}
+
+	event, err := within.appendAs(ctx, room, &sender.ID, address, eventType, content, threadRootID)
+	if err != nil {
+		return dbgen.Event{}, err
+	}
+	if err := within.store.RecordIdempotentSubmission(ctx, dbgen.RecordIdempotentSubmissionParams{
+		SenderID: sender.ID, ClientToken: clientToken, EventID: event.ID,
+	}); err != nil {
+		return dbgen.Event{}, fmt.Errorf("record submission: %w", err)
+	}
+	// Not given up halfway by a connection that drops now: the message might be
+	// stored with nobody told, and trying again tells nobody either.
+	if err := tx.Commit(context.WithoutCancel(ctx)); err != nil {
+		return dbgen.Event{}, fmt.Errorf("commit: %w", err)
+	}
+	s.told(ctx, event)
+	return event, nil
+}
+
+/*
+Submitted is the message somebody has already sent into a room with a client
+token, or nil if there is none. A token kept for a message in another room is
+ErrTokenUsedElsewhere: it says nothing about this one, and the message it does
+name is not the answer to having sent something here.
+*/
+func (s *Service) Submitted(ctx context.Context, roomID, senderID uuid.UUID, clientToken string) (*dbgen.Event, error) {
+	if clientToken == "" {
+		return nil, nil
+	}
+	id, err := s.store.FindIdempotentSubmission(ctx, dbgen.FindIdempotentSubmissionParams{
+		SenderID: senderID, ClientToken: clientToken,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("check submission: %w", err)
+	}
+	sent, err := s.store.GetEventByID(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("read submission: %w", err)
+	}
+	if sent.RoomID != roomID {
+		return nil, ErrTokenUsedElsewhere
+	}
+	return &sent, nil
 }
 
 /*
@@ -80,7 +170,7 @@ func (s *Service) AppendIn(
 	eventType events.Type,
 	content json.RawMessage,
 ) (dbgen.Event, error) {
-	return s.within(q).appendAs(ctx, room, senderID, senderAddress, eventType, content, "", nil)
+	return s.within(q).appendAs(ctx, room, senderID, senderAddress, eventType, content, nil)
 }
 
 // within is the service working in a transaction, telling nobody of what it
@@ -105,7 +195,6 @@ func (s *Service) appendAs(
 	senderAddress string,
 	eventType events.Type,
 	content json.RawMessage,
-	clientToken string,
 	threadRootID *string,
 ) (dbgen.Event, error) {
 	sequence, err := s.nextSequence(ctx, room)
@@ -154,18 +243,6 @@ func (s *Service) appendAs(
 		return dbgen.Event{}, fmt.Errorf("append event: %w", err)
 	}
 	s.told(ctx, stored)
-
-	// Idempotency is per account, so a sender without one has none.
-	if clientToken != "" && senderID != nil {
-		if err := s.store.RecordIdempotentSubmission(ctx, dbgen.RecordIdempotentSubmissionParams{
-			SenderID:    *senderID,
-			ClientToken: clientToken,
-			EventID:     stored.ID,
-		}); err != nil {
-			return dbgen.Event{}, fmt.Errorf("record submission: %w", err)
-		}
-	}
-
 	return stored, nil
 }
 
@@ -215,23 +292,16 @@ func (s *Service) SendMessageWithFiles(
 	if err := actions.Check(offered); err != nil {
 		return dbgen.Event{}, err
 	}
-	if len(trimmed) > MaxMessageLength {
-		return dbgen.Event{}, fmt.Errorf("%w: limit is %d characters", ErrMessageTooLong, MaxMessageLength)
+	if err := CheckBody(trimmed); err != nil {
+		return dbgen.Event{}, err
 	}
 
 	// Checked before any work, so a retry costs nothing and cannot produce a
 	// second event.
-	if clientToken != "" {
-		existing, err := s.store.FindIdempotentSubmission(ctx, dbgen.FindIdempotentSubmissionParams{
-			SenderID:    senderID,
-			ClientToken: clientToken,
-		})
-		if err == nil {
-			return s.store.GetEventByID(ctx, existing)
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return dbgen.Event{}, fmt.Errorf("check submission: %w", err)
-		}
+	if sent, err := s.Submitted(ctx, roomID, senderID, clientToken); err != nil {
+		return dbgen.Event{}, err
+	} else if sent != nil {
+		return *sent, nil
 	}
 
 	room, err := s.RequireMembership(ctx, roomID, senderID)
@@ -300,8 +370,8 @@ func (s *Service) EditMessageAs(
 	if trimmed == "" {
 		return dbgen.Event{}, ErrEmptyMessage
 	}
-	if len(trimmed) > MaxMessageLength {
-		return dbgen.Event{}, fmt.Errorf("%w: limit is %d characters", ErrMessageTooLong, MaxMessageLength)
+	if err := CheckBody(trimmed); err != nil {
+		return dbgen.Event{}, err
 	}
 
 	room, err := s.RequireMembership(ctx, roomID, senderID)

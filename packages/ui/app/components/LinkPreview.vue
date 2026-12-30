@@ -138,12 +138,18 @@ const source = computed(() => {
       :busy="asked"
       @click="ask"
     />
-    <p v-if="failed" role="alert" class="mt-1 text-xs text-muted-foreground">
+    <p v-if="failed" role="alert" class="mt-1 text-xs text-muted-foreground" data-on-ground>
       {{ $t("linkPreview.couldNotGet") }}
     </p>
   </template>
 
-  <p v-else-if="asked" ref="outcome" tabindex="-1" class="mt-1.5 text-xs text-muted-foreground">
+  <p
+    v-else-if="asked"
+    ref="outcome"
+    tabindex="-1"
+    class="mt-1.5 text-xs text-muted-foreground"
+    data-on-ground
+  >
     {{ $t("attachment.nothingToShow") }}
   </p>
 </template>

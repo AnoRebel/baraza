@@ -36,6 +36,7 @@ const props = defineProps<Props>();
       v-if="props.label"
       class="text-[0.6875rem] font-medium"
       :class="props.accent ? 'text-primary' : 'text-muted-foreground'"
+      data-on-ground
     >
       {{ props.label }}
     </span>

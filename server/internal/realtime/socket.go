@@ -11,6 +11,8 @@ import (
 	"uuid"
 
 	"github.com/coder/websocket"
+
+	"github.com/AnoRebel/baraza/server/internal/guard"
 )
 
 // clientMessage is what a client sends.
@@ -54,7 +56,7 @@ participants. Implemented where calls are known; a server without calls passes
 none, and signal messages are refused.
 */
 type Signaller interface {
-	Signal(ctx context.Context, from, callID, to uuid.UUID, signal json.RawMessage) error
+	Signal(ctx context.Context, from *Connection, callID, to uuid.UUID, signal json.RawMessage) error
 	// SignalTransfer passes a direct transfer's negotiation to the other of
 	// its two people, if the transfer allows it now.
 	SignalTransfer(ctx context.Context, from, transferID uuid.UUID, signal json.RawMessage) error
@@ -71,9 +73,9 @@ const maxClientMessageBytes = 64 * 1024
 type Replayer interface {
 	// EventsSince returns the events after a sequence, or reports that the gap
 	// is too large to replay.
-	EventsSince(ctx context.Context, roomID, userID uuid.UUID, afterSequence int64) ([]Frame, bool, error)
-	// CanSubscribe reports whether a user may receive a room's events.
-	CanSubscribe(ctx context.Context, roomID, userID uuid.UUID) (bool, error)
+	EventsSince(ctx context.Context, conn *Connection, roomID uuid.UUID, afterSequence int64) ([]Frame, bool, error)
+	// CanSubscribe reports whether a connection may receive a room's events.
+	CanSubscribe(ctx context.Context, conn *Connection, roomID uuid.UUID) (bool, error)
 }
 
 // Lifecycle is told when a person's connections open and close.
@@ -122,12 +124,12 @@ func NewServer(
 	}
 }
 
-// Handle upgrades a request and serves the connection until it closes.
+// Handle upgrades a request and serves conn over it until it closes.
 //
 // The caller has already authenticated the request: a connection is never
 // established for an unauthenticated caller, so there is no anonymous state to
 // manage.
-func (s *Server) Handle(w http.ResponseWriter, r *http.Request, userID uuid.UUID, allowedOrigins []string) error {
+func (s *Server) Handle(w http.ResponseWriter, r *http.Request, conn *Connection, allowedOrigins []string) error {
 	socket, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		// Origins are checked against the operator's list rather than
 		// reflected: a browser does not apply the same-origin policy to
@@ -145,13 +147,12 @@ func (s *Server) Handle(w http.ResponseWriter, r *http.Request, userID uuid.UUID
 
 	socket.SetReadLimit(maxClientMessageBytes)
 
-	conn := NewConnection(userID)
 	s.hub.Add(conn)
 
 	// Presence follows the connection: opening one makes the person present,
 	// and closing the last one ends it.
 	if s.lifecycle != nil {
-		if err := s.lifecycle.Connected(r.Context(), userID); err != nil {
+		if err := s.lifecycle.Connected(r.Context(), conn.UserID); err != nil {
 			s.log.Error("cannot record connection", slog.String("error", err.Error()))
 		}
 	}
@@ -163,7 +164,7 @@ func (s *Server) Handle(w http.ResponseWriter, r *http.Request, userID uuid.UUID
 			// this runs, and the disconnection still has to be recorded.
 			closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if err := s.lifecycle.Disconnected(closeCtx, userID); err != nil {
+			if err := s.lifecycle.Disconnected(closeCtx, conn.UserID); err != nil {
 				s.log.Error("cannot record disconnection", slog.String("error", err.Error()))
 			}
 		}
@@ -175,7 +176,11 @@ func (s *Server) Handle(w http.ResponseWriter, r *http.Request, userID uuid.UUID
 
 	// The writer runs separately so that a slow network cannot block the
 	// reader, and so keepalives continue while the client is idle.
-	go s.writeLoop(ctx, cancel, socket, conn)
+	go func() {
+		if !guard.Run(s.log, "writing to a live connection", func() { s.writeLoop(ctx, cancel, socket, conn) }) {
+			conn.Close()
+		}
+	}()
 
 	s.hub.SendTo(conn, Frame{Type: FrameReady})
 
@@ -231,7 +236,7 @@ func (s *Server) handleSubscribe(ctx context.Context, conn *Connection, message 
 			continue
 		}
 
-		allowed, err := s.replayer.CanSubscribe(ctx, roomID, conn.UserID)
+		allowed, err := s.replayer.CanSubscribe(ctx, conn, roomID)
 		if err != nil {
 			s.log.Error("cannot check subscription",
 				slog.String("roomId", roomID.String()),
@@ -259,9 +264,9 @@ func (s *Server) handleSubscribe(ctx context.Context, conn *Connection, message 
 /*
 handleViewing records which room this client has on screen.
 
-No authorisation check: saying you are looking at a room grants nothing. The
-only effect is to suppress your own notifications for it, so the worst a
-dishonest client achieves is silencing itself.
+Not checked here, but where it is used: it holds back the person's notifications
+for that room on all their devices, so it counts only for a connection that is
+subscribed to the room, which is checked when it subscribes.
 
 An empty room means looking at none, which is what a client sends when its
 window loses focus — a person who has tabbed away should be notified again.
@@ -283,7 +288,7 @@ func (s *Server) handleViewing(conn *Connection, message clientMessage) {
 
 // replay sends the events a client missed, or tells it to resynchronise.
 func (s *Server) replay(ctx context.Context, conn *Connection, roomID uuid.UUID, since int64) {
-	missed, replayable, err := s.replayer.EventsSince(ctx, roomID, conn.UserID, since)
+	missed, replayable, err := s.replayer.EventsSince(ctx, conn, roomID, since)
 	if err != nil {
 		s.log.Error("cannot replay missed events",
 			slog.String("roomId", roomID.String()),
@@ -411,7 +416,7 @@ func (s *Server) handleSignal(ctx context.Context, conn *Connection, message cli
 		s.sendError(conn, "a signal needs a call, a recipient and a body")
 		return
 	}
-	if err := s.signaller.Signal(ctx, conn.UserID, callID, to, message.Signal); err != nil {
+	if err := s.signaller.Signal(ctx, conn, callID, to, message.Signal); err != nil {
 		s.sendError(conn, "cannot signal that call")
 	}
 }

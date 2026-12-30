@@ -29,7 +29,9 @@ DO UPDATE SET level = EXCLUDED.level, muted = EXCLUDED.muted, updated_at = now()
 --
 -- The conflict clause is what stops a redelivered or edited message notifying
 -- somebody twice.
--- name: CreateNotification :exec
+-- name: CreateNotification :execrows
+-- One row, or none when they had been told already.
+--
 -- The conflict target matches the constraint: one per person, event, reason
 -- and actor. Two people reacting to the same message are two things worth
 -- hearing about; the same person reacting twice is one.
@@ -102,6 +104,20 @@ ORDER BY n.room_id, n.created_at DESC;
 -- stood for, or the group reappears the moment the list is redrawn.
 UPDATE notifications SET read_at = now()
 WHERE user_id = $1 AND room_id = $2 AND read_at IS NULL;
+
+-- name: MarkNotificationsReadUpTo :exec
+-- Dismisses what one message of a conversation, or of one thread in it, leaves
+-- nothing more to say about: the messages up to it, and whatever else had
+-- happened by the time it was sent. A reaction to an earlier message may be
+-- newer than this one, and then it is still news.
+UPDATE notifications n SET read_at = now()
+FROM events e, events upto
+WHERE e.id = n.event_id AND upto.id = @event_id AND e.room_id = upto.room_id
+  AND n.user_id = @user_id AND n.room_id = upto.room_id AND n.read_at IS NULL
+  AND e.thread_root_id IS NOT DISTINCT FROM upto.thread_root_id
+  AND e.sequence <= upto.sequence
+  AND (n.reason IN ('mention', 'direct', 'thread', 'reply')
+       OR n.created_at <= to_timestamp(upto.created_at / 1000.0));
 
 -- name: WithdrawNotificationsFrom :exec
 -- Dismisses what somebody has not read yet about one person's messages in

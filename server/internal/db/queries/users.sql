@@ -148,7 +148,7 @@ INSERT INTO users (id, username, username_folded, display_name, guest_call)
 VALUES ($1, $2, $3, $4, $5)
 RETURNING *;
 
--- name: SetUserAvatar :exec
+-- name: SetUserAvatar :execrows
 UPDATE users SET avatar_key = $2, avatar_type = $3 WHERE id = $1;
 
 -- name: UserAvatar :one
@@ -157,3 +157,27 @@ SELECT avatar_key, avatar_type FROM users WHERE id = $1;
 -- Everybody on this server with a picture, for the interface to draw theirs.
 -- name: UsersWithAvatars :many
 SELECT id, username, avatar_key FROM users WHERE avatar_key <> '' ORDER BY username;
+
+-- name: GetChatLook :one
+SELECT chat_look, chat_background_key, chat_background_type, chat_background_size
+FROM users WHERE id = $1;
+
+-- Changes nothing where the look needs a picture and there is none, decided
+-- here so that one being removed at the same moment cannot leave a look that
+-- shows it.
+-- name: SetChatLook :execrows
+UPDATE users SET chat_look = $2
+WHERE id = $1 AND (NOT @needs_picture::boolean OR chat_background_key IS NOT NULL);
+
+-- name: SetChatBackground :execrows
+UPDATE users
+SET chat_background_key = $2, chat_background_type = $3, chat_background_size = $4
+WHERE id = $1;
+
+-- Goes back to a plain background where the picture was in use.
+-- name: RemoveChatBackground :exec
+UPDATE users
+SET chat_background_key = NULL, chat_background_type = NULL, chat_background_size = NULL,
+    chat_look = CASE WHEN chat_look->>'background' = 'picture'
+                     THEN chat_look || '{"background": ""}' ELSE chat_look END
+WHERE id = $1;

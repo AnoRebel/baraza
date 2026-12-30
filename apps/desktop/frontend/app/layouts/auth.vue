@@ -9,7 +9,13 @@
  * the title bar and its icon in the dock; the room a second panel would fill is
  * room this window does not have. So the form stands on its own, centred, with
  * the product named once above it.
+ *
+ * Under it is the address that what is typed goes to, all of it: a baraza may
+ * call itself anything, and it is the end of the address that says whose it is.
  */
+const { servers, refresh } = useServers();
+const address = computed(() => servers.value.find(({ current }) => current)?.url);
+onMounted(() => void refresh());
 </script>
 
 <template>
@@ -22,6 +28,14 @@
           B
         </div>
         <h1 class="text-lg font-semibold">Baraza</h1>
+        <p
+          v-if="address"
+          data-address
+          dir="ltr"
+          class="mt-1 text-sm break-all text-muted-foreground"
+        >
+          {{ address }}
+        </p>
       </div>
 
       <slot />

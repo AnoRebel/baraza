@@ -2,6 +2,8 @@ package cache
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -169,5 +171,51 @@ func TestZeroLimitAllowsEverything(t *testing.T) {
 		if !decision.Allowed {
 			t.Fatal("an unconfigured limit refused an attempt")
 		}
+	}
+}
+
+// Checking answers as an attempt would, and counts for nothing until there is
+// nothing left, when it locks out as an attempt does.
+func TestCheckingCountsNothingUntilTheLimitIsReached(t *testing.T) {
+	limiter := NewLimiter(NewMemory())
+	limit := RateLimit{Attempts: 2, Window: time.Minute, LockoutAfter: time.Hour}
+	ctx := t.Context()
+
+	for attempt := range 2 {
+		for range 10 {
+			if decision, err := limiter.Check(ctx, "key", limit); err != nil || !decision.Allowed {
+				t.Fatalf("checking after %d attempts answered %+v, %v", attempt, decision, err)
+			}
+		}
+		if decision, err := limiter.Allow(ctx, "key", limit); err != nil || !decision.Allowed {
+			t.Fatalf("attempt %d answered %+v, %v", attempt+1, decision, err)
+		}
+	}
+	decision, err := limiter.Check(ctx, "key", limit)
+	if err != nil || decision.Allowed || decision.RetryAfter != time.Hour {
+		t.Errorf("checking with nothing left answered %+v, %v", decision, err)
+	}
+}
+
+// Attempts at the same instant are each counted.
+func TestAttemptsAtOnceAreAllCounted(t *testing.T) {
+	limiter := NewLimiter(NewMemory())
+	limit := RateLimit{Attempts: 100, Window: time.Minute}
+	var allowed atomic.Int64
+	var all sync.WaitGroup
+	for range 1000 {
+		all.Go(func() {
+			decision, err := limiter.Allow(t.Context(), "key", limit)
+			if err != nil {
+				t.Error(err)
+			}
+			if decision.Allowed {
+				allowed.Add(1)
+			}
+		})
+	}
+	all.Wait()
+	if allowed.Load() != 100 {
+		t.Errorf("%d of 1000 at once were allowed, want 100", allowed.Load())
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/calendar"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/guard"
 	"github.com/AnoRebel/baraza/server/internal/notify"
 	"github.com/AnoRebel/baraza/server/internal/realtime"
 	"github.com/AnoRebel/baraza/server/internal/settings"
@@ -30,7 +31,7 @@ func (s *Server) RunEventReminders(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.RemindOfEvents(ctx, time.Now())
+			guard.Run(s.log, "event reminders", func() { s.RemindOfEvents(ctx, time.Now()) })
 		}
 	}
 }
@@ -64,28 +65,35 @@ func (s *Server) RemindOfEvents(ctx context.Context, now time.Time) int {
 	}
 	sent := 0
 	for _, event := range candidates {
-		occurrences, err := calendar.SeriesOf(event).Between(now, now.Add(horizon))
-		if err != nil {
+		guard.Run(s.log, "reminding of an event", func() { sent += s.remindOf(ctx, event, leads, now, horizon) })
+	}
+	return sent
+}
+
+// remindOf sends one event's reminders that are due, returning how many.
+func (s *Server) remindOf(ctx context.Context, event dbgen.CalendarEvent, leads []int, now time.Time, horizon time.Duration) int {
+	occurrences, err := calendar.SeriesOf(event).Between(now, now.Add(horizon))
+	if err != nil {
+		return 0
+	}
+	sent := 0
+	for _, occurrence := range occurrences {
+		if !occurrence.Start.After(now) {
 			continue
 		}
-		for _, occurrence := range occurrences {
-			if !occurrence.Start.After(now) {
+		for _, lead := range leads {
+			before := time.Duration(lead) * time.Minute
+			if occurrence.Start.After(now.Add(before)) {
 				continue
 			}
-			for _, lead := range leads {
-				before := time.Duration(lead) * time.Minute
-				if occurrence.Start.After(now.Add(before)) {
-					continue
+			// The shortest covering lead only; and not one that fell
+			// before anybody knew of the event.
+			if !occurrence.Start.Add(-before).Before(event.CreatedAt) {
+				if s.remind(ctx, event, occurrence, lead) {
+					sent++
 				}
-				// The shortest covering lead only; and not one that fell
-				// before anybody knew of the event.
-				if !occurrence.Start.Add(-before).Before(event.CreatedAt) {
-					if s.remind(ctx, event, occurrence, lead) {
-						sent++
-					}
-				}
-				break
 			}
+			break
 		}
 	}
 	return sent

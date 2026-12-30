@@ -45,6 +45,7 @@ type Querier interface {
 	// twice is being in the room once, and the role is refreshed so a promotion
 	// the home server decided takes effect here.
 	AddRemoteMember(ctx context.Context, arg AddRemoteMemberParams) error
+	// However they went before, they are in now.
 	AddRoomMember(ctx context.Context, arg AddRoomMemberParams) error
 	// Adds a peer to a room. Adding one twice is the same peer: its cursor is left
 	// alone rather than reset to zero, which would resend the room's whole history,
@@ -88,8 +89,9 @@ type Querier interface {
 	// between messages after the fact.
 	AttachToEvent(ctx context.Context, arg AttachToEventParams) (int64, error)
 	// What one person's files occupy, counted once per stored file: sending the
-	// same file twice costs no more space, so it costs no more quota.
-	AttachmentBytesBy(ctx context.Context, uploaderID *uuid.UUID) (int64, error)
+	// same file twice costs no more space, so it costs no more quota. The picture
+	// behind their chats is theirs too.
+	AttachmentBytesBy(ctx context.Context, id uuid.UUID) (int64, error)
 	// Re-banning somebody already banned updates the terms rather than failing:
 	// a moderator extending a ban means the new terms, not an error.
 	BanFromChannel(ctx context.Context, arg BanFromChannelParams) error
@@ -304,10 +306,12 @@ type Querier interface {
 	//
 	// The conflict clause is what stops a redelivered or edited message notifying
 	// somebody twice.
+	// One row, or none when they had been told already.
+	//
 	// The conflict target matches the constraint: one per person, event, reason
 	// and actor. Two people reacting to the same message are two things worth
 	// hearing about; the same person reacting twice is one.
-	CreateNotification(ctx context.Context, arg CreateNotificationParams) error
+	CreateNotification(ctx context.Context, arg CreateNotificationParams) (int64, error)
 	CreateOAuthCredential(ctx context.Context, arg CreateOAuthCredentialParams) (Credential, error)
 	CreateOperation(ctx context.Context, arg CreateOperationParams) (Operation, error)
 	CreatePasskeyCredential(ctx context.Context, arg CreatePasskeyCredentialParams) (Credential, error)
@@ -416,6 +420,7 @@ type Querier interface {
 	DequeueStorageDeletions(ctx context.Context, keys []string) error
 	// For each direct conversation somebody is in, everybody else in it: a
 	// username here (address empty), or the address of somebody elsewhere.
+	// The same order each time, since they are what the conversation is called.
 	DirectCounterparts(ctx context.Context, userID uuid.UUID) ([]DirectCounterpartsRow, error)
 	// Only an active one, so the owner is told once rather than at every failure
 	// that follows.
@@ -553,6 +558,7 @@ type Querier interface {
 	GetCalendarRSVP(ctx context.Context, arg GetCalendarRSVPParams) (CalendarRsvp, error)
 	GetCalendarSubscription(ctx context.Context, id uuid.UUID) (CalendarSubscription, error)
 	GetCallPolicy(ctx context.Context, userID uuid.UUID) (GetCallPolicyRow, error)
+	GetChatLook(ctx context.Context, id uuid.UUID) (GetChatLookRow, error)
 	// For the company's own administrators, whatever its visibility.
 	GetCompanyBySlug(ctx context.Context, slug string) (CompanyProfile, error)
 	GetCompanyMembership(ctx context.Context, arg GetCompanyMembershipParams) (CompanyMember, error)
@@ -575,6 +581,7 @@ type Querier interface {
 	GetFileUpload(ctx context.Context, id uuid.UUID) (FileUpload, error)
 	// What one program remembers about one person in one conversation.
 	GetIntegrationContext(ctx context.Context, arg GetIntegrationContextParams) (IntegrationContext, error)
+	GetInvitation(ctx context.Context, id uuid.UUID) (Invitation, error)
 	GetIssueByID(ctx context.Context, id uuid.UUID) (Issue, error)
 	GetIssueByNumber(ctx context.Context, arg GetIssueByNumberParams) (Issue, error)
 	// The event that created an issue, which is where its origin is recorded.
@@ -873,10 +880,9 @@ type Querier interface {
 	ListIncomingWebhooksForRoom(ctx context.Context, roomID uuid.UUID) ([]IncomingWebhook, error)
 	// Who joined through one invitation, newest first.
 	ListInvitationUsers(ctx context.Context, invitationID uuid.UUID) ([]ListInvitationUsersRow, error)
-	// What a channel has outstanding, for whoever manages it.
-	//
-	// Includes revoked and expired ones: somebody auditing what was issued needs
-	// to see what has been withdrawn, not only what still works.
+	// What a channel has outstanding, for whoever manages it: every one that still
+	// works first, since this list is the only way to cancel it, then the newest of
+	// those that are over.
 	ListInvitationsForRoom(ctx context.Context, arg ListInvitationsForRoomParams) ([]Invitation, error)
 	ListIssueAssignees(ctx context.Context, issueID uuid.UUID) ([]ListIssueAssigneesRow, error)
 	ListIssueAssigneesForStream(ctx context.Context, projectID uuid.UUID) ([]ListIssueAssigneesForStreamRow, error)
@@ -1101,6 +1107,7 @@ type Querier interface {
 	ListScheduledMessagesForUser(ctx context.Context, senderID uuid.UUID) ([]ScheduledMessage, error)
 	ListSentEnquiries(ctx context.Context, senderID uuid.UUID) ([]ListSentEnquiriesRow, error)
 	ListServerConfig(ctx context.Context) ([]ServerConfig, error)
+	// The same for invitations to the server itself.
 	ListServerInvitations(ctx context.Context, limit int32) ([]Invitation, error)
 	// Who is currently silenced everywhere on the server.
 	ListServerPostingRestrictions(ctx context.Context) ([]ListServerPostingRestrictionsRow, error)
@@ -1192,6 +1199,9 @@ type Querier interface {
 	// while a record that points at it is made, and against such a record being
 	// made while it is removed.
 	LockStoredObject(ctx context.Context, key string) error
+	// Holds one sender's client token until this transaction ends, so that the same
+	// one sent twice at once is looked up by the second when the first is stored.
+	LockSubmission(ctx context.Context, arg LockSubmissionParams) error
 	// Serialises everything that hands out or gives up one name, for the length
 	// of a transaction: a rename away from a name and somebody else claiming it
 	// would otherwise each see the other's state from before.
@@ -1205,6 +1215,11 @@ type Querier interface {
 	MarkAttachmentSensitive(ctx context.Context, arg MarkAttachmentSensitiveParams) (int64, error)
 	MarkIssueDeleted(ctx context.Context, arg MarkIssueDeletedParams) (Issue, error)
 	MarkNotificationRead(ctx context.Context, arg MarkNotificationReadParams) error
+	// Dismisses what one message of a conversation, or of one thread in it, leaves
+	// nothing more to say about: the messages up to it, and whatever else had
+	// happened by the time it was sent. A reaction to an earlier message may be
+	// newer than this one, and then it is still news.
+	MarkNotificationsReadUpTo(ctx context.Context, arg MarkNotificationsReadUpToParams) error
 	// Only once: the second server to try finds the row already marked, and
 	// appends nothing.
 	MarkProjectStreamComplete(ctx context.Context, id uuid.UUID) (int64, error)
@@ -1295,6 +1310,9 @@ type Querier interface {
 	PublishedProjects(ctx context.Context, max int32) ([]PublishedProjectsRow, error)
 	PublishedRooms(ctx context.Context, limit int32) ([]PublishedRoomsRow, error)
 	PutIntegrationContext(ctx context.Context, arg PutIntegrationContextParams) (IntegrationContext, error)
+	// RemoveRoomMember, by somebody else: it is kept that they did not leave.
+	// Nothing is kept of somebody who was not there to be put out.
+	PutOutRoomMember(ctx context.Context, arg PutOutRoomMemberParams) error
 	QueueStorageDeletions(ctx context.Context, keys []string) error
 	RecentlyNotifiedInRoom(ctx context.Context, arg RecentlyNotifiedInRoomParams) (bool, error)
 	// The press, recorded before it is announced.
@@ -1359,6 +1377,8 @@ type Querier interface {
 	// A project's members on one server, which an offer names.
 	RemoteMembersOn(ctx context.Context, arg RemoteMembersOnParams) ([]string, error)
 	RemoveApplication(ctx context.Context, arg RemoveApplicationParams) (Application, error)
+	// Goes back to a plain background where the picture was in use.
+	RemoveChatBackground(ctx context.Context, id uuid.UUID) error
 	// Leaving, declining, or being removed. The row goes, so neither side displays
 	// it from this moment.
 	RemoveCompanyMember(ctx context.Context, arg RemoveCompanyMemberParams) (int64, error)
@@ -1543,6 +1563,11 @@ type Querier interface {
 	SetCallPolicy(ctx context.Context, arg SetCallPolicyParams) error
 	SetCallScreen(ctx context.Context, arg SetCallScreenParams) error
 	SetCallStartedEvent(ctx context.Context, arg SetCallStartedEventParams) error
+	SetChatBackground(ctx context.Context, arg SetChatBackgroundParams) (int64, error)
+	// Changes nothing where the look needs a picture and there is none, decided
+	// here so that one being removed at the same moment cannot leave a look that
+	// shows it.
+	SetChatLook(ctx context.Context, arg SetChatLookParams) (int64, error)
 	// After a project's zone changes: the same days, at different instants.
 	SetCycleInstants(ctx context.Context, arg SetCycleInstantsParams) error
 	SetDirectMessagePolicy(ctx context.Context, arg SetDirectMessagePolicyParams) error
@@ -1620,7 +1645,7 @@ type Querier interface {
 	SetTranslationPreferences(ctx context.Context, arg SetTranslationPreferencesParams) error
 	SetTranslationRoomRule(ctx context.Context, arg SetTranslationRoomRuleParams) error
 	SetTypingPreference(ctx context.Context, arg SetTypingPreferenceParams) error
-	SetUserAvatar(ctx context.Context, arg SetUserAvatarParams) error
+	SetUserAvatar(ctx context.Context, arg SetUserAvatarParams) (int64, error)
 	// Whether two people are in the same open call now.
 	ShareAnOpenCall(ctx context.Context, arg ShareAnOpenCallParams) (bool, error)
 	// Whether two people are in any channel together, for the 'shared' policy.
@@ -1666,14 +1691,16 @@ type Querier interface {
 	// as TotalAttachmentBytes decides it.
 	StorageByConversation(ctx context.Context, arg StorageByConversationParams) ([]StorageByConversationRow, error)
 	// The same for each person's files, wherever they sent them. Somebody without
-	// an account here is known by address alone.
+	// an account here is known by address alone. The picture behind somebody's
+	// chats takes room, but is private, so it is not one of the files counted.
 	StorageByPerson(ctx context.Context, arg StorageByPersonParams) ([]StorageByPersonRow, error)
 	StoreForeignEvent(ctx context.Context, arg StoreForeignEventParams) ([]Event, error)
 	// Older translations of the same message, of a body it no longer has, go:
 	// an edited message's earlier words should not stay behind in the cache.
 	StoreMessageTranslation(ctx context.Context, arg StoreMessageTranslationParams) error
 	// Whether any file still points at a stored object, as its bytes or as its
-	// preview's, so the object is only removed once none does.
+	// preview's, or anybody has it as their picture or behind their chats, so the
+	// object is only removed once none does.
 	StoredObjectInUse(ctx context.Context, key string) (bool, error)
 	SuspendUser(ctx context.Context, arg SuspendUserParams) error
 	// Taking the authorization consumes it: the row is deleted as it is read, so a
@@ -1691,6 +1718,7 @@ type Querier interface {
 	// against space that is not being used.
 	// A file from another server counts once its bytes have been copied here, and
 	// not before: until then it occupies nothing.
+	// The pictures people put behind their chats are counted with the files.
 	TotalAttachmentBytes(ctx context.Context) (int64, error)
 	// When it was last used, for the list where somebody decides what to revoke.
 	//
@@ -1785,6 +1813,9 @@ type Querier interface {
 	// when the viewer may see what the profile says.
 	ViewProfileSkills(ctx context.Context, arg ViewProfileSkillsParams) ([]ViewProfileSkillsRow, error)
 	WaitlistPosition(ctx context.Context, arg WaitlistPositionParams) (int64, error)
+	// Whether somebody is out of a room because somebody else took them out. A row
+	// says nothing of a member: a restored backup may bring them back beside one.
+	WasPutOutOfRoom(ctx context.Context, arg WasPutOutOfRoomParams) (bool, error)
 	// Somebody taking part in an issue's discussion hears about everything said
 	// in it, as a tracker's participants expect — unless they have said
 	// otherwise: a setting of their own for this discussion is left alone, and so

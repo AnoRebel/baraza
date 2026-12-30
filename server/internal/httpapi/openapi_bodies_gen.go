@@ -145,6 +145,7 @@ var routeBodies = map[string]routeBodySet{
 		},
 	},
 	"DELETE /api/me/avatar": {
+		Query: []string{"from"},
 		Responses: []responseBody{
 			{Status: 204, Type: nil},
 		},
@@ -155,6 +156,12 @@ var routeBodies = map[string]routeBodySet{
 		},
 	},
 	"DELETE /api/me/calendar-feed": {
+		Responses: []responseBody{
+			{Status: 204, Type: nil},
+		},
+	},
+	"DELETE /api/me/chat-background": {
+		Query: []string{"from"},
 		Responses: []responseBody{
 			{Status: 204, Type: nil},
 		},
@@ -823,6 +830,12 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 200, Type: reflect.TypeFor[appearance]()},
 		},
 	},
+	"GET /api/me/preferences/chats": {
+		Query: []string{"from"},
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[chatLook]()},
+		},
+	},
 	"GET /api/me/preferences/digest": {
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[digestResponse]()},
@@ -917,6 +930,11 @@ var routeBodies = map[string]routeBodySet{
 	"GET /api/openapi.json": {
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[map[string]any]()},
+		},
+	},
+	"GET /api/people/:username": {
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[personHit]()},
 		},
 	},
 	"GET /api/projects": {
@@ -2141,6 +2159,7 @@ var routeBodies = map[string]routeBodySet{
 	},
 	"POST /api/rooms/:id/call/decline": {
 		Request: reflect.TypeFor[struct {
+			forAccount
 			Message string "json:\"message\""
 		}](),
 		Responses: []responseBody{
@@ -2204,10 +2223,23 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 201, Type: reflect.TypeFor[messageResponse]()},
 		},
 	},
+	"POST /api/rooms/:id/messages/:eventId/answer": {
+		Request: reflect.TypeFor[answerRequest](),
+		Responses: []responseBody{
+			{Status: 201, Type: reflect.TypeFor[messageResponse]()},
+			{Status: 201, Type: reflect.TypeFor[map[string]any]()},
+		},
+	},
 	"POST /api/rooms/:id/messages/:eventId/forward": {
 		Request: reflect.TypeFor[forwardRequest](),
 		Responses: []responseBody{
 			{Status: 201, Type: reflect.TypeFor[messageResponse]()},
+		},
+	},
+	"POST /api/rooms/:id/messages/:eventId/seen": {
+		Request: reflect.TypeFor[forAccount](),
+		Responses: []responseBody{
+			{Status: 204, Type: nil},
 		},
 	},
 	"POST /api/rooms/:id/presses/:eventId/reply": {
@@ -2229,6 +2261,7 @@ var routeBodies = map[string]routeBodySet{
 	},
 	"POST /api/rooms/:id/remote/messages": {
 		Request: reflect.TypeFor[struct {
+			forAccount
 			Body          string   "json:\"body\""
 			AttachmentIDs []string "json:\"attachmentIds,omitempty\""
 		}](),
@@ -2452,6 +2485,11 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 200, Type: reflect.TypeFor[map[string]string]()},
 		},
 	},
+	"PUT /api/me/chat-background": {
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[map[string]string]()},
+		},
+	},
 	"PUT /api/me/display-name": {
 		Request: reflect.TypeFor[displayNameRequest](),
 		Responses: []responseBody{
@@ -2474,6 +2512,15 @@ var routeBodies = map[string]routeBodySet{
 		Request: reflect.TypeFor[appearance](),
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[appearance]()},
+		},
+	},
+	"PUT /api/me/preferences/chats": {
+		Request: reflect.TypeFor[struct {
+			forAccount
+			chatLook
+		}](),
+		Responses: []responseBody{
+			{Status: 200, Type: reflect.TypeFor[chatLook]()},
 		},
 	},
 	"PUT /api/me/preferences/digest": {

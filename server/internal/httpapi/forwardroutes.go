@@ -15,6 +15,7 @@ import (
 )
 
 type forwardRequest struct {
+	forAccount
 	// To is where the message is being forwarded, as a room identifier.
 	To string `json:"to"`
 	// Comment is what the forwarder wants to say alongside it.
@@ -43,6 +44,9 @@ func (s *Server) handleForward(c *echo.Context) error {
 	if err := c.Bind(&request); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
+	if err := request.refuse(user); err != nil {
+		return err
+	}
 
 	toRoomID, err := uuid.Parse(request.To)
 	if err != nil {
@@ -68,7 +72,9 @@ func (s *Server) handleForward(c *echo.Context) error {
 		return roomError(err)
 	}
 
-	ctx := c.Request().Context()
+	// Stored, so what follows is done whether or not the connection lasts.
+	ctx, cancel := detached(c.Request().Context(), backgroundLimit)
+	defer cancel()
 
 	// Whoever wrote it hears that it has been repeated elsewhere. Where it
 	// went is deliberately not said: the destination may be a room they cannot
@@ -88,6 +94,8 @@ func (s *Server) handleForward(c *echo.Context) error {
 }
 
 type scheduleRequest struct {
+	// Refused before this is read, with everything else that posts.
+	forAccount
 	Body        string   `json:"body"`
 	Attachments []string `json:"attachments,omitempty"`
 	// ThreadRoot keeps a scheduled reply a reply.

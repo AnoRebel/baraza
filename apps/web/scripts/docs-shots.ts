@@ -9,6 +9,9 @@
  * change to the interface that breaks one is also a change somebody reading
  * the guide would notice.
  */
+import { createRequire } from "node:module";
+import { join } from "node:path";
+
 import type { Locator, Page } from "@playwright/test";
 
 import type { Studio } from "./docs-screenshots";
@@ -39,11 +42,13 @@ async function open(studio: Studio, user: string | null, path: string, options: 
 /** Waits for the page to stop loading, and hides what a still picture should not show. */
 async function settle(page: Page) {
   await page.waitForLoadState("networkidle").catch(() => {});
+  // Said rather than passed over: on a busy machine it may be the page itself
+  // that is still coming.
   await page
-    .locator(".animate-pulse")
-    .first()
-    .waitFor({ state: "detached", timeout: 5000 })
-    .catch(() => {});
+    .waitForFunction(() => !document.querySelector(".animate-pulse"), undefined, {
+      timeout: 20_000,
+    })
+    .catch(() => console.warn(`  still loading, or pulsing: ${page.url()}`));
   await page.addStyleTag({ content: "* { caret-color: transparent !important; }" });
   await page.waitForTimeout(400);
   // A dialog still fading in is a dialog half there.
@@ -123,6 +128,75 @@ async function request(
 }
 
 const media = { permissions: ["microphone", "camera"] };
+
+const PUBLIC = "https://community.example";
+
+/**
+ * The servers' answers with the address the guides use, for a picture of a code:
+ * the page's words are swapped as they are drawn, and what a code holds is not.
+ */
+async function publicly(studio: Studio, page: Page) {
+  await page.route(/\/api\/(server|rooms\/[^/]+\/invitations)$/, async (route) => {
+    const answer = await route.fetch();
+    const body = (await answer.text())
+      .replaceAll(`http://${studio.host}`, PUBLIC)
+      .replaceAll(studio.host, new URL(PUBLIC).host);
+    await route.fulfill({ response: answer, body });
+  });
+}
+
+const { encode } = createRequire(join(import.meta.dirname, "../../../packages/ui/package.json"))(
+  "uqr",
+) as { encode: (text: string, options: { ecc: "M"; border: number }) => { data: boolean[][] } };
+
+/** A camera that looks at a notice with a code on it, lying on a table. */
+async function lookingAtANotice(page: Page) {
+  await page.addInitScript(
+    (code) => {
+      MediaDevices.prototype.getUserMedia = async () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 720;
+        const context = canvas.getContext("2d")!;
+        const draw = () => {
+          context.resetTransform();
+          const wood = context.createLinearGradient(0, 0, 720, 720);
+          wood.addColorStop(0, "#8a5a34");
+          wood.addColorStop(1, "#5f3b20");
+          context.fillStyle = wood;
+          context.fillRect(0, 0, 720, 720);
+          context.translate(360, 370);
+          context.rotate(-0.09);
+          context.shadowColor = "rgb(0 0 0 / 0.45)";
+          context.shadowBlur = 30;
+          context.fillStyle = "#fffaf0";
+          context.fillRect(-215, -285, 430, 570);
+          context.shadowColor = "transparent";
+          context.fillStyle = "#7c2d12";
+          context.textAlign = "center";
+          context.font = "700 40px system-ui";
+          context.fillText("Karibu!", 0, -215);
+          context.font = "500 24px system-ui";
+          context.fillText("Dar Devs monthly meetup", 0, 250);
+          const size = Math.floor(370 / code.length);
+          const edge = (code.length * size) / 2;
+          context.fillStyle = "#1c1917";
+          code.forEach((row, y) =>
+            row.forEach((dark, x) => {
+              if (dark)
+                context.fillRect(x * size - edge, y * size - edge + 10, size + 0.6, size + 0.6);
+            }),
+          );
+        };
+        draw();
+        setInterval(draw, 100);
+        return canvas.captureStream(10);
+      };
+    },
+    encode(`${PUBLIC}/invite/`, { ecc: "M", border: 0 }).data,
+  );
+  // What reads a code never arrives, or it would be read before the picture.
+  await page.route(/\.wasm$/, () => {});
+}
 
 /*
  * The community website, shared with the Arusha group's server: what the
@@ -410,7 +484,7 @@ export const shots: Shot[] = [
         .getByRole("button", { name: /^Search/ })
         .first()
         .click();
-      await page.keyboard.type("meetup", { delay: 40 });
+      await page.getByPlaceholder("Search channels, people and messages").fill("meetup");
       await settle(page);
       return window(page);
     },
@@ -1164,6 +1238,72 @@ export const shots: Shot[] = [
         await settle(page);
         return window(page);
       });
+    },
+  },
+
+  /* ----------------------------------------------- codes, and how chats look */
+  {
+    guide: "using-baraza",
+    name: "my-code",
+    async take(studio) {
+      const page = await (await studio.as("neema")).newPage();
+      await publicly(studio, page);
+      await page.goto(room(studio, "general"));
+      await settle(page);
+      await page.locator("[data-user-menu]").click();
+      await page.getByRole("menuitem", { name: "My code" }).click();
+      await settle(page);
+      return region(page, page.getByRole("dialog"));
+    },
+  },
+  {
+    guide: "using-baraza",
+    name: "channel-code",
+    async take(studio) {
+      const page = await (await studio.as("neema")).newPage();
+      await publicly(studio, page);
+      await page.goto(room(studio, "organisers"));
+      await settle(page);
+      await page
+        .getByRole("button", { name: /^Options for/ })
+        .last()
+        .click();
+      await page.getByRole("menuitem", { name: "Invite with a code" }).click();
+      await page.getByRole("button", { name: "Make a code" }).click();
+      await page.locator("[data-code] svg").waitFor();
+      await settle(page);
+      return region(page, page.getByRole("dialog"));
+    },
+  },
+  {
+    guide: "using-baraza",
+    name: "scan",
+    async take(studio) {
+      const page = await (await studio.as("neema", media)).newPage();
+      await lookingAtANotice(page);
+      await page.goto(room(studio, "general"));
+      await settle(page);
+      await page.locator("[data-scan]").click();
+      await page.getByText("Point the camera at the code.").waitFor();
+      await settle(page);
+      return region(page, page.getByRole("dialog"));
+    },
+  },
+  {
+    guide: "using-baraza",
+    name: "chats",
+    async take(studio) {
+      const chats = "/api/me/preferences/chats";
+      const usual = await as(studio, "amani", "GET", chats);
+      const look = { mine: "#115e59", others: "", background: "pattern", pattern: "weave" };
+      await as(studio, "amani", "PUT", chats, { ...usual, ...look });
+      try {
+        const page = await open(studio, "amani", "/settings?tab=appearance");
+        const chooser = page.locator("section", { has: page.locator("[data-chat-sample]") }).last();
+        return await region(page, chooser);
+      } finally {
+        await as(studio, "amani", "PUT", chats, usual);
+      }
     },
   },
 

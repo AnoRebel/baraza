@@ -19,6 +19,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/cache"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/guard"
 	"github.com/AnoRebel/baraza/server/internal/identity"
 	"github.com/AnoRebel/baraza/server/internal/notify"
 	"github.com/AnoRebel/baraza/server/internal/push"
@@ -370,7 +371,7 @@ func (s *Server) broadcastCallState(ctx context.Context, view callView) {
 		}
 	}
 	s.tellForwarding(ctx, dbgen.Call{ID: callID, Mode: view.Mode}, present)
-	s.hub.Publish(ctx, roomID, frame)
+	s.hub.Publish(ctx, roomID, frame, nil)
 	for _, participant := range view.Participants {
 		userID, err := uuid.Parse(participant.UserID)
 		if err != nil {
@@ -380,15 +381,30 @@ func (s *Server) broadcastCallState(ctx context.Context, view callView) {
 	}
 }
 
+// Signal is signalCall for a live connection. A program that may not be sent a
+// call's negotiation may not send any.
+func (s *Server) Signal(ctx context.Context, from *realtime.Connection, callID, to uuid.UUID, signal json.RawMessage) error {
+	if from.Permits != nil {
+		frame := realtime.Frame{Type: realtime.FrameCallSignal}
+		if roomID, in := s.rooms.CallRoomOf(ctx, callID, from.UserID); in {
+			frame.RoomID = roomID.String()
+		}
+		if !from.Permits(frame) {
+			return errors.New("not allowed to take part in this call")
+		}
+	}
+	return s.signalCall(ctx, from.UserID, callID, to, signal)
+}
+
 /*
-Signal passes one piece of a call's negotiation from one participant to another.
+signalCall passes one piece of a call's negotiation from one participant to another.
 
 Authorised on every frame, not once at joining: both must be in that open call
 now, and both must still be allowed to join calls in its conversation, so a
 withdrawn permission or a removal ends somebody's part in the negotiation at
 once rather than when they next reconnect.
 */
-func (s *Server) Signal(ctx context.Context, from, callID, to uuid.UUID, signal json.RawMessage) error {
+func (s *Server) signalCall(ctx context.Context, from, callID, to uuid.UUID, signal json.RawMessage) error {
 	if from == to {
 		return errors.New("a participant cannot signal themselves")
 	}
@@ -483,7 +499,7 @@ func (s *Server) sweepCallsPeriodically(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.SweepCalls(ctx)
+			guard.Run(s.log, "sweeping calls", func() { s.SweepCalls(ctx) })
 		}
 	}
 }
@@ -653,13 +669,13 @@ func (s *Server) pushRing(target uuid.UUID, from string, room dbgen.Room, call u
 	if room.Kind != "direct" && room.Name != "" {
 		where = "In #" + room.Name
 	}
-	go func() {
+	go guard.Run(s.log, "pushing a ring", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		_ = s.push.Send(ctx, target, push.Payload{
 			Title: from + " is calling", Body: where, Room: room.ID.String(), Call: call.String(),
 		})
-	}()
+	})
 }
 
 // mayRing is whether somebody may be rung into a conversation's call by another.
@@ -686,27 +702,40 @@ in several ways and maybe on another node.
 func (s *Server) missedIfUnanswered(target uuid.UUID, caller dbgen.User, call rooms.Call) {
 	deadline := time.Now().Add(ringTimeout)
 	go func() {
-		ctx, cancel := context.WithDeadline(context.Background(), deadline.Add(10*time.Second))
-		defer cancel()
-		for {
-			time.Sleep(min(time.Second, time.Until(deadline)))
-			if _, in := s.rooms.CallRoomOf(ctx, call.ID, target); in {
-				return
-			}
-			record, err := s.rooms.CallRecord(ctx, call.ID)
-			over := err == nil && record.EndedAt != nil
-			if !over && time.Now().Before(deadline) {
-				continue
-			}
-			s.endRinging(ctx, target, call.ID)
-			if err != nil || record.StartedEvent == nil || s.notify == nil {
-				return
-			}
-			s.notify.About(ctx, target, caller.ID, s.rooms.UserAddress(caller.Username),
-				record.RoomID, *record.StartedEvent, notify.ReasonMissedCall, "")
+		if guard.Run(s.log, "waiting for a ring's answer", func() { s.awaitAnswer(target, caller, call, deadline) }) {
 			return
 		}
+		// Their devices ring until they are told to stop.
+		time.Sleep(time.Until(deadline))
+		guard.Run(s.log, "ending a ring", func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			s.endRinging(ctx, target, call.ID)
+		})
 	}()
+}
+
+func (s *Server) awaitAnswer(target uuid.UUID, caller dbgen.User, call rooms.Call, deadline time.Time) {
+	ctx, cancel := context.WithDeadline(context.Background(), deadline.Add(10*time.Second))
+	defer cancel()
+	for {
+		time.Sleep(min(time.Second, time.Until(deadline)))
+		if _, in := s.rooms.CallRoomOf(ctx, call.ID, target); in {
+			return
+		}
+		record, err := s.rooms.CallRecord(ctx, call.ID)
+		over := err == nil && record.EndedAt != nil
+		if !over && time.Now().Before(deadline) {
+			continue
+		}
+		s.endRinging(ctx, target, call.ID)
+		if err != nil || record.StartedEvent == nil || s.notify == nil {
+			return
+		}
+		s.notify.About(ctx, target, caller.ID, s.rooms.UserAddress(caller.Username),
+			record.RoomID, *record.StartedEvent, notify.ReasonMissedCall, "")
+		return
+	}
 }
 
 // endRinging tells all of somebody's devices to stop ringing for a call.
@@ -728,12 +757,16 @@ func (s *Server) handleDeclineRing(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusNotFound, "no such room")
 	}
 	var request struct {
+		forAccount
 		// Message is a few words for the caller, shown with the decline. The
 		// client also posts it in the conversation, where it stays.
 		Message string `json:"message"`
 	}
 	if err := c.Bind(&request); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
+	}
+	if err := request.refuse(user); err != nil {
+		return err
 	}
 	message := strings.TrimSpace(request.Message)
 	if utf8.RuneCountInString(message) > maxDeclineMessage {

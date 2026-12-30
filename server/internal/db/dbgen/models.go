@@ -1112,6 +1112,12 @@ type RoomPeer struct {
 	Abandoned     bool
 }
 
+type RoomRemoval struct {
+	RoomID    uuid.UUID
+	UserID    uuid.UUID
+	RemovedAt time.Time
+}
+
 type RoomSequence struct {
 	RoomID  uuid.UUID
 	NextSeq int64
@@ -1268,6 +1274,10 @@ type User struct {
 	RemoteServer          *string
 	AvatarKey             string
 	AvatarType            string
+	ChatLook              []byte
+	ChatBackgroundKey     *string
+	ChatBackgroundType    *string
+	ChatBackgroundSize    *int64
 }
 
 type UserBlock struct {

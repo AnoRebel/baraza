@@ -1,19 +1,9 @@
 <script setup lang="ts">
 import type { ConnectedServer, Room, UnreadCounts } from "@baraza/types";
-import { useForm } from "@tanstack/vue-form";
 import { useIntervalFn, useLocalStorage, useMediaQuery, useWindowFocus } from "@vueuse/core";
-import type { AnyFieldApi } from "@tanstack/vue-form";
-import * as v from "valibot";
-import type { ComponentPublicInstance } from "vue";
-
-import { isApiError } from "@baraza/types";
 
 import { readFailure } from "#layers/ui/app/lib/reachability";
 import { Button } from "#layers/ui/app/components/ui/button";
-import { Select } from "#layers/ui/app/components/ui/select";
-import { Input } from "#layers/ui/app/components/ui/input";
-import { Field } from "#layers/ui/app/components/ui/field";
-import { Checkbox } from "#layers/ui/app/components/ui/checkbox";
 
 // Calls, on servers that offer them: rings arrive and calls go on wherever
 // somebody is. Loaded after the page, never part of the first download.
@@ -94,54 +84,6 @@ watch(
  * cannot be reached.
  */
 const creating = useState("channel.creating", () => false);
-
-/*
- * A disposable chat, whose messages the server removes after a chosen time.
- *
- * The lifetime is fixed when the room is made and disclosed to everybody in
- * it, so nobody says anything under a different expectation. Offered as
- * presets rather than a number: somebody choosing this is thinking "a day",
- * not "86400 seconds".
- */
-
-const lifetimeChoices = computed(() => [
-  { seconds: 3600, label: $ts("channel.lifetime.hour") },
-  { seconds: 86400, label: $ts("channel.lifetime.day") },
-  { seconds: 604800, label: $ts("channel.lifetime.week") },
-  { seconds: 2592000, label: $ts("channel.lifetime.month") },
-]);
-const slugInput = ref<ComponentPublicInstance | null>(null);
-const createError = ref<string | null>(null);
-
-/*
- * What a channel needs before it is worth asking the server for.
- *
- * The rule under the field said "Letters, digits, underscore, dot and hyphen"
- * and nothing checked it — the name became the channel's address, so a name
- * with a space in it was refused by the server after a round trip, with the
- * server's own vocabulary rather than the sentence already written above the
- * box.
- */
-const channel = computed(() =>
-  v.object({
-    slug: v.pipe(
-      v.string(),
-      v.trim(),
-      v.minLength(1, $ts("channel.needsName")),
-      v.regex(/^[a-z0-9_.-]+$/i, $ts("channel.slugRule")),
-    ),
-    disposable: v.boolean(),
-    lifetime: v.number(),
-  }),
-);
-
-/** The first thing wrong with a field, once somebody has touched it. */
-function firstError(field: AnyFieldApi): string | undefined {
-  if (!field.state.meta.isTouched) return undefined;
-  const [issue] = field.state.meta.errors;
-  if (!issue) return undefined;
-  return typeof issue === "string" ? issue : (issue as { message?: string }).message;
-}
 
 // Direct conversations are listed separately, so they are excluded here even
 // though the room list returns them alongside channels.
@@ -277,7 +219,12 @@ const opened = reactive({
   newMessage: false,
   status: false,
   scheduled: false,
+  newChannel: false,
 });
+// Gone when it is closed, and the camera with it.
+const scanning = useState("scan.open", () => false);
+// By a page with another layout too, which would leave it to open here again.
+onBeforeUnmount(() => (scanning.value = false));
 const newMessage = useNewMessage();
 const showingStatus = useState("status.open", () => false);
 const showingScheduled = useScheduled().showing;
@@ -289,8 +236,36 @@ watchEffect(() => {
   if (newMessage.state.value.open) opened.newMessage = true;
   if (showingStatus.value) opened.status = true;
   if (showingScheduled.value.open) opened.scheduled = true;
+  if (creating.value) opened.newChannel = true;
 });
 const { notice } = useNotice();
+
+/** Puts all of them away, one of which could not be shown, to be opened anew. */
+function closeOpened() {
+  for (const open of [
+    searching,
+    showingShortcuts,
+    showingInterface,
+    showingAppearance,
+    showingStatus,
+    scanning,
+    creating,
+  ])
+    open.value = false;
+  newMessage.state.value = { open: false };
+  showingScheduled.value = { open: false };
+  for (const name of Object.keys(opened) as (keyof typeof opened)[]) opened[name] = false;
+}
+
+/*
+ * Where the address says somebody is, for what is drawn anew on another page.
+ * The router's own: Nuxt's waits for the page to have been drawn, which one
+ * that failed never is.
+ */
+const address = computed(() => router.currentRoute.value.fullPath);
+const nuxt = useNuxtApp();
+/** Has the sidebar mark, and the drawer close for, a page that failed on the way in. */
+const arrive = () => (nuxt._route as { sync?: () => void }).sync?.();
 
 // The pictures people chose, read once for every face this layout draws, and
 // again on coming back to the window after a while, so a picture somebody else
@@ -310,6 +285,13 @@ watch(focused, (now) => {
  */
 const sidebarHidden = useLocalStorage("baraza-sidebar-hidden", false, { writeDefaults: false });
 const wide = useMediaQuery("(min-width: 768px)");
+
+/** Where the sidebar goes, and what stands there if it cannot be shown. */
+const sidebarPlace = computed(() => [
+  "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:transition-transform max-md:duration-(--motion-duration-slow) max-md:ease-(--motion-ease-out)",
+  navigationOpen.value ? "max-md:translate-x-0" : "max-md:-translate-x-full",
+  sidebarHidden.value && "md:hidden",
+]);
 
 function toggleSidebar() {
   if (wide.value) sidebarHidden.value = !sidebarHidden.value;
@@ -389,46 +371,6 @@ useShortcuts({
   },
 });
 
-/*
- * The form for a new channel, obtained before anything is awaited.
- *
- * Everything below this suspends, and a composable called after a top-level
- * await has no component instance to inject from — useForm reaches for one,
- * so it would fail the way useTour did.
- */
-const createForm = useForm({
-  defaultValues: { slug: "", disposable: false, lifetime: 86400 },
-  validators: { onSubmit: channel.value },
-  async onSubmit({ value }) {
-    createError.value = null;
-    try {
-      const room = await roomsApi.create(
-        value.disposable
-          ? {
-              slug: value.slug,
-              name: value.slug,
-              kind: "disposable",
-              messageTtlSeconds: value.lifetime,
-            }
-          : { slug: value.slug, name: value.slug },
-      );
-      createForm.reset();
-      creating.value = false;
-      await refresh();
-      await router.push(localeRoute({ name: "rooms-id", params: { id: room.id } }));
-    } catch (cause) {
-      // A refusal names the permission it wanted, which is precise but not a
-      // sentence. Someone who cannot create channels needs to be told that,
-      // rather than shown the server's vocabulary.
-      createError.value = isApiError(cause)
-        ? cause.requiredPermission
-          ? $ts("channel.noPermission")
-          : cause.message
-        : $ts("channel.couldNotCreate");
-    }
-  },
-});
-
 await refresh();
 
 /**
@@ -446,22 +388,29 @@ async function introduce(path: string) {
 
   const name = await tour.next(path);
   if (!name) return;
-  const { appears, busy, chatTour, filesTour } = await import("#layers/ui/app/lib/introductions");
+  const { appears, busy, chatTour, codesTour, filesTour } =
+    await import("#layers/ui/app/lib/introductions");
 
-  // The first is all in the sidebar, which on a phone is a drawer.
-  const first = name === "chat";
+  // All but the one to files are in the sidebar, which on a phone is a drawer.
+  const inSidebar = name !== "files";
   const wanted = () =>
-    route.path === path && !busy() && (wide.value || navigationOpen.value === first);
+    route.path === path && !busy() && (wide.value || navigationOpen.value === inSidebar);
   if (busy() || route.path !== path) return;
-  if (first && !wide.value) {
+  if (inSidebar && !wide.value) {
     // Not over the conversation somebody has just chosen in it.
     if (chosenInDrawer) return;
     navigationOpen.value = true;
   }
 
-  const steps = first ? chatTour($ts) : filesTour($ts);
-  if (await appears(first ? "[data-tour='channels']" : "[data-tour~='options']", wanted))
-    await tour.give(name, steps, wanted);
+  const [steps, target] = {
+    chat: [chatTour, "[data-tour='channels']"] as const,
+    files: [filesTour, "[data-tour~='options']"] as const,
+    codes: [codesTour, "[data-tour='settings']"] as const,
+  }[name];
+  if (!(await appears(target, wanted))) return;
+  // Below many channels it may have to be brought into sight.
+  if (name === "codes") document.querySelector("[data-scan]")?.scrollIntoView({ block: "nearest" });
+  await tour.give(name, steps($ts), wanted);
 }
 watch(() => route.path, introduce, { immediate: true });
 
@@ -491,13 +440,6 @@ await loadServers();
 // Unread counts change as messages arrive elsewhere, so they are refreshed on
 // navigation rather than only at load.
 watch(() => router.currentRoute.value.fullPath, refresh);
-
-watch(creating, async (open) => {
-  if (!open) return;
-  await nextTick();
-  // The field is a component, whose element is what takes the keyboard.
-  (slugInput.value?.$el as HTMLElement | undefined)?.focus();
-});
 
 /*
  * Moving between channels in the order the sidebar shows them.
@@ -572,21 +514,23 @@ provide("openSearch", () => {
       390-pixel screen is most of the screen — beside the messages there would
       be room for about four words a line.
     -->
-    <AppSidebar
-      :rooms="joined"
-      :direct="direct"
-      :available="available"
-      :unread="unread"
-      :can-create="can('channel.create')"
-      :servers="servers"
-      class="max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:transition-transform max-md:duration-(--motion-duration-slow) max-md:ease-(--motion-ease-out)"
-      :class="[
-        navigationOpen ? 'max-md:translate-x-0' : 'max-md:-translate-x-full',
-        sidebarHidden && 'md:hidden',
-      ]"
-      @create="creating = true"
-      @search="searching = true"
-    />
+    <CrashGuard
+      class="w-60 border-r bg-surface-sunken md:flex-none"
+      :class="sidebarPlace"
+      @retry="refresh"
+    >
+      <AppSidebar
+        :rooms="joined"
+        :direct="direct"
+        :available="available"
+        :unread="unread"
+        :can-create="can('channel.create')"
+        :servers="servers"
+        :class="sidebarPlace"
+        @create="creating = true"
+        @search="searching = true"
+      />
+    </CrashGuard>
 
     <!--
       The backdrop that dismisses the drawer.
@@ -621,34 +565,53 @@ provide("openSearch", () => {
     </Button>
 
     <main class="flex min-w-0 flex-1 flex-col">
-      <slot />
+      <CrashGuard :reset="address" @failed="arrive">
+        <slot />
+        <!-- What opens the sidebar on a phone is in the page that is not there. -->
+        <template #more>
+          <Button
+            variant="outline"
+            class="md:hidden pointer-coarse:h-11"
+            @click="navigationOpen = true"
+          >
+            <Icon name="lucide:menu" class="size-4" aria-hidden="true" />
+            {{ $t("nav.channels") }}
+          </Button>
+        </template>
+      </CrashGuard>
     </main>
 
     <!-- A call goes on whatever page somebody moves to. -->
-    <LazyCallHost v-if="callsOffered" />
-    <LazyTransferHost v-if="transfersOffered" />
+    <CallPlace v-if="callsOffered" :reset="address" />
+    <CrashGuard away :reset="address"><LazyTransferHost v-if="transfersOffered" /></CrashGuard>
     <!-- Reminders of events, at the corner of whatever page this is. -->
-    <LazyEventsReminderToast v-if="eventsOffered" />
+    <CrashGuard away :reset="address">
+      <LazyEventsReminderToast v-if="eventsOffered" />
+    </CrashGuard>
 
-    <LazySearchPalette
-      v-if="opened.search"
-      v-model="searching"
-      @shortcuts="showingShortcuts = true"
-      @create-channel="creating = true"
-    />
+    <CrashGuard away @failed="closeOpened">
+      <LazySearchPalette
+        v-if="opened.search"
+        v-model="searching"
+        @shortcuts="showingShortcuts = true"
+        @create-channel="creating = true"
+      />
 
-    <!-- Loaded when first opened: neither is part of what somebody needs to
+      <!-- Loaded when first opened: neither is part of what somebody needs to
          see the application, so neither belongs in its first download. -->
-    <LazyShortcutReference
-      v-if="opened.shortcuts"
-      v-model="showingShortcuts"
-      @preferences="showingInterface = true"
-    />
-    <LazyInterfacePreferencesDialog v-if="opened.interface" v-model="showingInterface" />
-    <LazyAppearanceDialog v-if="opened.appearance" v-model="showingAppearance" />
-    <LazyNewMessageDialog v-if="opened.newMessage" />
-    <LazyStatusDialog v-if="opened.status" v-model="showingStatus" />
-    <LazyScheduledList v-if="opened.scheduled" :rooms="[...joined, ...direct]" />
+      <LazyShortcutReference
+        v-if="opened.shortcuts"
+        v-model="showingShortcuts"
+        @preferences="showingInterface = true"
+      />
+      <LazyInterfacePreferencesDialog v-if="opened.interface" v-model="showingInterface" />
+      <LazyAppearanceDialog v-if="opened.appearance" v-model="showingAppearance" />
+      <LazyNewMessageDialog v-if="opened.newMessage" />
+      <LazyScanDialog v-if="scanning" @close="scanning = false" />
+      <LazyStatusDialog v-if="opened.status" v-model="showingStatus" />
+      <LazyScheduledList v-if="opened.scheduled" :rooms="[...joined, ...direct]" />
+      <LazyNewChannelPanel v-if="opened.newChannel" v-model="creating" />
+    </CrashGuard>
 
     <!-- What a menu that has already closed did, or could not do. The live
          region is always there, so what appears in it is announced. -->
@@ -657,110 +620,11 @@ provide("openSearch", () => {
         <p
           v-if="notice"
           :key="notice.at"
-          class="rounded-full bg-foreground px-4 py-2 text-xs font-medium whitespace-nowrap text-background shadow-lg"
+          class="w-max max-w-[calc(100vw-2rem)] rounded-[1.25rem] bg-foreground px-4 py-2 text-center text-xs font-medium text-background shadow-lg"
         >
           {{ notice.text }}
         </p>
       </Transition>
     </div>
-
-    <!-- Creating a channel is a small, focused task, so it is a slide-over
-         rather than a modal that dims the whole application. -->
-    <Transition name="motion-sheet">
-      <aside
-        v-if="creating"
-        data-panel
-        class="fixed inset-y-0 right-0 z-20 w-80 border-l bg-surface p-4 shadow-lg"
-      >
-        <createForm.Field name="disposable">
-          <template #default="{ field: disposable }">
-            <h2 class="text-sm font-semibold">
-              {{ disposable.state.value ? $t("nav.newDisposableChat") : $t("nav.newChannel") }}
-            </h2>
-          </template>
-        </createForm.Field>
-        <p class="mt-1 text-xs text-muted-foreground">
-          {{ $t("channel.nameBecomesAddress") }}
-        </p>
-
-        <form class="mt-4 space-y-3" @submit.prevent="createForm.handleSubmit()">
-          <createForm.Field name="slug">
-            <template #default="{ field }">
-              <Field
-                :label="$ts('channel.name')"
-                :hint="$ts('channel.slugRule')"
-                :error="firstError(field)"
-              >
-                <template #default="{ id, invalid, describedBy }">
-                  <Input
-                    :id="id"
-                    ref="slugInput"
-                    :model-value="field.state.value"
-                    :placeholder="$ts('channel.namePlaceholder')"
-                    autocomplete="off"
-                    :invalid="invalid"
-                    :described-by="describedBy"
-                    @update:model-value="field.handleChange($event)"
-                    @blur="field.handleBlur"
-                  />
-                </template>
-              </Field>
-            </template>
-          </createForm.Field>
-
-          <createForm.Field name="disposable">
-            <template #default="{ field }">
-              <label class="flex cursor-pointer items-start gap-2">
-                <Checkbox
-                  class="mt-0.5"
-                  :model-value="field.state.value"
-                  @update:model-value="field.handleChange($event)"
-                />
-                <span class="min-w-0">
-                  <span class="block text-xs font-medium">{{ $t("channel.disposable") }}</span>
-                  <span class="block text-[0.6875rem] text-muted-foreground">
-                    {{ $t("channel.disposableHint") }}
-                  </span>
-                </span>
-              </label>
-
-              <div v-if="field.state.value" class="mt-3">
-                <createForm.Field name="lifetime">
-                  <template #default="{ field: lifetime }">
-                    <Field :label="$ts('channel.messagesLast')">
-                      <template #default="{ id }">
-                        <Select
-                          :id="id"
-                          :model-value="lifetime.state.value"
-                          :label="$ts('channel.messagesLast')"
-                          :options="
-                            lifetimeChoices.map((choice) => ({
-                              value: choice.seconds,
-                              label: choice.label,
-                            }))
-                          "
-                          @update:model-value="
-                            $event !== undefined && lifetime.handleChange($event)
-                          "
-                        />
-                      </template>
-                    </Field>
-                  </template>
-                </createForm.Field>
-              </div>
-            </template>
-          </createForm.Field>
-
-          <p v-if="createError" class="text-xs text-destructive" role="alert">
-            {{ createError }}
-          </p>
-
-          <div class="flex gap-2">
-            <Button type="submit">{{ $t("action.create") }}</Button>
-            <Button variant="ghost" @click="creating = false">{{ $t("action.cancel") }}</Button>
-          </div>
-        </form>
-      </aside>
-    </Transition>
   </div>
 </template>

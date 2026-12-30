@@ -44,7 +44,7 @@ export function invitationRefusal(cause: unknown) {
   }
 }
 
-/** Looking at an invitation, and accepting it. */
+/** Looking at an invitation and accepting it, and a channel's own invitations. */
 export function useInvitations() {
   const api = useApi();
   const sent = (secret: string) => (isCode(secret) ? { code: secret } : { token: secret });
@@ -53,5 +53,10 @@ export function useInvitations() {
     /** What an invitation is for. Uses nothing up. */
     look: (secret: string) => api.post<InvitationView>("/api/invitations/look", sent(secret)),
     redeem: (secret: string) => api.post<InvitationView>("/api/invitations/redeem", sent(secret)),
+    /** Makes one for a channel. Its link comes back now and never again. */
+    issue: (roomId: string, terms: { expiresInHours?: number; maxUses?: number }) =>
+      api.post<ServerInvitation>(`/api/rooms/${roomId}/invitations`, terms),
+    list: (roomId: string) => api.get<ServerInvitation[]>(`/api/rooms/${roomId}/invitations`),
+    revoke: (id: string) => api.delete(`/api/invitations/${id}`),
   };
 }

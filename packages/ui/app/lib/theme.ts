@@ -67,6 +67,8 @@ export const ACCENT_STORAGE_KEY = "baraza-accent";
  * typed rather than what was derived from it.
  */
 export const ACCENT_PAIR_STORAGE_KEY = "baraza-accent-pair";
+/** How they have their own chats look, which useChatLook keeps. */
+export const CHATS_STORAGE_KEY = "baraza-chats";
 
 /**
  * Forgets the colours somebody chose, for when they are no longer signed in
@@ -74,7 +76,12 @@ export const ACCENT_PAIR_STORAGE_KEY = "baraza-accent-pair";
  */
 export function forgetColours() {
   try {
-    for (const key of [PALETTE_STORAGE_KEY, ACCENT_STORAGE_KEY, ACCENT_PAIR_STORAGE_KEY])
+    for (const key of [
+      PALETTE_STORAGE_KEY,
+      ACCENT_STORAGE_KEY,
+      ACCENT_PAIR_STORAGE_KEY,
+      CHATS_STORAGE_KEY,
+    ])
       localStorage.removeItem(key);
   } catch {
     // Storage that refuses to be read has kept nothing either.
@@ -126,7 +133,7 @@ export const PREPAINT_THEME_SCRIPT =
  */
 
 /** A colour as its sRGB components, each 0–1. */
-interface Rgb {
+export interface Rgb {
   r: number;
   g: number;
   b: number;
@@ -152,7 +159,7 @@ export function parseColour(value: string): Rgb | null {
     return { r: r ?? 0, g: g ?? 0, b: b ?? 0 };
   }
 
-  const oklch = /^oklch\(\s*([\d.]+%?)\s+([\d.]+)\s+([\d.]+)/.exec(text);
+  const oklch = /^oklch\(\s*([\d.]+%?)\s+([\d.]+)\s+([\d.]+)\s*\)$/.exec(text);
   if (oklch?.[1] && oklch[2] && oklch[3]) {
     const lightness = oklch[1].endsWith("%")
       ? Number.parseFloat(oklch[1]) / 100
@@ -164,7 +171,7 @@ export function parseColour(value: string): Rgb | null {
 }
 
 /** Oklch to sRGB, by way of the Oklab and linear-RGB steps the spec defines. */
-function oklchToRgb(lightness: number, chroma: number, hueDegrees: number): Rgb {
+export function oklchToRgb(lightness: number, chroma: number, hueDegrees: number): Rgb {
   const hue = (hueDegrees * Math.PI) / 180;
   const a = chroma * Math.cos(hue);
   const b = chroma * Math.sin(hue);
@@ -221,7 +228,7 @@ export const AA_CONTRAST = 4.5;
  * dark for black text, and there is no value in between that clears 4.5:1
  * against either — measured, not assumed.
  */
-const FOREGROUNDS = {
+export const FOREGROUNDS = {
   light: "oklch(0.99 0 0)",
   dark: "oklch(0.16 0.01 265)",
 } as const;
@@ -243,7 +250,7 @@ export interface AccentRefusal {
 }
 
 /** A colour in oklch, which is where the lightness can be adjusted. */
-interface Oklch {
+export interface Oklch {
   lightness: number;
   chroma: number;
   hue: number;
@@ -256,7 +263,7 @@ interface Oklch {
  * edges of the gamut, which does not matter here: the result is only used to
  * search for a lightness, and every candidate is measured as sRGB afterwards.
  */
-function rgbToOklch({ r, g, b }: Rgb): Oklch {
+export function rgbToOklch({ r, g, b }: Rgb): Oklch {
   const linear = (channel: number) =>
     channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
 
@@ -280,7 +287,7 @@ function rgbToOklch({ r, g, b }: Rgb): Oklch {
 }
 
 /** The ratio between two colours already parsed. */
-function ratioBetween(one: Rgb, other: Rgb): number {
+export function ratioBetween(one: Rgb, other: Rgb): number {
   const brighter = Math.max(luminance(one), luminance(other));
   const darker = Math.min(luminance(one), luminance(other));
   return (brighter + 0.05) / (darker + 0.05);

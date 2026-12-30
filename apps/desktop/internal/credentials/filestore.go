@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"golang.org/x/crypto/argon2"
@@ -135,6 +137,13 @@ func (f *fileBackend) remove(key string) error {
 		return err
 	}
 	return nil
+}
+
+func (f *fileBackend) keys() ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Sorted(maps.Keys(f.items)), nil
 }
 
 // flush seals every entry under a fresh nonce and replaces the file atomically.

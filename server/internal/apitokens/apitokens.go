@@ -357,29 +357,14 @@ denied. Denial rather than a fresh grant set, because an explicit denial beats
 even server administration — so a narrow token on an administrator's account is
 narrow, which is the whole point of issuing one.
 
+What is in the scope answers as it does for the account, in each channel and
+project too: withdrawn in one, or given in one only.
+
 Computed per request rather than stored, so a permission the account loses is
 lost to its tokens at the same moment.
 */
 func Restrict(held authz.Permissions, scope []authz.Permission) authz.Permissions {
-	allowed := make(map[authz.Permission]bool, len(scope))
-	for _, permission := range scope {
-		allowed[permission] = true
-	}
-
-	grants := make([]authz.Grant, 0, len(authz.Catalogue()))
-	for _, definition := range authz.Catalogue() {
-		if allowed[definition.Name] {
-			// Still subject to the account holding it: this asks the account's
-			// own permissions rather than granting anything.
-			if held.AllowsServer(definition.Name).Allowed {
-				grants = append(grants, authz.Grant{Permission: definition.Name, Granted: true})
-			}
-			continue
-		}
-		grants = append(grants, authz.Grant{Permission: definition.Name, Granted: false})
-	}
-
-	return authz.Resolve(grants)
+	return held.Within(scope)
 }
 
 // checkScope refuses a scope naming something unknown or unheld.

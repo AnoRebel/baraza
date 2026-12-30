@@ -13,6 +13,7 @@ import (
 	"github.com/labstack/echo/v5"
 
 	"github.com/AnoRebel/baraza/server/internal/federation"
+	"github.com/AnoRebel/baraza/server/internal/guard"
 	"github.com/AnoRebel/baraza/server/internal/projects"
 	"github.com/AnoRebel/baraza/server/internal/settings"
 )
@@ -89,7 +90,9 @@ func (s *Server) offerAndWithdraw(ctx context.Context, sender *federation.Sender
 		if address == "" {
 			address = s.peerAddressFor(ctx, each.Server)
 		}
-		if err := s.replicaWork(ctx, sender, each, address); err != nil {
+		err := errors.New("something went wrong on this server")
+		guard.Run(s.log, "offering a project", func() { err = s.replicaWork(ctx, sender, each, address) })
+		if err != nil {
 			s.log.Warn("a project offer or withdrawal failed", "server", each.Server, "project", each.ProjectID, "error", err.Error())
 			if recordErr := s.projects.ReplicaWorkFailed(ctx, each, err.Error(), federation.RetryDelay(int(each.Failures)+1)); recordErr != nil {
 				s.log.Error("could not record a failed offer", "error", recordErr.Error())

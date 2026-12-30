@@ -16,7 +16,8 @@ listens to one of three things: a **channel**, a **project**, or the whole
 **server**. It belongs to the person — or the [application](#applications) —
 who makes it: it can only be made for what they can read, every event is
 checked against what they can read when it is queued and again when it is sent,
-and it stops delivering the moment they cannot.
+and it stops delivering the moment they cannot. One made with an
+[API token](integrating.md#api-tokens) can only be for what that token may read.
 
 ![Outgoing webhooks in Settings → More → Integrations: an active webhook on the golang channel with its endpoint and events, and the form for a new one with a label, a channel, an endpoint and the events to send](images/webhooks-and-apps/outgoing.webp)
 

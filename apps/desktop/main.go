@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"embed"
+	"errors"
 	"io/fs"
 	"log"
 	"os"
@@ -17,12 +18,13 @@ import (
 	"time"
 
 	"github.com/AnoRebel/baraza/apps/desktop/internal/api"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/credentials"
+	"github.com/AnoRebel/baraza/apps/desktop/internal/guard"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/notify"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/shell"
 	"github.com/AnoRebel/baraza/apps/desktop/internal/updater"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
-	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
 
 /*
@@ -113,49 +115,138 @@ func windowSettingsPath() string {
 }
 
 /*
-bannersFor lets the live bridge raise a system notification.
+unsentRepliesPath is where what was typed in a notification waits when it could
+not be sent.
+*/
+func unsentRepliesPath() string {
+	config, err := os.UserConfigDir()
+	if err != nil || config == "" {
+		return ""
+	}
+	return filepath.Join(config, "baraza", "unsent-replies.json")
+}
+
+// serversPath is where the barazas somebody added are kept.
+func serversPath() string {
+	config, err := os.UserConfigDir()
+	if err != nil || config == "" {
+		return ""
+	}
+	return filepath.Join(config, "baraza", "servers.json")
+}
+
+/*
+bannerAdapter lets the live bridge raise a system notification.
 
 The two packages describe the same thing — where a notification takes somebody
 when it is pressed — and neither imports the other, so the translation happens
 here, where they meet. Keeping them apart is what lets the bridge be tested
 without a notification daemon, and the notifier without a socket.
-*/
-func bannersFor(notifier *notify.Notifier) api.Notifier {
-	return bannerAdapter{notifier}
-}
 
-type bannerAdapter struct{ notifier *notify.Notifier }
+Nothing here waits for the desktop, whose service can take seconds to answer: the
+notifier only notes what is wanted, and does it in its own time. So none of them
+can say that it failed, which nobody here would act on.
+*/
+type bannerAdapter struct{ *notify.Notifier }
 
 func (b bannerAdapter) Withdraw(target api.Target) error {
-	return b.notifier.Withdraw(notify.Target{Server: target.Server, Room: target.Room})
+	return b.Notifier.Withdraw(asShown(target))
 }
 
-func (b bannerAdapter) Show(title, body string, target api.Target) error {
-	return b.notifier.Show(title, body, notify.Target{
-		Server:  target.Server,
-		Room:    target.Room,
-		Message: target.Message,
-	})
+func (b bannerAdapter) Show(title, body string, kind api.Kind, target api.Target, how api.How) error {
+	return b.ShowAs(title, body, notify.Kind(kind), asShown(target), notify.How(how))
+}
+
+func asShown(target api.Target) notify.Target {
+	return notify.Target{
+		Server: target.Server, Room: target.Room, Message: target.Message, Thread: target.Thread,
+		Call: target.Call, Who: target.Who, HostedElsewhere: target.HostedElsewhere,
+	}
+}
+
+func asReceived(target notify.Target) api.Target {
+	return api.Target{
+		Server: target.Server, Room: target.Room, Message: target.Message, Thread: target.Thread,
+		Call: target.Call, Who: target.Who, HostedElsewhere: target.HostedElsewhere,
+	}
 }
 
 /*
 opened answers a pressed notification.
 
-Where it leads is emitted rather than navigated directly: the interface knows
-how to reach a conversation and this does not, and an event is the same path
-the menu already uses. An update's offer is waiting in the window, on whatever
-page that is.
+Where it leads is left for the interface, which knows how to reach a
+conversation and is told that something waits. It may not be listening yet, and
+asks again when it starts. An update's offer is waiting in the window, on
+whatever page that is.
 */
-func opened(target notify.Target, show func(), emit func(string, ...any) bool) {
+func opened(target notify.Target, notifier *notify.Notifier, show func(), emit func(string, ...any) bool) {
 	show()
 	if target.Update {
 		return
 	}
-	emit(shell.EventOpenConversation, map[string]string{
-		"server":  target.Server,
-		"room":    target.Room,
-		"message": target.Message,
-	})
+	notifier.Open(target)
+	emit(shell.EventOpenConversation)
+}
+
+/*
+acted does what a notification's button asked for, with the window left alone.
+
+A reply that was not sent is said so in a notification of its own, and its words
+are kept for the message box. If not even that can be shown, the conversation is
+opened with them instead: nothing typed is lost without a word. A baraza that
+cannot mark a message as read is said too, as an older one never can. The rest
+is not worth interrupting anybody for.
+*/
+func acted(
+	action notify.Action,
+	service *api.Service,
+	say func(title, body string, target notify.Target) error,
+	open func(notify.Target),
+) {
+	target := asReceived(action.Target)
+	switch action.Kind {
+	case notify.ActionReply:
+		err := api.ErrMaybeSent
+		guard.Run("answering from a notification", func() {
+			err = service.Answer(context.Background(), target, action.Text)
+		})
+		if err == nil {
+			return
+		}
+		log.Printf("baraza: a reply from a notification was not sent: %v", err)
+		unsent := action.Target
+		unsent.Unsent = true
+		title, body := api.NotSent(service, err)
+		if err := say(title, body, unsent); err != nil {
+			log.Printf("baraza: and could not be said so: %v", err)
+			open(unsent)
+		}
+	case notify.ActionRead:
+		if err := service.Seen(context.Background(), target); err != nil {
+			log.Printf("baraza: a message was not marked as read from its notification: %v", err)
+			if errors.Is(err, api.ErrNotThere) {
+				title, body := api.NotMarkedRead(service)
+				_ = say(title, body, action.Target)
+			}
+		}
+	case notify.ActionDecline:
+		if err := service.Decline(context.Background(), target); err != nil {
+			log.Printf("baraza: a call was not declined from its notification: %v", err)
+		}
+	}
+}
+
+// newAPIService is what the webview's requests go through, with what it kept the
+// last time: read before there is a window, which opens on the baraza last used.
+func newAPIService() *api.Service {
+	service := api.New()
+	if path := unsentRepliesPath(); path != "" {
+		api.KeepUnsentIn(service, path)
+	}
+	if path := serversPath(); path != "" {
+		api.KeepServersIn(service, path)
+	}
+	return service
 }
 
 func main() {
@@ -169,7 +260,7 @@ func main() {
 		System notifications, built before the application so the response
 		handler is attached before any could arrive.
 	*/
-	notifier := notify.New(notifications.New())
+	notifier := notify.New(notify.NewPlatform())
 
 	// Updates, which verify or refuse.
 	/*
@@ -186,7 +277,11 @@ func main() {
 	// Held by name because the live bridge, registered once the application
 	// exists, needs the same instance the webview's requests go through — the
 	// one whose cookie jar holds the session the live socket must carry.
-	apiService := api.New()
+	apiService := newAPIService()
+	api.OnForgotten(apiService, notifier.TakeDown)
+	api.OnOpened(apiService, notifier.Read)
+	// At once rather than in turn: what is waiting its turn is to be hidden.
+	api.OnHidden(apiService, notifier.HideWords)
 
 	app := application.New(application.Options{
 		Name:        "Baraza",
@@ -207,13 +302,8 @@ func main() {
 		*/
 		Services: []application.Service{
 			application.NewService(apiService),
-			/*
-				The platform's own notifications, and this application's use of
-				them. Both are registered: the first is what Wails needs to
-				start the service, the second is the small surface the webview
-				may call.
-			*/
-			application.NewService(notifications.New()),
+			// The small surface of notifications that the webview may call. What
+			// the platform's own need is registered below.
 			application.NewService(notify.NewService(notifier)),
 			// What this build is, which is the first thing anybody reporting a
 			// problem is asked for.
@@ -221,6 +311,8 @@ func main() {
 			// Checking for, fetching and installing a newer version.
 			application.NewService(updates),
 		},
+		// Before the services stop, one of which may be what takes them down.
+		OnShutdown: func() { notifier.End(time.Second) },
 		/*
 			One instance, because this application is a place rather than a
 			document.
@@ -279,6 +371,15 @@ func main() {
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 	})
+
+	// Not before it is known that this is the only copy running, as a second one
+	// ends above: both would write down what the keychain holds.
+	api.KeepSessionsIn(apiService, credentials.Open)
+
+	// The service that shows notifications, where that is one Wails has to start.
+	for _, service := range notify.Services() {
+		app.RegisterService(service)
+	}
 
 	/*
 		The menu, after the application exists because its items emit events
@@ -402,7 +503,7 @@ func main() {
 		webview cannot.
 	*/
 	app.RegisterService(application.NewService(
-		api.NewLiveBridge(apiService, app.Event.Emit, bannersFor(notifier)),
+		api.NewLiveBridge(apiService, app.Event.Emit, bannerAdapter{notifier}),
 	))
 
 	/*
@@ -442,7 +543,11 @@ func main() {
 	app.RegisterService(application.NewService(shell.NewTranslucencyService(translucency)))
 
 	closing := shell.NewClosing(app, window, shell.TrayShown)
-	closing.OnHide(func() { tray.WindowShown(false) })
+	closing.OnHide(func() {
+		tray.WindowShown(false)
+		api.LookAway(apiService)
+	})
+	shell.OnLeaving(window, func() { api.LookAway(apiService) })
 	app.Event.On(shell.EventSetCloseBehaviour, func(event *application.CustomEvent) {
 		closing.SetBehaviour(shell.BehaviourFrom(event.Data))
 	})
@@ -475,15 +580,31 @@ func main() {
 		}
 		window.Hide()
 		tray.WindowShown(false)
+		api.LookAway(apiService)
 	})
 
-	// Pressing a notification brings up the window, on what it was about.
-	notifier.OnOpen(func(target notify.Target) {
-		opened(target, func() {
+	// Pressing a notification brings up the window, on what it was about. Its
+	// buttons do not, and wait for a server, so not on the caller's time.
+	open := func(target notify.Target) {
+		opened(target, notifier, func() {
 			window.Show()
 			window.Focus()
 			tray.WindowShown(true)
 		}, app.Event.Emit)
+	}
+	notifier.OnAction(func(action notify.Action) {
+		// It may be one from before an address had one form.
+		action.Target.Server = api.Spelled(action.Target.Server)
+		if action.Kind == notify.ActionOpen {
+			open(action.Target)
+			return
+		}
+		go guard.Run("a notification's button", func() {
+			acted(action, apiService, func(title, body string, target notify.Target) error {
+				app.Event.Emit(shell.EventReplyNotSent)
+				return notifier.Show(title, body, notify.KindPlain, target)
+			}, open)
+		})
 	})
 
 	/*
@@ -506,7 +627,7 @@ func main() {
 	updates.Offered = func(version string) {
 		app.Event.Emit(shell.EventUpdateOffered)
 		if !window.IsVisible() {
-			_ = notifier.Show(api.UpdateReady(apiService, version), "", notify.Target{Update: true})
+			_ = notifier.Show(api.UpdateReady(apiService, version), "", notify.KindPlain, notify.Target{Update: true})
 		}
 	}
 	updateContext, stopUpdates := context.WithCancel(context.Background())

@@ -212,6 +212,12 @@ func Load(path string) (Config, error) {
 	cfg.Server.ExposeInternalErrors = l.boolean("server.expose_internal_errors", d.Server.ExposeInternalErrors)
 	cfg.Server.WebRoot = l.str("server.web_root", d.Server.WebRoot)
 	cfg.Server.AllowedOrigins = l.list("server.allowed_origins")
+	if _, set := l.raw("trusted_proxies"); set {
+		cfg.Server.TrustedProxies = l.list("trusted_proxies")
+	}
+	if _, err := ProxyRanges(cfg.Server.TrustedProxies); err != nil {
+		l.problem("trusted_proxies", "%s", err)
+	}
 	cfg.Server.SecureCookies = l.boolean("server.secure_cookies", d.Server.SecureCookies)
 	cfg.Server.SessionLifetime = l.duration("server.session_lifetime", d.Server.SessionLifetime)
 	cfg.Server.Keepalive = l.duration("server.keepalive", d.Server.Keepalive)

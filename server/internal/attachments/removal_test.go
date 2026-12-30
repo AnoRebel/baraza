@@ -25,6 +25,8 @@ type watchedStore struct {
 	storage.Store
 	stored   func(key string)
 	removing func(key string)
+	// losing, when set, fails a store after its bytes have landed.
+	losing error
 	// refusing, when set, may fail a removal.
 	refusing func(key string) error
 }
@@ -33,6 +35,9 @@ func (w *watchedStore) Put(ctx context.Context, key string, r io.Reader, size in
 	err := w.Store.Put(ctx, key, r, size, contentType)
 	if w.stored != nil {
 		w.stored(key)
+	}
+	if w.losing != nil {
+		return w.losing
 	}
 	return err
 }
@@ -539,4 +544,57 @@ func TestRemoteFilesAreRecordedTogether(t *testing.T) {
 func digestOf(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
+}
+
+// A picture whose storing failed after its bytes landed is not left behind.
+func TestAPictureThatFailedToStoreIsRemoved(t *testing.T) {
+	s := newShelf(t)
+	store := s.withStore()
+	s.exec("DELETE FROM storage_deletions")
+	var keys []string
+	store.stored = func(key string) { keys = append(keys, key) }
+	store.losing = errors.New("the answer never came")
+
+	if _, err := s.files.PutAvatar(t.Context(), s.asha, bytes.NewReader(photo(t, 80))); !errors.Is(err, store.losing) {
+		t.Errorf("a profile picture: %v", err)
+	}
+	drawn, err := s.files.DrawBackground(t.Context(), bytes.NewReader(photo(t, 81)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.files.PutBackground(t.Context(), s.asha, drawn); !errors.Is(err, store.losing) {
+		t.Errorf("a background: %v", err)
+	}
+
+	if len(keys) != 2 {
+		t.Fatalf("%d pictures were stored, want 2", len(keys))
+	}
+	for _, key := range keys {
+		if _, err := store.Stat(t.Context(), key); !errors.Is(err, storage.ErrNotFound) {
+			t.Errorf("%s was left behind: %v", key, err)
+		}
+	}
+	s.nothingQueued()
+}
+
+// A picture somebody has is kept, even when its file was queued for removal.
+func TestAPictureInUseIsNotRemoved(t *testing.T) {
+	s := newShelf(t)
+	store := s.withStore()
+	s.exec("DELETE FROM storage_deletions")
+	s.exec("UPDATE users SET avatar_key = 'avatars/kept', chat_background_key = 'backgrounds/kept' WHERE id = $1", s.asha)
+	for _, key := range []string{"avatars/kept", "backgrounds/kept", "backgrounds/gone"} {
+		if err := store.Put(t.Context(), key, strings.NewReader("x"), 1, "image/jpeg"); err != nil {
+			t.Fatal(err)
+		}
+		s.exec("INSERT INTO storage_deletions (key) VALUES ($1)", key)
+	}
+	if removed, err := s.files.ReclaimQueued(t.Context(), 100); err != nil || removed != 1 {
+		t.Errorf("%d were removed (%v), want the one nobody has", removed, err)
+	}
+	for _, key := range []string{"avatars/kept", "backgrounds/kept"} {
+		if _, err := store.Stat(t.Context(), key); err != nil {
+			t.Errorf("%s was removed: %v", key, err)
+		}
+	}
 }

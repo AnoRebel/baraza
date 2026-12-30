@@ -1,13 +1,18 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/net/idna"
 )
 
 /*
@@ -37,7 +42,8 @@ by accident: the only way to make one is through ParseAddress, which is where
 the refusals live.
 */
 type Address struct {
-	// URL is the origin, with no trailing slash: "https://tdc.or.tz".
+	// URL is the origin, with no trailing slash: "https://tdc.or.tz". In the one
+	// form an address has, so that two spellings are the same: see originOf.
 	URL string
 	// Loopback records that this is a server on this machine, which is what
 	// makes an unencrypted one acceptable.
@@ -80,12 +86,21 @@ func ParseAddress(typed string) (Address, error) {
 			"%w: a server address begins with https://, not %s://", ErrInsecure, scheme)
 	}
 
-	host := parsed.Hostname()
-	if host == "" {
+	if parsed.Hostname() == "" {
 		return Address{}, fmt.Errorf("%w: that address names no server", ErrInsecure)
 	}
 
-	loopback := isLoopback(host)
+	/*
+		Only the origin is kept. A path, a query or a fragment would be
+		appended to every request path this client builds, producing addresses
+		nobody meant — and credentials in the URL would be stored with the
+		server rather than in the keychain.
+	*/
+	host, err := hostOf(parsed)
+	if err != nil {
+		return Address{}, fmt.Errorf("%w: that is not an address this can read", ErrInsecure)
+	}
+	loopback := isLoopback((&url.URL{Host: host}).Hostname())
 
 	/*
 		The rule, and the only refusal that is about safety rather than form.
@@ -98,18 +113,72 @@ func ParseAddress(typed string) (Address, error) {
 		return Address{}, fmt.Errorf(
 			"%w: %s would send your password and messages unencrypted, where anybody on "+
 				"the same network could read them. Use https://, or run the server on this "+
-				"machine", ErrInsecure, parsed.Host)
+				"machine", ErrInsecure, host)
 	}
 
-	/*
-		Only the origin is kept. A path, a query or a fragment would be
-		appended to every request path this client builds, producing addresses
-		nobody meant — and credentials in the URL would be stored with the
-		server rather than in the keychain.
-	*/
-	origin := url.URL{Scheme: scheme, Host: parsed.Host}
+	return Address{URL: scheme + "://" + host, Loopback: loopback}, nil
+}
 
-	return Address{URL: strings.TrimSuffix(origin.String(), "/"), Loopback: loopback}, nil
+// asBrowsers is how a browser writes a name: letters of other alphabets as
+// "xn--", so that one which only looks like ours is seen not to be.
+var asBrowsers = idna.New(
+	idna.MapForLookup(), idna.BidiRule(), idna.Transitional(false),
+	idna.StrictDomainName(false), idna.CheckHyphens(false),
+)
+
+var errNoHost = errors.New("that is no name of a server")
+
+// hostOf is the host and port of an address in the one form there is, which is
+// that of a browser's URL: the port only where it is not the usual one.
+func hostOf(address *url.URL) (string, error) {
+	host := address.Hostname()
+	if literal, err := netip.ParseAddr(host); err == nil && literal.Is6() {
+		if literal.Zone() != "" {
+			return "", errNoHost
+		}
+		host = "[" + literal.String() + "]"
+		if literal.Is4In6() {
+			four := literal.As16()
+			host = fmt.Sprintf("[::ffff:%x:%x]", uint(four[12])<<8|uint(four[13]), uint(four[14])<<8|uint(four[15]))
+		}
+	} else {
+		host, err = asBrowsers.ToASCII(host)
+		// Some letters stand for others that would end the name.
+		if err != nil || host == "" || strings.ContainsAny(host, " #%/:<>?@[\\]^|\x7f") {
+			return "", errNoHost
+		}
+	}
+	if address.Port() == "" {
+		return host, nil
+	}
+	port, err := strconv.ParseUint(address.Port(), 10, 16)
+	if err != nil {
+		return "", errNoHost
+	}
+	if usual := map[string]uint64{"http": 80, "https": 443}[strings.ToLower(address.Scheme)]; port == usual {
+		return host, nil
+	}
+	return fmt.Sprintf("%s:%d", host, port), nil
+}
+
+// originOf spells an address in one way: as ParseAddress does, and as it is
+// where that is not possible. A live connection is asked for as any other
+// request is, over http or https.
+func originOf(address *url.URL) string {
+	host, err := hostOf(address)
+	if err != nil {
+		host = strings.ToLower(address.Host)
+	}
+	return (&url.URL{Scheme: strings.ToLower(address.Scheme), Host: host}).String()
+}
+
+// Spelled is an address in the one form there is, for one that was written down
+// before there was one.
+func Spelled(server string) string {
+	if checked, err := ParseAddress(server); err == nil {
+		return checked.URL
+	}
+	return server
 }
 
 /*
@@ -146,18 +215,32 @@ func isLoopback(host string) bool {
 	return address.Unmap().IsLoopback()
 }
 
+// Found is what answers at an address.
+type Found struct {
+	// Whether what answered said that it is a baraza.
+	Baraza bool `json:"baraza"`
+	// Where that was, if this one leads to another address: what is there is
+	// added under its own, and this one is none.
+	LeadsTo string `json:"leadsTo,omitempty"`
+}
+
 /*
-Reachable reports whether anything is listening, without signing in.
+Reachable reports whether what answers there is a baraza, without signing in.
 
 Somebody who has mistyped an address should be told that rather than being sent
 to a sign-in form that will fail for a reason it cannot explain. This asks the
 server what it is, which is the one route a baraza answers without a
 session.
+
+Nothing answering is an error. Something that answers without saying that it is
+a baraza is not one and not the other: a private baraza tells a stranger only
+that there is nothing there, as any website might, so whoever typed the address
+is the one who knows.
 */
-func (s *Service) Reachable(address string) error {
+func (s *Service) Reachable(address string) (Found, error) {
 	checked, err := ParseAddress(address)
 	if err != nil {
-		return err
+		return Found{}, err
 	}
 
 	/*
@@ -167,17 +250,38 @@ func (s *Service) Reachable(address string) error {
 		called for an address somebody has just typed, which may be one they
 		are not signed in to, or one they typed by mistake.
 	*/
-	probe := &http.Client{Timeout: 15 * time.Second}
+	probe := &http.Client{Timeout: 15 * time.Second, CheckRedirect: mayFollow}
 
-	response, err := probe.Get(checked.URL + "/api/server")
+	asked, err := http.NewRequest(http.MethodGet, checked.URL+"/api/server", nil)
 	if err != nil {
-		return fmt.Errorf("nothing answered at %s", checked.URL)
+		return Found{}, err
+	}
+	response, err := probe.Do(asked)
+	if err != nil && response != nil {
+		// It answered, and leads nowhere that may be followed.
+		return Found{}, nil
+	}
+	if err != nil {
+		// useServers.ts knows this by its words, and says it in the reader's language.
+		return Found{}, fmt.Errorf("nothing answered at %s", checked.URL)
 	}
 	defer response.Body.Close()
 
-	if response.StatusCode >= 400 {
-		return fmt.Errorf("%s answered, but not like a baraza", checked.URL)
+	/*
+		What it says, and not only that it answered: many websites give a page
+		for any address at all, and nobody should be asked for a password by one.
+	*/
+	var about struct {
+		Version string `json:"version"`
 	}
-
-	return nil
+	found := Found{Baraza: response.StatusCode < 400 &&
+		json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&about) == nil &&
+		about.Version != ""}
+	if answered := originOf(response.Request.URL); answered != checked.URL {
+		if _, err := ParseAddress(answered); err != nil {
+			return Found{}, nil
+		}
+		found.LeadsTo = answered
+	}
+	return found, nil
 }

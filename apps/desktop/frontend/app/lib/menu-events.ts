@@ -11,6 +11,7 @@ export const menuEvents = {
   notifications: "menu:notifications",
   keyboardHelp: "menu:keyboard-help",
   openConversation: "notification:open",
+  replyNotSent: "notification:reply-not-sent",
   quitRequested: "app:quit-requested",
   muteFor: "tray:mute-for",
   unmute: "tray:unmute",
