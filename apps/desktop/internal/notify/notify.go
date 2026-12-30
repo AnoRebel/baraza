@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"log"
 	"reflect"
-	"strings"
 	"sync"
 	"time"
 
@@ -326,11 +325,11 @@ func (n *Notifier) Show(title, body string, kind Kind, target Target) error {
 
 // ShowAs is Show for a message of which more is known.
 func (n *Notifier) ShowAs(title, body string, kind Kind, target Target, how How) error {
-	if strings.TrimSpace(title) == "" {
+	one := said{title, body, target, how.Where, how.Several}
+	if one.heading() == "" {
 		return fmt.Errorf("a notification with no title would show as an empty banner")
 	}
 
-	one := said{title, body, target, how.Where}
 	n.mu.Lock()
 	if n.ended {
 		n.mu.Unlock()
@@ -339,7 +338,7 @@ func (n *Notifier) ShowAs(title, body string, kind Kind, target Target, how How)
 	if target.Message != "" && isMessage(target) {
 		if n.hidden {
 			// They may have been hidden after it was handed over.
-			one.body, kind = n.instead, KindPlain
+			one, kind = one.wordless(n.instead), KindPlain
 		}
 		if (kind == KindMessage || how.Beside) && n.gather(one, kind, how) {
 			n.mu.Unlock()

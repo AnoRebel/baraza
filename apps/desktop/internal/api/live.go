@@ -55,9 +55,9 @@ type Notifier interface {
 // How is what else is known of a message, which decides when it is shown and
 // what its title says. See notify.How.
 type How struct {
-	Mention, Direct, Beside, Several bool
+	Mention, Direct, Beside bool
 
-	Where string
+	Several, Where string
 }
 
 // Kind is what a banner is about, which decides the buttons it has.
@@ -183,12 +183,13 @@ func (b *LiveBridge) Connect() error {
 		cancel()
 		return ErrNoServer
 	}
+	asked := false
 	url := strings.Replace(base, "http", "ws", 1) + "/api/live" + noticesQuery
 	who := s.signedInTo(base)
 	b.mu.Lock()
 	if !b.kept.of(s, base, who) {
 		b.kept = nil
-	} else if b.kept.alive != 0 {
+	} else if asked = b.kept.alive != 0; asked {
 		url += sinceQuery + strconv.FormatInt(b.kept.alive-missedMargin.Milliseconds(), 10)
 	}
 	b.mu.Unlock()
@@ -221,7 +222,13 @@ func (b *LiveBridge) Connect() error {
 		if b.kept == nil {
 			b.kept = &memory{server: base, heard: &heard{messages: map[string]*latest{}}}
 		}
-		b.kept.who, b.kept.alive = who, there
+		b.kept.who = who
+		// One that asked for what was missed may be lost before that has come, and
+		// then the next has to ask for it again. A baraza that does not say what
+		// time it is was not asked, for all it knows.
+		if !asked || there == 0 {
+			b.kept.alive = there
+		}
 		// Of this connection alone. The next may be to an older server.
 		if answer.Header.Get(noticesHeader) == "1" {
 			b.heard = b.kept.heard
@@ -570,6 +577,14 @@ func (b *LiveBridge) raise(title, words string, target Target, how How, answerab
 	kind := KindMessage
 	if hidden || target.Who == "" || !answerable {
 		kind = KindPlain
+	}
+	if hidden {
+		// Nor is its conversation named, which may be a private one. That leaves
+		// the application, for somebody whose own name did not come.
+		how.Where = ""
+		if title == "" {
+			title = "Baraza"
+		}
 	}
 	_ = b.notifier.Show(title, body, kind, target, how)
 }

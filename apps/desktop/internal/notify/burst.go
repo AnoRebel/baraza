@@ -40,12 +40,14 @@ type How struct {
 	// Beside is that its conversation is in front of somebody, and it is in a
 	// thread, which may be as well: that is heard a moment later.
 	Beside bool
-	// Several is that it stands for several, missed while there was no
-	// connection, and says how many. So it is shown by itself, as a mention is.
-	Several bool
 
+	// Several is how many it stands for, being missed while there was no
+	// connection, in words around "{name}", which is the rest of the title. Empty
+	// for one like any other. It is shown by itself, as a mention is.
+	Several string
 	// Where is the name of the conversation it is in, which the title says after
-	// who wrote it. Empty where that is all there is to say, as in a direct one.
+	// who wrote it, or by itself where that is not known. Empty where there is
+	// nothing to say of it, as in a direct one, and while words are hidden.
 	Where string
 }
 
@@ -79,7 +81,7 @@ says so. Otherwise it is to be shown now. Called with the lock held.
 */
 func (n *Notifier) gather(one said, kind Kind, how How) bool {
 	about := conversationOf(one.target)
-	if how.Mention || how.Several {
+	if how.Mention || how.Several != "" {
 		if !how.Beside {
 			return false
 		}
@@ -130,7 +132,8 @@ func (n *Notifier) due(about conversation, b *burst) {
 
 /*
 HideWords has messages say something else in place of their words, or nothing
-where that is empty, or their words again.
+where that is empty, or their words again. The name of their conversation is
+hidden with them.
 
 What waits to be shown too, whose words were gathered before. Only the last of
 those is told, as the rest would say the same, and with no buttons: it would be
@@ -147,16 +150,13 @@ func (n *Notifier) HideWords(hidden bool, instead string) {
 		// What is queued is still to be shown, even where one it replaces is.
 		if saysWords(w.target()) && !w.gone {
 			last := w.all[len(w.all)-1]
-			last.body = instead
 			n.unqueue(w)
-			n.put(KindPlain, []said{last}, false)
+			n.put(KindPlain, []said{last.wordless(instead)}, false)
 		}
 	}
 	for _, b := range n.bursts {
 		if last := len(b.waiting) - 1; last >= 0 {
-			one := b.waiting[last]
-			one.body = instead
-			b.waiting, b.more = []said{one}, false
+			b.waiting, b.more = []said{b.waiting[last].wordless(instead)}, false
 		}
 		b.kind = KindPlain
 	}
@@ -180,7 +180,7 @@ could write a line that reads as another person's.
 func together(all []said, more bool) said {
 	var names, lines []string
 	for _, one := range all {
-		if name := oneLine(one.title); !slices.Contains(names, name) {
+		if name := oneLine(one.title); name != "" && !slices.Contains(names, name) {
 			names = append(names, name)
 		}
 	}
@@ -190,8 +190,8 @@ func together(all []said, more bool) said {
 			// Its words are hidden, with nothing to say instead.
 			continue
 		}
-		if len(names) > 1 {
-			line = oneLine(one.title) + ": " + line
+		if name := oneLine(one.title); len(names) > 1 && name != "" {
+			line = name + ": " + line
 		}
 		lines = append(lines, line)
 	}

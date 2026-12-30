@@ -3,6 +3,7 @@ package notify
 import (
 	"errors"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -28,16 +29,38 @@ const (
 type said struct {
 	title, body string
 	target      Target
-	// The name of its conversation, where the title is to say it. See How.
-	where string
+	// What else the title says: the name of its conversation, and how many this
+	// stands for. See How.
+	where, several string
 }
 
-// heading is the title as it is shown: who, and where that was.
+// heading is the title as it is shown: who, where that was, and how many. Empty
+// where neither of the first two is known.
 func (s said) heading() string {
-	if where := oneLine(s.where); where != "" {
-		return s.title + " · " + where
+	title, where := s.title, oneLine(s.where)
+	switch {
+	case strings.TrimSpace(title) == "":
+		title = where
+	case where != "":
+		title += " · " + where
 	}
-	return s.title
+	if title != "" && s.several != "" {
+		return strings.ReplaceAll(s.several, "{name}", title)
+	}
+	return title
+}
+
+/*
+wordless is a message with its words hidden, and something in place of them, if
+anything. The name of its conversation goes too, which may be a private one. One
+from nobody known had only that, and goes by the application's.
+*/
+func (s said) wordless(instead string) said {
+	s.body, s.where = instead, ""
+	if strings.TrimSpace(s.title) == "" {
+		s.title = "Baraza"
+	}
+	return s
 }
 
 // notice is one notification, by its identifier: on its way, showing, or both

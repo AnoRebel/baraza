@@ -396,8 +396,14 @@ func TestWordsAreHiddenUntilItIsKnownThatTheyMayBeShown(t *testing.T) {
 				if d.spy.count() != 1 {
 					t.Fatalf("shown were %+v", d.spy.shown)
 				}
-				if got := d.spy.shown[0]; got.body != c.want.body || got.kind != c.want.kind || got.title == "" {
+				got := d.spy.shown[0]
+				if got.body != c.want.body || got.kind != c.want.kind || got.title == "" {
 					t.Errorf("it became %+v, want %+v", got, c.want)
+				}
+				// Nor is the channel named, which may be a private one. An older
+				// baraza does not say what it is called.
+				if named := got.how.Where == "general"; named != (knows && c.want.body == "secret") {
+					t.Errorf("it names the conversation %q", got.how.Where)
 				}
 				if changed := d.spy.changes(); (len(changed) > 0) != (c.want.body == "secret") {
 					t.Errorf("the banner was told %q", changed)
@@ -457,8 +463,14 @@ func TestANoticeWithoutANameGoesByItsConversation(t *testing.T) {
 		return func(p map[string]any) { p["senderName"], p["name"] = " ", name }
 	}
 	d.hears(t, noticeOf("$1", "one", 1, nameless("general")), noticeOf("$2", "two", 2, nameless("")))
-	if len(d.spy.shown) != 1 || d.spy.shown[0].title != "general" || d.spy.shown[0].how.Where != "" {
+	if len(d.spy.shown) != 1 || d.spy.shown[0].title != "" || d.spy.shown[0].how.Where != "general" {
 		t.Errorf("they became %+v", d.spy.shown)
+	}
+	// Not where that is hidden with the words.
+	hide(d.service, "asha@one.test", true)
+	d.hears(t, noticeOf("$3", "three", 3, nameless("general")))
+	if last := d.spy.shown[len(d.spy.shown)-1]; last.title != "Baraza" || last.how.Where != "" {
+		t.Errorf("with words hidden it became %+v", last)
 	}
 }
 
@@ -574,18 +586,15 @@ func TestABannerSaysHowManyWereMissed(t *testing.T) {
 	d.service.UseBannerWords(BannerWords{HiddenMessage: "New message"})
 	d.hears(t, noticeOf("$4", "a secret", 4, missed(3)))
 
-	type banner struct{ title, where, body string }
+	type banner struct{ title, where, several, body string }
 	var got []banner
 	for _, shown := range d.spy.shown {
-		got = append(got, banner{shown.title, shown.how.Where, shown.body})
-		if several := len(got) > 1; shown.how.Several != several {
-			t.Errorf("%q stands for several is %v", shown.body, shown.how.Several)
-		}
+		got = append(got, banner{shown.title, shown.how.Where, shown.how.Several, shown.body})
 	}
 	want := []banner{
-		{"Juma", "general", "one"}, {"Juma", "general — 5 mpya", "five"}, {"Juma — 2 mpya", "", "two"},
+		{"Juma", "general", "", "one"}, {"Juma", "general", "{name} — 5 mpya", "five"}, {"Juma", "", "{name} — 2 mpya", "two"},
 		// In English until the interface has given its words.
-		{"Juma", "general — 3 new", "New message"},
+		{"Juma", "", "{name} — 3 new", "New message"},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("they became\n%q, want\n%q", got, want)
@@ -726,6 +735,25 @@ func TestOnlyTheSamePersonAtTheSameBarazaAsksForWhatTheyMissed(t *testing.T) {
 				t.Errorf("one message was shown %d times, want %d", d.spy.count(), want)
 			}
 		})
+	}
+}
+
+/*
+One that is lost again before it was heard from may not have brought what was
+missed. So the next asks since the same moment, however often that happens.
+*/
+func TestAConnectionLostBeforeItWasHeardFromIsAskedForAgain(t *testing.T) {
+	const minute = 60_000
+	opened := time.Now().UnixMilli()
+	d := unconnected(t, true)
+	d.time.Store(opened)
+	d.connect(t)
+	for i := range 3 {
+		d.time.Store(opened + int64(i+1)*10*minute)
+		d.connect(t)
+		if since := d.askedSince(t); since != opened-minute {
+			t.Errorf("time %d: it asked since %d, want %d", i+1, since, opened-minute)
+		}
 	}
 }
 

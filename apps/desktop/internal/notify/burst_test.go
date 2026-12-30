@@ -595,7 +595,7 @@ func TestWhatIsShowingIsNotKeptForever(t *testing.T) {
 
 /*
 Whose words they are and where they were said is in the title, and where only
-once: when several are told together, and after their words were hidden.
+once when several are told together.
 */
 func TestTheTitleSaysWhichConversation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -613,9 +613,12 @@ func TestTheTitleSaysWhichConversation(t *testing.T) {
 		notifier.HideWords(true, "New message")
 		later(time.Hour)
 		_ = notifier.ShowAs("neema", "seven", KindPlain, message("$7"), in)
+		notifier.HideWords(false, "")
+		_ = notifier.ShowAs("neema", "eight", KindPlain, message("$8"), in)
 		want := []string{
 			"amina · general|one", "juma, amina · general|juma: two\namina: three", "juma · general|four\nfive",
-			"amina · general|New message", "neema · general|New message",
+			// It may be a private one, so it is hidden with the words.
+			"amina|New message", "neema|New message", "neema · general|eight",
 		}
 		if got := platform.read(); !slices.Equal(got, want) {
 			t.Errorf("it showed\n%q, want\n%q", got, want)
@@ -633,13 +636,13 @@ func TestOneThatStandsForSeveralIsShownByItself(t *testing.T) {
 		notifier := atOnce(platform)
 		_ = notifier.Show("amina", "one", KindMessage, message("$1"))
 		_ = notifier.Show("amina", "two", KindMessage, message("$2"))
-		_ = notifier.ShowAs("juma — 5 new", "three", KindMessage, message("$3"), How{Several: true})
-		if got, want := platform.read(), []string{"amina|one", "juma — 5 new|three"}; !slices.Equal(got, want) {
+		_ = notifier.ShowAs("juma", "three", KindMessage, message("$3"), How{Several: "{name} — 5 new", Where: "general"})
+		if got, want := platform.read(), []string{"amina|one", "juma · general — 5 new|three"}; !slices.Equal(got, want) {
 			t.Fatalf("at once it showed %q, want %q", got, want)
 		}
 		later(time.Hour)
-		beside := How{Several: true, Beside: true}
-		_ = notifier.ShowAs("juma — 2 new", "four", KindMessage, message("$4"), beside)
+		beside := How{Several: "{name} — 2 new", Beside: true, Where: "general"}
+		_ = notifier.ShowAs("juma", "four", KindMessage, message("$4"), beside)
 		_ = notifier.ShowAs("amina", "five", KindMessage, message("$5"), How{Beside: true})
 		if got := platform.read(); len(got) != 3 {
 			t.Fatalf("beside its conversation it showed %q at once", got)
@@ -647,8 +650,52 @@ func TestOneThatStandsForSeveralIsShownByItself(t *testing.T) {
 		later(time.Hour)
 		got := platform.read()[3:]
 		slices.Sort(got)
-		if want := []string{"amina|five", "juma — 2 new|four"}; !slices.Equal(got, want) {
+		if want := []string{"amina|five", "juma · general — 2 new|four"}; !slices.Equal(got, want) {
 			t.Errorf("then it showed %q, want %q", got, want)
+		}
+	})
+}
+
+/*
+A choice to hide the words that comes late takes the conversation's name as well,
+from what waits in either way. How many there were is no secret.
+*/
+func TestHidingTheWordsTakesTheConversationsNameFromWhatWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		platform := &fakePlatform{allowed: true}
+		notifier := atOnce(platform)
+		queued, beside := message("$1"), message("$2")
+		queued.Room, beside.Room = "queued", "beside"
+		platform.sending = func() {
+			platform.sending = nil
+			_ = notifier.ShowAs("juma", "a secret", KindMessage, queued, How{Where: "layoffs", Several: "{name} — 3 new"})
+			_ = notifier.ShowAs("", "a secret", KindMessage, beside, How{Where: "layoffs", Beside: true})
+			notifier.HideWords(true, "New message")
+		}
+		_ = notifier.Show("Baraza", "", KindPlain, Target{Update: true})
+		later(3 * time.Second)
+		if got, want := platform.read()[1:], []string{"juma — 3 new|New message", "Baraza|New message"}; !slices.Equal(got, want) {
+			t.Errorf("it showed %q, want %q", got, want)
+		}
+	})
+}
+
+// Somebody whose name did not come leaves the conversation's, alone or among
+// others.
+func TestAMessageFromNobodyKnownGoesByItsConversation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		platform := &fakePlatform{allowed: true}
+		notifier := atOnce(platform)
+		in := How{Where: "general"}
+		for i, who := range []string{" ", "", "juma", "amina"} {
+			_ = notifier.ShowAs(who, "word", KindMessage, message("$"+string(rune('1'+i))), in)
+		}
+		later(11 * time.Second)
+		if got, want := platform.read(), []string{"general|word", "juma, amina · general|word\njuma: word\namina: word"}; !slices.Equal(got, want) {
+			t.Errorf("it showed %q, want %q", got, want)
+		}
+		if notifier.ShowAs(" ", "word", KindMessage, message("$9"), How{}) == nil {
+			t.Error("one with nothing for a title was taken")
 		}
 	})
 }

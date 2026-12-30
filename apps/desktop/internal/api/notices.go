@@ -157,24 +157,18 @@ func (b *LiveBridge) announceNotice(server string, data []byte) {
 	if inFront && said.Thread == "" {
 		return
 	}
-	title, where := said.SenderName, strings.TrimSpace(said.Name)
-	if strings.TrimSpace(title) == "" {
-		title, where = where, ""
-	}
-	if said.Direct {
+	title, where := strings.TrimSpace(said.SenderName), strings.TrimSpace(said.Name)
+	if said.Direct && title != "" {
 		where = ""
 	}
-	if strings.TrimSpace(title) == "" {
+	if title == "" && where == "" {
 		// A banner that says nothing of whose it is would be an empty one.
 		return
 	}
+	several := ""
 	if said.Missed > 1 {
-		last := &title
-		if where != "" {
-			last = &where
-		}
-		*last = b.service.banner(func(w BannerWords) string { return w.Missed },
-			map[string]string{"name": *last, "count": strconv.Itoa(said.Missed)})
+		several = b.service.banner(func(w BannerWords) string { return w.Missed },
+			map[string]string{"count": strconv.Itoa(said.Missed)})
 	}
 	b.raise(title, message.words, Target{
 		Server:          server,
@@ -187,7 +181,7 @@ func (b *LiveBridge) announceNotice(server string, data []byte) {
 		Mention: said.Reason == "mention",
 		Direct:  said.Direct,
 		Beside:  inFront,
-		Several: said.Missed > 1,
+		Several: several,
 		Where:   where,
 	}, !said.NoReply && message.words != "")
 }

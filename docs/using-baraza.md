@@ -1034,8 +1034,8 @@ configured that. **You can choose to hide the content** in those, so a push for
 a private conversation says that something arrived without saying what. That
 switch is in your settings, and it fails closed — a push it cannot be sure about
 conceals the sender rather than guessing. The desktop application follows the
-same switch, which you set in a browser: it hides the words, and still names who
-wrote and in which channel.
+same switch, which you set in a browser: it hides the words and the name of the
+channel, and still names who wrote.
 
 #### Replying from a notification
 
@@ -2384,7 +2384,8 @@ answer one, or mark it as read, the others from that conversation go too, and so
 they do when you open it. On Windows they stay until you dismiss them.
 
 **Where it was written.** In a channel, the notification names who wrote and the
-channel: "Amina · general". In a direct conversation it is only who wrote.
+channel: "Amina · general". In a direct conversation, or while you hide message
+text, it is only who wrote.
 
 **After a lost connection**, as when your computer has slept, you get one
 notification for each conversation with messages you missed and have not read
