@@ -544,6 +544,12 @@ func (s *Service) forMessage(
 	}
 	about.Private = about.Private || directRoom
 
+	/*
+		Pushed once everybody has been told. A push service can be slow, and this
+		has only so long: nobody's notification is to wait for somebody else's
+		phone.
+	*/
+	var pushed []uuid.UUID
 	for _, member := range recipients {
 		// The sender is never told about their own message.
 		if event.SenderID != nil && member.ID == *event.SenderID {
@@ -609,9 +615,14 @@ func (s *Service) forMessage(
 		if s.telling != nil {
 			s.telling.Tell(ctx, member.ID, about, reason)
 		}
+		// Asked now and not as the push goes out. Another message may have come by
+		// then, and each would be held back for the other.
 		if s.pushing != nil && !s.inBurst(ctx, member.ID, event.RoomID, event.ID, reason) {
-			s.pushing.Deliver(ctx, member.ID, about)
+			pushed = append(pushed, member.ID)
 		}
+	}
+	for _, userID := range pushed {
+		s.pushing.Deliver(ctx, userID, about)
 	}
 }
 

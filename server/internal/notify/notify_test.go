@@ -160,6 +160,75 @@ func TestADesktopIsToldOfEachMessageInABurstOnce(t *testing.T) {
 	s.expect(t, "three messages, one of them twice", 3, 1, 3)
 }
 
+// slowPush stands in for a push service that holds up whoever delivers to it.
+type slowPush struct {
+	recorder
+	hold func()
+}
+
+func (p *slowPush) Deliver(ctx context.Context, userID uuid.UUID, about notify.Delivery) {
+	p.recorder.Deliver(ctx, userID, about)
+	if hold := p.hold; hold != nil {
+		p.hold = nil
+		hold()
+	}
+}
+
+// Nobody's notification, nor their desktop, waits for the push to somebody else.
+func TestEverybodyIsToldBeforeAnybodyIsPushed(t *testing.T) {
+	s := newTelling(t)
+	neema := createUser(t, s.queries, "neema")
+	ctx, timeIsUp := context.WithCancel(t.Context())
+	defer timeIsUp()
+	// It takes all the time there is.
+	push := &slowPush{hold: timeIsUp}
+	s.service.WithPush(push)
+	s.service.ForMessageIn(ctx, s.event(t), "@juma @neema habari", members(s.juma, neema), false, notify.Delivery{})
+
+	if len(push.reached) == 0 || push.reached[0] != s.juma.id {
+		t.Fatalf("pushed to %v, want juma first", push.reached)
+	}
+	if len(s.desktop.told) != 2 || s.desktop.told[1].who != neema.id {
+		t.Errorf("told were %+v, want neema as well", s.desktop.told)
+	}
+	if count, err := s.service.UnreadCount(t.Context(), neema.id); err != nil || count != 1 {
+		t.Errorf("neema has %d notifications (%v), want 1", count, err)
+	}
+}
+
+/*
+Of a burst, the first message is pushed, though the next is sent before its push
+has gone out: each is held back for one that was there before it, and never for
+one that came after. Whoever is named hears of that as well.
+*/
+func TestABurstIsPushedOnceThoughThePushIsSlow(t *testing.T) {
+	for body, want := range map[string]int{"habari": 1, "@neema habari": 2} {
+		s := newTelling(t)
+		s.service.WithBatching(func(context.Context) time.Duration { return time.Minute })
+		neema := createUser(t, s.queries, "neema")
+		all := notify.Preference{Level: notify.LevelAll}
+		s.prefers(t, all)
+		if err := s.service.SetPreference(t.Context(), neema.id, &s.room, all); err != nil {
+			t.Fatal(err)
+		}
+		push := &slowPush{}
+		s.service.WithPush(push)
+		second := s.event(t)
+		push.hold = func() {
+			s.service.ForMessageIn(t.Context(), second, body, members(s.juma, neema), false, notify.Delivery{})
+		}
+		s.service.ForMessageIn(t.Context(), s.event(t), "habari", members(s.juma, neema), false, notify.Delivery{})
+
+		pushed := map[uuid.UUID]int{}
+		for _, who := range push.reached {
+			pushed[who]++
+		}
+		if pushed[s.juma.id] != 1 || pushed[neema.id] != want {
+			t.Errorf("%q: juma was pushed %d times and neema %d, want 1 and %d", body, pushed[s.juma.id], pushed[neema.id], want)
+		}
+	}
+}
+
 /*
 A channel in front shows its own messages, but not the replies in its threads:
 the desktop hears of those and decides, and nothing is pushed or kept.
