@@ -198,10 +198,10 @@ type Telling interface {
 /*
 Delivery is what a raised notification amounts to, for a device.
 
-Carries the message rather than an identifier because the decision about how
-much of it to disclose is made where the notification is sent, and a
-re-read there would be a second query per recipient for something already in
-hand.
+Where the message was said, and by whom, is known by now and the same for
+everybody, so it is carried rather than read again for each person. What it says
+is not to be taken from here: it may have been edited, deleted or kept from them
+since, so whoever tells them reads that as they do.
 */
 type Delivery struct {
 	// Sender is who sent it, as a display name.

@@ -155,16 +155,19 @@ func TestNothingIsPushedWhenPermissionsCannotBeRead(t *testing.T) {
 	b := newBlockingChannel(t)
 	message := sendMessage(t, b.handler, b.juma, b.roomID, "habari")
 	asha := uuid.MustParse(accountID(t, b.handler, b.asha))
-	rename := func(from, to string) {
-		t.Helper()
-		if _, err := poolForTest.Exec(t.Context(), "ALTER TABLE "+from+" RENAME TO "+to); err != nil {
+	about := notify.Delivery{EventID: message, RoomID: uuid.MustParse(b.roomID), Sender: "juma", Body: "habari"}
+	func() {
+		if _, err := poolForTest.Exec(t.Context(), "ALTER TABLE role_permissions RENAME TO role_permissions_away"); err != nil {
 			t.Fatal(err)
 		}
-	}
-	about := notify.Delivery{EventID: message, RoomID: uuid.MustParse(b.roomID), Sender: "juma", Body: "habari"}
-	rename("role_permissions", "role_permissions_away")
-	serverOf(b.handler).PushForTest(t.Context(), asha, about)
-	rename("role_permissions_away", "role_permissions")
+		// Whatever happens in between, or every test after this has none.
+		defer func() {
+			if _, err := poolForTest.Exec(context.Background(), "ALTER TABLE role_permissions_away RENAME TO role_permissions"); err != nil {
+				t.Error(err)
+			}
+		}()
+		serverOf(b.handler).PushForTest(t.Context(), asha, about)
+	}()
 	if got := pushedTo(b.handler, b.asha); len(got) != 0 {
 		t.Errorf("pushed %+v with no permissions to go by", got)
 	}
