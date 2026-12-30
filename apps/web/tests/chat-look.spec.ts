@@ -213,8 +213,11 @@ const worst = (where: Locator): Promise<{ ratio: number; words: string }> =>
   });
 
 async function reads(where: Locator, what: string) {
-  const { ratio, words } = await worst(where);
-  expect(ratio, `${what}: "${words}"`).toBeGreaterThanOrEqual(4.5);
+  // Asked again for a moment: a message fades in, and is faint until it has.
+  await expect(async () => {
+    const { ratio, words } = await worst(where);
+    expect(ratio, `${what}: "${words}"`).toBeGreaterThanOrEqual(4.5);
+  }).toPass({ timeout: 3000 });
 }
 
 test("nothing chosen sets no style at all", async ({ browser, baseURL }) => {

@@ -72,7 +72,7 @@ test.describe("chat parity", () => {
     const box = page.getByRole("textbox", { name: /message/i });
     await box.fill(body);
     await box.press("Enter");
-    await expect(page.getByText(body)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(body, { exact: true })).toBeVisible({ timeout: 10000 });
   });
 
   test("23: C focuses the message box", async ({ page }) => {
@@ -129,7 +129,7 @@ test.describe("a conversation in use", () => {
     const box = page.getByRole("textbox", { name: /message/i });
     await box.fill(body);
     await box.press("Enter");
-    await expect(page.getByText(body)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(body, { exact: true })).toBeVisible({ timeout: 10000 });
   }
 
   test("17: a message sent elsewhere arrives without a reload", async ({ page }) => {
@@ -157,7 +157,7 @@ test.describe("a conversation in use", () => {
     }, body);
 
     expect(status, "the message was not accepted by the server").toBe(201);
-    await expect(page.getByText(body)).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(body, { exact: true })).toBeVisible({ timeout: 15000 });
   });
 
   test("18: a message can be edited, and says so", async ({ page }) => {
@@ -199,7 +199,7 @@ test.describe("a conversation in use", () => {
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: /delete/i }).click();
 
-    await expect(page.getByText(body)).toHaveCount(0, { timeout: 10000 });
+    await expect(page.getByText(body, { exact: true })).toHaveCount(0, { timeout: 10000 });
     await expect(page.getByText(/removed/i).first()).toBeVisible();
   });
 
@@ -244,7 +244,7 @@ test.describe("the rest of the list", () => {
     const box = page.getByRole("textbox", { name: /message/i });
     await box.fill(body);
     await box.press("Enter");
-    await expect(page.getByText(body)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(body, { exact: true })).toBeVisible({ timeout: 10000 });
 
     await page.getByText(body).hover();
     // The quick reactions sit on the message itself.
@@ -259,7 +259,7 @@ test.describe("the rest of the list", () => {
     const box = page.getByRole("textbox", { name: /message/i });
     await box.fill(body);
     await box.press("Enter");
-    await expect(page.getByText(body)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(body, { exact: true })).toBeVisible({ timeout: 10000 });
 
     await page.keyboard.press("Control+k");
     const search = page.getByRole("dialog", { name: "Search" });

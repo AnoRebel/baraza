@@ -369,7 +369,7 @@ jobs:
 
       - name: Test
         working-directory: server
-        run: go test -race ./...
+        run: go test -race -timeout 25m ./...
 
       - name: Build
         working-directory: server

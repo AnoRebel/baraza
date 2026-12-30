@@ -35,7 +35,10 @@ function ownRequest(entry: { url: string; type: string }): boolean {
   return (
     (entry.type === "fetch" || entry.type === "xhr") &&
     path.startsWith("/api/") &&
-    !path.startsWith("/api/me/")
+    !path.startsWith("/api/me/") &&
+    // The sidebar's lists, which grow with every channel other checks make.
+    path !== "/api/rooms" &&
+    path !== "/api/direct"
   );
 }
 

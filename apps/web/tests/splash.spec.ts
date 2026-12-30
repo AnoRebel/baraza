@@ -106,7 +106,9 @@ test.describe("while Baraza opens", () => {
 
   test("an address that leads nowhere says so, with nothing over it", async ({ page }) => {
     await page.goto("/no/such/page");
-    await expect(page.getByRole("heading", { name: "404" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "There is nothing at this address" }),
+    ).toBeVisible();
     await expect(page.locator(SPLASH)).toHaveCount(0);
   });
 
