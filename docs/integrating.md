@@ -1318,11 +1318,11 @@ Frames from the server carry a `type`:
   timeline afresh.
 - `notice` — a message this person is to be notified of, in any conversation,
   subscribed to or not. With `roomId` and `payload`
-  `{"message","room","name","direct","hostedElsewhere","noReply","thread","senderName","body","reason"}`.
+  `{"message","room","name","direct","hostedElsewhere","noReply","thread","senderName","body","reason","sequence"}`.
   `body` is plain text of at most 1000 characters.
 - `notice.changed` — a message they were notified of was edited or deleted. With
-  `roomId` and `payload` `{"message","room","body","gone"}`, where `body` is left
-  out once it is gone.
+  `roomId` and `payload` `{"message","room","body","sequence","gone"}`, where
+  `body` and `sequence` are left out once it is gone.
 - `pong` — the answer to `{"action":"ping"}`.
 - `error` — with `payload` `{"message":"…"}`.
 
@@ -1334,6 +1334,14 @@ and a server that will send them answers the upgrade with the header
 `Baraza-Notices: 1`. They follow the person's own choices of what to hear of, so
 a client that has the header raises its notifications from them alone. Neither is
 replayed.
+
+A `notice.changed` may come before the `notice` of its message, or with no
+`notice` at all, and the change wins: once a message is gone, it stays gone. For
+its words, keep those with the highest `sequence`, in whichever of the two frames
+they came. It is the place in the conversation of what gave the message those
+words, the message itself or the last change of it. New words come only to
+somebody who may still read the conversation; that a message is gone comes to
+everybody who was notified of it.
 
 An `event` payload looks like:
 

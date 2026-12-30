@@ -128,6 +128,7 @@ func TestADesktopThatAsksIsToldOfAConversationItHasNotOpened(t *testing.T) {
 		"message": message, "room": b.roomID, "name": "general", "direct": false,
 		"hostedElsewhere": false, "noReply": false, "thread": "",
 		"senderName": "juma", "body": "@asha habari", "reason": "mention",
+		"sequence": float64(mustSequence(t, b.handler, b.asha, b.roomID, message)),
 	}
 	got := asked.one(t, "notice")
 	for key, value := range want {
@@ -289,6 +290,141 @@ func TestAnEditAndADeletionReachWhoeverWasTold(t *testing.T) {
 	}
 }
 
+// tell raises a notice by hand, as though deciding to had come before whatever
+// the test has done since.
+func (b blockingChannel) tell(t *testing.T, ctx context.Context, token, message string) {
+	t.Helper()
+	serverOf(b.handler).TellForTest(ctx, uuid.MustParse(accountID(t, b.handler, token)),
+		notify.Delivery{EventID: message, RoomID: uuid.MustParse(b.roomID), Body: "before"}, notify.ReasonMention)
+}
+
+/*
+Words are for whoever may read the conversation as they are sent, and that a
+message is gone is for whoever was told of it.
+*/
+func TestWordsGoOnlyToWhoeverMayReadThemNow(t *testing.T) {
+	for name, each := range map[string]struct {
+		until func(t *testing.T, b blockingChannel)
+		who   func(b blockingChannel) string
+		told  bool
+	}{
+		"nothing changed": {until: func(*testing.T, blockingChannel) {}, told: true},
+		"may no longer read the channel": {until: func(t *testing.T, b blockingChannel) {
+			withdraw(t, b.handler, b.admin, "channel.read", b.roomID)
+		}},
+		"has left": {until: func(t *testing.T, b blockingChannel) {
+			mustCall(t, b.handler, http.MethodPost, "/api/rooms/"+b.roomID+"/leave", nil, b.asha, http.StatusNoContent)
+		}},
+		"has blocked the sender": {until: func(t *testing.T, b blockingChannel) {
+			block(t, b.handler, b.asha, b.juma)
+		}},
+		"moderates, and has blocked the sender": {until: func(t *testing.T, b blockingChannel) {
+			block(t, b.handler, b.neema, b.juma)
+		}, who: func(b blockingChannel) string { return b.neema }, told: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newBlockingChannel(t)
+			server := httptest.NewServer(b.handler)
+			defer server.Close()
+			who := b.asha
+			if each.who != nil {
+				who = each.who(b)
+			}
+			desktop := connectDesktop(t, server, who, "?notices=1")
+			message := sendMessage(t, b.handler, b.juma, b.roomID, "@asha @neema habari")
+			desktop.one(t, "notice")
+			each.until(t, b)
+
+			want := 0
+			if each.told {
+				want = 1
+			}
+			b.tell(t, t.Context(), who, message)
+			if heard := desktop.heard(t); len(heard) != want {
+				t.Errorf("told of a message, heard %v, want %d", heard, want)
+			}
+			mustCall(t, b.handler, http.MethodPatch, messagePath(b.roomID, message),
+				map[string]any{"body": "@asha @neema tena"}, b.juma, http.StatusCreated)
+			if heard := desktop.heard(t); len(heard) != want {
+				t.Errorf("after an edit, heard %v, want %d", heard, want)
+			}
+			mustCall(t, b.handler, http.MethodDelete, messagePath(b.roomID, message), nil, b.juma, http.StatusCreated)
+			if got := desktop.one(t, "notice.changed"); got["gone"] != true || got["body"] != nil {
+				t.Errorf("a deletion is told of as %v", got)
+			}
+		})
+	}
+}
+
+/*
+Which of two frames about a message is the later is told by their sequence, in
+whatever order they come: it is that of whatever gave the message these words.
+*/
+func TestTheLaterWordsHaveTheHigherSequence(t *testing.T) {
+	b := newBlockingChannel(t)
+	server := httptest.NewServer(b.handler)
+	defer server.Close()
+	desktop := connectDesktop(t, server, b.asha, "?notices=1")
+	message := sendMessage(t, b.handler, b.juma, b.roomID, "@asha moja")
+	first, _ := desktop.one(t, "notice")["sequence"].(float64)
+	if want := mustSequence(t, b.handler, b.asha, b.roomID, message); first != float64(want) {
+		t.Errorf("the notice has sequence %v, want the message's own, %d", first, want)
+	}
+
+	last := first
+	for _, words := range []string{"@asha mbili", "@asha tatu"} {
+		mustCall(t, b.handler, http.MethodPatch, messagePath(b.roomID, message), map[string]any{"body": words}, b.juma, http.StatusCreated)
+		got := desktop.one(t, "notice.changed")
+		if sequence, _ := got["sequence"].(float64); sequence <= last || got["body"] != words {
+			t.Errorf("after sequence %v came %v, want %q and a higher one", last, got, words)
+		} else {
+			last = sequence
+		}
+	}
+	b.tell(t, t.Context(), b.asha, message)
+	if got := desktop.one(t, "notice"); got["sequence"] != last || got["body"] != "@asha tatu" {
+		t.Errorf("a notice sent after the edits is %v, want the last words and their sequence, %v", got, last)
+	}
+}
+
+/*
+Nothing is read for somebody with no connection anywhere. The messages are
+locked while it is asked: whoever reads one waits, until the time is up.
+*/
+func TestNothingIsReadForSomebodyNotConnected(t *testing.T) {
+	brokerForTest = func(*db.Pool) realtime.Broker { return &countingBroker{} }
+	defer func() { brokerForTest = nil }()
+	b := newBlockingChannel(t)
+	message := sendMessage(t, b.handler, b.juma, b.roomID, "habari")
+	accountID(t, b.handler, b.asha)
+
+	tx, err := poolForTest.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), "LOCK TABLE events IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	waits := func() bool {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		b.tell(t, ctx, b.asha, message)
+		return ctx.Err() != nil
+	}
+	if waits() {
+		t.Error("a message was read for somebody with no connection")
+	}
+	// Connected to another node, as far as presence tells.
+	if err := presence.NewService(dbgen.New(poolForTest)).Connected(t.Context(),
+		uuid.MustParse(accountID(t, b.handler, b.asha))); err != nil {
+		t.Fatal(err)
+	}
+	if !waits() {
+		t.Error("no message was read for somebody connected to another node")
+	}
+}
+
 /*
 A message deleted or edited before its notice is sent: whoever did it found
 nobody told, so what is sent has to be right by itself.
@@ -305,10 +441,8 @@ func TestANoticeSaysWhatTheMessageSaysByThen(t *testing.T) {
 	mustCall(t, b.handler, http.MethodPatch, messagePath(b.roomID, edited), map[string]any{"body": "after"}, b.juma, http.StatusCreated)
 	mustCall(t, b.handler, http.MethodDelete, messagePath(b.roomID, deleted), nil, b.juma, http.StatusCreated)
 
-	room := uuid.MustParse(b.roomID)
 	for _, message := range []string{edited, deleted} {
-		serverOf(b.handler).TellForTest(t.Context(), uuid.MustParse(accountID(t, b.handler, b.asha)),
-			notify.Delivery{EventID: message, RoomID: room, Body: "before"}, notify.ReasonMention)
+		b.tell(t, t.Context(), b.asha, message)
 	}
 	if got := asha.one(t, "notice"); got["message"] != edited || got["body"] != "after" {
 		t.Errorf("heard %v, want only the edited message as it now is", got)

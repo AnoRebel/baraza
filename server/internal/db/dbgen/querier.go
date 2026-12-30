@@ -1245,8 +1245,9 @@ type Querier interface {
 	// A mark that stays where it is writes nothing.
 	MarkThreadRead(ctx context.Context, arg MarkThreadReadParams) error
 	// What a message says now: its own content, or that of the last edit or update
-	// of it. Nothing for one that is gone. Uses events_refers_to_idx.
-	MessageAsItStands(ctx context.Context, id string) ([]byte, error)
+	// of it, and the place in the conversation of whichever it is. Nothing for one
+	// that is gone. Uses events_refers_to_idx.
+	MessageAsItStands(ctx context.Context, id string) (MessageAsItStandsRow, error)
 	// A moderator replacing what a profile says — in practice, clearing it. The
 	// visibility can be lowered in the same change, so abusive content can be
 	// taken out of the directory while it is dealt with.

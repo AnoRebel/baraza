@@ -459,6 +459,21 @@ func (s *Server) whisperElsewhere(ctx context.Context, userID uuid.UUID, frame r
 func (s *Server) whisperWithin(
 	ctx context.Context, userID uuid.UUID, frame realtime.Frame, here int, wait time.Duration,
 ) int {
+	expected := s.connectedElsewhere(ctx, userID, here)
+	if expected == 0 {
+		return 0
+	}
+
+	elsewhere, err := s.broker.Whisper(ctx, userID, frame, expected, wait)
+	if err != nil {
+		s.log.Warn("could not share a private answer with the other nodes", "error", err)
+	}
+	return elsewhere
+}
+
+// connectedElsewhere is how many connections somebody has to the other nodes,
+// given how many of them are accounted for here.
+func (s *Server) connectedElsewhere(ctx context.Context, userID uuid.UUID, here int) int {
 	if s.broker == nil || s.presence == nil {
 		return 0
 	}
@@ -468,13 +483,8 @@ func (s *Server) whisperWithin(
 		return 0
 	}
 	total, err := s.presence.Connections(ctx, userID)
-	if err != nil || total <= here {
+	if err != nil {
 		return 0
 	}
-
-	elsewhere, err := s.broker.Whisper(ctx, userID, frame, total-here, wait)
-	if err != nil {
-		s.log.Warn("could not share a private answer with the other nodes", "error", err)
-	}
-	return elsewhere
+	return max(total-here, 0)
 }

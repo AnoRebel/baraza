@@ -430,10 +430,11 @@ func (q *Queries) MarkRoomNotificationsReadForUser(ctx context.Context, arg Mark
 }
 
 const messageAsItStands = `-- name: MessageAsItStands :one
-SELECT COALESCE(change.content, said.content)::jsonb AS content
+SELECT COALESCE(change.content, said.content)::jsonb AS content,
+       COALESCE(change.sequence, said.sequence)::bigint AS sequence
 FROM events said
 LEFT JOIN LATERAL (
-    SELECT e.content FROM events e
+    SELECT e.content, e.sequence FROM events e
     WHERE COALESCE(e.content->>'replaces', e.content->>'updates', e.content->>'redacts') = said.id
       AND e.room_id = said.room_id
       AND e.type IN ('message.edited', 'message.updated')
@@ -444,13 +445,19 @@ LEFT JOIN LATERAL (
 WHERE said.id = $1 AND said.redacted_at IS NULL
 `
 
+type MessageAsItStandsRow struct {
+	Content  []byte
+	Sequence int64
+}
+
 // What a message says now: its own content, or that of the last edit or update
-// of it. Nothing for one that is gone. Uses events_refers_to_idx.
-func (q *Queries) MessageAsItStands(ctx context.Context, id string) ([]byte, error) {
+// of it, and the place in the conversation of whichever it is. Nothing for one
+// that is gone. Uses events_refers_to_idx.
+func (q *Queries) MessageAsItStands(ctx context.Context, id string) (MessageAsItStandsRow, error) {
 	row := q.db.QueryRow(ctx, messageAsItStands, id)
-	var content []byte
-	err := row.Scan(&content)
-	return content, err
+	var i MessageAsItStandsRow
+	err := row.Scan(&i.Content, &i.Sequence)
+	return i, err
 }
 
 const prunePushSubscriptions = `-- name: PrunePushSubscriptions :execrows

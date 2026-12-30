@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/events"
 	"github.com/AnoRebel/baraza/server/internal/notify"
@@ -55,6 +56,10 @@ type notice struct {
 	// Body is what it says, as text rather than Markdown.
 	Body   string        `json:"body"`
 	Reason notify.Reason `json:"reason"`
+	// Sequence is the place in the conversation of what gave the message these
+	// words: the message itself, or the last change of it. Of two frames about
+	// one message, the higher has the later words.
+	Sequence int64 `json:"sequence"`
 }
 
 // noticeChange is what became of a message somebody was told of: what it says
@@ -63,7 +68,10 @@ type noticeChange struct {
 	Message string `json:"message"`
 	Room    string `json:"room"`
 	Body    string `json:"body,omitempty"`
-	Gone    bool   `json:"gone"`
+	// Sequence is as in a notice. One that is gone has none, and needs none:
+	// nothing comes after it.
+	Sequence int64 `json:"sequence,omitempty"`
+	Gone     bool  `json:"gone"`
 }
 
 // desktops is this server's live connections, as notify reaches them.
@@ -75,10 +83,21 @@ Tell sends a notice to the desktops one person has connected.
 What the message says is read as it stands now rather than taken from the
 delivery. It may have been edited or deleted since it was sent, and whoever did
 that looked for the people told of it perhaps before this one was; and the
-delivery carries what the sender wrote, before the operator's filter.
+delivery carries what the sender wrote, before the operator's filter. Whether
+they may read it is asked again for the same reason.
 */
 func (d desktops) Tell(ctx context.Context, userID uuid.UUID, about notify.Delivery, reason notify.Reason) {
-	words, there := d.server.wordsNow(ctx, about.EventID)
+	if !d.server.connected(ctx, userID) {
+		return
+	}
+	if _, err := d.server.rooms.RequireMembership(ctx, about.RoomID, userID); err != nil {
+		return
+	}
+	said := dbgen.Event{ID: about.EventID, RoomID: about.RoomID, Type: string(events.TypeMessageSent)}
+	if !d.server.mayReadNow(ctx, userID, said, d.server.blockersOf(ctx, said)) {
+		return
+	}
+	words, sequence, there := d.server.wordsNow(ctx, about.EventID)
 	if !there {
 		return
 	}
@@ -93,20 +112,44 @@ func (d desktops) Tell(ctx context.Context, userID uuid.UUID, about notify.Deliv
 		SenderName:      shortened(about.Sender, maxNoticeName),
 		Body:            words,
 		Reason:          reason,
+		Sequence:        sequence,
 	})
 }
 
-// wordsNow is what a message says now, cut to what a notice carries, and
-// whether there is still a message to speak of.
-func (s *Server) wordsNow(ctx context.Context, eventID string) (string, bool) {
-	content, err := s.queries.MessageAsItStands(ctx, eventID)
+// connected is whether somebody has a live connection, to this node or another.
+func (s *Server) connected(ctx context.Context, userID uuid.UUID) bool {
+	return s.hub.Holds(userID) || s.connectedElsewhere(ctx, userID, 0) > 0
+}
+
+/*
+mayReadNow is whether a member of a conversation may be sent the words of an
+event in it: they may read the channel, as a subscription to it asks, and are
+not kept from the event by a block, as hiddenFrom has it. Not being able to tell
+is no.
+*/
+func (s *Server) mayReadNow(ctx context.Context, userID uuid.UUID, event dbgen.Event, blockers []uuid.UUID) bool {
+	permissions, err := s.authz.PermissionsFor(ctx, userID)
+	if err != nil {
+		s.log.Error("cannot tell whether somebody may be told of a message",
+			"userId", userID, "eventId", event.ID, "error", err)
+		return false
+	}
+	return permissions.AllowsChannel(authz.PermChannelRead, event.RoomID).Allowed &&
+		(!slices.Contains(blockers, userID) || s.moderates(event, userID, permissions, nil))
+}
+
+// wordsNow is what a message says now, cut to what a notice carries, with the
+// sequence of what gave it these words, and whether there is still a message to
+// speak of.
+func (s *Server) wordsNow(ctx context.Context, eventID string) (string, int64, bool) {
+	now, err := s.queries.MessageAsItStands(ctx, eventID)
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			s.log.Error("cannot read a message to tell a desktop of it", "eventId", eventID, "error", err)
 		}
-		return "", false
+		return "", 0, false
 	}
-	return shortened(notify.Words(content), maxNoticeWords), true
+	return shortened(notify.Words(now.Content), maxNoticeWords), now.Sequence, true
 }
 
 // noticeEdited tells the desktops of whoever was notified of a message what it
@@ -134,22 +177,26 @@ func (s *Server) noticeEdited(ctx context.Context, change dbgen.Event) {
 		if len(told) == 0 {
 			return
 		}
-		words, there := s.wordsNow(ctx, message)
+		words, sequence, there := s.wordsNow(ctx, message)
 		if !there {
 			return
 		}
-		// New words are for whoever could read them in the conversation: not
-		// somebody who has left it, nor who has blocked the sender since.
+		// New words are for whoever could read them in the conversation, which
+		// some of those told of the message may no longer do.
 		members, err := s.rooms.MemberIDs(ctx, change.RoomID)
 		if err != nil {
 			s.log.Error("cannot read who may be told of an edit", "eventId", change.ID, "error", err)
 			return
 		}
-		hidden := s.hiddenFrom(ctx, change)
+		present := make(map[uuid.UUID]bool, len(members))
+		for _, id := range members {
+			present[id] = true
+		}
+		blockers := s.blockersOf(ctx, change)
 		for _, userID := range told {
-			if slices.Contains(members, userID) && !slices.Contains(hidden, userID) {
+			if present[userID] && s.connected(ctx, userID) && s.mayReadNow(ctx, userID, change, blockers) {
 				s.sendNotice(ctx, userID, realtime.FrameNoticeChanged, change.RoomID, noticeChange{
-					Message: message, Room: change.RoomID.String(), Body: words,
+					Message: message, Room: change.RoomID.String(), Body: words, Sequence: sequence,
 				})
 			}
 		}

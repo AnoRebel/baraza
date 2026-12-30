@@ -135,11 +135,13 @@ SELECT DISTINCT user_id FROM notifications WHERE event_id = $1;
 
 -- name: MessageAsItStands :one
 -- What a message says now: its own content, or that of the last edit or update
--- of it. Nothing for one that is gone. Uses events_refers_to_idx.
-SELECT COALESCE(change.content, said.content)::jsonb AS content
+-- of it, and the place in the conversation of whichever it is. Nothing for one
+-- that is gone. Uses events_refers_to_idx.
+SELECT COALESCE(change.content, said.content)::jsonb AS content,
+       COALESCE(change.sequence, said.sequence)::bigint AS sequence
 FROM events said
 LEFT JOIN LATERAL (
-    SELECT e.content FROM events e
+    SELECT e.content, e.sequence FROM events e
     WHERE COALESCE(e.content->>'replaces', e.content->>'updates', e.content->>'redacts') = said.id
       AND e.room_id = said.room_id
       AND e.type IN ('message.edited', 'message.updated')
