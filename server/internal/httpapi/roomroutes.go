@@ -987,7 +987,8 @@ func (s *Server) deleteThread(c *echo.Context, moderator dbgen.User, roomID uuid
 
 /*
 forgetMessage removes what is kept of a deleted message outside the log, whether
-it was deleted here or by the home of its room.
+it was deleted here or by the home of its room, and tells the desktops that may
+be showing it.
 
 The files go with it. Leaving them reachable would mean a deletion removed the
 words and kept the photograph, which is not what anyone deleting a message
@@ -1008,6 +1009,7 @@ func (s *Server) forgetMessage(ctx context.Context, eventID string) {
 			s.log.Error("cannot remove a deleted message from the search index", "eventId", eventID, "error", err)
 		}
 	}
+	s.noticeGone(ctx, eventID)
 }
 
 /*

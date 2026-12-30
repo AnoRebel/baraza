@@ -153,6 +153,32 @@ func (q *Queries) ListNotificationPreferences(ctx context.Context, userID uuid.U
 	return items, nil
 }
 
+const listNotifiedAbout = `-- name: ListNotifiedAbout :many
+SELECT DISTINCT user_id FROM notifications WHERE event_id = $1
+`
+
+// Who holds a notification about a message, read or not: what their desktop
+// shows of it may still be there after they have read it somewhere else.
+func (q *Queries) ListNotifiedAbout(ctx context.Context, eventID string) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listNotifiedAbout, eventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPushSubscriptions = `-- name: ListPushSubscriptions :many
 SELECT id, user_id, endpoint, p256dh_key, auth_key, user_agent, created_at, last_used_at, failures FROM push_subscriptions WHERE user_id = $1 ORDER BY created_at
 `
@@ -401,6 +427,30 @@ type MarkRoomNotificationsReadForUserParams struct {
 func (q *Queries) MarkRoomNotificationsReadForUser(ctx context.Context, arg MarkRoomNotificationsReadForUserParams) error {
 	_, err := q.db.Exec(ctx, markRoomNotificationsReadForUser, arg.UserID, arg.RoomID)
 	return err
+}
+
+const messageAsItStands = `-- name: MessageAsItStands :one
+SELECT COALESCE(change.content, said.content)::jsonb AS content
+FROM events said
+LEFT JOIN LATERAL (
+    SELECT e.content FROM events e
+    WHERE COALESCE(e.content->>'replaces', e.content->>'updates', e.content->>'redacts') = said.id
+      AND e.room_id = said.room_id
+      AND e.type IN ('message.edited', 'message.updated')
+      AND e.redacted_at IS NULL
+    ORDER BY e.sequence DESC
+    LIMIT 1
+) change ON TRUE
+WHERE said.id = $1 AND said.redacted_at IS NULL
+`
+
+// What a message says now: its own content, or that of the last edit or update
+// of it. Nothing for one that is gone. Uses events_refers_to_idx.
+func (q *Queries) MessageAsItStands(ctx context.Context, id string) ([]byte, error) {
+	row := q.db.QueryRow(ctx, messageAsItStands, id)
+	var content []byte
+	err := row.Scan(&content)
+	return content, err
 }
 
 const prunePushSubscriptions = `-- name: PrunePushSubscriptions :execrows

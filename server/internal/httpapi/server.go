@@ -378,7 +378,7 @@ func New(cfg Config, pool *db.Pool, services Services, log *slog.Logger) *Server
 			if services.Presence != nil {
 				silencing = services.Presence
 			}
-			services.Notify.WithSuppression(s.hub, silencing)
+			services.Notify.WithSuppression(s.hub, silencing).WithTelling(desktops{s})
 		}
 	}
 

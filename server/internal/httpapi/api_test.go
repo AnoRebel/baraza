@@ -36,6 +36,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/passkeys"
 	"github.com/AnoRebel/baraza/server/internal/presence"
 	"github.com/AnoRebel/baraza/server/internal/push"
+	"github.com/AnoRebel/baraza/server/internal/realtime"
 	"github.com/AnoRebel/baraza/server/internal/recovery"
 	"github.com/AnoRebel/baraza/server/internal/rooms"
 	"github.com/AnoRebel/baraza/server/internal/search"
@@ -251,6 +252,10 @@ func newTestAPIWithWebRoot(t *testing.T, root string) http.Handler {
 // limiterForTest wraps the limiter of the handler built next, or is nil.
 var limiterForTest func(cache.Rates) cache.Rates
 
+// brokerForTest makes what the handler built next reaches other nodes through,
+// or is nil for a server running alone.
+var brokerForTest func(*db.Pool) realtime.Broker
+
 func newTestAPIConfigured(
 	t *testing.T,
 	origins []string,
@@ -349,6 +354,11 @@ func newTestAPIConfigured(
 		limiter = limiterForTest(limiter)
 	}
 
+	var broker realtime.Broker
+	if brokerForTest != nil {
+		broker = brokerForTest(pool)
+	}
+
 	server := httpapi.New(httpapi.Config{
 		// Described from the same loader the real server uses, so the
 		// inspection endpoint is exercised against real shapes — sources,
@@ -397,6 +407,7 @@ func newTestAPIConfigured(
 		Settings:    settingsForTest,
 		Invitations: invitations.NewService(pool),
 		Presence:    presence.NewService(queries),
+		Broker:      broker,
 		// Nil on almost every test, which is the ordinary server: no provider
 		// configured and the routes answering 404.
 		OAuth: oauthForTest(queries, logger),

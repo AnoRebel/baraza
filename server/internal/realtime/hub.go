@@ -88,6 +88,12 @@ const (
 	// FrameTransferSignal carries the other person's part of connecting a
 	// direct transfer.
 	FrameTransferSignal = "transfer.signal"
+	// FrameNotice tells a desktop application about a message its person is to
+	// hear of, in whichever conversation. Only for a connection that asked.
+	FrameNotice = "notice"
+	// FrameNoticeChanged tells it that a message it may have been told of says
+	// something else, or is gone.
+	FrameNoticeChanged = "notice.changed"
 )
 
 // Connection is one client's live connection.
@@ -101,6 +107,9 @@ type Connection struct {
 	// Permits is whether it may be sent a frame meant for its person. Nil where
 	// it may be sent all of them, as somebody signed in may.
 	Permits func(frame Frame) bool
+	// Notices is whether it asked to be told what its person is to hear of. One
+	// that did not is never sent FrameNotice or FrameNoticeChanged.
+	Notices bool
 
 	// send carries frames to the writer goroutine. Buffered so a slow reader
 	// does not block the sender; a full buffer means the client cannot keep up

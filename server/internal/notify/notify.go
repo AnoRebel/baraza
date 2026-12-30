@@ -150,6 +150,9 @@ type Service struct {
 	// still gets notifications, in the application, where they have always
 	// been.
 	pushing Pushing
+	// Optional as well, and apart from push: whether keys were generated says
+	// nothing about an application that is open.
+	telling Telling
 
 	/*
 		Both optional, and both about whether a notification reaches a device
@@ -176,6 +179,20 @@ type Pushing interface {
 	// notifications that survived every check here, so it makes no decisions
 	// of its own about whether to send.
 	Deliver(ctx context.Context, userID uuid.UUID, about Delivery)
+}
+
+/*
+Telling reaches the applications somebody has open that raise notifications by
+themselves, over the connection they already hold.
+
+Beside Pushing rather than another of it, because the two are not told the same:
+a burst is one push, and here it is every message, since such an application
+gathers them itself.
+*/
+type Telling interface {
+	// Tell says that somebody is to hear of a message, and why. Like Deliver,
+	// it is called only once that has been decided.
+	Tell(ctx context.Context, userID uuid.UUID, about Delivery, reason Reason)
 }
 
 /*
@@ -238,6 +255,13 @@ func (s *Service) WithPush(pushing Pushing) *Service {
 	return s
 }
 
+// WithTelling adds the applications somebody has open; see Telling. Separate
+// for the same reason as WithPush, and needing none of what that needs.
+func (s *Service) WithTelling(telling Telling) *Service {
+	s.telling = telling
+	return s
+}
+
 /*
 WithBatching gathers a burst in one conversation into one push.
 
@@ -264,23 +288,24 @@ func (s *Service) WithDigests(chosen func(ctx context.Context, userID uuid.UUID)
 	return s
 }
 
-/*
-heldBack reports whether a notification that has been raised should stay in the
-list rather than reaching somebody's devices.
+// summarised reports whether somebody asked for a summary instead of
+// interruptions: what is raised for them stays in the list until it is sent.
+func (s *Service) summarised(ctx context.Context, userID uuid.UUID) bool {
+	return s.digestChosen != nil && s.digestChosen(ctx, userID)
+}
 
-Two reasons. They asked for a summary instead of interruptions, which is what
-choosing one means. Or this is a burst: they were told about this conversation
-moments ago and have not read it since, so the conversation's entry in their
-list already stands for this message too, and a second push says nothing the
-first did not. Being named is news all the same, unless they just were.
+/*
+inBurst reports whether a notification that has been raised is part of a burst,
+and should stay in the list rather than being pushed.
+
+They were told about this conversation moments ago and have not read it since,
+so the conversation's entry in their list already stands for this message too,
+and a second push says nothing the first did not. Being named is news all the
+same, unless they just were.
 */
-func (s *Service) heldBack(
+func (s *Service) inBurst(
 	ctx context.Context, userID, roomID uuid.UUID, eventID string, reason Reason,
 ) bool {
-	if s.digestChosen != nil && s.digestChosen(ctx, userID) {
-		return true
-	}
-
 	if s.batchWindow == nil {
 		return false
 	}
@@ -318,18 +343,19 @@ read what arrived; somebody whose status silenced it has not, and the badge is
 what tells them so when they come back.
 */
 func (s *Service) suppressed(ctx context.Context, userID, roomID uuid.UUID) bool {
-	// Watching it. A notification for a message somebody just watched arrive
-	// is the interruption that teaches people to switch notifications off.
-	if s.watching != nil && s.watching.IsWatching(userID, roomID) {
-		return true
-	}
+	return s.watched(userID, roomID) || s.silenced(ctx, userID)
+}
 
-	// Their status says not to interrupt.
-	if s.silencing != nil && s.silencing.SuppressesNotifications(ctx, userID) {
-		return true
-	}
+// watched is whether somebody has a conversation on screen. A notification for
+// a message they just watched arrive is the interruption that teaches people to
+// switch notifications off.
+func (s *Service) watched(userID, roomID uuid.UUID) bool {
+	return s.watching != nil && s.watching.IsWatching(userID, roomID)
+}
 
-	return false
+// silenced is whether somebody's status says not to interrupt them.
+func (s *Service) silenced(ctx context.Context, userID uuid.UUID) bool {
+	return s.silencing != nil && s.silencing.SuppressesNotifications(ctx, userID)
 }
 
 /*
@@ -447,6 +473,19 @@ func (s *Service) forMessage(
 ) {
 	mentioned := MentionsIn(body)
 
+	about.Body = body
+	// A message that is only its files says which files, rather than arriving
+	// as a blank notification.
+	if strings.TrimSpace(body) == "" {
+		about.Body = previewOf(event.Content)
+	}
+	about.RoomID = event.RoomID
+	about.EventID = event.ID
+	if event.ThreadRootID != nil {
+		about.ThreadRoot = *event.ThreadRootID
+	}
+	about.Private = about.Private || directRoom
+
 	for _, member := range recipients {
 		// The sender is never told about their own message.
 		if event.SenderID != nil && member.ID == *event.SenderID {
@@ -461,7 +500,19 @@ func (s *Service) forMessage(
 
 		// Wanted, but not now: they are looking at the conversation, or their
 		// status says not to interrupt. Unread state is untouched either way.
-		if s.suppressed(ctx, member.ID, event.RoomID) {
+		if s.watched(member.ID, event.RoomID) {
+			/*
+				A channel on screen does not show what is said in its threads.
+				Nothing is raised or pushed for a reply there, but an open
+				application knows whether the thread is on screen too.
+			*/
+			if s.telling != nil && event.ThreadRootID != nil &&
+				!s.silenced(ctx, member.ID) && !s.summarised(ctx, member.ID) {
+				s.telling.Tell(ctx, member.ID, about, reason)
+			}
+			continue
+		}
+		if s.silenced(ctx, member.ID) {
 			continue
 		}
 
@@ -494,22 +545,14 @@ func (s *Service) forMessage(
 			looking at a channel should not have their phone light up about
 			the message they are reading, and that rule lives here.
 		*/
-		if s.pushing != nil && !s.heldBack(ctx, member.ID, event.RoomID, event.ID, reason) {
-			delivery := about
-			delivery.Body = body
-			// A message that is only its files says which files, rather
-			// than arriving as a blank notification.
-			if strings.TrimSpace(body) == "" {
-				delivery.Body = previewOf(event.Content)
-			}
-			delivery.RoomID = event.RoomID
-			delivery.EventID = event.ID
-			if event.ThreadRootID != nil {
-				delivery.ThreadRoot = *event.ThreadRootID
-			}
-			delivery.Private = delivery.Private || directRoom
-
-			s.pushing.Deliver(ctx, member.ID, delivery)
+		if s.summarised(ctx, member.ID) {
+			continue
+		}
+		if s.telling != nil {
+			s.telling.Tell(ctx, member.ID, about, reason)
+		}
+		if s.pushing != nil && !s.inBurst(ctx, member.ID, event.RoomID, event.ID, reason) {
+			s.pushing.Deliver(ctx, member.ID, about)
 		}
 	}
 }
@@ -803,6 +846,29 @@ func (s *Service) Preferences(
 // also put its full text into whatever displays the notification, which on some
 // platforms is a lock screen.
 func previewOf(content []byte) string {
+	body, files := readable(content)
+	body = strings.Join(strings.Fields(body), " ")
+	if body == "" {
+		body = files
+	}
+	if len([]rune(body)) > 140 {
+		return string([]rune(body)[:140]) + "…"
+	}
+	return body
+}
+
+// Words is all of what a message says, or what an edit or an update of one
+// makes it say, as a notification shows it.
+func Words(content []byte) string {
+	body, files := readable(content)
+	if body = strings.TrimSpace(body); body == "" {
+		return files
+	}
+	return body
+}
+
+// readable is a message's text and its files' names, as somebody reads them.
+func readable(content []byte) (body, files string) {
 	var parsed struct {
 		Body        string `json:"body"`
 		Attachments []struct {
@@ -810,24 +876,20 @@ func previewOf(content []byte) string {
 		} `json:"attachments"`
 	}
 	if events.ReadContent(content, &parsed) != nil {
-		return ""
+		return "", ""
 	}
 
-	// The body is Markdown source; a preview shows the words, not the markers.
-	body := strings.Join(strings.Fields(markup.PlainText(parsed.Body)), " ")
-	// Nothing but files: their names are what there is to show. Names are
-	// not translated, so they say the same thing in every language.
-	if body == "" && len(parsed.Attachments) > 0 {
+	// Names are what there is to show of files. They are not translated, so
+	// they say the same thing in every language.
+	if len(parsed.Attachments) > 0 {
 		names := make([]string, 0, len(parsed.Attachments))
 		for _, file := range parsed.Attachments {
 			names = append(names, file.Filename)
 		}
-		body = "📎 " + strings.Join(names, ", ")
+		files = "📎 " + strings.Join(names, ", ")
 	}
-	if len([]rune(body)) > 140 {
-		return string([]rune(body)[:140]) + "…"
-	}
-	return body
+	// The body is Markdown source; what is shown is the words, not the markers.
+	return markup.PlainText(parsed.Body), files
 }
 
 /*

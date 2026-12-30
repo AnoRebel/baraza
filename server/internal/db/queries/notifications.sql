@@ -128,6 +128,27 @@ WHERE e.id = n.event_id AND r.id = n.room_id
   AND n.user_id = @user_id AND n.read_at IS NULL
   AND e.sender_id = @sender_id AND e.type = 'message.sent' AND r.kind <> 'direct';
 
+-- name: ListNotifiedAbout :many
+-- Who holds a notification about a message, read or not: what their desktop
+-- shows of it may still be there after they have read it somewhere else.
+SELECT DISTINCT user_id FROM notifications WHERE event_id = $1;
+
+-- name: MessageAsItStands :one
+-- What a message says now: its own content, or that of the last edit or update
+-- of it. Nothing for one that is gone. Uses events_refers_to_idx.
+SELECT COALESCE(change.content, said.content)::jsonb AS content
+FROM events said
+LEFT JOIN LATERAL (
+    SELECT e.content FROM events e
+    WHERE COALESCE(e.content->>'replaces', e.content->>'updates', e.content->>'redacts') = said.id
+      AND e.room_id = said.room_id
+      AND e.type IN ('message.edited', 'message.updated')
+      AND e.redacted_at IS NULL
+    ORDER BY e.sequence DESC
+    LIMIT 1
+) change ON TRUE
+WHERE said.id = $1 AND said.redacted_at IS NULL;
+
 -- name: SavePushSubscription :one
 -- Records where a device can be reached.
 --

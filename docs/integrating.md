@@ -1316,11 +1316,24 @@ Frames from the server carry a `type`:
   `automatic`, and empty when `sensitive` is false.
 - `resync` — with `roomId`. The gap was too large to replay, so fetch the
   timeline afresh.
+- `notice` — a message this person is to be notified of, in any conversation,
+  subscribed to or not. With `roomId` and `payload`
+  `{"message","room","name","direct","hostedElsewhere","noReply","thread","senderName","body","reason"}`.
+  `body` is plain text of at most 1000 characters.
+- `notice.changed` — a message they were notified of was edited or deleted. With
+  `roomId` and `payload` `{"message","room","body","gone"}`, where `body` is left
+  out once it is gone.
 - `pong` — the answer to `{"action":"ping"}`.
 - `error` — with `payload` `{"message":"…"}`.
 
 Neither of the two about files has a `sequence`, and neither is replayed: after
 a reconnection, what the messages say is what counts.
+
+The two about notices come only on a connection opened as `/api/live?notices=1`,
+and a server that will send them answers the upgrade with the header
+`Baraza-Notices: 1`. They follow the person's own choices of what to hear of, so
+a client that has the header raises its notifications from them alone. Neither is
+replayed.
 
 An `event` payload looks like:
 
@@ -1387,10 +1400,10 @@ member removed from a channel stops receiving its events immediately, without
 the connection being re-established.
 
 A token's connection carries what the token may read over HTTP, and nothing
-else its account is sent. Subscribing to a channel needs `channel.read`, frames
-about a call and its negotiation need `call.join`, and an event's reminder comes
-only where the token could open the event. An application's connection follows
-its grant, in the channels it was given.
+else its account is sent. Subscribing to a channel and notices of its messages
+need `channel.read`, frames about a call and its negotiation need `call.join`,
+and an event's reminder comes only where the token could open the event. An
+application's connection follows its grant, in the channels it was given.
 
 ## Signed deliveries
 

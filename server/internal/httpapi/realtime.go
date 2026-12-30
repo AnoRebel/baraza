@@ -185,6 +185,12 @@ func (s *Server) handleWebSocket(c *echo.Context) error {
 		}
 		conn.Permits = func(frame realtime.Frame) bool { return s.tokenMayHave(token, conn, frame) }
 	}
+	// Said only where it is so: a client that is not answered raises what it
+	// raises from the messages themselves.
+	if c.QueryParam(noticesQuery) == "1" && s.notify != nil {
+		conn.Notices = true
+		c.Response().Header().Set(noticesHeader, "1")
+	}
 	return s.realtime.Handle(c.Response(), c.Request(), conn, origins)
 }
 
@@ -232,7 +238,7 @@ func (s *Server) tokenMayHave(token apitokens.Token, conn *realtime.Connection, 
 	named := err == nil
 
 	switch frame.Type {
-	case realtime.FramePrivate, realtime.FrameEvent:
+	case realtime.FramePrivate, realtime.FrameEvent, realtime.FrameNotice, realtime.FrameNoticeChanged:
 		return named && held.AllowsChannel(authz.PermChannelRead, about).Allowed
 	case realtime.FrameEventReminder:
 		if application || !named {
@@ -365,6 +371,10 @@ func (s *Server) publishEvent(ctx context.Context, event dbgen.Event) {
 		return
 	}
 	s.hub.Publish(ctx, event.RoomID, frame, s.hiddenLive(ctx, event))
+
+	// Every edit and every update passes here, whoever made it and wherever,
+	// and only on the node that stored it.
+	s.noticeEdited(ctx, event)
 
 	// Webhooks are not queued here but where the event was stored, which
 	// every event passes and not every event is published from: see

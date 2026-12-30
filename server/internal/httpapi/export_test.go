@@ -3,7 +3,9 @@ package httpapi
 import (
 	"context"
 	"time"
+	"uuid"
 
+	"github.com/AnoRebel/baraza/server/internal/notify"
 	"github.com/AnoRebel/baraza/server/internal/realtime"
 )
 
@@ -28,4 +30,10 @@ func SetDeletionLimit(limit time.Duration) time.Duration {
 // a test of what two nodes do needs only one.
 func (s *Server) DeliverAnnounced(ctx context.Context, eventID, roomID string) {
 	s.deliverAnnounced(ctx, realtime.Announcement{EventID: eventID, RoomID: roomID})
+}
+
+// TellForTest tells somebody's desktops of a message, for a test of what is
+// said when the message has changed since that was decided.
+func (s *Server) TellForTest(ctx context.Context, userID uuid.UUID, about notify.Delivery, reason notify.Reason) {
+	desktops{s}.Tell(ctx, userID, about, reason)
 }
