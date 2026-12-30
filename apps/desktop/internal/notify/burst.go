@@ -72,6 +72,8 @@ type burst struct {
 	more    bool
 	// Whether it waits to hear if somebody is reading it. See How.
 	beside bool
+	// Whether what was missed is among those that wait.
+	missed bool
 	// How long the next ones wait, and whether that grows.
 	every time.Duration
 	grows bool
@@ -81,12 +83,28 @@ type burst struct {
 /*
 gather keeps a message back if another in its conversation was just shown, and
 says so. Otherwise it is to be shown now. Called with the lock held.
+
+One with no buttons is not kept back for that: it takes the place of the last. But
+it joins what was missed in its conversation and still waits, or one of the two
+would take the place of the other. In any thread of it, as neither says which.
 */
 func (n *Notifier) gather(one said, kind Kind, how How) bool {
 	about := conversationOf(one.target)
+	joins := false
+	if kind == KindPlain {
+		for other, b := range n.bursts {
+			if b.missed && len(b.waiting) > 0 && other.server == about.server && other.room == about.room && other.who == about.who {
+				about, joins = other, true
+				break
+			}
+		}
+		if !joins && !how.Beside {
+			return false
+		}
+	}
 	// What was missed is one notification for its conversation, with whatever
 	// else is said there meanwhile.
-	if how.Mention && how.Missed == 0 {
+	if how.Mention && how.Missed == 0 && !joins {
 		if !how.Beside {
 			return false
 		}
@@ -108,8 +126,16 @@ func (n *Notifier) gather(one said, kind Kind, how How) bool {
 		// Long enough to hear what is in front, and no longer.
 		b.timer.Reset(besideFor)
 	}
+	if how.Missed > 0 {
+		// The baraza counted what waits here as well.
+		b.missed, one.missed = true, max(how.Missed-count(b.waiting), 1)
+	}
 	b.kind, b.waiting = kind, append(b.waiting, one)
-	if len(b.waiting) > gatherMost {
+	switch {
+	case n.hidden:
+		// See HideWords.
+		b.waiting, b.more = []said{one.counting(b.waiting)}, false
+	case len(b.waiting) > gatherMost:
 		// It is counted still, by the next.
 		b.waiting[1] = b.waiting[1].counting(b.waiting[:2])
 		b.waiting, b.more = b.waiting[1:], true
@@ -130,7 +156,7 @@ func (n *Notifier) due(about conversation, b *burst) {
 		return
 	}
 	n.put(b.kind, b.waiting, b.more)
-	b.waiting, b.more = nil, false
+	b.waiting, b.more, b.missed = nil, false, false
 	if b.grows && !b.beside {
 		b.every = min(2*b.every, gatherForMost)
 	}

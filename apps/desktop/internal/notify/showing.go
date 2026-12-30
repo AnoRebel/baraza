@@ -53,12 +53,20 @@ func (s said) heading() string {
 	return title
 }
 
+// count is how many messages these stand for.
+func count(all []said) int {
+	sum := 0
+	for _, one := range all {
+		sum += max(one.missed, 1)
+	}
+	return sum
+}
+
 // counting has one of several messages, which stands for them all, say how many
 // that is where any of them was to say so.
 func (s said) counting(all []said) said {
-	s.missed, s.several = 0, ""
+	s.missed, s.several = count(all), ""
 	for _, one := range all {
-		s.missed += max(one.missed, 1)
 		if one.several != "" {
 			s.several = one.several
 		}

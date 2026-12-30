@@ -340,7 +340,7 @@ func (n *Notifier) ShowAs(title, body string, kind Kind, target Target, how How)
 			// They may have been hidden after it was handed over.
 			one, kind = one.wordless(n.instead), KindPlain
 		}
-		if (kind == KindMessage || how.Beside) && n.gather(one, kind, how) {
+		if n.gather(one, kind, how) {
 			n.mu.Unlock()
 			return nil
 		}

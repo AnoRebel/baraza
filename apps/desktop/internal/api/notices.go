@@ -37,9 +37,16 @@ const (
 	missedMargin = time.Minute
 )
 
-// The most messages that are remembered for what was last heard of them. The
-// oldest go first, and before any that were told of those that were not.
-const heardMost = 200
+/*
+The most messages that are remembered for what was last heard of them. The oldest
+go first, and before any that were told of those that were not. But not the newest
+of those either, whose notice may still come: that one was deleted is all that
+keeps it from being shown.
+*/
+const (
+	heardMost   = 200
+	heardNewest = 50
+)
 
 /*
 memory is what is kept from one connection to the next, while they are to the
@@ -89,7 +96,8 @@ func (h *heard) of(message string) *latest {
 		return known
 	}
 	if len(h.order) == heardMost {
-		oldest := max(0, slices.IndexFunc(h.order, func(id string) bool { return !h.messages[id].told }))
+		older := h.order[:heardMost-heardNewest]
+		oldest := max(0, slices.IndexFunc(older, func(id string) bool { return !h.messages[id].told }))
 		delete(h.messages, h.order[oldest])
 		h.order = slices.Delete(h.order, oldest, oldest+1)
 	}
@@ -180,8 +188,8 @@ func (b *LiveBridge) announceNotice(server string, data []byte) {
 	}, How{
 		Mention: said.Reason == "mention",
 		Direct:  said.Direct,
-		// What is in front is not known yet as what was missed arrives.
-		Beside:  inFront || said.Missed > 0,
+		// Its thread may be open, or the interface has still to say what is.
+		Beside:  inFront || b.service.settling(),
 		Missed:  said.Missed,
 		Several: several,
 		Where:   where,

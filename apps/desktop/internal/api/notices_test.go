@@ -327,6 +327,75 @@ func TestWhatWasNotToldOfIsForgottenFirst(t *testing.T) {
 	}
 }
 
+// A message deleted before its notice has come has no banner, however many were
+// told of before and are remembered.
+func TestADeletionIsRememberedAmongManyThatWereTold(t *testing.T) {
+	d := newDesk(t, true)
+	var frames [][]byte
+	for i := range heardMost {
+		frames = append(frames, noticeOf(fmt.Sprint("$", i), "told", 1, nil))
+	}
+	d.hears(t, append(frames, goneFrom("$gone"), noticeOf("$next", "next", 1, nil), reworded("$other", "changed", 1),
+		noticeOf("$gone", "deleted", 1, nil))...)
+	if got := d.spy.bodies(); slices.Contains(got, "deleted") || !slices.Contains(got, "next") {
+		t.Errorf("%d were shown, the last of them %q", len(got), got[len(got)-1])
+	}
+}
+
+/*
+As a connection opens, what is in front is not known until the interface has said
+so, and whatever comes before that waits to hear it: a message just written as
+well as what was missed. Not for long, as a window that is closed says nothing.
+*/
+func TestABannerWaitsUntilItIsKnownWhatIsInFront(t *testing.T) {
+	missed := func(p map[string]any) { p["missed"] = 3 }
+	for name, c := range map[string]struct {
+		before func(*testing.T, *desk)
+		want   bool
+	}{
+		"nothing was said yet": {func(*testing.T, *desk) {}, true},
+		"another is in front":  {func(t *testing.T, d *desk) { d.views(t, "other") }, false},
+		"nothing is in front":  {func(t *testing.T, d *desk) { d.views(t, "") }, false},
+		"it was left since": {func(t *testing.T, d *desk) {
+			d.views(t, "r")
+			LookAway(d.service)
+		}, false},
+		"nothing was said for long": {func(_ *testing.T, d *desk) { d.settlesIn(-time.Second) }, false},
+		"it is connected again": {func(t *testing.T, d *desk) {
+			d.views(t, "other")
+			d.connect(t)
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDesk(t, true)
+			c.before(t, d)
+			d.hears(t, noticeOf("$1", "one", 1, nil), noticeOf("$2", "two", 2, missed))
+			if len(d.spy.shown) != 2 {
+				t.Fatalf("shown were %q", d.spy.bodies())
+			}
+			for _, shown := range d.spy.shown {
+				if shown.how.Beside != c.want {
+					t.Errorf("%q waits: %v, want %v", shown.body, shown.how.Beside, c.want)
+				}
+			}
+		})
+	}
+}
+
+func (d *desk) views(t *testing.T, room string) {
+	t.Helper()
+	if err := d.bridge.Send(json.RawMessage(`{"action":"viewing","room":"` + room + `"}`)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// settlesIn sets how much longer the interface has to say what is in front.
+func (d *desk) settlesIn(wait time.Duration) {
+	d.service.onScreen.mu.Lock()
+	defer d.service.onScreen.mu.Unlock()
+	d.service.onScreen.settles = time.Now().Add(wait)
+}
+
 // Nothing is shown of what is in front, but for a thread of it, which may not be
 // open.
 func TestANoticeOfWhatIsInFrontIsNotShown(t *testing.T) {
@@ -501,6 +570,7 @@ func TestANoticeWithoutANameGoesByItsConversation(t *testing.T) {
 
 func TestWhatABannerIsMadeOfFromANotice(t *testing.T) {
 	d := newDesk(t, true)
+	d.views(t, "other")
 	d.hears(t,
 		noticeOf("$1", "a_b *c*", 1, func(p map[string]any) { p["reason"], p["thread"] = "mention", "$root" }),
 		noticeOf("$2", "x", 2, func(p map[string]any) { p["reason"], p["direct"], p["hostedElsewhere"] = "direct", true, true }),
@@ -619,10 +689,6 @@ func TestABannerSaysHowManyWereMissed(t *testing.T) {
 	var got []banner
 	for _, shown := range d.spy.shown {
 		got = append(got, banner{shown.title, shown.how.Where, shown.how.Missed, shown.how.Several, shown.body})
-		// What is in front may not have been said again yet.
-		if !shown.how.Beside {
-			t.Errorf("%q does not wait to hear what is in front", shown.body)
-		}
 	}
 	want := []banner{
 		{"Juma", "general", 1, "", "one"}, {"Juma", "general", 5, "{name} — {count} mpya", "five"},

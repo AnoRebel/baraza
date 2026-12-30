@@ -682,8 +682,9 @@ func TestWhatWasMissedWaitsToHearWhatIsInFront(t *testing.T) {
 	}
 }
 
-// What waits already in its conversation is told with it, and no later. One that
-// was missed alone is like any other.
+// What waits already in its conversation is told with it, and no later. It is
+// among what was missed, by the baraza's count. One that was missed alone is like
+// any other.
 func TestWhatWasMissedJoinsWhatWaits(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		platform := &fakePlatform{allowed: true}
@@ -693,19 +694,18 @@ func TestWhatWasMissedJoinsWhatWaits(t *testing.T) {
 		_ = notifier.ShowAs("amina", "two", KindMessage, message("$2"), in)
 		_ = notifier.ShowAs("juma", "three", KindMessage, message("$3"), wereMissed(3))
 		later(3 * time.Second)
-		if got, want := platform.read(), []string{"amina · general|one", "amina, juma · general — 4 new|amina: two\njuma: three"}; !slices.Equal(got, want) {
+		if got, want := platform.read(), []string{"amina · general|one", "amina, juma · general — 3 new|amina: two\njuma: three"}; !slices.Equal(got, want) {
 			t.Fatalf("it showed %q, want %q", got, want)
 		}
 		later(time.Hour)
-		// Those left out for want of room are counted, though nothing said how
-		// many as they came.
+		// Those left out for want of room are among them too.
 		_ = notifier.ShowAs("amina", "one", KindMessage, message("$a"), in)
 		for _, id := range []string{"$b", "$c", "$d", "$e", "$f", "$g"} {
 			_ = notifier.ShowAs("amina", id, KindMessage, message(id), in)
 		}
-		_ = notifier.ShowAs("amina", "$h", KindMessage, message("$h"), wereMissed(3))
+		_ = notifier.ShowAs("amina", "$h", KindMessage, message("$h"), wereMissed(8))
 		later(3 * time.Second)
-		if got := platform.read(); len(got) != 4 || got[3] != "amina · general — 9 new|…\n$d\n$e\n$f\n$g\n$h" {
+		if got := platform.read(); len(got) != 4 || got[3] != "amina · general — 8 new|…\n$d\n$e\n$f\n$g\n$h" {
 			t.Fatalf("it showed %q", got)
 		}
 		later(time.Hour)
@@ -717,6 +717,92 @@ func TestWhatWasMissedJoinsWhatWaits(t *testing.T) {
 			t.Errorf("it showed %q", got)
 		}
 	})
+}
+
+// The baraza counts all that has not been read, so its number stands for what
+// waits here already, and only what comes after it is one more.
+func TestWhatWasMissedIsCountedOnce(t *testing.T) {
+	live := func(n *Notifier, ids ...string) {
+		for _, id := range ids {
+			_ = n.ShowAs("amina", id, KindMessage, message(id), How{Where: "general"})
+		}
+	}
+	missed := func(n *Notifier, id string, count int) {
+		_ = n.ShowAs("amina", id, KindMessage, message(id), wereMissed(count))
+	}
+	for name, c := range map[string]struct {
+		do   func(*Notifier)
+		want string
+	}{
+		"some were waiting":      {func(n *Notifier) { live(n, "$1", "$2", "$3", "$4"); missed(n, "$5", 5) }, "5 new"},
+		"lost twice":             {func(n *Notifier) { missed(n, "$5", 5); missed(n, "$6", 6) }, "6 new"},
+		"and one more after":     {func(n *Notifier) { live(n, "$1", "$2"); missed(n, "$3", 3); live(n, "$4") }, "4 new"},
+		"fewer than are waiting": {func(n *Notifier) { live(n, "$1", "$2", "$3", "$4"); missed(n, "$5", 2) }, "4 new"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				platform := &fakePlatform{allowed: true}
+				notifier := atOnce(platform)
+				c.do(notifier)
+				later(3 * time.Second)
+				got := platform.read()
+				if len(got) == 0 || !strings.HasPrefix(got[len(got)-1], "amina · general — "+c.want+"|") {
+					t.Errorf("it showed %q, want %s", got, c.want)
+				}
+			})
+		})
+	}
+}
+
+/*
+A message with no buttons goes by its conversation, as what was missed there then
+does: with words hidden, or where no reply can be written. It joins what waits,
+and neither takes the other's place.
+*/
+func TestAMessageWithoutButtonsJoinsWhatWasMissed(t *testing.T) {
+	in := How{Where: "general"}
+	named := How{Where: "general", Mention: true}
+	inThread := message("$2")
+	inThread.Thread = "$root"
+	for name, c := range map[string]struct {
+		hidden bool
+		target Target
+		how    How
+		missed int
+		want   string
+	}{
+		"words hidden":                  {true, message("$2"), in, 5, "amina — 6 new|New message"},
+		"words hidden, and named":       {true, message("$2"), named, 5, "amina — 6 new|New message"},
+		"words hidden, and in a thread": {true, inThread, in, 5, "amina — 6 new|New message"},
+		"no reply can be written":       {false, message("$2"), in, 5, "juma, amina · general — 6 new|juma: one\namina: two"},
+		"one was missed":                {false, message("$2"), in, 1, "juma, amina · general|juma: one\namina: two"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				platform := &fakePlatform{allowed: true}
+				notifier := atOnce(platform)
+				if c.hidden {
+					notifier.HideWords(true, "New message")
+				}
+				how := wereMissed(c.missed)
+				if c.missed == 1 {
+					how.Several = ""
+				}
+				_ = notifier.ShowAs("juma", "one", KindPlain, message("$1"), how)
+				_ = notifier.ShowAs("amina", "two", KindPlain, c.target, c.how)
+				later(3 * time.Second)
+				if got := platform.read(); !slices.Equal(got, []string{c.want}) {
+					t.Errorf("it showed %q, want %q", got, c.want)
+				}
+				// Once that is shown, the next is as ever.
+				_ = notifier.ShowAs("neema", "three", KindPlain, message("$3"), How{})
+				later(0)
+				if got := platform.read(); len(got) != 2 || !strings.HasPrefix(got[1], "neema|") {
+					t.Errorf("after that it showed %q", got)
+				}
+			})
+		})
+	}
 }
 
 /*

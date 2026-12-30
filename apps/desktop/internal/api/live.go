@@ -234,6 +234,7 @@ func (b *LiveBridge) Connect() error {
 		if answer.Header.Get(noticesHeader) == "1" {
 			b.heard = b.kept.heard
 		}
+		s.connected()
 	}
 	b.mu.Unlock()
 	if ended != nil {

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 )
 
 /*
@@ -20,11 +21,18 @@ type onScreen struct {
 	mu sync.Mutex
 	// The conversation in front, and the server it is on.
 	server, room string
+	// Until when the interface may still have to say what is in front, or zero
+	// once it has. See settling.
+	settles time.Time
 	// A thread read while the window was not in front, which counts once it is.
 	readAway struct{ room, thread string }
 	// Told what has been opened. See OnOpened.
 	opened func(server, room, thread string)
 }
+
+// How long the interface has, once a connection is open, to say what is in front.
+// It does at once, unless nothing is: a window that is closed says nothing.
+const settlesFor = 2 * time.Second
 
 /*
 OnOpened says what to do about notifications once their conversation, or one
@@ -53,6 +61,22 @@ func (s *Service) inFront(server, room string) bool {
 	return room != "" && s.onScreen.room == room && s.onScreen.server == server
 }
 
+// connected is that a connection is open, and the interface is to say again what
+// is in front.
+func (s *Service) connected() {
+	s.onScreen.mu.Lock()
+	defer s.onScreen.mu.Unlock()
+	s.onScreen.settles = time.Now().Add(settlesFor)
+}
+
+// settling is whether what is in front is not known yet, on a connection that has
+// just opened.
+func (s *Service) settling() bool {
+	s.onScreen.mu.Lock()
+	defer s.onScreen.mu.Unlock()
+	return time.Now().Before(s.onScreen.settles)
+}
+
 // lookingAt takes what the interface sends over the live connection.
 func (s *Service) lookingAt(message json.RawMessage) {
 	var said struct {
@@ -65,7 +89,7 @@ func (s *Service) lookingAt(message json.RawMessage) {
 	server := s.CurrentServer()
 	o := &s.onScreen
 	o.mu.Lock()
-	o.server, o.room = server, said.Room
+	o.server, o.room, o.settles = server, said.Room, time.Time{}
 	away := o.readAway
 	if said.Room != "" {
 		o.readAway.room, o.readAway.thread = "", ""
