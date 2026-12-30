@@ -25,25 +25,28 @@ const (
 	// earlier ones are left out.
 	gatherMost = 5
 
-	// How long a reply in a thread waits to hear whether that is open, beside
-	// the conversation somebody is reading.
+	// How long a message waits to hear whether it is in front of somebody. See
+	// How.Beside.
 	besideFor = 2 * time.Second
 )
 
 // How is what else decides when a message is shown, and what its title says.
 type How struct {
 	// Mention is that it names the person, who hears of it at once and by
-	// itself, whatever else is being said.
+	// itself, whatever else is being said. Not where it was missed.
 	Mention bool
 	// Direct is that nobody else is there, so it is never far behind.
 	Direct bool
-	// Beside is that its conversation is in front of somebody, and it is in a
-	// thread, which may be as well: that is heard a moment later.
+	// Beside is that it may be in front of somebody, which is heard a moment
+	// later: it is in a thread of the conversation that is, or came before the
+	// window had said again what is.
 	Beside bool
 
-	// Several is how many it stands for, being missed while there was no
-	// connection, in words around "{name}", which is the rest of the title. Empty
-	// for one like any other. It is shown by itself, as a mention is.
+	// Missed is how many messages it stands for, where it came while there was
+	// no connection, and 0 where it did not.
+	Missed int
+	// Several is how the title says how many, if there is more than one: around
+	// "{name}", which is the rest of it, and "{count}".
 	Several string
 	// Where is the name of the conversation it is in, which the title says after
 	// who wrote it, or by itself where that is not known. Empty where there is
@@ -81,7 +84,9 @@ says so. Otherwise it is to be shown now. Called with the lock held.
 */
 func (n *Notifier) gather(one said, kind Kind, how How) bool {
 	about := conversationOf(one.target)
-	if how.Mention || how.Several != "" {
+	// What was missed is one notification for its conversation, with whatever
+	// else is said there meanwhile.
+	if how.Mention && how.Missed == 0 {
 		if !how.Beside {
 			return false
 		}
@@ -99,9 +104,14 @@ func (n *Notifier) gather(one said, kind Kind, how How) bool {
 		if !b.beside {
 			return false
 		}
+	} else if how.Missed > 0 {
+		// Long enough to hear what is in front, and no longer.
+		b.timer.Reset(besideFor)
 	}
 	b.kind, b.waiting = kind, append(b.waiting, one)
 	if len(b.waiting) > gatherMost {
+		// It is counted still, by the next.
+		b.waiting[1] = b.waiting[1].counting(b.waiting[:2])
 		b.waiting, b.more = b.waiting[1:], true
 	}
 	return true
@@ -151,12 +161,12 @@ func (n *Notifier) HideWords(hidden bool, instead string) {
 		if saysWords(w.target()) && !w.gone {
 			last := w.all[len(w.all)-1]
 			n.unqueue(w)
-			n.put(KindPlain, []said{last.wordless(instead)}, false)
+			n.put(KindPlain, []said{last.wordless(instead).counting(w.all)}, false)
 		}
 	}
 	for _, b := range n.bursts {
 		if last := len(b.waiting) - 1; last >= 0 {
-			b.waiting, b.more = []said{b.waiting[last].wordless(instead)}, false
+			b.waiting, b.more = []said{b.waiting[last].wordless(instead).counting(b.waiting)}, false
 		}
 		b.kind = KindPlain
 	}

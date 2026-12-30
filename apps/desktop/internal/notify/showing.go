@@ -3,6 +3,7 @@ package notify
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -30,8 +31,10 @@ type said struct {
 	title, body string
 	target      Target
 	// What else the title says: the name of its conversation, and how many this
-	// stands for. See How.
-	where, several string
+	// stands for, in which words. See How.
+	where   string
+	missed  int
+	several string
 }
 
 // heading is the title as it is shown: who, where that was, and how many. Empty
@@ -45,9 +48,22 @@ func (s said) heading() string {
 		title += " · " + where
 	}
 	if title != "" && s.several != "" {
-		return strings.ReplaceAll(s.several, "{name}", title)
+		return strings.ReplaceAll(strings.ReplaceAll(s.several, "{count}", strconv.Itoa(s.missed)), "{name}", title)
 	}
 	return title
+}
+
+// counting has one of several messages, which stands for them all, say how many
+// that is where any of them was to say so.
+func (s said) counting(all []said) said {
+	s.missed, s.several = 0, ""
+	for _, one := range all {
+		s.missed += max(one.missed, 1)
+		if one.several != "" {
+			s.several = one.several
+		}
+	}
+	return s
 }
 
 /*

@@ -285,14 +285,19 @@ func TestAConnectionThatDiedWithoutAWordIsClosed(t *testing.T) {
 	}
 }
 
-// One that answers stays, and once it is closed nobody goes on asking.
+// One that answers stays, and once it is closed nobody goes on asking. It was
+// known to be there as it was asked, however long the answer took.
 func TestAConnectionThatAnswersStays(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		here, there := net.Pipe()
 		var pings atomic.Int32
 		handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-				OnPingReceived: func(context.Context, []byte) bool { pings.Add(1); return true },
+				OnPingReceived: func(context.Context, []byte) bool {
+					pings.Add(1)
+					time.Sleep(3 * time.Second)
+					return true
+				},
 			})
 			if err == nil {
 				_, _, _ = conn.Read(context.Background())
@@ -314,11 +319,19 @@ func TestAConnectionThatAnswersStays(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		bridge.conn, bridge.cancel = conn, cancel
 		go bridge.pump(ctx, conn, "")
-		go bridge.keepAsking(ctx, conn, func() {})
+		start := time.Now()
+		var asked []time.Duration
+		go bridge.keepAsking(ctx, conn, func(sent time.Time) { asked = append(asked, sent.Sub(start)) })
 
-		time.Sleep(5*time.Minute + time.Second)
+		time.Sleep(5*time.Minute + 5*time.Second)
+		synctest.Wait()
 		if got := pings.Load(); got != 10 || len(events) != 0 {
 			t.Errorf("it was asked %d times in five minutes, and the window told %v", got, events)
+		}
+		for i, at := range asked {
+			if want := time.Duration(i+1) * 30 * time.Second; at != want {
+				t.Errorf("it was there after %v, want %v, when it was asked", at, want)
+			}
 		}
 		bridge.Close()
 		_ = server.Close()

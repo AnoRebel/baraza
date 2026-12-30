@@ -626,32 +626,95 @@ func TestTheTitleSaysWhichConversation(t *testing.T) {
 	})
 }
 
+// wereMissed is a message that stands for so many.
+func wereMissed(count int) How {
+	return How{Beside: true, Missed: count, Several: "{name} — {count} new", Where: "general"}
+}
+
 /*
-One that stands for several says so in its title, so it is neither held back nor
-told among others. Beside its conversation it waits, as any other does.
+What was missed is heard of before the window has said again what is in front, so
+it waits to hear that. It is one banner with whatever else is said meanwhile, and
+says how many there were.
 */
-func TestOneThatStandsForSeveralIsShownByItself(t *testing.T) {
+func TestWhatWasMissedWaitsToHearWhatIsInFront(t *testing.T) {
+	show := func(n *Notifier, who, id string, how How) {
+		_ = n.ShowAs(who, "word", KindMessage, message(id), how)
+	}
+	for name, c := range map[string]struct {
+		do   func(*Notifier)
+		want []string
+	}{
+		"it is in front":   {func(n *Notifier) { n.Read(about.Server, about.Room, about.Thread) }, nil},
+		"another is":       {func(n *Notifier) { n.Read(about.Server, "random", "") }, []string{"juma · general — 5 new|word"}},
+		"it was edited":    {func(n *Notifier) { n.Edited(about.Server, about.Room, "$1", "better") }, []string{"juma · general — 5 new|better"}},
+		"it was deleted":   {func(n *Notifier) { n.Removed(about.Server, about.Room, "$1") }, nil},
+		"words are hidden": {func(n *Notifier) { n.HideWords(true, "New message") }, []string{"juma — 5 new|New message"}},
+		"one more comes": {func(n *Notifier) { show(n, "amina", "$2", How{Where: "general"}) },
+			[]string{"juma, amina · general — 6 new|juma: word\namina: word"}},
+		"one more comes, and words are hidden": {func(n *Notifier) {
+			show(n, "amina", "$2", How{Where: "general"})
+			n.HideWords(true, "New message")
+		}, []string{"amina — 6 new|New message"}},
+		"more come than are told": {func(n *Notifier) {
+			for _, id := range []string{"$2", "$3", "$4", "$5", "$6", "$7"} {
+				show(n, "amina", id, How{Where: "general"})
+			}
+		}, []string{"amina · general — 11 new|…\nword\nword\nword\nword\nword"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				platform := &fakePlatform{allowed: true}
+				notifier := atOnce(platform)
+				how := wereMissed(5)
+				// However it was raised: what names somebody waits as well.
+				how.Mention = true
+				show(notifier, "juma", "$1", how)
+				c.do(notifier)
+				if got := platform.read(); len(got) != 0 {
+					t.Fatalf("at once it showed %q", got)
+				}
+				later(3 * time.Second)
+				if got := platform.read(); !slices.Equal(got, c.want) {
+					t.Errorf("it showed %q, want %q", got, c.want)
+				}
+			})
+		})
+	}
+}
+
+// What waits already in its conversation is told with it, and no later. One that
+// was missed alone is like any other.
+func TestWhatWasMissedJoinsWhatWaits(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		platform := &fakePlatform{allowed: true}
 		notifier := atOnce(platform)
-		_ = notifier.Show("amina", "one", KindMessage, message("$1"))
-		_ = notifier.Show("amina", "two", KindMessage, message("$2"))
-		_ = notifier.ShowAs("juma", "three", KindMessage, message("$3"), How{Several: "{name} — 5 new", Where: "general"})
-		if got, want := platform.read(), []string{"amina|one", "juma · general — 5 new|three"}; !slices.Equal(got, want) {
-			t.Fatalf("at once it showed %q, want %q", got, want)
+		in := How{Where: "general"}
+		_ = notifier.ShowAs("amina", "one", KindMessage, message("$1"), in)
+		_ = notifier.ShowAs("amina", "two", KindMessage, message("$2"), in)
+		_ = notifier.ShowAs("juma", "three", KindMessage, message("$3"), wereMissed(3))
+		later(3 * time.Second)
+		if got, want := platform.read(), []string{"amina · general|one", "amina, juma · general — 4 new|amina: two\njuma: three"}; !slices.Equal(got, want) {
+			t.Fatalf("it showed %q, want %q", got, want)
 		}
 		later(time.Hour)
-		beside := How{Several: "{name} — 2 new", Beside: true, Where: "general"}
-		_ = notifier.ShowAs("juma", "four", KindMessage, message("$4"), beside)
-		_ = notifier.ShowAs("amina", "five", KindMessage, message("$5"), How{Beside: true})
-		if got := platform.read(); len(got) != 3 {
-			t.Fatalf("beside its conversation it showed %q at once", got)
+		// Those left out for want of room are counted, though nothing said how
+		// many as they came.
+		_ = notifier.ShowAs("amina", "one", KindMessage, message("$a"), in)
+		for _, id := range []string{"$b", "$c", "$d", "$e", "$f", "$g"} {
+			_ = notifier.ShowAs("amina", id, KindMessage, message(id), in)
+		}
+		_ = notifier.ShowAs("amina", "$h", KindMessage, message("$h"), wereMissed(3))
+		later(3 * time.Second)
+		if got := platform.read(); len(got) != 4 || got[3] != "amina · general — 9 new|…\n$d\n$e\n$f\n$g\n$h" {
+			t.Fatalf("it showed %q", got)
 		}
 		later(time.Hour)
-		got := platform.read()[3:]
-		slices.Sort(got)
-		if want := []string{"amina|five", "juma · general — 2 new|four"}; !slices.Equal(got, want) {
-			t.Errorf("then it showed %q, want %q", got, want)
+		alone := wereMissed(1)
+		alone.Several = ""
+		_ = notifier.ShowAs("juma", "four", KindMessage, message("$4"), alone)
+		later(3 * time.Second)
+		if got := platform.read(); len(got) != 5 || got[4] != "juma · general|four" {
+			t.Errorf("it showed %q", got)
 		}
 	})
 }
@@ -668,7 +731,7 @@ func TestHidingTheWordsTakesTheConversationsNameFromWhatWaits(t *testing.T) {
 		queued.Room, beside.Room = "queued", "beside"
 		platform.sending = func() {
 			platform.sending = nil
-			_ = notifier.ShowAs("juma", "a secret", KindMessage, queued, How{Where: "layoffs", Several: "{name} — 3 new"})
+			_ = notifier.ShowAs("juma", "a secret", KindMessage, queued, How{Where: "layoffs", Missed: 3, Several: "{name} — {count} new"})
 			_ = notifier.ShowAs("", "a secret", KindMessage, beside, How{Where: "layoffs", Beside: true})
 			notifier.HideWords(true, "New message")
 		}

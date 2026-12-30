@@ -2,7 +2,7 @@ package api
 
 import (
 	"encoding/json"
-	"strconv"
+	"slices"
 	"strings"
 	"time"
 )
@@ -38,7 +38,7 @@ const (
 )
 
 // The most messages that are remembered for what was last heard of them. The
-// oldest go first.
+// oldest go first, and before any that were told of those that were not.
 const heardMost = 200
 
 /*
@@ -89,8 +89,9 @@ func (h *heard) of(message string) *latest {
 		return known
 	}
 	if len(h.order) == heardMost {
-		delete(h.messages, h.order[0])
-		h.order = h.order[1:]
+		oldest := max(0, slices.IndexFunc(h.order, func(id string) bool { return !h.messages[id].told }))
+		delete(h.messages, h.order[oldest])
+		h.order = slices.Delete(h.order, oldest, oldest+1)
 	}
 	is := &latest{}
 	h.messages[message] = is
@@ -167,8 +168,7 @@ func (b *LiveBridge) announceNotice(server string, data []byte) {
 	}
 	several := ""
 	if said.Missed > 1 {
-		several = b.service.banner(func(w BannerWords) string { return w.Missed },
-			map[string]string{"count": strconv.Itoa(said.Missed)})
+		several = b.service.banner(func(w BannerWords) string { return w.Missed }, nil)
 	}
 	b.raise(title, message.words, Target{
 		Server:          server,
@@ -180,7 +180,9 @@ func (b *LiveBridge) announceNotice(server string, data []byte) {
 	}, How{
 		Mention: said.Reason == "mention",
 		Direct:  said.Direct,
-		Beside:  inFront,
+		// What is in front is not known yet as what was missed arrives.
+		Beside:  inFront || said.Missed > 0,
+		Missed:  said.Missed,
 		Several: several,
 		Where:   where,
 	}, !said.NoReply && message.words != "")

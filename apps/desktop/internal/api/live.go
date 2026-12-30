@@ -57,6 +57,7 @@ type Notifier interface {
 type How struct {
 	Mention, Direct, Beside bool
 
+	Missed         int
 	Several, Where string
 }
 
@@ -242,9 +243,9 @@ func (b *LiveBridge) Connect() error {
 
 	b.emit(LiveOpenEvent)
 	go b.pump(pumpCtx, conn, base)
-	go b.keepAsking(pumpCtx, conn, func() {
+	go b.keepAsking(pumpCtx, conn, func(sent time.Time) {
 		if there != 0 {
-			b.isAlive(conn, there+time.Since(opened).Milliseconds())
+			b.isAlive(conn, there+sent.Sub(opened).Milliseconds())
 		}
 	})
 	return nil
@@ -255,9 +256,9 @@ keepAsking asks the server now and then whether it is still there, and closes
 the connection when nothing answers. One that died without a word, as after
 sleep or on another network, looks open for minutes otherwise. The pump then
 says that it is gone, as for any other loss, and the webview connects again.
-Each answer is reported as it comes.
+Each answer is reported with when it was asked for.
 */
-func (b *LiveBridge) keepAsking(ctx context.Context, conn *websocket.Conn, answered func()) {
+func (b *LiveBridge) keepAsking(ctx context.Context, conn *websocket.Conn, answered func(sent time.Time)) {
 	next := time.NewTicker(b.pingEvery)
 	defer next.Stop()
 	for {
@@ -266,6 +267,7 @@ func (b *LiveBridge) keepAsking(ctx context.Context, conn *websocket.Conn, answe
 			return
 		case <-next.C:
 		}
+		sent := time.Now()
 		asked, done := context.WithTimeout(ctx, b.pingWithin)
 		err := conn.Ping(asked)
 		done()
@@ -276,15 +278,15 @@ func (b *LiveBridge) keepAsking(ctx context.Context, conn *websocket.Conn, answe
 			}
 			return
 		}
-		answered()
+		answered(sent)
 	}
 }
 
 /*
 isAlive notes when a connection was last known to be alive, by the baraza's clock.
-Worked out as it is heard, so a computer that sleeps after that changes nothing.
-One that slept before, and whose clock for this stood still, has it too early,
-and is told of something again rather than not at all.
+That is when it was asked, and not when the answer was dealt with: the computer
+may have slept in between. If it slept before, and its clock for this stood still,
+this is too early, and something is told of again rather than not at all.
 */
 func (b *LiveBridge) isAlive(conn *websocket.Conn, at int64) {
 	b.mu.Lock()

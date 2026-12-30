@@ -302,6 +302,31 @@ func TestOnlySoMuchIsRememberedOfWhatChanged(t *testing.T) {
 	}
 }
 
+// What was told of is remembered longest: heard of again, it would be shown again.
+func TestWhatWasNotToldOfIsForgottenFirst(t *testing.T) {
+	d := newDesk(t, true)
+	frames := [][]byte{noticeOf("$told", "one", 1, nil)}
+	for i := range heardMost + 50 {
+		frames = append(frames, reworded(fmt.Sprint("$", i), "changed", 1))
+	}
+	d.hears(t, append(frames, noticeOf("$told", "one", 1, nil))...)
+	if got := d.spy.bodies(); !slices.Equal(got, []string{"one"}) {
+		t.Errorf("shown were %q", got)
+	}
+	// And the oldest of them, once there is nothing else.
+	frames = nil
+	for i := range heardMost + 50 {
+		frames = append(frames, noticeOf(fmt.Sprint("$n", i), "", 1, nil))
+	}
+	d.hears(t, frames...)
+	d.bridge.mu.Lock()
+	kept, old := len(d.bridge.heard.messages), d.bridge.heard.messages["$told"]
+	d.bridge.mu.Unlock()
+	if kept != heardMost || old != nil {
+		t.Errorf("%d are remembered, the first of them as %+v", kept, old)
+	}
+}
+
 // Nothing is shown of what is in front, but for a thread of it, which may not be
 // open.
 func TestANoticeOfWhatIsInFrontIsNotShown(t *testing.T) {
@@ -586,18 +611,27 @@ func TestABannerSaysHowManyWereMissed(t *testing.T) {
 	d.service.UseBannerWords(BannerWords{HiddenMessage: "New message"})
 	d.hears(t, noticeOf("$4", "a secret", 4, missed(3)))
 
-	type banner struct{ title, where, several, body string }
+	type banner struct {
+		title, where  string
+		missed        int
+		several, body string
+	}
 	var got []banner
 	for _, shown := range d.spy.shown {
-		got = append(got, banner{shown.title, shown.how.Where, shown.how.Several, shown.body})
+		got = append(got, banner{shown.title, shown.how.Where, shown.how.Missed, shown.how.Several, shown.body})
+		// What is in front may not have been said again yet.
+		if !shown.how.Beside {
+			t.Errorf("%q does not wait to hear what is in front", shown.body)
+		}
 	}
 	want := []banner{
-		{"Juma", "general", "", "one"}, {"Juma", "general", "{name} — 5 mpya", "five"}, {"Juma", "", "{name} — 2 mpya", "two"},
+		{"Juma", "general", 1, "", "one"}, {"Juma", "general", 5, "{name} — {count} mpya", "five"},
+		{"Juma", "", 2, "{name} — {count} mpya", "two"},
 		// In English until the interface has given its words.
-		{"Juma", "", "{name} — 3 new", "New message"},
+		{"Juma", "", 3, "{name} — {count} new", "New message"},
 	}
 	if !slices.Equal(got, want) {
-		t.Errorf("they became\n%q, want\n%q", got, want)
+		t.Errorf("they became\n%+v, want\n%+v", got, want)
 	}
 }
 

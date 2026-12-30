@@ -325,7 +325,7 @@ func (n *Notifier) Show(title, body string, kind Kind, target Target) error {
 
 // ShowAs is Show for a message of which more is known.
 func (n *Notifier) ShowAs(title, body string, kind Kind, target Target, how How) error {
-	one := said{title, body, target, how.Where, how.Several}
+	one := said{title, body, target, how.Where, how.Missed, how.Several}
 	if one.heading() == "" {
 		return fmt.Errorf("a notification with no title would show as an empty banner")
 	}
@@ -413,7 +413,7 @@ func (n *Notifier) show(id string, kind Kind, all []said, more bool) error {
 		if len(all) > 1 {
 			one = together(all[from:], more || from > 0)
 		}
-		options.Title, options.Body = one.heading(), one.body
+		options.Title, options.Body = one.counting(all).heading(), one.body
 		if sizeOf(options, buttons) <= sizeLimit {
 			break
 		}
