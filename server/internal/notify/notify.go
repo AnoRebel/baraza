@@ -176,8 +176,8 @@ who and why; it does not know what a VAPID key is.
 */
 type Pushing interface {
 	// Deliver reaches one person's subscribed devices. Called only for
-	// notifications that survived every check here, so it makes no decisions
-	// of its own about whether to send.
+	// notifications that survived every check here, so all it has left to ask
+	// is whether the message is still there for them to read.
 	Deliver(ctx context.Context, userID uuid.UUID, about Delivery)
 }
 
@@ -208,7 +208,8 @@ type Delivery struct {
 	Sender string
 	// Room is the conversation's name.
 	Room string
-	// Body is what was said.
+	// Body is what the sender wrote. What the message says by the time somebody
+	// is told of it is for whoever tells them to read.
 	Body string
 	// RoomID is where activating the notification should go.
 	RoomID uuid.UUID
@@ -867,8 +868,25 @@ func Words(content []byte) string {
 	return body
 }
 
+// Source is Words before its Markdown is read, for whoever reads that itself:
+// read twice, the markers somebody wrote about would go as well.
+func Source(content []byte) string {
+	body, files := written(content)
+	if strings.TrimSpace(body) == "" {
+		return files
+	}
+	return body
+}
+
 // readable is a message's text and its files' names, as somebody reads them.
 func readable(content []byte) (body, files string) {
+	body, files = written(content)
+	// The body is Markdown source; what is shown is the words, not the markers.
+	return markup.PlainText(body), files
+}
+
+// written is a message's text as it was written, and its files' names.
+func written(content []byte) (body, files string) {
 	var parsed struct {
 		Body        string `json:"body"`
 		Attachments []struct {
@@ -888,8 +906,7 @@ func readable(content []byte) (body, files string) {
 		}
 		files = "📎 " + strings.Join(names, ", ")
 	}
-	// The body is Markdown source; what is shown is the words, not the markers.
-	return markup.PlainText(parsed.Body), files
+	return parsed.Body, files
 }
 
 /*

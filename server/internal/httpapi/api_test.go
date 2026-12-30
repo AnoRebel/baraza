@@ -166,11 +166,19 @@ Nil on almost every test, which is a server with no keys that pushes nothing.
 */
 var pushForTest func(ctx context.Context, userID uuid.UUID, payload push.Payload) error
 
+// pushOnlyToDevicesForTest has pushes go where they would, for a test of who is
+// not reached.
+var pushOnlyToDevicesForTest bool
+
 func pushServiceForTest(pool *db.Pool, logger *slog.Logger) *push.Service {
-	if pushForTest == nil {
+	if pushForTest == nil && !pushOnlyToDevicesForTest {
 		return nil
 	}
-	return push.NewService(pool, push.Keys{Public: "public", Private: "private"}, logger).WithSending(pushForTest)
+	service := push.NewService(pool, push.Keys{Public: "public", Private: "private"}, logger)
+	if pushOnlyToDevicesForTest {
+		return service
+	}
+	return service.WithSending(pushForTest)
 }
 
 // Configured is true whenever a test made one, which is what "this server sends

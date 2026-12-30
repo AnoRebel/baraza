@@ -120,6 +120,8 @@ type Service struct {
 		access, which is the machine this is meant to run on.
 	*/
 	send func(ctx context.Context, userID uuid.UUID, payload Payload) error
+	// observed is that send was replaced, and reaches everybody.
+	observed bool
 }
 
 func NewService(pool *db.Pool, keys Keys, log *slog.Logger) *Service {
@@ -133,7 +135,7 @@ func NewService(pool *db.Pool, keys Keys, log *slog.Logger) *Service {
 func (s *Service) WithSending(
 	send func(ctx context.Context, userID uuid.UUID, payload Payload) error,
 ) *Service {
-	s.send = send
+	s.send, s.observed = send, true
 	return s
 }
 
@@ -197,6 +199,23 @@ func (s *Service) Unsubscribe(ctx context.Context, id, userID uuid.UUID) error {
 		return fmt.Errorf("push: removing a subscription: %w", err)
 	}
 	return nil
+}
+
+/*
+Reaches reports whether somebody has a device to push to.
+
+One small query, for a caller that would otherwise do more to find out what to
+send. Devices that cannot be read are none, as they are to Send.
+*/
+func (s *Service) Reaches(ctx context.Context, userID uuid.UUID) bool {
+	if s.observed {
+		return true
+	}
+	subscriptions, err := s.Subscriptions(ctx, userID)
+	if err != nil {
+		s.log.Error("cannot read whether somebody has a device", "userId", userID, "error", err)
+	}
+	return len(subscriptions) > 0
 }
 
 /*

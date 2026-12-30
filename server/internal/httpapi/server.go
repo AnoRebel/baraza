@@ -403,7 +403,7 @@ func New(cfg Config, pool *db.Pool, services Services, log *slog.Logger) *Server
 
 	if services.Notify != nil && services.Push != nil {
 		if deliveries := push.Deliveries(services.Push); deliveries != nil {
-			services.Notify.WithPush(deliveries)
+			services.Notify.WithPush(devices{s, deliveries})
 		}
 	}
 

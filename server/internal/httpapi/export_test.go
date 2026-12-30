@@ -7,6 +7,7 @@ import (
 
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/notify"
+	"github.com/AnoRebel/baraza/server/internal/push"
 	"github.com/AnoRebel/baraza/server/internal/realtime"
 )
 
@@ -44,4 +45,10 @@ func (s *Server) TellForTest(ctx context.Context, userID uuid.UUID, about notify
 func (s *Server) NoticeEditedForTest(ctx context.Context, change dbgen.Event) {
 	s.noticeEdited(ctx, change)
 	s.WaitForBackground()
+}
+
+// PushForTest delivers to somebody's devices, as TellForTest does to their
+// desktops.
+func (s *Server) PushForTest(ctx context.Context, userID uuid.UUID, about notify.Delivery) {
+	devices{s, push.Deliveries(s.push)}.Deliver(ctx, userID, about)
 }
