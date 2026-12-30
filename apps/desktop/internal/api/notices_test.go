@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,8 +22,12 @@ import (
 type teller struct {
 	*httptest.Server
 	knows atomic.Bool
-	conns chan *websocket.Conn
-	asked chan string
+	// What time it says it is, in milliseconds, or 0 where it does not.
+	time atomic.Int64
+	// Whether it takes no connection just now.
+	refuses atomic.Bool
+	conns   chan *websocket.Conn
+	asked   chan string
 }
 
 func newTeller(t *testing.T, knows bool) *teller {
@@ -34,14 +40,22 @@ func newTeller(t *testing.T, knows bool) *teller {
 			return
 		}
 		s.asked <- r.URL.RawQuery
+		if s.refuses.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		if s.knows.Load() {
 			w.Header().Set("Baraza-Notices", "1")
+			if now := s.time.Load(); now != 0 {
+				w.Header().Set("Baraza-Time", strconv.FormatInt(now, 10))
+			}
 		}
 		conn, err := websocket.Accept(w, r, nil)
 		if err != nil {
 			return
 		}
 		s.conns <- conn
+		// Also what answers when it is asked whether it is there.
 		_, _, _ = conn.Read(context.Background())
 	}))
 	t.Cleanup(s.Close)
@@ -443,7 +457,7 @@ func TestANoticeWithoutANameGoesByItsConversation(t *testing.T) {
 		return func(p map[string]any) { p["senderName"], p["name"] = " ", name }
 	}
 	d.hears(t, noticeOf("$1", "one", 1, nameless("general")), noticeOf("$2", "two", 2, nameless("")))
-	if len(d.spy.shown) != 1 || d.spy.shown[0].title != "general" {
+	if len(d.spy.shown) != 1 || d.spy.shown[0].title != "general" || d.spy.shown[0].how.Where != "" {
 		t.Errorf("they became %+v", d.spy.shown)
 	}
 }
@@ -456,6 +470,7 @@ func TestWhatABannerIsMadeOfFromANotice(t *testing.T) {
 		noticeOf("$3", "x", 3, func(p map[string]any) { p["noReply"] = true }),
 		// Nothing to answer, and still something to tell of.
 		noticeOf("$4", "", 4, nil),
+		noticeOf("$5", "x", 5, func(p map[string]any) { p["name"] = " " }),
 	)
 	target := func(message string) Target {
 		return Target{Server: d.URL, Room: "r", Message: message, Who: "asha@one.test"}
@@ -464,10 +479,12 @@ func TestWhatABannerIsMadeOfFromANotice(t *testing.T) {
 	inThread.Thread, elsewhere.HostedElsewhere = "$root", true
 	want := []recordedBanner{
 		// As it came: it is text already, and has no markers to take off.
-		{"Juma", "a_b *c*", KindMessage, inThread, How{Mention: true}},
+		{"Juma", "a_b *c*", KindMessage, inThread, How{Mention: true, Where: "general"}},
+		// Whatever a direct conversation goes by, it is whose it is that counts.
 		{"Juma", "x", KindMessage, elsewhere, How{Direct: true}},
-		{"Juma", "x", KindPlain, target("$3"), How{}},
-		{"Juma", "", KindPlain, target("$4"), How{}},
+		{"Juma", "x", KindPlain, target("$3"), How{Where: "general"}},
+		{"Juma", "", KindPlain, target("$4"), How{Where: "general"}},
+		{"Juma", "x", KindMessage, target("$5"), How{}},
 	}
 	if !slices.Equal(d.spy.shown, want) {
 		t.Errorf("they became\n%+v, want\n%+v", d.spy.shown, want)
@@ -537,4 +554,190 @@ func (s *slowNotifier) Show(title, body string, kind Kind, target Target, how Ho
 	close(s.showing)
 	<-s.let
 	return s.spyNotifier.Show(title, body, kind, target, how)
+}
+
+// missed is a notice that stands for so many messages.
+func missed(count int) func(map[string]any) {
+	return func(p map[string]any) { p["missed"] = count }
+}
+
+/*
+One banner stands for what was missed in a conversation, and says how many there
+were: of one, it is a banner like any other.
+*/
+func TestABannerSaysHowManyWereMissed(t *testing.T) {
+	d := newDesk(t, true)
+	d.service.UseBannerWords(BannerWords{HiddenMessage: "New message", Missed: "{name} — {count} mpya"})
+	direct := func(p map[string]any) { p["missed"], p["direct"], p["name"], p["reason"] = 2, true, "", "direct" }
+	d.hears(t, noticeOf("$1", "one", 1, missed(1)), noticeOf("$2", "five", 2, missed(5)), noticeOf("$3", "two", 3, direct))
+	hide(d.service, "asha@one.test", true)
+	d.service.UseBannerWords(BannerWords{HiddenMessage: "New message"})
+	d.hears(t, noticeOf("$4", "a secret", 4, missed(3)))
+
+	type banner struct{ title, where, body string }
+	var got []banner
+	for _, shown := range d.spy.shown {
+		got = append(got, banner{shown.title, shown.how.Where, shown.body})
+		if several := len(got) > 1; shown.how.Several != several {
+			t.Errorf("%q stands for several is %v", shown.body, shown.how.Several)
+		}
+	}
+	want := []banner{
+		{"Juma", "general", "one"}, {"Juma", "general — 5 mpya", "five"}, {"Juma — 2 mpya", "", "two"},
+		// In English until the interface has given its words.
+		{"Juma", "general — 3 new", "New message"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("they became\n%q, want\n%q", got, want)
+	}
+}
+
+// A message has one banner, however often it is told of and over however many
+// connections. What became of it meanwhile is remembered too.
+func TestAMessageToldOfBeforeIsNotToldOfAgain(t *testing.T) {
+	d := newDesk(t, true)
+	d.hears(t, noticeOf("$1", "one", 1, nil), goneFrom("$2"))
+	d.connect(t)
+	d.hears(t, noticeOf("$1", "one", 1, missed(1)), noticeOf("$2", "gone", 2, missed(2)), noticeOf("$3", "three", 3, missed(4)))
+	d.bridge.Close()
+	d.connect(t)
+	d.hears(t, noticeOf("$3", "three", 3, missed(4)), noticeOf("$4", "four", 4, nil))
+	if got, want := d.spy.bodies(), []string{"one", "three", "four"}; !slices.Equal(got, want) {
+		t.Errorf("shown were %q, want %q", got, want)
+	}
+}
+
+// askedSince is what it was last asked for since, or 0 for nothing.
+func (s *teller) askedSince(t *testing.T) int64 {
+	t.Helper()
+	var query string
+	for len(s.asked) > 0 {
+		query = <-s.asked
+	}
+	asked, err := url.ParseQuery(query)
+	if err != nil || asked.Get("notices") != "1" {
+		t.Fatalf("it asked for %q (%v)", query, err)
+	}
+	if !asked.Has("since") {
+		return 0
+	}
+	since, err := strconv.ParseInt(asked.Get("since"), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return since
+}
+
+/*
+What was missed is asked for since the connection was last known to be alive, by
+the clock of the baraza: this computer's own is years ahead of it here. Less a
+minute, for what was on its way.
+*/
+func TestItAsksForWhatItMissedByTheClockOfTheBaraza(t *testing.T) {
+	const minute = 60_000
+	opened := time.Date(2001, 1, 1, 12, 0, 0, 0, time.UTC).UnixMilli()
+	d := unconnected(t, true)
+	d.bridge.pingEvery = 500 * time.Millisecond
+	d.time.Store(opened)
+	d.connect(t)
+	if since := d.askedSince(t); since != 0 {
+		t.Errorf("the first connection asked for what was missed since %d", since)
+	}
+
+	// Lost before it was asked whether it was there.
+	d.time.Store(opened + 10*minute)
+	d.connect(t)
+	if since := d.askedSince(t); since != opened-minute {
+		t.Errorf("it asked since %d, want %d, a minute before it had opened", since, opened-minute)
+	}
+
+	// And after it has said that it was.
+	time.Sleep(800 * time.Millisecond)
+	d.time.Store(0)
+	d.connect(t)
+	from := opened + 9*minute
+	if since := d.askedSince(t); since < from+500 || since > from+5000 {
+		t.Errorf("it asked since %d, want a little after %d", since, from)
+	}
+
+	// The last did not say what time it was.
+	d.connect(t)
+	if since := d.askedSince(t); since != 0 {
+		t.Errorf("not knowing when, it asked since %d", since)
+	}
+}
+
+/*
+Only somebody who was here before is told what they missed, where they were. What
+was told to anybody else is forgotten.
+*/
+func TestOnlyTheSamePersonAtTheSameBarazaAsksForWhatTheyMissed(t *testing.T) {
+	const asha = "asha@one.test"
+	for name, c := range map[string]struct {
+		between func(*testing.T, *desk)
+		asks    bool
+	}{
+		"nothing between": {func(*testing.T, *desk) {}, true},
+		"it was closed":   {func(_ *testing.T, d *desk) { d.bridge.Close() }, true},
+		"it could not be reached at first": {func(t *testing.T, d *desk) {
+			d.refuses.Store(true)
+			if d.bridge.Connect() == nil {
+				t.Error("it connected")
+			}
+			d.refuses.Store(false)
+			<-d.asked
+		}, true},
+		"a new username": {func(_ *testing.T, d *desk) { d.service.SignedInAs("asha.m@one.test", asha) }, true},
+		"signed out, and in again": {func(t *testing.T, d *desk) {
+			mustSend(t, d.service, "/api/auth/signout")
+			mustSend(t, d.service, "/api/auth/signin")
+			d.service.SignedInAs(asha, "")
+		}, false},
+		"somebody else": {func(_ *testing.T, d *desk) { d.service.SignedInAs("juma@one.test", "") }, false},
+		"nobody known":  {func(_ *testing.T, d *desk) { d.service.SignedOut("") }, false},
+		"been to another baraza": {func(t *testing.T, d *desk) {
+			mustUse(t, d.service, newTeller(t, true).URL)
+			mustUse(t, d.service, d.URL)
+		}, false},
+		"an older baraza since": {func(t *testing.T, d *desk) {
+			d.knows.Store(false)
+			d.connect(t)
+			d.knows.Store(true)
+			<-d.asked
+		}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := unconnected(t, true)
+			d.time.Store(time.Now().UnixMilli())
+			d.connect(t)
+			d.askedSince(t)
+			d.hears(t, noticeOf("$1", "one", 1, nil))
+			c.between(t, d)
+			d.connect(t)
+			if since := d.askedSince(t); (since != 0) != c.asks {
+				t.Errorf("it asked since %d", since)
+			}
+			want := 2
+			if c.asks || name == "an older baraza since" {
+				want = 1
+			}
+			d.hears(t, noticeOf("$1", "one", 1, nil))
+			if d.spy.count() != want {
+				t.Errorf("one message was shown %d times, want %d", d.spy.count(), want)
+			}
+		})
+	}
+}
+
+// The interface may say who is here only after the connection has opened.
+func TestWhoIsHereMayBeSaidAfterItHasOpened(t *testing.T) {
+	d := unconnected(t, true)
+	d.service.SignedOut("")
+	d.time.Store(time.Now().UnixMilli())
+	d.connect(t)
+	d.service.SignedInAs("asha@one.test", "")
+	d.connect(t)
+	if d.askedSince(t) == 0 {
+		t.Error("it did not ask for what they missed")
+	}
 }

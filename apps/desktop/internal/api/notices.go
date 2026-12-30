@@ -2,7 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
+	"time"
 )
 
 /*
@@ -22,12 +24,46 @@ const (
 	noticesHeader = "Baraza-Notices"
 )
 
+/*
+What came while there was no connection is told of as well, one notice for each
+conversation, to a connection that says since when. That is by the clock of the
+baraza, whose answer says in timeHeader what time it is there, in milliseconds:
+this computer's may be wrong.
+*/
+const (
+	sinceQuery = "&since="
+	timeHeader = "Baraza-Time"
+	// What was on its way as the connection was lost.
+	missedMargin = time.Minute
+)
+
 // The most messages that are remembered for what was last heard of them. The
 // oldest go first.
 const heardMost = 200
 
 /*
-heard is what a connection that has notices has said of each message.
+memory is what is kept from one connection to the next, while they are to the
+same baraza as the same person: what was said of each message, so that none is
+told of twice, and when the connection was last known to be alive.
+*/
+type memory struct {
+	server, who string
+	heard       *heard
+	// In milliseconds, by the baraza's clock, or 0 where that is not known.
+	alive int64
+}
+
+/*
+of is whether this was kept for somebody at a server. Who had the connection may
+not have been known yet as it opened. It was them, or it would have been forgotten
+since: see hangUp.
+*/
+func (m *memory) of(service *Service, server, who string) bool {
+	return m != nil && m.server == server && who != "" && (m.who == "" || service.nowAt(server, m.who) == who)
+}
+
+/*
+heard is what connections that have notices have said of each message.
 
 What becomes of a message is told apart from the notice of it, and may come
 first: a deletion of what has no banner yet has to keep it from having one.
@@ -98,6 +134,9 @@ func (b *LiveBridge) announceNotice(server string, data []byte) {
 			Body     string `json:"body"`
 			Reason   string `json:"reason"`
 			Sequence int64  `json:"sequence"`
+			// Missed is how many this one stands for, being the newest of what
+			// came to its conversation while there was no connection.
+			Missed int `json:"missed"`
 		} `json:"payload"`
 	}
 	if err := json.Unmarshal(data, &notice); err != nil || notice.RoomID == "" || notice.Payload.Message == "" {
@@ -118,13 +157,24 @@ func (b *LiveBridge) announceNotice(server string, data []byte) {
 	if inFront && said.Thread == "" {
 		return
 	}
-	title := said.SenderName
+	title, where := said.SenderName, strings.TrimSpace(said.Name)
 	if strings.TrimSpace(title) == "" {
-		title = said.Name
+		title, where = where, ""
+	}
+	if said.Direct {
+		where = ""
 	}
 	if strings.TrimSpace(title) == "" {
 		// A banner that says nothing of whose it is would be an empty one.
 		return
+	}
+	if said.Missed > 1 {
+		last := &title
+		if where != "" {
+			last = &where
+		}
+		*last = b.service.banner(func(w BannerWords) string { return w.Missed },
+			map[string]string{"name": *last, "count": strconv.Itoa(said.Missed)})
 	}
 	b.raise(title, message.words, Target{
 		Server:          server,
@@ -137,6 +187,8 @@ func (b *LiveBridge) announceNotice(server string, data []byte) {
 		Mention: said.Reason == "mention",
 		Direct:  said.Direct,
 		Beside:  inFront,
+		Several: said.Missed > 1,
+		Where:   where,
 	}, !said.NoReply && message.words != "")
 }
 

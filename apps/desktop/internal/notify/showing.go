@@ -28,6 +28,16 @@ const (
 type said struct {
 	title, body string
 	target      Target
+	// The name of its conversation, where the title is to say it. See How.
+	where string
+}
+
+// heading is the title as it is shown: who, and where that was.
+func (s said) heading() string {
+	if where := oneLine(s.where); where != "" {
+		return s.title + " · " + where
+	}
+	return s.title
 }
 
 // notice is one notification, by its identifier: on its way, showing, or both

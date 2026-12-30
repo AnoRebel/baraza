@@ -52,6 +52,7 @@ export default defineNuxtPlugin({
         notMarkedRead: $ts("notification.actions.notMarkedRead"),
         openToRead: $ts("notification.actions.openToRead"),
         hiddenMessage: $ts("notification.privateBody"),
+        missed: $ts("notification.reasons.grouped", { people: "{name}", count: "{count}" }),
       }).catch(() => {});
       // And on their buttons.
       void Notify.Service.UseWords({

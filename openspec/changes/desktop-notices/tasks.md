@@ -75,7 +75,7 @@
 - Test: `server/internal/httpapi/notices_api_test.go`, `apps/desktop/internal/api/notices_test.go`
 - Docs: `docs/integrating.md`, `docs/using-baraza.md`
 
-- [ ] **Step 1: The server, tests first:** the time in the handshake; `since` answered with one notice for each conversation, `missed` counted, the newest message and its present words; none for what was read, silenced, summarised, withdrawn, left or blocked; only to the connection that asked; the limits of 20 conversations and a week; a `since` that is no number is as if it were not there.
-- [ ] **Step 2: The desktop, tests first:** asks only on connecting again as the same person to the same baraza; the server's time and not its own; no second banner for a message already told of; one banner for a conversation, saying how many; hidden words stay hidden; an older server; the channel's name in the title and not in a direct conversation.
-- [ ] **Step 3: The guides, then the checks, then commit, server and desktop apart.**
+- [x] **Step 1: The server, tests first:** the time in the handshake; `since` answered with one notice for each conversation, `missed` counted, the newest message and its present words; none for what was read, silenced, summarised, withdrawn, left or blocked; only to the connection that asked; the limits of 20 conversations and a week; a `since` that is no number is as if it were not there.
+- [x] **Step 2: The desktop, tests first:** asks only on connecting again as the same person to the same baraza; the server's time and not its own; no second banner for a message already told of; one banner for a conversation, saying how many; hidden words stay hidden; an older server; the channel's name in the title and not in a direct conversation.
+- [x] **Step 3: The guides, then the checks, then commit, server and desktop apart.**
 

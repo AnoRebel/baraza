@@ -44,6 +44,9 @@ type BannerWords struct {
 	// What a message says in place of its words, while those are hidden. Left
 	// empty it has no English: the banner is only who wrote.
 	HiddenMessage string `json:"hiddenMessage"`
+
+	// How many messages one stands for, around the rest of its title.
+	Missed string `json:"missed"`
 }
 
 var englishBanners = BannerWords{
@@ -67,6 +70,8 @@ var englishBanners = BannerWords{
 
 	NotMarkedRead: "The message wasn't marked as read",
 	OpenToRead:    "Open the conversation to read it",
+
+	Missed: "{name} — {count} new",
 }
 
 type bannerWords struct {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,9 +52,13 @@ type Notifier interface {
 	Edited(server, room, message, body string)
 }
 
-// How is what else is known of a message, which decides when it is shown. See
-// notify.How.
-type How struct{ Mention, Direct, Beside bool }
+// How is what else is known of a message, which decides when it is shown and
+// what its title says. See notify.How.
+type How struct {
+	Mention, Direct, Beside, Several bool
+
+	Where string
+}
 
 // Kind is what a banner is about, which decides the buttons it has.
 type Kind string
@@ -95,6 +100,8 @@ type LiveBridge struct {
 	// What it has said of messages, or nil where it does not send notices, and
 	// banners are raised from the messages themselves. See notices.go.
 	heard *heard
+	// What outlives it, if the next is for the same person. See memory.
+	kept *memory
 
 	/*
 		The banner each ringing call raised, by the call's identifier, so the
@@ -177,6 +184,14 @@ func (b *LiveBridge) Connect() error {
 		return ErrNoServer
 	}
 	url := strings.Replace(base, "http", "ws", 1) + "/api/live" + noticesQuery
+	who := s.signedInTo(base)
+	b.mu.Lock()
+	if !b.kept.of(s, base, who) {
+		b.kept = nil
+	} else if b.kept.alive != 0 {
+		url += sinceQuery + strconv.FormatInt(b.kept.alive-missedMargin.Milliseconds(), 10)
+	}
+	b.mu.Unlock()
 
 	// Bounded only for the handshake: dialling should not hang forever, but
 	// what follows must outlive it.
@@ -195,13 +210,21 @@ func (b *LiveBridge) Connect() error {
 	// uses rather than have a large frame close the connection.
 	conn.SetReadLimit(mediaLimit)
 
+	// How long it is since then is counted, not read from this computer's clock.
+	opened := time.Now()
+	there, _ := strconv.ParseInt(answer.Header.Get(timeHeader), 10, 64)
+
 	b.mu.Lock()
 	ended := pumpCtx.Err()
 	if ended == nil {
 		b.conn = conn
+		if b.kept == nil {
+			b.kept = &memory{server: base, heard: &heard{messages: map[string]*latest{}}}
+		}
+		b.kept.who, b.kept.alive = who, there
 		// Of this connection alone. The next may be to an older server.
 		if answer.Header.Get(noticesHeader) == "1" {
-			b.heard = &heard{messages: map[string]*latest{}}
+			b.heard = b.kept.heard
 		}
 	}
 	b.mu.Unlock()
@@ -212,7 +235,11 @@ func (b *LiveBridge) Connect() error {
 
 	b.emit(LiveOpenEvent)
 	go b.pump(pumpCtx, conn, base)
-	go b.keepAsking(pumpCtx, conn)
+	go b.keepAsking(pumpCtx, conn, func() {
+		if there != 0 {
+			b.isAlive(conn, there+time.Since(opened).Milliseconds())
+		}
+	})
 	return nil
 }
 
@@ -221,8 +248,9 @@ keepAsking asks the server now and then whether it is still there, and closes
 the connection when nothing answers. One that died without a word, as after
 sleep or on another network, looks open for minutes otherwise. The pump then
 says that it is gone, as for any other loss, and the webview connects again.
+Each answer is reported as it comes.
 */
-func (b *LiveBridge) keepAsking(ctx context.Context, conn *websocket.Conn) {
+func (b *LiveBridge) keepAsking(ctx context.Context, conn *websocket.Conn, answered func()) {
 	next := time.NewTicker(b.pingEvery)
 	defer next.Stop()
 	for {
@@ -241,6 +269,21 @@ func (b *LiveBridge) keepAsking(ctx context.Context, conn *websocket.Conn) {
 			}
 			return
 		}
+		answered()
+	}
+}
+
+/*
+isAlive notes when a connection was last known to be alive, by the baraza's clock.
+Worked out as it is heard, so a computer that sleeps after that changes nothing.
+One that slept before, and whose clock for this stood still, has it too early,
+and is told of something again rather than not at all.
+*/
+func (b *LiveBridge) isAlive(conn *websocket.Conn, at int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.conn == conn {
+		b.kept.alive = at
 	}
 }
 
@@ -331,24 +374,30 @@ func (b *LiveBridge) isOpen(conn *websocket.Conn) bool {
 // hangUp ends the connection because whose it was is not here any more. The
 // webview did not ask for that, and is told.
 func (b *LiveBridge) hangUp() {
-	if b.close() {
+	// Nor is the next one theirs, for all that is known here.
+	if b.close(true) {
 		b.emit(LiveCloseEvent)
 	}
 }
 
 // Close ends the connection if one is open. Safe to call when none is.
-func (b *LiveBridge) Close() { b.close() }
+func (b *LiveBridge) Close() { b.close(false) }
 
 // close ends the connection, or the opening of one, and says whether it was open.
-func (b *LiveBridge) close() bool {
+// What it knew is kept for the next, or forgotten.
+func (b *LiveBridge) close(forget bool) bool {
 	b.mu.Lock()
 	conn, cancel := b.conn, b.cancel
 	b.conn, b.cancel, b.heard = nil, nil, nil
-	b.mu.Unlock()
-
+	if forget {
+		b.kept = nil
+	}
+	// Before one that is being opened can find that it has not ended.
 	if cancel != nil {
 		cancel()
 	}
+	b.mu.Unlock()
+
 	if conn != nil {
 		// Normal closure; the webview asked, or is replacing this connection.
 		_ = conn.Close(websocket.StatusNormalClosure, "")

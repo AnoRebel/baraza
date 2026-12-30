@@ -592,3 +592,63 @@ func TestWhatIsShowingIsNotKeptForever(t *testing.T) {
 		t.Error("a call that ended is still held")
 	}
 }
+
+/*
+Whose words they are and where they were said is in the title, and where only
+once: when several are told together, and after their words were hidden.
+*/
+func TestTheTitleSaysWhichConversation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		platform := &fakePlatform{allowed: true}
+		notifier := atOnce(platform)
+		in := How{Where: "general"}
+		_ = notifier.ShowAs("amina", "one", KindMessage, message("$1"), in)
+		_ = notifier.ShowAs("juma", "two", KindMessage, message("$2"), in)
+		_ = notifier.ShowAs("amina", "three", KindMessage, message("$3"), in)
+		later(11 * time.Second)
+		_ = notifier.ShowAs("juma", "four", KindMessage, message("$4"), in)
+		_ = notifier.ShowAs("juma", "five", KindMessage, message("$5"), in)
+		later(21 * time.Second)
+		_ = notifier.ShowAs("amina", "six", KindMessage, message("$6"), in)
+		notifier.HideWords(true, "New message")
+		later(time.Hour)
+		_ = notifier.ShowAs("neema", "seven", KindPlain, message("$7"), in)
+		want := []string{
+			"amina · general|one", "juma, amina · general|juma: two\namina: three", "juma · general|four\nfive",
+			"amina · general|New message", "neema · general|New message",
+		}
+		if got := platform.read(); !slices.Equal(got, want) {
+			t.Errorf("it showed\n%q, want\n%q", got, want)
+		}
+	})
+}
+
+/*
+One that stands for several says so in its title, so it is neither held back nor
+told among others. Beside its conversation it waits, as any other does.
+*/
+func TestOneThatStandsForSeveralIsShownByItself(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		platform := &fakePlatform{allowed: true}
+		notifier := atOnce(platform)
+		_ = notifier.Show("amina", "one", KindMessage, message("$1"))
+		_ = notifier.Show("amina", "two", KindMessage, message("$2"))
+		_ = notifier.ShowAs("juma — 5 new", "three", KindMessage, message("$3"), How{Several: true})
+		if got, want := platform.read(), []string{"amina|one", "juma — 5 new|three"}; !slices.Equal(got, want) {
+			t.Fatalf("at once it showed %q, want %q", got, want)
+		}
+		later(time.Hour)
+		beside := How{Several: true, Beside: true}
+		_ = notifier.ShowAs("juma — 2 new", "four", KindMessage, message("$4"), beside)
+		_ = notifier.ShowAs("amina", "five", KindMessage, message("$5"), How{Beside: true})
+		if got := platform.read(); len(got) != 3 {
+			t.Fatalf("beside its conversation it showed %q at once", got)
+		}
+		later(time.Hour)
+		got := platform.read()[3:]
+		slices.Sort(got)
+		if want := []string{"amina|five", "juma — 2 new|four"}; !slices.Equal(got, want) {
+			t.Errorf("then it showed %q, want %q", got, want)
+		}
+	})
+}

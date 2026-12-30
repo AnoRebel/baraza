@@ -314,7 +314,7 @@ func TestAConnectionThatAnswersStays(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		bridge.conn, bridge.cancel = conn, cancel
 		go bridge.pump(ctx, conn, "")
-		go bridge.keepAsking(ctx, conn)
+		go bridge.keepAsking(ctx, conn, func() {})
 
 		time.Sleep(5*time.Minute + time.Second)
 		if got := pings.Load(); got != 10 || len(events) != 0 {

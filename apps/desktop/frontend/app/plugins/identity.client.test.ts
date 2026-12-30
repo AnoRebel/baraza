@@ -40,9 +40,13 @@ it("passes on what somebody wants to hear of, and each change of it", async () =
   const plugin = (await import("./identity.client")).default as unknown as { setup(): void };
   plugin.setup();
   expect(go.UseChoices).not.toHaveBeenCalled();
-  // What stands for hidden words, before anybody is here to have any.
+  // What stands for hidden words, and says how many were missed, before anybody
+  // is here to have any.
   expect(go.UseBannerWords).toHaveBeenCalledWith(
-    expect.objectContaining({ hiddenMessage: "notification.privateBody" }),
+    expect.objectContaining({
+      hiddenMessage: "notification.privateBody",
+      missed: "notification.reasons.grouped",
+    }),
   );
 
   user.value = asha;

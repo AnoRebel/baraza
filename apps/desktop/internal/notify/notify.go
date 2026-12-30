@@ -330,7 +330,7 @@ func (n *Notifier) ShowAs(title, body string, kind Kind, target Target, how How)
 		return fmt.Errorf("a notification with no title would show as an empty banner")
 	}
 
-	one := said{title, body, target}
+	one := said{title, body, target, how.Where}
 	n.mu.Lock()
 	if n.ended {
 		n.mu.Unlock()
@@ -414,7 +414,7 @@ func (n *Notifier) show(id string, kind Kind, all []said, more bool) error {
 		if len(all) > 1 {
 			one = together(all[from:], more || from > 0)
 		}
-		options.Title, options.Body = one.title, one.body
+		options.Title, options.Body = one.heading(), one.body
 		if sizeOf(options, buttons) <= sizeLimit {
 			break
 		}

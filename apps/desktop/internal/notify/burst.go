@@ -30,7 +30,7 @@ const (
 	besideFor = 2 * time.Second
 )
 
-// How is what else decides when a message is shown.
+// How is what else decides when a message is shown, and what its title says.
 type How struct {
 	// Mention is that it names the person, who hears of it at once and by
 	// itself, whatever else is being said.
@@ -40,6 +40,13 @@ type How struct {
 	// Beside is that its conversation is in front of somebody, and it is in a
 	// thread, which may be as well: that is heard a moment later.
 	Beside bool
+	// Several is that it stands for several, missed while there was no
+	// connection, and says how many. So it is shown by itself, as a mention is.
+	Several bool
+
+	// Where is the name of the conversation it is in, which the title says after
+	// who wrote it. Empty where that is all there is to say, as in a direct one.
+	Where string
 }
 
 // conversation is what notifications go together by: a conversation, or one
@@ -72,7 +79,7 @@ says so. Otherwise it is to be shown now. Called with the lock held.
 */
 func (n *Notifier) gather(one said, kind Kind, how How) bool {
 	about := conversationOf(one.target)
-	if how.Mention {
+	if how.Mention || how.Several {
 		if !how.Beside {
 			return false
 		}
@@ -147,7 +154,9 @@ func (n *Notifier) HideWords(hidden bool, instead string) {
 	}
 	for _, b := range n.bursts {
 		if last := len(b.waiting) - 1; last >= 0 {
-			b.waiting, b.more = []said{{b.waiting[last].title, instead, b.waiting[last].target}}, false
+			one := b.waiting[last]
+			one.body = instead
+			b.waiting, b.more = []said{one}, false
 		}
 		b.kind = KindPlain
 	}
@@ -189,7 +198,8 @@ func together(all []said, more bool) said {
 	if more {
 		lines = slices.Insert(lines, 0, "…")
 	}
-	return said{title: strings.Join(names, ", "), body: strings.Join(lines, "\n")}
+	// They are all from one conversation.
+	return said{title: strings.Join(names, ", "), body: strings.Join(lines, "\n"), where: all[len(all)-1].where}
 }
 
 func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
