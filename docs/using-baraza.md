@@ -1085,10 +1085,9 @@ replies that were waiting on that device are forgotten.
 If **Mark as read** does not reach your baraza, nothing tells you: the
 conversation simply stays unread.
 
-**A message about an event** has no **Reply** and no **Mark as read** in a
-browser, since an event's page has no message box. If a reply to one is waiting
-on your device all the same, it is on the event's page, with **Copy** and
-**Delete**.
+**A message about an event** has no **Reply** and no **Mark as read**, since an
+event's page has no message box. If a reply to one is waiting on your device all
+the same, it is on the event's page, with **Copy** and **Delete**.
 
 **If you hide message text**, there is no **Reply** and no **Mark as read**, since
 you would be acting on something you cannot see. Pressing the notification still
@@ -2387,11 +2386,12 @@ they do when you open it. On Windows they stay until you dismiss them.
 **In a conversation you are using**, nothing is shown. A reply in one of its
 threads is, unless you have that thread open.
 
-**What you chose for a conversation** counts here as well: see [How much to hear
-from one conversation](#how-much-to-hear-from-one-conversation). Replies in the
-threads of a channel are the exception, because the desktop application cannot
-tell yet which threads you follow. With **Mentions and replies to me** it shows
-only those that mention you, and with **Every new message** it shows them all.
+**Every conversation you are in** can notify you, whether or not you have opened
+it, and with the window closed to the tray as well. What you chose for each one
+decides, as it does on your other devices: see [How much to hear from one
+conversation](#how-much-to-hear-from-one-conversation). So do the threads you
+follow, a status that suppresses notifications, and a summary by email if you
+asked for one.
 
 **When you quit**, notifications you could have answered are taken down where the
 system allows it. Answer before you quit: a reply typed in one that is left over

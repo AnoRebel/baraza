@@ -92,6 +92,9 @@ type LiveBridge struct {
 	// The connection, once it is open, and what ends it, from before then.
 	conn   *websocket.Conn
 	cancel context.CancelFunc
+	// What it has said of messages, or nil where it does not send notices, and
+	// banners are raised from the messages themselves. See notices.go.
+	heard *heard
 
 	/*
 		The banner each ringing call raised, by the call's identifier, so the
@@ -173,7 +176,7 @@ func (b *LiveBridge) Connect() error {
 		cancel()
 		return ErrNoServer
 	}
-	url := strings.Replace(base, "http", "ws", 1) + "/api/live"
+	url := strings.Replace(base, "http", "ws", 1) + "/api/live" + noticesQuery
 
 	// Bounded only for the handshake: dialling should not hang forever, but
 	// what follows must outlive it.
@@ -182,7 +185,7 @@ func (b *LiveBridge) Connect() error {
 
 	home := *client
 	home.CheckRedirect = mayFollowHome
-	conn, _, err := websocket.Dial(dialCtx, url, &websocket.DialOptions{HTTPClient: &home})
+	conn, answer, err := websocket.Dial(dialCtx, url, &websocket.DialOptions{HTTPClient: &home})
 	if err != nil {
 		cancel()
 		return err
@@ -196,6 +199,10 @@ func (b *LiveBridge) Connect() error {
 	ended := pumpCtx.Err()
 	if ended == nil {
 		b.conn = conn
+		// Of this connection alone. The next may be to an older server.
+		if answer.Header.Get(noticesHeader) == "1" {
+			b.heard = &heard{messages: map[string]*latest{}}
+		}
 	}
 	b.mu.Unlock()
 	if ended != nil {
@@ -253,7 +260,7 @@ func (b *LiveBridge) pump(ctx context.Context, conn *websocket.Conn, server stri
 			b.mu.Lock()
 			current, cancel := b.conn == conn, b.cancel
 			if current {
-				b.conn, b.cancel = nil, nil
+				b.conn, b.cancel, b.heard = nil, nil, nil
 			}
 			b.mu.Unlock()
 			if current {
@@ -269,7 +276,22 @@ func (b *LiveBridge) pump(ctx context.Context, conn *websocket.Conn, server stri
 		b.emit(LiveFrameEvent, string(data))
 		// By itself: a banner that cannot be made is no reason to lose the
 		// connection, or the application.
-		guard.Run("a banner for what the server sent", func() { b.notify(server, data) })
+		guard.Run("a banner for what the server sent", func() { b.hear(conn, server, data) })
+	}
+}
+
+/*
+hear has a frame notified of, if it came over the connection there is.
+
+With the lock held, which ending the connection takes too. So whoever signs out
+or goes to another baraza has nothing shown after that, and what was shown until
+then is there for signing out to take down. Nothing here waits for the desktop.
+*/
+func (b *LiveBridge) hear(conn *websocket.Conn, server string, data []byte) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.conn == conn {
+		b.notify(server, data)
 	}
 }
 
@@ -321,7 +343,7 @@ func (b *LiveBridge) Close() { b.close() }
 func (b *LiveBridge) close() bool {
 	b.mu.Lock()
 	conn, cancel := b.conn, b.cancel
-	b.conn, b.cancel = nil, nil
+	b.conn, b.cancel, b.heard = nil, nil, nil
 	b.mu.Unlock()
 
 	if cancel != nil {
@@ -345,9 +367,11 @@ the conversation.
 type liveFrame struct {
 	Type string `json:"type"`
 	// Room is the conversation's address, which ends in the server hosting it.
-	Room    string `json:"room"`
-	RoomID  string `json:"roomId"`
-	Payload struct {
+	Room   string `json:"room"`
+	RoomID string `json:"roomId"`
+	// Sequence is the event's place in the conversation.
+	Sequence int64 `json:"sequence"`
+	Payload  struct {
 		ID     string `json:"id"`
 		Type   string `json:"type"`
 		Sender string `json:"sender"`
@@ -383,6 +407,9 @@ they want to hear of it. The
 server sends what is said in the conversation they are looking at like anything
 else, since the window has to show it.
 
+That is where the server does not send notices. Where it does, those say what to
+tell of, and the message itself says nothing.
+
 A message that is deleted or changed is told of as well, or a banner would go on
 saying what somebody took back. One that expires is not heard of here: the server
 does not say so.
@@ -413,11 +440,24 @@ func (b *LiveBridge) notify(server string, data []byte) {
 		return
 	}
 
+	if frame.Type == "notice" {
+		b.announceNotice(server, data)
+		return
+	}
+	if frame.Type == "notice.changed" {
+		b.noticeChanged(server, data)
+		return
+	}
+
 	if frame.Type != "event" {
 		return
 	}
 	if frame.Payload.Type != "message.sent" {
 		b.changed(server, frame)
+		return
+	}
+	if b.heard != nil {
+		// Its notice has the banner, if they are to be told of it at all.
 		return
 	}
 	// A removed message has no body to show, and announcing one would be
@@ -461,41 +501,46 @@ func (b *LiveBridge) notify(server string, data []byte) {
 	if title == "" {
 		title = frame.Payload.Sender
 	}
-	body, hidden := b.service.bannerBody(words)
-
-	// With its words hidden, somebody would be answering or marking as read
-	// what they cannot see. And there is nobody to do either as before the
-	// interface has said who is signed in.
-	kind := KindMessage
-	if hidden || me == "" {
-		kind = KindPlain
-	}
-	_ = b.notifier.Show(title, body, kind, Target{
+	b.raise(title, words, Target{
 		Server:          server,
 		Room:            frame.RoomID,
 		Message:         frame.Payload.ID,
 		Thread:          frame.Payload.ThreadRoot,
 		Who:             me,
 		HostedElsewhere: !sameServer(frame.Room, me),
-	}, how)
+	}, how, true)
 }
 
-// changed passes on what became of a message there may be a banner about.
+// raise shows a message, with its words or what stands for them, and with a way
+// to answer it if there is one.
+func (b *LiveBridge) raise(title, words string, target Target, how How, answerable bool) {
+	body, hidden := b.service.bannerBody(words)
+	// With its words hidden, somebody would be answering or marking as read
+	// what they cannot see. And there is nobody to do either as before the
+	// interface has said who is signed in.
+	kind := KindMessage
+	if hidden || target.Who == "" || !answerable {
+		kind = KindPlain
+	}
+	_ = b.notifier.Show(title, body, kind, target, how)
+}
+
+// changed passes on what became of a message there may be a banner about. Where
+// notices come as well: a reply beside its conversation has one, and no notice of
+// what became of it.
 func (b *LiveBridge) changed(server string, frame liveFrame) {
 	content := frame.Payload.Content
 	switch frame.Payload.Type {
 	case "message.deleted":
 		if content.Redacts != "" {
-			b.notifier.Removed(server, frame.RoomID, content.Redacts)
+			b.gone(server, frame.RoomID, content.Redacts)
 		}
 	case "message.edited", "message.updated":
 		about := content.Replaces + content.Updates
 		if about == "" || content.Body == nil {
 			return
 		}
-		if body, hidden := b.service.bannerBody(plainText(*content.Body)); !hidden {
-			b.notifier.Edited(server, frame.RoomID, about, body)
-		}
+		b.says(server, frame.RoomID, about, plainText(*content.Body), frame.Sequence)
 	}
 }
 

@@ -1,0 +1,412 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// teller is a baraza that says over its live connection what a test has it say.
+// Whether it knows of notices can change, as when it is updated or put back.
+type teller struct {
+	*httptest.Server
+	knows atomic.Bool
+	conns chan *websocket.Conn
+	asked chan string
+}
+
+func newTeller(t *testing.T, knows bool) *teller {
+	t.Helper()
+	s := &teller{conns: make(chan *websocket.Conn, 5), asked: make(chan string, 5)}
+	s.knows.Store(knows)
+	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/live" {
+			http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "one", Path: "/", MaxAge: 3600})
+			return
+		}
+		s.asked <- r.URL.RawQuery
+		if s.knows.Load() {
+			w.Header().Set("Baraza-Notices", "1")
+		}
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		s.conns <- conn
+		_, _, _ = conn.Read(context.Background())
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+// desk is the application connected to a baraza, as Asha.
+type desk struct {
+	*teller
+	service *Service
+	bridge  *LiveBridge
+	spy     *spyNotifier
+	conn    *websocket.Conn
+	pongs   chan struct{}
+}
+
+func newDesk(t *testing.T, knows bool) *desk {
+	t.Helper()
+	d := &desk{teller: newTeller(t, knows), service: New(), spy: &spyNotifier{}, pongs: make(chan struct{}, 5)}
+	mustUse(t, d.service, d.URL)
+	mustSend(t, d.service, "/api/auth/signin")
+	d.service.SignedInAs("asha@one.test", "")
+	d.bridge = NewLiveBridge(d.service, func(name string, data ...any) bool {
+		if name == LiveFrameEvent && strings.Contains(data[0].(string), `"pong"`) {
+			d.pongs <- struct{}{}
+		}
+		return true
+	}, d.spy)
+	t.Cleanup(d.bridge.Close)
+	d.connect(t)
+	return d
+}
+
+func (d *desk) connect(t *testing.T) {
+	t.Helper()
+	if err := d.bridge.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	d.conn = <-d.conns
+}
+
+// hears has the baraza send frames, and waits until all of them were dealt with:
+// they are read one after another, and the last is only for that.
+func (d *desk) hears(t *testing.T, frames ...[]byte) {
+	t.Helper()
+	for _, frame := range append(frames, []byte(`{"type":"pong"}`)) {
+		if err := d.conn.Write(t.Context(), websocket.MessageText, frame); err != nil {
+			t.Fatal(err)
+		}
+	}
+	select {
+	case <-d.pongs:
+	case <-time.After(5 * time.Second):
+		t.Fatal("what was sent did not arrive")
+	}
+}
+
+func privateFrame(kind string, payload map[string]any) []byte {
+	raw, _ := json.Marshal(map[string]any{"type": kind, "roomId": payload["room"], "payload": payload})
+	return raw
+}
+
+// noticeOf is a notice of a message, as a baraza sends one.
+func noticeOf(message, words string, sequence int, edit func(map[string]any)) []byte {
+	payload := map[string]any{
+		"message": message, "room": "r", "name": "general", "direct": false, "hostedElsewhere": false,
+		"noReply": false, "thread": "", "senderName": "Juma", "body": words, "reason": "reply", "sequence": sequence,
+	}
+	if edit != nil {
+		edit(payload)
+	}
+	return privateFrame("notice", payload)
+}
+
+func reworded(message, words string, sequence int) []byte {
+	payload := map[string]any{"message": message, "room": "r", "sequence": sequence, "gone": false}
+	// Left out where there are none, as a baraza does.
+	if words != "" {
+		payload["body"] = words
+	}
+	return privateFrame("notice.changed", payload)
+}
+
+func goneFrom(message string) []byte {
+	return privateFrame("notice.changed", map[string]any{"message": message, "room": "r", "gone": true})
+}
+
+// live is what arrives for a conversation that was opened: a message, or what
+// became of one.
+func live(id, kind string, sequence int, content map[string]any) []byte {
+	return messageFrame("juma@one.test", "", func(frame map[string]any) {
+		frame["roomId"], frame["room"], frame["sequence"] = "r", "general@one.test", sequence
+		payload, _ := frame["payload"].(map[string]any)
+		payload["id"], payload["type"], payload["content"] = id, kind, content
+	})
+}
+
+func liveMessage(id, words string, sequence int) []byte {
+	return live(id, "message.sent", sequence, map[string]any{"body": words})
+}
+
+// bodies is what each banner said.
+func (s *spyNotifier) bodies() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var said []string
+	for _, shown := range s.shown {
+		said = append(said, shown.body)
+	}
+	return said
+}
+
+func (s *spyNotifier) changes() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.changed)
+}
+
+/*
+A message has one banner, whichever of the two sides is the newer: from its
+notice where the baraza sends those, and otherwise from the message itself, by
+what was chosen for the conversation.
+*/
+func TestAMessageHasOneBannerWhicheverSideIsNewer(t *testing.T) {
+	everything, nothing := Choice{Level: "all"}, Choice{Level: "none"}
+	for name, c := range map[string]struct {
+		knows  bool
+		choice Choice
+		frames [][]byte
+		want   []string
+	}{
+		"a notice, then the message": {true, everything, [][]byte{noticeOf("$1", "notice", 1, nil), liveMessage("$1", "live", 1)}, []string{"notice"}},
+		"the message, then a notice": {true, everything, [][]byte{liveMessage("$1", "live", 1), noticeOf("$1", "notice", 1, nil)}, []string{"notice"}},
+		"a notice twice":             {true, everything, [][]byte{noticeOf("$1", "notice", 1, nil), noticeOf("$1", "notice", 1, nil)}, []string{"notice"}},
+		// The baraza has decided, by what it knows better.
+		"a notice, whatever was read of the choices": {true, nothing, [][]byte{noticeOf("$1", "notice", 1, nil)}, []string{"notice"}},
+		"a message they were not to be told of":      {true, everything, [][]byte{liveMessage("$1", "live", 1)}, nil},
+		"an older baraza":                            {false, everything, [][]byte{liveMessage("$1", "live", 1)}, []string{"live"}},
+		"an older baraza, and nothing chosen":        {false, nothing, [][]byte{liveMessage("$1", "live", 1)}, nil},
+		// One part of a baraza was updated, and the part connected to was not.
+		"a notice that was not promised": {false, everything, [][]byte{noticeOf("$1", "notice", 1, nil), liveMessage("$1", "live", 1)}, []string{"live"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDesk(t, c.knows)
+			d.service.UseChoices("asha@one.test", Choices{Default: c.choice})
+			d.hears(t, c.frames...)
+			if got := d.spy.bodies(); !slices.Equal(got, c.want) {
+				t.Errorf("shown were %q, want %q", got, c.want)
+			}
+			if asked := <-d.asked; asked != "notices=1" {
+				t.Errorf("it asked for %q", asked)
+			}
+		})
+	}
+}
+
+// What one connection was promised says nothing of the next.
+func TestEachConnectionSaysAgainWhetherNoticesCome(t *testing.T) {
+	d := newDesk(t, true)
+	d.service.UseChoices("asha@one.test", Choices{Default: Choice{Level: "all"}})
+	for i, knows := range []bool{true, false, true} {
+		if i > 0 {
+			d.knows.Store(knows)
+			d.connect(t)
+		}
+		id := fmt.Sprint("$", i)
+		d.hears(t, noticeOf(id, "notice", i+1, nil), liveMessage(id, "live", i+1))
+	}
+	if got, want := d.spy.bodies(), []string{"notice", "live", "notice"}; !slices.Equal(got, want) {
+		t.Errorf("shown were %q, want %q", got, want)
+	}
+}
+
+/*
+A banner says the last of what its message says, in whatever order that is
+heard, and nothing of one that is gone.
+*/
+func TestABannerFollowsItsMessage(t *testing.T) {
+	first := noticeOf("$1", "first", 1, nil)
+	liveEdit := live("$e", "message.edited", 2, map[string]any{"replaces": "$1", "body": "**second**"})
+	liveEnd := live("$d", "message.deleted", 3, map[string]any{"redacts": "$1"})
+	const at = "r $1"
+	for name, c := range map[string]struct {
+		frames  [][]byte
+		shown   []string
+		changed []string
+	}{
+		"changed":                         {[][]byte{first, reworded("$1", "second", 2)}, []string{"first"}, []string{at + ": second"}},
+		"changed to nothing":              {[][]byte{first, reworded("$1", "", 2)}, []string{"first"}, []string{at + ": "}},
+		"gone":                            {[][]byte{first, goneFrom("$1")}, []string{"first"}, []string{at + " removed"}},
+		"changed before it was heard of":  {[][]byte{reworded("$1", "second", 2), first}, []string{"second"}, []string{at + ": second"}},
+		"gone before it was heard of":     {[][]byte{goneFrom("$1"), first}, nil, []string{at + " removed"}},
+		"gone, and changed late":          {[][]byte{first, goneFrom("$1"), reworded("$1", "second", 2)}, []string{"first"}, []string{at + " removed"}},
+		"changes in the wrong order":      {[][]byte{first, reworded("$1", "third", 3), reworded("$1", "second", 2)}, []string{"first"}, []string{at + ": third"}},
+		"a notice with later words":       {[][]byte{noticeOf("$1", "third", 3, nil), reworded("$1", "second", 2)}, []string{"third"}, nil},
+		"told again, with later words":    {[][]byte{first, noticeOf("$1", "second", 2, nil), reworded("$1", "second", 2)}, []string{"first"}, []string{at + ": second"}},
+		"a change, and nothing told":      {[][]byte{reworded("$1", "second", 2)}, nil, []string{at + ": second"}},
+		"changed in the conversation":     {[][]byte{first, liveEdit, reworded("$1", "second", 2)}, []string{"first"}, []string{at + ": second"}},
+		"changed there before":            {[][]byte{liveEdit, first}, []string{"second"}, []string{at + ": second"}},
+		"gone from the conversation":      {[][]byte{first, liveEnd}, []string{"first"}, []string{at + " removed"}},
+		"gone from there before":          {[][]byte{liveEnd, first}, nil, []string{at + " removed"}},
+		"another message, and not theirs": {[][]byte{goneFrom("$2"), first}, []string{"first"}, []string{"r $2 removed"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDesk(t, true)
+			d.hears(t, c.frames...)
+			want := slices.Clone(c.changed)
+			for i := range want {
+				want[i] = d.URL + want[i]
+			}
+			if got, changed := d.spy.bodies(), d.spy.changes(); !slices.Equal(got, c.shown) || !slices.Equal(changed, want) {
+				t.Errorf("shown were %q and changed %q, want %q and %q", got, changed, c.shown, want)
+			}
+		})
+	}
+}
+
+// What is remembered of messages does not grow with the time connected.
+func TestOnlySoMuchIsRememberedOfWhatChanged(t *testing.T) {
+	d := newDesk(t, true)
+	var frames [][]byte
+	for i := range heardMost + 50 {
+		frames = append(frames, goneFrom(fmt.Sprint("$", i)))
+	}
+	d.hears(t, frames...)
+	d.bridge.mu.Lock()
+	kept, order := len(d.bridge.heard.messages), len(d.bridge.heard.order)
+	d.bridge.mu.Unlock()
+	if kept != heardMost || order != heardMost {
+		t.Errorf("%d are remembered, in an order of %d, want %d", kept, order, heardMost)
+	}
+	// The latest are.
+	d.hears(t, noticeOf(fmt.Sprint("$", heardMost+49), "late", 1, nil))
+	if got := d.spy.bodies(); len(got) != 0 {
+		t.Errorf("shown were %q", got)
+	}
+}
+
+// Nothing is shown of what is in front, but for a thread of it, which may not be
+// open.
+func TestANoticeOfWhatIsInFrontIsNotShown(t *testing.T) {
+	d := newDesk(t, true)
+	if err := d.bridge.Send(json.RawMessage(`{"action":"viewing","room":"r"}`)); err != nil {
+		t.Fatal(err)
+	}
+	d.hears(t,
+		noticeOf("$1", "in front", 1, nil),
+		noticeOf("$2", "in a thread of it", 2, func(p map[string]any) { p["thread"], p["reason"] = "$root", "thread" }),
+		noticeOf("$3", "elsewhere", 3, func(p map[string]any) { p["room"] = "other" }),
+	)
+	if got, want := d.spy.bodies(), []string{"in a thread of it", "elsewhere"}; !slices.Equal(got, want) {
+		t.Fatalf("shown were %q, want %q", got, want)
+	}
+	if thread, other := d.spy.shown[0], d.spy.shown[1]; !thread.how.Beside || thread.target.Thread != "$root" || other.how.Beside {
+		t.Errorf("they became %+v and %+v", thread, other)
+	}
+}
+
+// Hidden words stay so, whatever becomes of them and whenever that is heard.
+func TestHiddenWordsStayHiddenInANotice(t *testing.T) {
+	d := newDesk(t, true)
+	d.service.KeepContentPrivate(true, "New message")
+	d.hears(t,
+		noticeOf("$1", "secret", 1, nil), reworded("$1", "another secret", 2),
+		reworded("$2", "a third", 4), noticeOf("$2", "a second", 3, nil),
+		live("$e", "message.edited", 5, map[string]any{"replaces": "$1", "body": "a fourth"}),
+	)
+	if got, want := d.spy.bodies(), []string{"New message", "New message"}; !slices.Equal(got, want) {
+		t.Fatalf("shown were %q", got)
+	}
+	if changed := d.spy.changes(); len(changed) != 0 {
+		t.Errorf("the banners were told %q", changed)
+	}
+	if d.spy.shown[0].kind != KindPlain {
+		t.Error("it could be answered unread")
+	}
+}
+
+func TestWhatABannerIsMadeOfFromANotice(t *testing.T) {
+	d := newDesk(t, true)
+	d.hears(t,
+		noticeOf("$1", "a_b *c*", 1, func(p map[string]any) { p["reason"], p["thread"] = "mention", "$root" }),
+		noticeOf("$2", "x", 2, func(p map[string]any) { p["reason"], p["direct"], p["hostedElsewhere"] = "direct", true, true }),
+		noticeOf("$3", "x", 3, func(p map[string]any) { p["noReply"] = true }),
+		// Nothing to answer, and still something to tell of.
+		noticeOf("$4", "", 4, nil),
+	)
+	target := func(message string) Target {
+		return Target{Server: d.URL, Room: "r", Message: message, Who: "asha@one.test"}
+	}
+	inThread, elsewhere := target("$1"), target("$2")
+	inThread.Thread, elsewhere.HostedElsewhere = "$root", true
+	want := []recordedBanner{
+		// As it came: it is text already, and has no markers to take off.
+		{"Juma", "a_b *c*", KindMessage, inThread, How{Mention: true}},
+		{"Juma", "x", KindMessage, elsewhere, How{Direct: true}},
+		{"Juma", "x", KindPlain, target("$3"), How{}},
+		{"Juma", "", KindPlain, target("$4"), How{}},
+	}
+	if !slices.Equal(d.spy.shown, want) {
+		t.Errorf("they became\n%+v, want\n%+v", d.spy.shown, want)
+	}
+}
+
+/*
+What arrives as somebody goes is shown to nobody: neither once they have gone,
+nor so late in their going that taking their banners down has missed it.
+*/
+func TestNothingIsShownForWhoeverHasLeft(t *testing.T) {
+	for name, leaves := range map[string]func(*testing.T, *desk){
+		"signing out":    func(t *testing.T, d *desk) { mustSend(t, d.service, "/api/auth/signout") },
+		"another baraza": func(t *testing.T, d *desk) { mustUse(t, d.service, newTeller(t, true).URL) },
+		"removing it": func(t *testing.T, d *desk) {
+			if err := d.service.ForgetServer(d.URL); err != nil {
+				t.Error(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for kind, frame := range map[string][]byte{
+				"a notice": noticeOf("$1", "for Asha", 1, nil),
+				"a call": []byte(`{"type":"call.ring","roomId":"r","payload":{"call":"c","kind":"direct",` +
+					`"from":{"username":"juma"}}}`),
+			} {
+				d := newDesk(t, true)
+				d.bridge.mu.Lock()
+				conn := d.bridge.conn
+				d.bridge.mu.Unlock()
+				leaves(t, d)
+				// Read before the connection was closed, and only now looked at.
+				d.bridge.hear(conn, d.URL, frame)
+				if d.spy.count() != 0 {
+					t.Errorf("%s was shown: %+v", kind, d.spy.shown)
+				}
+			}
+		})
+		t.Run(name+", as it is being shown", func(t *testing.T) {
+			d := newDesk(t, true)
+			showing, let := make(chan struct{}), make(chan struct{})
+			d.bridge.notifier = &slowNotifier{spyNotifier: d.spy, showing: showing, let: let}
+			if err := d.conn.Write(t.Context(), websocket.MessageText, noticeOf("$1", "for Asha", 1, nil)); err != nil {
+				t.Fatal(err)
+			}
+			<-showing
+			gone := make(chan struct{})
+			go func() { defer close(gone); leaves(t, d) }()
+			select {
+			case <-gone:
+				t.Error("they had gone, and it was still to be shown")
+			case <-time.After(100 * time.Millisecond):
+			}
+			close(let)
+			<-gone
+		})
+	}
+}
+
+// slowNotifier takes its time over a banner.
+type slowNotifier struct {
+	*spyNotifier
+	showing, let chan struct{}
+}
+
+func (s *slowNotifier) Show(title, body string, kind Kind, target Target, how How) error {
+	close(s.showing)
+	<-s.let
+	return s.spyNotifier.Show(title, body, kind, target, how)
+}

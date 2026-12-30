@@ -338,6 +338,11 @@ ordinary priority rather than time-sensitive, because whether a message is
 worth interrupting for is a judgement the person made about their own
 attention.
 
+Which messages have one is the server's to say, for every conversation somebody
+is in: it sends the application a notice of each. A server too old to do that
+sends only the messages of conversations opened since the application started, and
+the choices made for them are applied here.
+
 A message's notification has a box to answer in, so the next message does not
 replace it: what somebody has half typed there is the system's, and would be
 gone. The first is shown at once, and what comes in the same conversation (or

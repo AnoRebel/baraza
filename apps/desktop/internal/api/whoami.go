@@ -234,6 +234,10 @@ type Choices struct {
 UseChoices records how much somebody wants to hear of on the current server,
 each time they are read or changed. Until then, and after they have gone, it is
 what everybody starts with: mentions, and what is written to them alone.
+
+Only for a server that does not send notices, being older. One that does goes by
+them itself, and by what is not known here: which threads they follow, a status
+that silences, a summary instead.
 */
 func (s *Service) UseChoices(who string, choices Choices) {
 	server := s.CurrentServer()
@@ -253,7 +257,8 @@ func (i *identity) chooseAgain() {
 }
 
 // wants is whether who is signed in to a server wants to hear of a message in
-// one of its conversations: one that is to them, or any.
+// one of its conversations: one that is to them, or any. See UseChoices for where
+// that is asked.
 func (s *Service) wants(server, room string, toThem bool) bool {
 	s.who.mu.RLock()
 	defer s.who.mu.RUnlock()
