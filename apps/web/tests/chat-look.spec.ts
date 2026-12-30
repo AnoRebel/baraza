@@ -470,7 +470,7 @@ test("a conversation opens in the kept look, and nobody else's does", async ({
     await expect(timeline(page)).toHaveAttribute("data-chat-ground", "picture");
 
     // Opened again with nothing to be heard from the account.
-    await page.route(`**${LOOK}`, (route) => route.abort());
+    await page.route(`**${LOOK}*`, (route) => route.abort());
     await page.reload();
     await page.locator(`[id="message-${thread}"]`).waitFor();
     expect(await firstDrawn(page)).toContain("data-chat-mine");
@@ -823,17 +823,18 @@ test("removing the picture leaves a plain background, and the page where it was"
     const plainOne = chats(page).getByRole("button", { name: "Plain", exact: true });
     const top = async () => (await plainOne.boundingBox())!.y;
 
-    // Not removed, which is said in the words for why.
+    // Not removed, which is said in the words for why. Its address ends in
+    // whose picture it is.
     for (const [answer, words] of [
       [500, "The picture was not removed. Try again in a while."],
       [0, "The picture was not removed. Check your connection, then try again."],
     ] as const) {
-      await page.route(`**${PICTURE}`, (route) =>
+      await page.route(`**${PICTURE}*`, (route) =>
         answer ? route.fulfill({ status: answer, json: {} }) : route.abort(),
       );
       await remove.click();
       await expect(chats(page).getByRole("alert")).toHaveText(words);
-      await page.unroute(`**${PICTURE}`);
+      await page.unroute(`**${PICTURE}*`);
     }
 
     const before = await top();

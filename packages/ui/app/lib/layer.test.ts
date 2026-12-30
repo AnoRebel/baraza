@@ -281,6 +281,8 @@ describe("what the shared layer may depend on", () => {
         const component = name.replace(/^Lazy/, "");
         if (own.has(component) || own.has(component.replace(/^Ui/, ""))) continue;
         if (framework.has(name) || imported.has(name)) continue;
+        // One the file makes for itself.
+        if (new RegExp(`\\bconst ${name} =`).test(contents)) continue;
         missing.add(name);
       }
     }
