@@ -281,7 +281,7 @@
     "why": {
       "tooLong": "Ujumbe huu ni mrefu mno.",
       "words": "Baraza hili haliruhusu baadhi ya maneno haya.",
-      "somebodyElse": "Sasa mtu mwingine ameingia hapa kwa akaunti yake. Fungua upya ukurasa.",
+      "somebodyElse": "Kuna mtu mwingine ameingia kwenye akaunti yake hapa. Fungua upya ukurasa.",
       "fileGone": "Faili lililoambatishwa halipo tena. Hariri ujumbe, kisha uliambatishe tena.",
       "onlyFileGone": "Faili lililoambatishwa halipo tena: {files}"
     },
