@@ -393,6 +393,49 @@ func TestWordsAreHiddenUntilItIsKnownThatTheyMayBeShown(t *testing.T) {
 	}
 }
 
+// Under a new username they are the same person, whose choice is known. Whoever
+// has the old one next, or signs in after them, is not.
+func TestTheChoiceAboutWordsGoesWithANewUsername(t *testing.T) {
+	const before, after = "asha@one.test", "asha.m@one.test"
+	for name, c := range map[string]struct {
+		do   func(*Service)
+		want string
+	}{
+		"they may be shown": {func(s *Service) {
+			hide(s, before, false)
+			s.SignedInAs(after, before)
+		}, "words"},
+		"they may not": {func(s *Service) {
+			hide(s, before, true)
+			s.SignedInAs(after, before)
+		}, "New message"},
+		"not known, and somebody else had the name": {func(s *Service) {
+			hide(s, after, false)
+			s.SignedInAs(after, before)
+		}, "New message"},
+		"somebody else has the old one now": {func(s *Service) {
+			hide(s, before, false)
+			s.SignedInAs(after, before)
+			s.SignedInAs(before, "")
+		}, "New message"},
+		"somebody else signed in": {func(s *Service) {
+			hide(s, before, false)
+			s.SignedInAs("juma@one.test", "")
+		}, "New message"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := unconnected(t, true)
+			d.service.UseBannerWords(BannerWords{HiddenMessage: "New message"})
+			c.do(d.service)
+			d.connect(t)
+			d.hears(t, noticeOf("$1", "words", 1, nil))
+			if got := d.spy.bodies(); !slices.Equal(got, []string{c.want}) {
+				t.Errorf("shown were %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 // Somebody whose name did not come is not passed over: where it was said is.
 func TestANoticeWithoutANameGoesByItsConversation(t *testing.T) {
 	d := newDesk(t, true)

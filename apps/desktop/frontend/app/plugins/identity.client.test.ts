@@ -69,14 +69,38 @@ it("passes on what somebody wants to hear of, and each change of it", async () =
 
   // Whether words are hidden is asked again with each connection: it may not
   // have been answered, and Go forgets it with each change of baraza.
+  const settled = () => new Promise((resolve) => setTimeout(resolve));
+  const connected = async () => {
+    window.dispatchEvent(new Event("baraza:connected"));
+    await settled();
+  };
+  await connected();
   privacy.refresh.mockClear();
   privacy.refresh.mockRejectedValueOnce(new Error("not reached"));
-  window.dispatchEvent(new Event("baraza:connected"));
-  window.dispatchEvent(new Event("baraza:connected"));
-  await nextTick();
+  await connected();
+  await connected();
   expect(privacy.refresh).toHaveBeenCalledTimes(2);
+
+  // Not while an answer is on its way, but for somebody else, who has their own.
+  const answers: (() => void)[] = [];
+  const slow = () => new Promise<void>((resolve) => answers.push(resolve));
+  privacy.refresh.mockImplementationOnce(slow).mockImplementationOnce(slow);
+  await connected();
+  await connected();
+  expect(privacy.refresh).toHaveBeenCalledTimes(3);
+  user.value = asha;
+  await nextTick();
+  expect(privacy.refresh).toHaveBeenCalledTimes(4);
+  // The last one's says nothing of theirs.
+  answers[0]!();
+  await connected();
+  expect(privacy.refresh).toHaveBeenCalledTimes(4);
+  answers[1]!();
+  await settled();
+  await connected();
+  expect(privacy.refresh).toHaveBeenCalledTimes(5);
+
   user.value = null;
-  window.dispatchEvent(new Event("baraza:connected"));
-  await nextTick();
-  expect(privacy.refresh).toHaveBeenCalledTimes(2);
+  await connected();
+  expect(privacy.refresh).toHaveBeenCalledTimes(5);
 });

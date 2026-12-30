@@ -198,6 +198,16 @@ func (i *identity) know(server string, who person, before string) {
 			}
 		}
 		i.renamed[membership{server, before}] = who.address
+
+		// Their choice about hidden words goes with them, and whoever else had
+		// either name has left none behind.
+		had, now := membership{server, before}, membership{server, who.address}
+		private, known := i.private[had]
+		delete(i.private, had)
+		delete(i.private, now)
+		if known {
+			i.private[now] = private
+		}
 	}
 }
 
