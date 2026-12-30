@@ -37,6 +37,21 @@ A connection whose token may not read channels gets neither.
 - A reply in a thread, while its channel is in front, is not pushed, but is sent as a `notice`: the thread may not be open. The app decides, as it does today.
 - The app still checks for itself that the conversation is not in front, and applies "hide the words".
 
+## What was missed while disconnected
+
+Added on 2026-12-30, approved by Ano: one banner for each conversation.
+
+- The answer to the handshake says what time it is on the server, beside `Baraza-Notices`, as `Baraza-Time` in milliseconds. The app keeps the last moment it knows the connection was alive (its opening, or the last ping answered), in the server's time: the clocks of two computers differ.
+- Connecting again to the same baraza as the same person, while the application runs, it asks with `since`, that moment less a minute for what was on its way. The first connection after a start does not ask, nor one after signing in or changing baraza.
+- The server then sends that connection one `notice` for each conversation with unread notifications about messages raised since: the newest message, by the same questions as any notice, with `missed`, how many there were. The conversations with the newest messages come first, and at most 20 of them. Where the newest may not be shown, the next one that may be stands for the conversation, among the last few.
+- Nothing for somebody whose status silences now, or who chose a summary. `since` older than a week counts as a week.
+- The app leaves out a message it has already told of, which it remembers across connections to the same baraza as the same person.
+- An older server ignores `since`, and an app that does not ask is sent nothing.
+
+## Which conversation
+
+Also approved: the title in a channel is the sender's name and the channel's, "Amina · general". In a direct conversation it stays the sender's name.
+
 ## Not in this change
 
 Taking a notification away when its message is read on another device, or expires. Both are on the list for later.

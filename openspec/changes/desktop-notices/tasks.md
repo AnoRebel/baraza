@@ -63,3 +63,19 @@
 - [ ] **Step 3: Implement.** Read the header from the response of `websocket.Dial`, and keep it with the connection. The title is the sender's name in a direct conversation, and "name, in conversation" in the words the notifier already has for push otherwise. Keep `UseChoices` for older servers.
 - [ ] **Step 4: Update the guide**: every conversation, by the choices made for it; remove what it says of conversations opened since the start and of threads.
 - [ ] **Step 5: Run the desktop's Go tests with `-race`, `go vet`, the docs checks, then commit.**
+
+### Task 3: A push carries what the conversation shows
+
+- [x] Words as they stand when sent, and only to somebody who may read them then, by the same questions as a notice.
+
+### Task 4: What was missed, and which conversation
+
+**Files:**
+- Modify: `server/internal/httpapi/realtime.go`, `notices.go`; a query in `server/internal/db/queries/notifications.sql`; `apps/desktop/internal/api/live.go`, `notices.go`; `apps/desktop/internal/notify` where a banner says how many
+- Test: `server/internal/httpapi/notices_api_test.go`, `apps/desktop/internal/api/notices_test.go`
+- Docs: `docs/integrating.md`, `docs/using-baraza.md`
+
+- [ ] **Step 1: The server, tests first:** the time in the handshake; `since` answered with one notice for each conversation, `missed` counted, the newest message and its present words; none for what was read, silenced, summarised, withdrawn, left or blocked; only to the connection that asked; the limits of 20 conversations and a week; a `since` that is no number is as if it were not there.
+- [ ] **Step 2: The desktop, tests first:** asks only on connecting again as the same person to the same baraza; the server's time and not its own; no second banner for a message already told of; one banner for a conversation, saying how many; hidden words stay hidden; an older server; the channel's name in the title and not in a direct conversation.
+- [ ] **Step 3: The guides, then the checks, then commit, server and desktop apart.**
+
