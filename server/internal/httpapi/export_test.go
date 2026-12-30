@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"log/slog"
 	"time"
 	"uuid"
 
@@ -52,3 +53,6 @@ func (s *Server) NoticeEditedForTest(ctx context.Context, change dbgen.Event) {
 func (s *Server) PushForTest(ctx context.Context, userID uuid.UUID, about notify.Delivery) {
 	devices{s, push.Deliveries(s.push)}.Deliver(ctx, userID, about)
 }
+
+// LogForTest has a server write its log somewhere a test can read it.
+func LogForTest(s *Server, log *slog.Logger) { s.log = log }

@@ -1,6 +1,7 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -889,10 +890,16 @@ func TestWhatIsToldOfWhatWasMissedHasALimit(t *testing.T) {
 
 /*
 What was missed is worked out apart from the connection, which is there at once,
-and no longer than there is one. The messages are locked while it is, so it
-cannot finish.
+and no longer than there is one. Something it reads is locked while it is, so it
+cannot finish. That it did not is no error, and not in the log as one.
 */
 func TestWorkingOutWhatWasMissedEndsWithTheConnection(t *testing.T) {
+	for _, locked := range []string{"notifications", "user_blocks"} {
+		t.Run(locked, func(t *testing.T) { endsWithTheConnection(t, locked) })
+	}
+}
+
+func endsWithTheConnection(t *testing.T, locked string) {
 	b := newBlockingChannel(t)
 	server := httptest.NewServer(b.handler)
 	defer server.Close()
@@ -903,9 +910,12 @@ func TestWorkingOutWhatWasMissedEndsWithTheConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
-	if _, err := tx.Exec(t.Context(), "LOCK TABLE notifications IN ACCESS EXCLUSIVE MODE"); err != nil {
+	if _, err := tx.Exec(t.Context(), "LOCK TABLE "+locked+" IN ACCESS EXCLUSIVE MODE"); err != nil {
 		t.Fatal(err)
 	}
+	var log bytes.Buffer
+	serverOf(b.handler).WaitForBackground()
+	httpapi.LogForTest(serverOf(b.handler), slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelError})))
 	desktop, _ := openDesktop(t, server, b.asha, since(time.Minute))
 	if heard := desktop.heard(t); len(heard) != 0 {
 		t.Fatalf("heard %v, and nothing could be read", heard)
@@ -924,6 +934,9 @@ func TestWorkingOutWhatWasMissedEndsWithTheConnection(t *testing.T) {
 	select {
 	case <-ended:
 	case <-time.After(10 * time.Second):
-		t.Error("it went on for a connection that had closed")
+		t.Fatal("it went on for a connection that had closed")
+	}
+	if log.Len() != 0 {
+		t.Errorf("the log says\n%s", &log)
 	}
 }

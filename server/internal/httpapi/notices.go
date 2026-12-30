@@ -160,6 +160,11 @@ func (s *Server) messageFor(ctx context.Context, userID uuid.UUID, about notify.
 	if _, err := s.rooms.RequireMembership(ctx, about.RoomID, userID); err != nil {
 		return dbgen.MessageAsItStandsRow{}, false
 	}
+	return s.messageForMember(ctx, userID, about)
+}
+
+// messageForMember is messageFor for somebody known to be in the conversation.
+func (s *Server) messageForMember(ctx context.Context, userID uuid.UUID, about notify.Delivery) (dbgen.MessageAsItStandsRow, bool) {
 	said := dbgen.Event{ID: about.EventID, RoomID: about.RoomID, Type: string(events.TypeMessageSent)}
 	if !s.mayReadNow(ctx, userID, said, s.blockersOf(ctx, said)) {
 		return dbgen.MessageAsItStandsRow{}, false
@@ -183,8 +188,10 @@ are none, and the words go through, as they do in the conversation itself.
 func (s *Server) mayReadNow(ctx context.Context, userID uuid.UUID, event dbgen.Event, blockers []uuid.UUID) bool {
 	permissions, err := s.authz.PermissionsFor(ctx, userID)
 	if err != nil {
-		s.log.Error("cannot tell whether somebody may be told of a message",
-			"userId", userID, "eventId", event.ID, "error", err)
+		if !calledOff(ctx) {
+			s.log.Error("cannot tell whether somebody may be told of a message",
+				"userId", userID, "eventId", event.ID, "error", err)
+		}
 		return false
 	}
 	return permissions.AllowsChannel(authz.PermChannelRead, event.RoomID).Allowed &&
@@ -195,11 +202,16 @@ func (s *Server) mayReadNow(ctx context.Context, userID uuid.UUID, event dbgen.E
 // words, and whether there is still a message to speak of.
 func (s *Server) messageNow(ctx context.Context, eventID string) (dbgen.MessageAsItStandsRow, bool) {
 	now, err := s.queries.MessageAsItStands(ctx, eventID)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) && !calledOff(ctx) {
 		s.log.Error("cannot read a message to tell somebody of it", "eventId", eventID, "error", err)
 	}
 	return now, err == nil
 }
+
+// calledOff is whether work was ended because nobody waits for it any more, as
+// when a connection closes. What it could not read then is no error to log; what
+// took too long still is.
+func calledOff(ctx context.Context) bool { return errors.Is(ctx.Err(), context.Canceled) }
 
 // noticeWords is what a message says, cut to what a notice carries.
 func noticeWords(now dbgen.MessageAsItStandsRow) string {
@@ -366,7 +378,7 @@ func (s *Server) tellMissed(ctx context.Context, conn *realtime.Connection, sinc
 
 		missed, err := s.notify.MissedSince(ctx, conn.UserID, since)
 		if err != nil {
-			if ctx.Err() == nil {
+			if !calledOff(ctx) {
 				s.log.Error("cannot tell somebody what they missed", "userId", conn.UserID, "error", err)
 			}
 			return
@@ -384,21 +396,32 @@ func (s *Server) tellMissed(ctx context.Context, conn *realtime.Connection, sinc
 }
 
 // tellMissedIn is tellMissed for one conversation, and whether there was anything
-// to tell of it.
+// to tell of it. Whether they are to hear of it at all is asked here, and not of
+// every conversation before the limit.
 func (s *Server) tellMissedIn(ctx context.Context, conn *realtime.Connection, in notify.Missed) bool {
+	if !s.notify.WantsAny(ctx, conn.UserID, in.RoomID) {
+		return false
+	}
+	if _, err := s.rooms.RequireMembership(ctx, in.RoomID, conn.UserID); err != nil {
+		return false
+	}
 	for _, message := range in.Messages {
-		now, may := s.messageFor(ctx, conn.UserID, notify.Delivery{RoomID: in.RoomID, EventID: message.EventID})
+		now, may := s.messageForMember(ctx, conn.UserID, notify.Delivery{RoomID: in.RoomID, EventID: message.EventID})
 		if !may {
 			continue
 		}
 		event, err := s.rooms.Event(ctx, message.EventID)
 		if err != nil {
-			s.log.Error("cannot read a message somebody missed", "eventId", message.EventID, "error", err)
+			if !calledOff(ctx) {
+				s.log.Error("cannot read a message somebody missed", "eventId", message.EventID, "error", err)
+			}
 			continue
 		}
 		about, _, err := s.deliveryOf(ctx, event)
 		if err != nil {
-			s.log.Error("cannot read where a message somebody missed was", "eventId", message.EventID, "error", err)
+			if !calledOff(ctx) {
+				s.log.Error("cannot read where a message somebody missed was", "eventId", message.EventID, "error", err)
+			}
 			return false
 		}
 		about.RoomID, about.EventID = in.RoomID, message.EventID

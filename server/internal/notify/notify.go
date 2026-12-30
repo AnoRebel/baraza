@@ -319,9 +319,10 @@ const missedEach = 5
 MissedSince is what somebody was notified of since a moment and has not read, by
 conversation, the one with the newest message first.
 
-Nothing where they would not be told of it now: their status silences, they chose
-a summary, or they have muted the conversation since. Whether they may still read
-a message is for whoever tells them to ask, as with a Delivery.
+Nothing where they would not be told of it now: their status silences, or they
+chose a summary. Whether they still want to hear of a conversation, as WantsAny has
+it, and may still read a message, is for whoever tells them to ask, as with a
+Delivery: they may have missed many, and are told of few.
 */
 func (s *Service) MissedSince(ctx context.Context, userID uuid.UUID, since time.Time) ([]Missed, error) {
 	if s.silenced(ctx, userID) || s.summarised(ctx, userID) {
@@ -341,10 +342,14 @@ func (s *Service) MissedSince(ctx context.Context, userID uuid.UUID, since time.
 		last := &missed[len(missed)-1]
 		last.Messages = append(last.Messages, MissedMessage{EventID: row.EventID, Reason: Reason(row.Reason)})
 	}
-	return slices.DeleteFunc(missed, func(in Missed) bool {
-		preference := s.preferenceFor(ctx, userID, in.RoomID)
-		return preference.Muted || preference.Level == LevelNone
-	}), nil
+	return missed, nil
+}
+
+// WantsAny is whether somebody wants to be told of anything in a conversation:
+// they have not muted it, nor chosen to hear nothing.
+func (s *Service) WantsAny(ctx context.Context, userID, roomID uuid.UUID) bool {
+	preference := s.preferenceFor(ctx, userID, roomID)
+	return !preference.Muted && preference.Level != LevelNone
 }
 
 /*

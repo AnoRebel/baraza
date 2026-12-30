@@ -242,11 +242,16 @@ func TestWhatWasMissedIsByWhatSomebodyChoosesNow(t *testing.T) {
 			t.Errorf("missed were %+v, want the last five of seven, newest first", in)
 		}
 	}
-	s.prefers(t, notify.Preference{Level: notify.LevelAll, Muted: true})
-	missed("muted", 0)
-	s.prefers(t, notify.Preference{Level: notify.LevelNone})
-	missed("at none", 0)
-	s.prefers(t, notify.Preference{Level: notify.LevelMentions})
+	for preference, want := range map[notify.Preference]bool{
+		{Level: notify.LevelAll, Muted: true}: false,
+		{Level: notify.LevelNone}:             false,
+		{Level: notify.LevelMentions}:         true,
+	} {
+		s.prefers(t, preference)
+		if got := s.service.WantsAny(t.Context(), s.juma.id, s.room); got != want {
+			t.Errorf("with %+v they want any: %v, want %v", preference, got, want)
+		}
+	}
 	s.service.WithSuppression(nil, silencing{quiet: map[uuid.UUID]bool{s.juma.id: true}})
 	missed("silenced", 0)
 	s.service.WithSuppression(nil, nil).WithDigests(func(context.Context, uuid.UUID) bool { return true })

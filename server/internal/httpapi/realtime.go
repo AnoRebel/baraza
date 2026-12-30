@@ -339,8 +339,10 @@ func (s *Server) blockersOf(ctx context.Context, event dbgen.Event) []uuid.UUID 
 
 	blockers, err := s.queries.ListBlockersOf(ctx, event.ID)
 	if err != nil {
-		s.log.Error("cannot read who has blocked a message's sender",
-			"eventId", event.ID, "error", err)
+		if !calledOff(ctx) {
+			s.log.Error("cannot read who has blocked a message's sender",
+				"eventId", event.ID, "error", err)
+		}
 		return nil
 	}
 
