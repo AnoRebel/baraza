@@ -16,11 +16,8 @@
     "test": "vitest run --passWithNoTests"
   },
   "devDependencies": {
-    "typescript": "catalog:tooling",
+    "typescript": "^7.1.2",
     "vitest": "catalog:testing",
-    "eslint": "catalog:tooling",
-    "typescript-eslint": "catalog:tooling",
-    "@eslint/js": "catalog:tooling",
-    "globals": "catalog:tooling"
+    "eslint": "catalog:tooling"
   }
 }
