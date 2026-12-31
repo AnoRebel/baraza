@@ -333,6 +333,7 @@ type Querier interface {
 	// somebody opens it and they are copied.
 	CreateRemoteAttachment(ctx context.Context, arg CreateRemoteAttachmentParams) (Attachment, error)
 	CreateRemoteShadow(ctx context.Context, arg CreateRemoteShadowParams) (User, error)
+	// No row for one already filed under this identifier.
 	CreateReport(ctx context.Context, arg CreateReportParams) (Report, error)
 	CreateRole(ctx context.Context, arg CreateRoleParams) (Role, error)
 	CreateRoom(ctx context.Context, arg CreateRoomParams) (Room, error)
@@ -1271,6 +1272,8 @@ type Querier interface {
 	// stood for, or the group reappears the moment the list is redrawn.
 	MarkRoomNotificationsReadForUser(ctx context.Context, arg MarkRoomNotificationsReadForUserParams) error
 	MarkScheduledMessageFailed(ctx context.Context, arg MarkScheduledMessageFailedParams) error
+	// What the filter matched goes, here and below: it was kept for reporting the
+	// message, which whoever claimed it does from the row as they claimed it.
 	MarkScheduledMessageSent(ctx context.Context, arg MarkScheduledMessageSentParams) error
 	// Never backwards: a view that is behind cannot resurface replies already read.
 	// A mark that stays where it is writes nothing.

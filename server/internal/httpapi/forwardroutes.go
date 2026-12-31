@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 	"uuid"
 
@@ -309,6 +311,10 @@ handleSendScheduledNow sends one of somebody's scheduled messages immediately.
 Answers with the message as sent. A refusal at send time — they have been
 banned, or may no longer post there — is the same refusal the delivery pass
 would have met, and is said now, while the author is here to read it.
+
+A caption the content filter blocks by now is refused too, before the message is
+taken from those waiting, so that it can still be changed. Its own words are
+not judged again: they were as they were written, and go as they would when due.
 */
 func (s *Server) handleSendScheduledNow(c *echo.Context) error {
 	user, _ := currentUser(c)
@@ -316,6 +322,10 @@ func (s *Server) handleSendScheduledNow(c *echo.Context) error {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "no such scheduled message")
+	}
+
+	if err := s.checkScheduledCaptions(c.Request().Context(), id, user.ID); err != nil {
+		return err
 	}
 
 	event, err := s.rooms.SendScheduledNow(c.Request().Context(), id, user.ID, s.scheduledDelivery(), s.log)
@@ -327,6 +337,28 @@ func (s *Server) handleSendScheduledNow(c *echo.Context) error {
 	}
 
 	return c.JSON(http.StatusCreated, messageResponseOf(event))
+}
+
+// checkScheduledCaptions refuses a scheduled message with a caption the content
+// filter blocks. Anything else that stops it is for sending it to say.
+func (s *Server) checkScheduledCaptions(ctx context.Context, id, senderID uuid.UUID) error {
+	scheduled, err := s.rooms.ScheduledFor(ctx, senderID)
+	if err != nil {
+		return err
+	}
+	at := slices.IndexFunc(scheduled, func(message rooms.ScheduledMessage) bool { return message.ID == id })
+	if at < 0 || len(scheduled[at].AttachmentIDs) == 0 {
+		return nil
+	}
+	files, err := s.describeUploads(ctx, senderID, scheduled[at].RoomID, scheduled[at].AttachmentIDs)
+	if errors.Is(err, attachments.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return attachmentError(err)
+	}
+	_, err = s.applyContentFilter(ctx, captionsOf(files)...)
+	return err
 }
 
 func scheduledResponseOf(scheduled rooms.ScheduledMessage) scheduledResponse {

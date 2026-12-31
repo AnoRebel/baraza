@@ -47,6 +47,7 @@ INSERT INTO reports (
     id, room_id, event_id, subject_address, reporter_id, reporter_address,
     reason, detail, reported_body
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (id) DO NOTHING
 RETURNING id, room_id, event_id, subject_address, reporter_id, reporter_address, reason, detail, reported_body, status, resolved_by, resolution, created_at, resolved_at
 `
 
@@ -62,6 +63,7 @@ type CreateReportParams struct {
 	ReportedBody    string
 }
 
+// No row for one already filed under this identifier.
 func (q *Queries) CreateReport(ctx context.Context, arg CreateReportParams) (Report, error) {
 	row := q.db.QueryRow(ctx, createReport,
 		arg.ID,

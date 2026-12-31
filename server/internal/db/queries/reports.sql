@@ -1,8 +1,10 @@
 -- name: CreateReport :one
+-- No row for one already filed under this identifier.
 INSERT INTO reports (
     id, room_id, event_id, subject_address, reporter_id, reporter_address,
     reason, detail, reported_body
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (id) DO NOTHING
 RETURNING *;
 
 -- name: ListOpenReports :many

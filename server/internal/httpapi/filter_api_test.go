@@ -2,12 +2,16 @@ package httpapi_test
 
 import (
 	"encoding/json"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/AnoRebel/baraza/server/internal/moderation"
 )
 
 // configureFilter sets the word list and what to do about a match.
@@ -628,6 +632,77 @@ func TestABlockedCaptionOnAScheduledMessage(t *testing.T) {
 	filterReport(t, handler, owner)
 }
 
+/*
+Its author is there when a scheduled message is sent at once, so a caption
+blocked by then is refused to them, and the message waits as it was. Its own
+words were judged as they were written, for this as for sending it when due.
+*/
+func TestSendingAScheduledMessageNowRefusesABlockedCaption(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "general", "public")
+	file := captioned(t, handler, owner, roomID, "picha ya matusi")
+	id, _ := decode(t, mustCall(t, handler, http.MethodPost, "/api/rooms/"+roomID+"/scheduled", map[string]any{
+		"body": "hili ni tusi", "attachments": []string{file}, "sendAt": whenSoon(),
+	}, owner, http.StatusCreated))["id"].(string)
+	waiting := func() string {
+		t.Helper()
+		return mustCall(t, handler, http.MethodGet, "/api/me/scheduled", nil, owner, http.StatusOK).Body.String()
+	}
+	before := waiting()
+	events := countOf(t, "SELECT count(*) FROM events WHERE room_id = $1", roomID)
+
+	configureFilter(t, handler, owner, "matusi, tusi", "block")
+	mustCall(t, handler, http.MethodPost, "/api/me/scheduled/"+id+"/send", nil, owner, http.StatusUnprocessableEntity)
+	if now := countOf(t, "SELECT count(*) FROM events WHERE room_id = $1", roomID); now != events {
+		t.Error("a refused message was sent")
+	}
+	if after := waiting(); after != before {
+		t.Errorf("what waits became %s, want %s", after, before)
+	}
+	if open := openReportCount(t, handler, owner); open != 0 {
+		t.Errorf("%d reports are open for a message that was not sent", open)
+	}
+
+	// Moving it still works, and with its caption put right it goes.
+	mustCall(t, handler, http.MethodPatch, "/api/me/scheduled/"+id, map[string]any{"sendAt": whenSoon()}, owner, http.StatusOK)
+	mustCall(t, handler, http.MethodPut, "/api/attachments/"+file+"/caption",
+		map[string]any{"caption": "picha"}, owner, http.StatusNoContent)
+	mustCall(t, handler, http.MethodPost, "/api/me/scheduled/"+id+"/send", nil, owner, http.StatusCreated)
+}
+
+// What matched is kept only while the message waits.
+func TestWhatMatchedIsForgottenOnceAScheduledMessageIsDone(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "general", "public")
+	configureFilter(t, handler, owner, "matusi", "flag")
+	kept := func(id string) int {
+		t.Helper()
+		return countOf(t, "SELECT cardinality(filter_matched) FROM scheduled_messages WHERE id = $1", id)
+	}
+
+	sent := schedule(t, handler, owner, roomID, "hii ni matusi")
+	if kept(sent) != 1 {
+		t.Fatal("what matched is not kept while the message waits")
+	}
+	mustCall(t, handler, http.MethodPost, "/api/me/scheduled/"+sent+"/send", nil, owner, http.StatusCreated)
+	if kept(sent) != 0 {
+		t.Error("what matched is kept once the message is sent")
+	}
+	filterReport(t, handler, owner)
+
+	failed := schedule(t, handler, owner, roomID, "hii ni matusi")
+	if _, err := poolForTest.Exec(t.Context(), "UPDATE rooms SET archived_at = now() WHERE id = $1", roomID); err != nil {
+		t.Fatal(err)
+	}
+	mustCall(t, handler, http.MethodPost, "/api/me/scheduled/"+failed+"/send", nil, owner, http.StatusConflict)
+	if kept(failed) != 0 {
+		t.Error("what matched is kept once the message has failed")
+	}
+	filterReport(t, handler, owner)
+}
+
 // Its author alone sees an automatic reply as it is saved, and is told there
 // when it may not be.
 func TestSavingAnAutomaticReplyIsFiltered(t *testing.T) {
@@ -735,6 +810,60 @@ func TestAnAutomaticReplyIsFilteredWhenPosted(t *testing.T) {
 				t.Error("search holds the word")
 			}
 		})
+	}
+}
+
+// One that is held back leaves the record of who was answered, and when, alone.
+func TestABlockedAutomaticReplyWritesNothing(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	amina := registerAndSignIn(t, handler, "amina")
+	setAutomaticReply(t, handler, amina, map[string]any{"message": "hii ni matusi"})
+	roomID := openDirectWith(t, handler, owner, "amina")
+	sendMessage(t, handler, owner, roomID, "upo?")
+	serverOf(handler).WaitForBackground()
+	if _, err := poolForTest.Exec(t.Context(), "UPDATE automatic_reply_log SET sent_at = now() - interval '2 days'"); err != nil {
+		t.Fatal(err)
+	}
+	configureFilter(t, handler, owner, "matusi", "block")
+	sendMessage(t, handler, owner, roomID, "upo leo?")
+	serverOf(handler).WaitForBackground()
+	if left := countOf(t, `SELECT count(*) FROM automatic_reply_log
+		WHERE room_id = $1 AND sent_at < now() - interval '1 day'`, roomID); left != 1 {
+		t.Error("the record of an earlier answer was changed by one that was held back")
+	}
+}
+
+/*
+Two requests with one token are one message, and the server files one report for
+it, though each request judged the words before either had stored them.
+*/
+func TestTheServerReportsAMessageOnce(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "general", "public")
+	said := sendMessage(t, handler, owner, roomID, "hii ni matusi")
+	service := moderation.NewService(poolForTest, slog.New(slog.DiscardHandler))
+	var wait sync.WaitGroup
+	for range 8 {
+		wait.Go(func() {
+			if _, err := service.FileAutomatically(t.Context(), moderation.Filing{
+				EventID: said, Subject: "founder@baraza.test", Reason: moderation.ReasonOther,
+				Detail: "matusi", ReportedBody: "hii ni matusi",
+			}); err != nil {
+				t.Errorf("filing: %v", err)
+			}
+		})
+	}
+	wait.Wait()
+	filterReport(t, handler, owner)
+
+	// Somebody's own report of it is another matter.
+	mustCall(t, handler, http.MethodPost, "/api/reports", map[string]any{
+		"room": roomID, "eventId": said, "subject": "founder@baraza.test", "reason": "other",
+	}, owner, http.StatusCreated)
+	if open := openReportCount(t, handler, owner); open != 2 {
+		t.Errorf("%d reports are open, want the server's and a person's", open)
 	}
 }
 

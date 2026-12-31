@@ -387,6 +387,15 @@ func (s *Server) answerFor(
 		}
 	}
 
+	// Held to the content filter as it is now, which may have changed since the
+	// reply was saved. A blocked one is not posted, there is nobody to tell, and
+	// it does not count as an answer.
+	filtered := s.judge(ctx, autoreply.Text(rule, kind))
+	if filtered.Blocked {
+		s.log.Info("the content filter held back an automatic reply", "userId", personID, "roomId", room.ID)
+		return
+	}
+
 	if !s.autoreplies.Claim(ctx, personID, room.ID, sender.ID) {
 		return
 	}
@@ -394,14 +403,6 @@ func (s *Server) answerFor(
 	person, err := s.queries.GetUserByID(ctx, personID)
 	if err != nil {
 		s.autoreplies.Release(ctx, personID, room.ID, sender.ID)
-		return
-	}
-	// Held to the content filter as it is now, which may have changed since the
-	// reply was saved. A blocked one is not posted, and there is nobody to tell.
-	filtered := s.judge(ctx, autoreply.Text(rule, kind))
-	if filtered.Blocked {
-		s.autoreplies.Release(ctx, personID, room.ID, sender.ID)
-		s.log.Info("the content filter held back an automatic reply", "userId", personID, "roomId", room.ID)
 		return
 	}
 	reply, err := s.rooms.PostAutomaticReply(ctx, room, person, filtered.Body, threadRoot)

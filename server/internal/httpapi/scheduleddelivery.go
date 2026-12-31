@@ -94,8 +94,9 @@ describeScheduledUploads describes the files of a scheduled message as it goes,
 their captions held to the content filter as it is then: a caption can be
 written up to that moment.
 
-One the filter blocks was refused when the message was scheduled, so this is a
-caption or a word list that has changed since. Nobody is there to be told, and
+One the filter blocks was refused when the message was scheduled, and is refused
+again to an author sending it at once, so this is a caption or a word list that
+has changed since. Nobody is there to be told, and
 an author would believe a message dropped now had been sent, so it goes with the
 words masked, and is reported.
 */

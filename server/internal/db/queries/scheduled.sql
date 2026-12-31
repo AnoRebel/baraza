@@ -26,10 +26,12 @@ WHERE id IN (
 RETURNING *;
 
 -- name: MarkScheduledMessageSent :exec
-UPDATE scheduled_messages SET sent_event_id = $2 WHERE id = $1;
+-- What the filter matched goes, here and below: it was kept for reporting the
+-- message, which whoever claimed it does from the row as they claimed it.
+UPDATE scheduled_messages SET sent_event_id = $2, filter_matched = '{}' WHERE id = $1;
 
 -- name: MarkScheduledMessageFailed :exec
-UPDATE scheduled_messages SET failed_reason = $2 WHERE id = $1;
+UPDATE scheduled_messages SET failed_reason = $2, filter_matched = '{}' WHERE id = $1;
 
 -- name: ListScheduledMessagesForUser :many
 -- Somebody's own outstanding messages, soonest first.

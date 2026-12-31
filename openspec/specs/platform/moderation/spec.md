@@ -12,7 +12,7 @@ A filter MUST be able to act by blocking the message, flagging it for moderator 
 
 What is said together SHALL be judged together: a message with the captions on its files, and the subject of a directory enquiry with its body. Blocking any of it MUST refuse all of it and store nothing. Masking a caption MUST mask it everywhere it is kept. A message sent again with the same client token MUST be answered with the one already sent, and MUST NOT be reported again.
 
-A scheduled message SHALL be judged when it is scheduled and when it is reworded, while its author can be told of a refusal, and MUST NOT be reported before it is sent. The captions on its files SHALL be judged again as it is sent; one that is blocked only by then MUST be masked and reported.
+A scheduled message SHALL be judged when it is scheduled and when it is reworded, while its author can be told of a refusal, and MUST NOT be reported before it is sent. The captions on its files SHALL be judged again as it is sent, and its own words SHALL NOT. If a caption is blocked only by then, an author sending the message at once MUST be refused and the message MUST stay scheduled as it was; when it is sent because it is due, the caption MUST be masked and the message reported. What matched MUST NOT be kept with a scheduled message once it is sent or has failed.
 
 An automatic reply SHALL be refused as it is saved if the filter blocks it, and otherwise kept as written. Switching one off, or changing it while it is on without changing its words, MUST NOT be refused by the filter; switching one on MUST be judged as saving it is. It SHALL be judged again each time it is posted, by the filter as it is then: a blocked one MUST NOT be posted, and one that is flagged or masked MUST be reported.
 
@@ -39,6 +39,12 @@ An automatic reply SHALL be refused as it is saved if the filter blocks it, and 
 - **WHEN** a filter is configured to flag and a matching message is scheduled
 - **THEN** nothing appears in the moderation queue while it waits
 - **AND** it appears there once the message is sent, whether when due or at once
+
+#### Scenario: A caption blocked since the message was scheduled
+
+- **WHEN** the caption on a scheduled message's file is blocked by the time its author sends the message at once
+- **THEN** the author is told it was refused, and the message stays scheduled
+- **AND** if it is left until it is due, it is sent with the caption masked, and reported
 
 #### Scenario: An automatic reply blocked since it was saved
 

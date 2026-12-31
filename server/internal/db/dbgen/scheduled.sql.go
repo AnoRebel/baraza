@@ -298,7 +298,7 @@ func (q *Queries) ListScheduledMessagesForUser(ctx context.Context, senderID uui
 }
 
 const markScheduledMessageFailed = `-- name: MarkScheduledMessageFailed :exec
-UPDATE scheduled_messages SET failed_reason = $2 WHERE id = $1
+UPDATE scheduled_messages SET failed_reason = $2, filter_matched = '{}' WHERE id = $1
 `
 
 type MarkScheduledMessageFailedParams struct {
@@ -312,7 +312,7 @@ func (q *Queries) MarkScheduledMessageFailed(ctx context.Context, arg MarkSchedu
 }
 
 const markScheduledMessageSent = `-- name: MarkScheduledMessageSent :exec
-UPDATE scheduled_messages SET sent_event_id = $2 WHERE id = $1
+UPDATE scheduled_messages SET sent_event_id = $2, filter_matched = '{}' WHERE id = $1
 `
 
 type MarkScheduledMessageSentParams struct {
@@ -320,6 +320,8 @@ type MarkScheduledMessageSentParams struct {
 	SentEventID *string
 }
 
+// What the filter matched goes, here and below: it was kept for reporting the
+// message, which whoever claimed it does from the row as they claimed it.
 func (q *Queries) MarkScheduledMessageSent(ctx context.Context, arg MarkScheduledMessageSentParams) error {
 	_, err := q.db.Exec(ctx, markScheduledMessageSent, arg.ID, arg.SentEventID)
 	return err
