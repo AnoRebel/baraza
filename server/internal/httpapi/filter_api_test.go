@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -703,6 +704,46 @@ func TestAnAutomaticReplyIsFilteredWhenPosted(t *testing.T) {
 			}
 			if found := countOf(t, "SELECT count(*) FROM message_search WHERE body LIKE '%matusi%'"); found != 0 {
 				t.Error("search holds the word")
+			}
+		})
+	}
+}
+
+// The subject of an enquiry is judged with its body, wherever it goes.
+func TestTheSubjectOfAnEnquiryIsFiltered(t *testing.T) {
+	for _, action := range []string{"block", "mask", "flag"} {
+		t.Run(action, func(t *testing.T) {
+			handler, admin := withDirectory(t)
+			juma := publicDeveloper(t, handler, "juma")
+			client := registerAndSignIn(t, handler, "client")
+			configureFilter(t, handler, admin, "matusi, clinics", action)
+			rooms := countOf(t, "SELECT count(*) FROM rooms")
+
+			code, sent, body := sendEnquiry(t, handler, client, "juma", "matusi matupu")
+			if action == "block" {
+				if code != http.StatusUnprocessableEntity {
+					t.Fatalf("it returned %d, want 422: %s", code, body)
+				}
+				if now := countOf(t, "SELECT count(*) FROM rooms"); now != rooms || len(enquiriesOf(t, handler, juma, "")) != 0 {
+					t.Error("a refused enquiry left something behind")
+				}
+				return
+			}
+			if code != http.StatusCreated {
+				t.Fatalf("it returned %d: %s", code, body)
+			}
+			want := map[string]string{"mask": "****** matupu", "flag": "matusi matupu"}[action]
+			received := enquiriesOf(t, handler, juma, "")
+			if len(received) != 1 || received[0]["subject"] != want || sent["subject"] != want {
+				t.Errorf("the enquiry is %v, sent as %v; want the subject %q", received, sent["subject"], want)
+			}
+			room := decode(t, mustCall(t, handler, http.MethodGet, "/api/rooms/"+sent["roomId"].(string), nil, juma, http.StatusOK))
+			if room["name"] != want {
+				t.Errorf("its conversation is called %q, want %q", room["name"], want)
+			}
+			detail, said := filterReport(t, handler, admin)
+			if !strings.HasSuffix(detail, ": matusi, clinics") || !slices.Contains(strings.Split(said, "\n"), want) {
+				t.Errorf("the report says %q of %q", detail, said)
 			}
 		})
 	}
