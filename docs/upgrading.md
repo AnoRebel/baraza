@@ -246,6 +246,11 @@ What to know about the release that follows 0.2.0:
 - **An invitation now stops while whoever made it may not invite.** That is so
   for invitations made before the upgrade too. The list of a channel's codes says
   which ones do not work, and why.
+- **A database of your own needs PostgreSQL 15 or newer.** The one in the compose
+  file is 18. If its address says `sslmode=verify-ca` and names no root
+  certificate, the name in the database's certificate must now match its host, or
+  the server does not start. Naming the root certificate with `sslrootcert` keeps
+  what `verify-ca` did before.
 - **Name your reverse proxy.** The server now tells people behind a proxy apart,
   for its limits, the audit log and the list of sessions, once it trusts the proxy.
   With Docker, publish the port as `127.0.0.1:8080:8080` and set
