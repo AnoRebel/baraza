@@ -351,6 +351,11 @@ test.describe("the later introductions", () => {
     await expect(title(page)).toHaveText("Your conversations");
     const box = await pointedAt(page).boundingBox();
     expect(box!.x, "pointing at something off the screen").toBeGreaterThanOrEqual(0);
+
+    // One press puts both away, or it would go on pointing at nothing.
+    await page.keyboard.press("Escape");
+    await expect(popover(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Close the channel list" })).toHaveCount(0);
   });
 
   test("leaves the keyboard in what the press opened", async ({ page }) => {
