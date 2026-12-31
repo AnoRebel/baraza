@@ -77,7 +77,11 @@ export function useShortcuts(actions: Partial<Record<ShortcutId, ShortcutAction>
     enabled: () => preferences.shortcuts.value,
     modalOpen,
     mac: isMac(),
-    run: (id, event) => runRegistered(id, event, actions[id]),
+    // An introduction leaves alone a key that something else has taken, so with
+    // one open Escape is not taken: it closes that as well.
+    run: (id, event) =>
+      runRegistered(id, event, actions[id]) &&
+      !(id === "escape" && document.querySelector(".driver-popover")),
   });
 
   useEventListener(typeof window === "undefined" ? undefined : window, "keydown", handle);

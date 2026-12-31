@@ -14,9 +14,9 @@ import { nextTick } from "vue";
 /**
  * A stand-in for the operating system's reduce-motion setting.
  *
- * jsdom has no matchMedia at all. This one answers the reduced-motion query
- * and can change its answer, the way somebody flipping the setting in their
- * system would, while the application is open.
+ * jsdom's own matchMedia always gives the same answer. This one can change it,
+ * the way somebody flipping the setting in their system would, while the
+ * application is open.
  */
 function stubSystemMotion(reduce: boolean) {
   const query = Object.assign(new EventTarget(), {

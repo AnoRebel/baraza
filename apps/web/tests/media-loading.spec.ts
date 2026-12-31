@@ -444,6 +444,8 @@ test("a photo still on another baraza has the same placeholder, and opens", asyn
   await settle(page);
   expect(asked).toEqual([]);
   await panel(page).getByRole("button", { name: "Close media and files" }).click();
+  // The photo moves over once the panel has faded, from under a press on it.
+  await expect(panel(page)).toHaveCount(0);
 
   // Opening it copies it here, and the message says so without being read again.
   copied = true;

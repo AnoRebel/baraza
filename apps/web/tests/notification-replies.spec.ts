@@ -233,6 +233,9 @@ test("a message is answered from its notification", async ({ page, context, brow
   const baseURL = test.info().project.use.baseURL ?? "http://127.0.0.1:8099";
   const { room, person } = await openGeneral(page);
   const worker = await workerOf(context, page);
+  // Away from the conversation, which a second after it is opened closes the
+  // notifications about it, and would close this one before it is answered.
+  await page.goto("/help");
   const event = await said(baseURL, room, `are you coming? ${run()}`);
 
   await hand(worker, "push", {
@@ -257,7 +260,6 @@ test("a message is answered from its notification", async ({ page, context, brow
 
   // Typed in the notification, and there for everybody. With it go the earlier
   // ones of that conversation, and no other.
-  await page.goto("/help");
   await showed(worker, "earlier", { room, person, event: "$earlier", at: 1 });
   await showed(worker, "later", { room, person, event: "$later", at: Date.now() + 60_000 });
   await showed(worker, "thread", { room, person, event: "$in", thread: "$root", at: 1 });
