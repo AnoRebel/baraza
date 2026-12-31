@@ -316,11 +316,16 @@ test("makes way for another dialog and for somebody calling", async ({ page, bas
     headers: { ...asFounder(), "Content-Type": "application/json" },
     body: JSON.stringify({ enabled: true }),
   });
-  let say: (type: string, payload: object) => void = () => {};
+  // Said on every connection the page has: calls and direct transfers have one
+  // each, and either may be opened last.
+  const live: { send: (frame: string) => void }[] = [];
   await page.routeWebSocket(/\/api\/live/, (socket) => {
+    live.push(socket);
     socket.connectToServer();
-    say = (type, payload) => socket.send(JSON.stringify({ type, payload }));
   });
+  const say = (type: string, payload: object) => {
+    for (const socket of live) socket.send(JSON.stringify({ type, payload }));
+  };
   // A microphone that is asked for until the check says otherwise.
   await page.addInitScript(() => {
     // On the prototype: WebKit may forget what is set on the object itself.

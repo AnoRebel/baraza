@@ -3,12 +3,16 @@ package projects_test
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"os/exec"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 	"uuid"
 
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/dbtest"
 	"github.com/AnoRebel/baraza/server/internal/events"
 	"github.com/AnoRebel/baraza/server/internal/projects"
 )
@@ -76,79 +80,98 @@ process happens to run in. Run three times with the process's own zone set to
 Honolulu, Tokyo and a bare +03:00, because the failure this catches is a day
 built or read through the process's zone: it passes wherever the developer
 lives and is a day out for somebody twelve hours away.
+
+Each in a process of its own, started in that zone as a server is. Setting
+time.Local here would race with the connection pools, which read the clock in
+the background from the moment they are opened.
 */
 func TestDaysAreTheProjectsCalendar(t *testing.T) {
+	const inZone = "BARAZA_TEST_IN_ZONE"
+	zone := os.Getenv(inZone)
+	if zone == "" {
+		// Skips here when there is no database, rather than in there unseen.
+		dbtest.URL(t, "projects")
+		for _, zone := range []string{"Pacific/Honolulu", "Asia/Tokyo", "Etc/GMT-3"} {
+			t.Run(zone, func(t *testing.T) {
+				again := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestDaysAreTheProjectsCalendar$", "-test.v")
+				again.Env = append(os.Environ(), "TZ="+zone, inZone+"="+zone)
+				said, err := again.CombinedOutput()
+				if err != nil || !strings.Contains(string(said), "--- PASS: TestDaysAreTheProjectsCalendar") {
+					t.Errorf("in %s: %v\n%s", zone, err, said)
+				}
+			})
+		}
+		return
+	}
+
+	// A zone that cannot be loaded is quietly UTC.
+	now := time.Now()
+	_, got := now.Zone()
+	if _, want := now.In(mustZone(t, zone)).Zone(); got != want {
+		t.Fatalf("the process runs %d seconds from UTC, and %s is %d", got, zone, want)
+	}
+
 	f := newFixture(t)
 	ctx := context.Background()
 	owner := f.person(t, "owner")
 
-	for i, local := range []*time.Location{
-		mustZone(t, "Pacific/Honolulu"), mustZone(t, "Asia/Tokyo"), time.FixedZone("+0300", 3*60*60),
-	} {
-		t.Run(local.String(), func(t *testing.T) {
-			previous := time.Local
-			time.Local = local
-			t.Cleanup(func() { time.Local = previous })
+	access := f.plan(t, owner, f.project(t, owner, "CAL"), "Africa/Nairobi", "")
+	cycle := f.cycle(t, owner, access, "Sprint", "2026-10-05", "2026-10-18")
+	if want := mustInstant(t, "2026-10-04T21:00:00Z"); !cycle.StartsAt.Equal(want) {
+		t.Errorf("starts at %s, want %s", cycle.StartsAt.UTC(), want)
+	}
+	if want := mustInstant(t, "2026-10-18T21:00:00Z"); !cycle.EndsAt.Equal(want) {
+		t.Errorf("ends at %s, want %s", cycle.EndsAt.UTC(), want)
+	}
 
-			access := f.plan(t, owner, f.project(t, owner, string(rune('A'+i))+"CAL"), "Africa/Nairobi", "")
-			cycle := f.cycle(t, owner, access, "Sprint", "2026-10-05", "2026-10-18")
-			if want := mustInstant(t, "2026-10-04T21:00:00Z"); !cycle.StartsAt.Equal(want) {
-				t.Errorf("starts at %s, want %s", cycle.StartsAt.UTC(), want)
-			}
-			if want := mustInstant(t, "2026-10-18T21:00:00Z"); !cycle.EndsAt.Equal(want) {
-				t.Errorf("ends at %s, want %s", cycle.EndsAt.UTC(), want)
-			}
+	read, err := f.projects.CycleByID(ctx, access, cycle.ID, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	starts, _ := projects.DayOf(read.StartsOn)
+	ends, _ := projects.DayOf(read.EndsOn)
+	if starts.String() != "2026-10-05" || ends.String() != "2026-10-18" {
+		t.Errorf("the days came back as %s to %s", starts, ends)
+	}
 
-			read, err := f.projects.CycleByID(ctx, access, cycle.ID, time.Now())
-			if err != nil {
-				t.Fatal(err)
-			}
-			starts, _ := projects.DayOf(read.StartsOn)
-			ends, _ := projects.DayOf(read.EndsOn)
-			if starts.String() != "2026-10-05" || ends.String() != "2026-10-18" {
-				t.Errorf("the days came back as %s to %s", starts, ends)
-			}
+	milestone, err := f.projects.CreateMilestone(ctx, owner, access,
+		projects.NewMilestone{Name: "Launch", TargetDate: "2026-10-18"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unfinished := f.issue(t, owner, access, "Unfinished")
+	if _, err := f.projects.SetIssueMilestone(ctx, owner, access, unfinished, &milestone.ID); err != nil {
+		t.Fatal(err)
+	}
+	overdueAt := func(instant string) bool {
+		t.Helper()
+		read, err := f.projects.MilestoneByID(ctx, access, milestone.ID, mustInstant(t, instant))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return read.Overdue
+	}
+	// Due when the 18th is over in Nairobi, not when it begins.
+	if overdueAt("2026-10-18T20:59:59Z") || !overdueAt("2026-10-18T21:00:00Z") {
+		t.Error("in Nairobi the milestone is not overdue exactly from the end of its day")
+	}
 
-			milestone, err := f.projects.CreateMilestone(ctx, owner, access,
-				projects.NewMilestone{Name: "Launch", TargetDate: "2026-10-18"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			unfinished := f.issue(t, owner, access, "Unfinished")
-			if _, err := f.projects.SetIssueMilestone(ctx, owner, access, unfinished, &milestone.ID); err != nil {
-				t.Fatal(err)
-			}
-			overdueAt := func(instant string) bool {
-				t.Helper()
-				read, err := f.projects.MilestoneByID(ctx, access, milestone.ID, mustInstant(t, instant))
-				if err != nil {
-					t.Fatal(err)
-				}
-				return read.Overdue
-			}
-			// Due when the 18th is over in Nairobi, not when it begins.
-			if overdueAt("2026-10-18T20:59:59Z") || !overdueAt("2026-10-18T21:00:00Z") {
-				t.Error("in Nairobi the milestone is not overdue exactly from the end of its day")
-			}
+	// The same days in another calendar: the instants move, the days do not.
+	access = f.plan(t, owner, access, "Pacific/Honolulu", "")
+	moved, err := f.projects.CycleByID(ctx, access, cycle.ID, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := mustInstant(t, "2026-10-19T10:00:00Z"); !moved.EndsAt.Equal(want) {
+		t.Errorf("after moving to Honolulu it ends at %s, want %s", moved.EndsAt.UTC(), want)
+	}
+	if ends, _ := projects.DayOf(moved.EndsOn); ends.String() != "2026-10-18" {
+		t.Errorf("after moving to Honolulu it ends on %s", ends)
+	}
 
-			// The same days in another calendar: the instants move, the days do not.
-			access = f.plan(t, owner, access, "Pacific/Honolulu", "")
-			moved, err := f.projects.CycleByID(ctx, access, cycle.ID, time.Now())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if want := mustInstant(t, "2026-10-19T10:00:00Z"); !moved.EndsAt.Equal(want) {
-				t.Errorf("after moving to Honolulu it ends at %s, want %s", moved.EndsAt.UTC(), want)
-			}
-			if ends, _ := projects.DayOf(moved.EndsOn); ends.String() != "2026-10-18" {
-				t.Errorf("after moving to Honolulu it ends on %s", ends)
-			}
-
-			// And the milestone is overdue from the instant its day is over there.
-			if before, after := overdueAt("2026-10-19T09:59:59Z"), overdueAt("2026-10-19T10:00:00Z"); before || !after {
-				t.Errorf("in Honolulu, overdue a second before the day ends: %v; at its end: %v", before, after)
-			}
-		})
+	// And the milestone is overdue from the instant its day is over there.
+	if before, after := overdueAt("2026-10-19T09:59:59Z"), overdueAt("2026-10-19T10:00:00Z"); before || !after {
+		t.Errorf("in Honolulu, overdue a second before the day ends: %v; at its end: %v", before, after)
 	}
 }
 

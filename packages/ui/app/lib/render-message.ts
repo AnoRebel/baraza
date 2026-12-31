@@ -226,11 +226,13 @@ export function renderMessage(body: string, labels: RenderLabels): string {
   holder.innerHTML = parsed;
   finish(holder.content);
 
-  const clean = DOMPurify.sanitize(holder.innerHTML, {
-    ALLOWED_TAGS,
-    ALLOWED_ATTR,
-    RETURN_DOM_FRAGMENT: true,
-  });
+  // Nothing comes back where it cannot be cleaned, and then nothing is shown.
+  const clean =
+    DOMPurify.sanitize(holder.innerHTML, {
+      ALLOWED_TAGS,
+      ALLOWED_ATTR,
+      RETURN_DOM_FRAGMENT: true,
+    }) ?? document.createDocumentFragment();
 
   // A lone paragraph is unwrapped, as described above.
   const only = clean.children.length === 1 ? clean.firstElementChild : null;
