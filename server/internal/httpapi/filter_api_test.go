@@ -337,6 +337,35 @@ func TestACommentOnAForwardedMessageIsFiltered(t *testing.T) {
 	}
 }
 
+// A forward sent again is the one already made, whatever the filter says by then.
+func TestAForwardSentAgainIsNotReportedAgain(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	source := makeRoom(t, handler, owner, "source", "public")
+	destination := makeRoom(t, handler, owner, "destination", "public")
+	eventID := sendMessage(t, handler, owner, source, "habari za asubuhi")
+	forward := func() any {
+		t.Helper()
+		return decode(t, mustCall(t, handler, http.MethodPost,
+			"/api/rooms/"+source+"/messages/"+eventID+"/forward",
+			map[string]any{"to": destination, "comment": "hii ni matusi", "clientToken": "one"},
+			owner, http.StatusCreated))["id"]
+	}
+
+	configureFilter(t, handler, owner, "matusi", "flag")
+	first := forward()
+	if again := forward(); again != first {
+		t.Errorf("sent again it is %v, want %v", again, first)
+	}
+	if open := openReportCount(t, handler, owner); open != 1 {
+		t.Errorf("%d reports are open, want 1", open)
+	}
+	configureFilter(t, handler, owner, "matusi", "block")
+	if again := forward(); again != first {
+		t.Errorf("sent again once the word is refused it is %v, want %v", again, first)
+	}
+}
+
 /*
 TestAWordListDoesNotCatchWordsContainingIt is the Scunthorpe problem, checked
 through the API rather than only in the filter's own tests.
