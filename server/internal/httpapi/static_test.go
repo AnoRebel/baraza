@@ -1,7 +1,10 @@
 package httpapi_test
 
 import (
+	"compress/gzip"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -236,5 +239,76 @@ func TestFingerprintedAssetsAreCachedForever(t *testing.T) {
 	shell := call(t, handler, http.MethodGet, "/rooms/abc", nil, "")
 	if cache := shell.Header().Get("Cache-Control"); !strings.Contains(cache, "no-cache") {
 		t.Errorf("the application shell has Cache-Control %q, expected no-cache", cache)
+	}
+}
+
+/*
+TestWebFilesAreSentCompressed is what a phone on metered data pays for the
+application: its code and its words are text, and go at a third of their size.
+*/
+func TestWebFilesAreSentCompressed(t *testing.T) {
+	root := webRoot(t)
+	words := `{"nav":{"settings":"` + strings.Repeat("Mipangilio ", 500) + `"}}`
+	for name, content := range map[string]string{
+		"_locales/index/sw/data.json": words,
+		"_nuxt/chunk.d4e5f6.js":       words,
+		"photo.png":                   words,
+	} {
+		full := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatalf("preparing %s: %v", name, err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatalf("writing %s: %v", name, err)
+		}
+	}
+	handler := newTestAPIWithWebRoot(t, root)
+
+	get := func(path string, headers map[string]string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodGet, path, nil)
+		for name, value := range headers {
+			request.Header.Set(name, value)
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		return recorder
+	}
+	accepting := map[string]string{"Accept-Encoding": "gzip, deflate, br"}
+
+	for _, path := range []string{"/_locales/index/sw/data.json?v=1", "/_nuxt/chunk.d4e5f6.js"} {
+		answer := get(path, accepting)
+		if got := answer.Header().Get("Content-Encoding"); got != "gzip" {
+			t.Errorf("%s was sent as %q, expected gzip", path, got)
+			continue
+		}
+		if !strings.Contains(answer.Header().Get("Vary"), "Accept-Encoding") {
+			t.Errorf("%s does not say that it depends on what was accepted", path)
+		}
+		if answer.Body.Len() >= len(words)/3 {
+			t.Errorf("%s took %d bytes of %d", path, answer.Body.Len(), len(words))
+		}
+		unpacked, err := gzip.NewReader(answer.Body)
+		if err != nil {
+			t.Fatalf("%s is not gzip: %v", path, err)
+		}
+		if whole, err := io.ReadAll(unpacked); err != nil || string(whole) != words {
+			t.Errorf("%s is not the file once unpacked (%v)", path, err)
+		}
+
+		if plain := get(path, nil); plain.Body.String() != words {
+			t.Errorf("%s is not sent whole to somebody who asks for nothing else", path)
+		}
+	}
+
+	// Packed already.
+	if got := get("/photo.png", accepting).Header().Get("Content-Encoding"); got != "" {
+		t.Errorf("a picture was sent as %q", got)
+	}
+
+	// A part of a file is a part of it as it is.
+	part := get("/_nuxt/chunk.d4e5f6.js",
+		map[string]string{"Accept-Encoding": "gzip", "Range": "bytes=0-4"})
+	if part.Code != http.StatusPartialContent || part.Body.String() != words[:5] {
+		t.Errorf("a part of a file came as %d: %q", part.Code, truncate(part.Body.String()))
 	}
 }
