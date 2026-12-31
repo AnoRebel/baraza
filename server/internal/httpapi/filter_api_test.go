@@ -515,6 +515,88 @@ func TestAMessageWithACaptionSentAgainIsNotReportedAgain(t *testing.T) {
 	filterReport(t, handler, owner)
 }
 
+// Its author alone sees an automatic reply as it is saved, and is told there
+// when it may not be.
+func TestSavingAnAutomaticReplyIsFiltered(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	configureFilter(t, handler, owner, "matusi", "block")
+	for _, rule := range []map[string]any{
+		{"message": "hii ni matusi"},
+		{"message": "nipo likizo", "mentionMessage": "hii ni matusi"},
+	} {
+		mustCall(t, handler, http.MethodPost, "/api/me/automatic-replies", rule, owner, http.StatusUnprocessableEntity)
+	}
+	id := setAutomaticReply(t, handler, owner, map[string]any{"message": "nipo likizo"})
+	mustCall(t, handler, http.MethodPut, "/api/me/automatic-replies/"+id,
+		map[string]any{"message": "hii ni matusi"}, owner, http.StatusUnprocessableEntity)
+
+	for _, action := range []string{"mask", "flag"} {
+		configureFilter(t, handler, owner, "matusi", action)
+		saved := decode(t, mustCall(t, handler, http.MethodPut, "/api/me/automatic-replies/"+id,
+			map[string]any{"message": "hii ni matusi"}, owner, http.StatusOK))
+		if saved["message"] != "hii ni matusi" {
+			t.Errorf("under %s it was saved as %v", action, saved["message"])
+		}
+	}
+	if open := openReportCount(t, handler, owner); open != 0 {
+		t.Errorf("%d reports are open for what only its author has seen", open)
+	}
+}
+
+// What is posted is held to the filter as it is then, in the conversation and
+// in a thread, and one held back is not counted as an answer.
+func TestAnAutomaticReplyIsFilteredWhenPosted(t *testing.T) {
+	for _, kind := range []string{"direct", "mention"} {
+		t.Run(kind, func(t *testing.T) {
+			handler := newTestAPI(t)
+			owner := completeSetup(t, handler)
+			amina := registerAndSignIn(t, handler, "amina")
+			setAutomaticReply(t, handler, amina, map[string]any{"message": "hii ni matusi"})
+			roomID := ""
+			if kind == "direct" {
+				roomID = openDirectWith(t, handler, owner, "amina")
+			} else {
+				roomID = makeRoom(t, handler, owner, "general", "public")
+				joinRoom(t, handler, amina, roomID)
+			}
+			ask := func() []timelineMessage {
+				t.Helper()
+				said := sendMessage(t, handler, owner, roomID, "@amina upo?")
+				serverOf(handler).WaitForBackground()
+				if kind == "direct" {
+					return automatic(messagesIn(t, handler, owner, roomID))
+				}
+				return automatic(repliesTo(t, handler, owner, roomID, said))
+			}
+
+			configureFilter(t, handler, owner, "matusi", "block")
+			if replies := ask(); len(replies) != 0 {
+				t.Fatalf("a blocked reply was posted: %v", replies)
+			}
+			if open := openReportCount(t, handler, owner); open != 0 {
+				t.Errorf("%d reports are open for a reply that was not posted", open)
+			}
+
+			configureFilter(t, handler, owner, "matusi", "mask")
+			replies := ask()
+			if len(replies) != 1 || replies[0].Content["body"] != "hii ni ******" {
+				t.Fatalf("the replies are %v, want one, masked", replies)
+			}
+			if detail, said := filterReport(t, handler, owner); !strings.HasSuffix(detail, ": matusi") || said != "hii ni ******" {
+				t.Errorf("the report says %q of %q", detail, said)
+			}
+			reports := decodeReports(t, call(t, handler, http.MethodGet, "/api/reports", nil, owner))
+			if !strings.HasPrefix(reports[0].Subject, "amina@") {
+				t.Errorf("the report is about %q, want amina", reports[0].Subject)
+			}
+			if found := countOf(t, "SELECT count(*) FROM message_search WHERE body LIKE '%matusi%'"); found != 0 {
+				t.Error("search holds the word")
+			}
+		})
+	}
+}
+
 /*
 TestAWordListDoesNotCatchWordsContainingIt is the Scunthorpe problem, checked
 through the API rather than only in the filter's own tests.

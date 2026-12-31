@@ -165,6 +165,18 @@ func (s *Server) checkStatuses(ctx context.Context, keys []string) error {
 	return nil
 }
 
+/*
+checkReplyWords refuses a reply the operator's content filter blocks, while its
+author is here to be told.
+
+Under any other action it is kept as written, and nobody is told of it: only
+its author sees it here. What is posted is judged as it is posted.
+*/
+func (s *Server) checkReplyWords(ctx context.Context, request automaticReplyRequest) error {
+	_, err := s.applyContentFilter(ctx, request.Message, request.MentionMessage)
+	return err
+}
+
 func (s *Server) handleListAutomaticReplies(c *echo.Context) error {
 	user, _ := currentUser(c)
 	ctx := c.Request().Context()
@@ -192,6 +204,9 @@ func (s *Server) handleCreateAutomaticReply(c *echo.Context) error {
 	if err := s.checkStatuses(ctx, request.Statuses); err != nil {
 		return err
 	}
+	if err := s.checkReplyWords(ctx, request); err != nil {
+		return err
+	}
 	created, err := s.autoreplies.Create(ctx, user.ID, request.rule())
 	if err != nil {
 		return automaticReplyError(err)
@@ -212,6 +227,9 @@ func (s *Server) handleUpdateAutomaticReply(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
 	if err := s.checkStatuses(ctx, request.Statuses); err != nil {
+		return err
+	}
+	if err := s.checkReplyWords(ctx, request); err != nil {
 		return err
 	}
 	updated, err := s.autoreplies.Update(ctx, user.ID, id, request.rule())
@@ -359,12 +377,23 @@ func (s *Server) answerFor(
 		s.autoreplies.Release(ctx, personID, room.ID, sender.ID)
 		return
 	}
-	text := autoreply.Text(rule, kind)
-	reply, err := s.rooms.PostAutomaticReply(ctx, room, person, text, threadRoot)
+	// Held to the content filter as it is now, which may have changed since the
+	// reply was saved. A blocked one is not posted, and there is nobody to tell.
+	filtered := s.judge(ctx, autoreply.Text(rule, kind))
+	if filtered.Blocked {
+		s.autoreplies.Release(ctx, personID, room.ID, sender.ID)
+		s.log.Info("the content filter held back an automatic reply", "userId", personID, "roomId", room.ID)
+		return
+	}
+	reply, err := s.rooms.PostAutomaticReply(ctx, room, person, filtered.Body, threadRoot)
 	if err != nil {
 		s.autoreplies.Release(ctx, personID, room.ID, sender.ID)
 		s.log.Warn("could not post an automatic reply", "userId", personID, "roomId", room.ID, "error", err)
 		return
+	}
+
+	if filtered.Flagged {
+		s.flagForReview(ctx, reply.RoomID, reply.ID, reply.SenderAddress, filtered.Matched, filtered.Body)
 	}
 
 	s.indexForSearch(ctx, reply.ID)
@@ -375,7 +404,7 @@ func (s *Server) answerFor(
 				reply.RoomID, reply.ID, notify.ReasonReply, "")
 		}
 	} else {
-		s.notifyRecipients(ctx, reply, text, room.ID)
+		s.notifyRecipients(ctx, reply, filtered.Body, room.ID)
 	}
 	s.publishEvent(ctx, reply)
 }
