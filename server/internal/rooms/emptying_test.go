@@ -8,6 +8,7 @@ import (
 
 	"github.com/AnoRebel/baraza/server/internal/db"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/moderation"
 )
 
 /*
@@ -32,6 +33,17 @@ func TestAnEditIsEmptiedBesideADeletionOfItsMessage(t *testing.T) {
 				return err
 			}
 			_, err := queries.ExpireEvents(ctx, dbgen.ExpireEventsParams{DefaultSeconds: 3600, BatchSize: 100})
+			return err
+		},
+		"the edit has a lifetime of its own": func(ctx context.Context, moderator, room uuid.UUID, edit string) error {
+			seconds, due := int32(1), time.Now().Add(-time.Hour)
+			if _, err := queries.SetMessageLifetime(ctx, dbgen.SetMessageLifetimeParams{
+				EventID: edit, RoomID: room, SenderID: &moderator,
+				Kind: string(moderation.LifetimeAfterSending), Seconds: &seconds, ExpiresAt: &due,
+			}); err != nil {
+				return err
+			}
+			_, err := queries.ExpireMessagesByLifetime(ctx, 100)
 			return err
 		},
 	} {

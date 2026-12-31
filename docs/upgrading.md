@@ -42,7 +42,8 @@ there are brought up to date in the background, newest first. A hundred thousand
 take in the order of ten minutes. Until it is done, search may still show older
 messages with their earlier words. A restart part way loses nothing: the next
 start carries on from there. The log says `corrected what search holds` with how
-many messages it went through.
+many messages it went through. It needs a second database connection: with
+`database.max_connections` at 1 it is left out, and the log says so once.
 
 ### Take a backup first
 

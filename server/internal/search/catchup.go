@@ -39,7 +39,10 @@ and left for the next pass.
 */
 func (s *Service) CatchUp(ctx context.Context, log *slog.Logger, mayGoOn func() bool) (int, error) {
 	if s.pool.Config().MaxConns < 2 {
-		log.Warn("not correcting what search holds, which would keep the only database connection from everything else")
+		s.oneConnection.Do(func() {
+			log.Warn("search does not bring older messages up to date, which needs a second database connection: " +
+				"set database.max_connections to 2 or more")
+		})
 		return 0, nil
 	}
 	conn, err := s.pool.Acquire(ctx)

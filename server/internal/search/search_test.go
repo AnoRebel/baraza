@@ -425,11 +425,14 @@ func TestNothingIsCorrectedOnTheOnlyConnection(t *testing.T) {
 	defer pool.Close()
 	var logged strings.Builder
 	log := slog.New(slog.NewTextHandler(&logged, nil))
-	if corrected, err := NewService(pool).CatchUp(t.Context(), log, always); corrected != 0 || err != nil {
-		t.Errorf("%d corrected (%v), want none", corrected, err)
+	service := NewService(pool)
+	for range 2 {
+		if corrected, err := service.CatchUp(t.Context(), log, always); corrected != 0 || err != nil {
+			t.Errorf("%d corrected (%v), want none", corrected, err)
+		}
 	}
-	if lines := strings.Count(logged.String(), "\n"); lines != 1 {
-		t.Errorf("%d lines are logged: %s", lines, logged.String())
+	if lines := strings.Count(logged.String(), "\n"); lines != 1 || !strings.Contains(logged.String(), "database.max_connections") {
+		t.Errorf("%d lines are logged, want one that names the setting: %s", lines, logged.String())
 	}
 	h.want("m", "before at no place")
 }

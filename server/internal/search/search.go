@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"uuid"
 
 	"github.com/jackc/pgx/v5"
@@ -78,6 +79,8 @@ type Query struct {
 type Service struct {
 	pool    *db.Pool
 	queries *dbgen.Queries
+	// oneConnection has CatchUp say only once that it needs more than one.
+	oneConnection sync.Once
 }
 
 func NewService(pool *db.Pool) *Service {

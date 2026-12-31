@@ -23,9 +23,15 @@ WITH due AS (
     ORDER BY lifetime.expires_at
     LIMIT $1::int
 ), held AS (
-    -- As HoldMessagesOf has it, and before the first of them is emptied.
+    -- As HoldMessagesOf has it, and before the first of them is emptied: an
+    -- edit can have a lifetime of its own.
     SELECT m.id FROM events m
-    WHERE m.id = ANY(ARRAY(SELECT event_id FROM due))
+    WHERE m.type = 'message.sent' AND m.redacted_at IS NULL
+      AND m.id = ANY(ARRAY(
+          SELECT CASE e.type WHEN 'message.sent' THEN e.id
+                 ELSE COALESCE(e.content->>'replaces', e.content->>'updates') END
+          FROM events e JOIN due ON due.event_id = e.id
+      ))
     ORDER BY m.room_id, m.sequence
     FOR NO KEY UPDATE
 )
