@@ -907,6 +907,34 @@ func TestTheSubjectOfAnEnquiryIsFiltered(t *testing.T) {
 	}
 }
 
+// TestAnEditOfAReportedMessageIsReportedToo keeps one report from covering what
+// is written into the message after it.
+func TestAnEditOfAReportedMessageIsReportedToo(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "general", "public")
+	configureFilter(t, handler, owner, "matusi, tusi", "flag")
+
+	message := sendMessage(t, handler, owner, roomID, "haya ni matusi")
+	if _, said := filterReport(t, handler, owner); said != "haya ni matusi" {
+		t.Fatalf("the message was reported as saying %q", said)
+	}
+
+	mustCall(t, handler, http.MethodPatch, "/api/rooms/"+roomID+"/messages/"+message,
+		map[string]string{"body": "hili ni tusi"}, owner, http.StatusCreated)
+	serverOf(handler).WaitForBackground()
+
+	said := map[string]int{}
+	for _, entry := range decodeList(t, call(t, handler, http.MethodGet, "/api/reports", nil, owner)) {
+		report, _ := entry.(map[string]any)
+		body, _ := report["reportedBody"].(string)
+		said[body]++
+	}
+	if len(said) != 2 || said["haya ni matusi"] != 1 || said["hili ni tusi"] != 1 {
+		t.Errorf("the reports are about %v, want the message and its edit, once each", said)
+	}
+}
+
 /*
 TestAWordListDoesNotCatchWordsContainingIt is the Scunthorpe problem, checked
 through the API rather than only in the filter's own tests.
