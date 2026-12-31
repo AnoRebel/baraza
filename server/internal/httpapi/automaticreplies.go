@@ -367,7 +367,7 @@ func (s *Server) answerFor(
 		return
 	}
 
-	s.indexForSearch(ctx, reply, text)
+	s.indexForSearch(ctx, reply.ID)
 	if reply.ThreadRootID != nil {
 		// The one it answers hears of it as a reply, which is what it is.
 		if s.notify != nil {

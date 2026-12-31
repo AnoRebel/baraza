@@ -549,6 +549,9 @@ func (s *Server) Run(ctx context.Context) error {
 	// runs a pass for the same reason, and claims what it sends the same way.
 	go s.RunDigests(ctx)
 
+	// Messages whose words search holds from before an update of the server.
+	go s.RunSearchCatchUp(ctx)
+
 	// This node's heartbeat, and reloads and restarts other nodes ask of it.
 	go s.runNodeLoop(ctx)
 	// Scheduled backups, where a passphrase for them is configured.

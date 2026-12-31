@@ -167,7 +167,7 @@ func (api *directoryAPI) handleSendEnquiry(c *echo.Context) error {
 	// author of any message is — and delivered live.
 	body := input.Body
 	api.inBackground(ctx, "index", func(ctx context.Context) {
-		api.indexForSearch(ctx, event, body)
+		api.indexForSearch(ctx, event.ID)
 	})
 	api.inBackground(ctx, "notify", func(ctx context.Context) {
 		api.notifyRecipients(ctx, event, body, room.ID)

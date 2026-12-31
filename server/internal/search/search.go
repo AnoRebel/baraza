@@ -14,8 +14,11 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/AnoRebel/baraza/server/internal/db"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/events"
 	"github.com/AnoRebel/baraza/server/internal/markup"
 )
 
@@ -73,11 +76,12 @@ type Query struct {
 
 // Service searches messages in Postgres.
 type Service struct {
+	pool    *db.Pool
 	queries *dbgen.Queries
 }
 
 func NewService(pool *db.Pool) *Service {
-	return &Service{queries: dbgen.New(pool)}
+	return &Service{pool: pool, queries: dbgen.New(pool)}
 }
 
 /*
@@ -169,38 +173,82 @@ func (s *Service) searchFuzzy(ctx context.Context, params dbgen.SearchMessagesFu
 }
 
 /*
-Index records a message so it can be found.
+Index has search hold what a message says now, so it can be found.
 
-Called after the message is stored, and deliberately not inside the same
-transaction: a search index that fails must not fail the message. Somebody
-whose message did not send because an index was unavailable has lost something
-real; somebody whose message is briefly unsearchable has not.
+Called with the message's identifier after it is stored, and after every edit or
+update of it. What it says is read here, as its conversation shows it, and not
+taken from the caller, who may have what the sender wrote before the operator's
+filter, or words another change has replaced since.
+
+Deliberately not inside the transaction that stored it: a search index that
+fails must not fail the message. Somebody whose message did not send because an
+index was unavailable has lost something real; somebody whose message is briefly
+unsearchable has not.
 */
-func (s *Service) Index(ctx context.Context, event dbgen.Event, body string) error {
-	/*
-		The index holds the words without their formatting. A body is the
-		Markdown somebody typed, and what search shows back — the excerpt with
-		its matches marked — is read as text: "**deploy**" there would be two
-		pairs of asterisks around the word somebody searched for. The message
-		itself is unchanged; only what can be found and quoted is plain.
-	*/
-	body = markup.PlainText(body)
-	if strings.TrimSpace(body) == "" {
-		return nil
-	}
+func (s *Service) Index(ctx context.Context, eventID string) error {
+	return index(ctx, s.pool, eventID)
+}
 
-	err := s.queries.IndexMessage(ctx, dbgen.IndexMessageParams{
-		EventID:       event.ID,
-		RoomID:        event.RoomID,
-		SenderID:      event.SenderID,
-		SenderAddress: event.SenderAddress,
-		Body:          body,
-		SentAt:        event.CreatedAt,
+// beginner is the pool, or one connection of it.
+type beginner interface {
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
+func index(ctx context.Context, on beginner, eventID string) error {
+	err := pgx.BeginFunc(ctx, on, func(tx pgx.Tx) error {
+		queries := dbgen.New(tx)
+
+		/*
+			The message is held before it is read. Two changes made close
+			together are indexed at the same time, and whichever comes second
+			here then reads what the first did not know of; read before, an
+			earlier change could put back the row that a later one, to no words
+			at all, had removed.
+		*/
+		held, err := queries.HoldMessageForSearch(ctx, eventID)
+		if err != nil {
+			return err
+		}
+		if held == 0 {
+			return queries.UnindexMessage(ctx, eventID)
+		}
+		now, err := queries.MessageAsItStands(ctx, eventID)
+		if err != nil {
+			return err
+		}
+		body := words(now.Content)
+		if body == "" {
+			return queries.UnindexMessage(ctx, eventID)
+		}
+		return queries.IndexMessage(ctx, dbgen.IndexMessageParams{
+			EventID: eventID, Body: body, Sequence: now.Sequence,
+		})
 	})
 	if err != nil {
-		return fmt.Errorf("search: indexing %s: %w", event.ID, err)
+		return fmt.Errorf("search: indexing %s: %w", eventID, err)
 	}
 	return nil
+}
+
+/*
+words is what a message can be found by: its text without the formatting.
+
+A body is the Markdown somebody typed, and what search shows back — the excerpt
+with its matches marked — is read as text: "**deploy**" there would be two pairs
+of asterisks around the word somebody searched for. The message itself is
+unchanged; only what can be found and quoted is plain.
+
+Content that cannot be read, which only another server can have sent, says
+nothing here as it shows nothing in its conversation.
+*/
+func words(content []byte) string {
+	var said struct {
+		Body string `json:"body"`
+	}
+	if events.ReadContent(content, &said) != nil {
+		return ""
+	}
+	return strings.TrimSpace(markup.PlainText(said.Body))
 }
 
 // Unindex removes a message from the index.

@@ -382,8 +382,12 @@ func (s *Server) publishEvent(ctx context.Context, event dbgen.Event) {
 	s.hub.Publish(ctx, event.RoomID, frame, s.hiddenLive(ctx, event))
 
 	// Every edit and every update passes here, whoever made it and wherever,
-	// and only on the node that stored it.
+	// and only on the node that stored it: whoever was told of the message is
+	// told what it says now, and search finds it by that.
 	s.noticeEdited(ctx, event)
+	if message := changedMessage(event); message != "" {
+		s.inBackground(ctx, "index", func(ctx context.Context) { s.indexForSearch(ctx, message) })
+	}
 
 	// Webhooks are not queued here but where the event was stored, which
 	// every event passes and not every event is published from: see

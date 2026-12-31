@@ -11,36 +11,97 @@ import (
 	uuid "uuid"
 )
 
+const holdMessageForSearch = `-- name: HoldMessageForSearch :execrows
+SELECT id FROM events
+WHERE id = $1 AND type = 'message.sent' AND redacted_at IS NULL
+FOR NO KEY UPDATE
+`
+
+// Holds a message until this transaction ends, and says whether there is one:
+// not once it was deleted. Whoever else indexes, changes or deletes it waits.
+func (q *Queries) HoldMessageForSearch(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, holdMessageForSearch, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const indexMessage = `-- name: IndexMessage :exec
-INSERT INTO message_search (event_id, room_id, sender_id, sender_address, body, sent_at)
-SELECT id, $1, $2, $3, $4, $5
-FROM events WHERE id = $6 AND redacted_at IS NULL
+INSERT INTO message_search (event_id, room_id, sender_id, sender_address, body, sent_at, sequence)
+SELECT id, room_id, sender_id, sender_address, $1, created_at, $2::bigint
+FROM events WHERE id = $3 AND redacted_at IS NULL
 FOR SHARE
 ON CONFLICT (event_id) DO UPDATE
-SET body = EXCLUDED.body
+SET body = EXCLUDED.body, sequence = EXCLUDED.sequence
+WHERE message_search.sequence IS NULL OR message_search.sequence <= EXCLUDED.sequence
 `
 
 type IndexMessageParams struct {
-	RoomID        uuid.UUID
-	SenderID      *uuid.UUID
-	SenderAddress string
-	Body          string
-	SentAt        int64
-	EventID       string
+	Body     string
+	Sequence int64
+	EventID  string
 }
 
-// Never one deleted in the meantime: a message is indexed after it is shown,
-// and waits here for a deletion of it that is under way.
+// Holds the words of a message, which are those of the event at @sequence: the
+// message or a change of it. Never over the words of a later change, and never
+// for a message that was deleted.
 func (q *Queries) IndexMessage(ctx context.Context, arg IndexMessageParams) error {
-	_, err := q.db.Exec(ctx, indexMessage,
-		arg.RoomID,
-		arg.SenderID,
-		arg.SenderAddress,
-		arg.Body,
-		arg.SentAt,
-		arg.EventID,
-	)
+	_, err := q.db.Exec(ctx, indexMessage, arg.Body, arg.Sequence, arg.EventID)
 	return err
+}
+
+const listUncheckedForSearch = `-- name: ListUncheckedForSearch :many
+SELECT event_id, sent_at FROM message_search
+WHERE sequence IS NULL AND (sent_at, event_id) < ($1::bigint, $2::text)
+ORDER BY sent_at DESC, event_id DESC
+LIMIT $3
+`
+
+type ListUncheckedForSearchParams struct {
+	SentAt  int64
+	EventID string
+	Batch   int32
+}
+
+type ListUncheckedForSearchRow struct {
+	EventID string
+	SentAt  int64
+}
+
+// Messages whose words may not be what their conversation shows, newest first,
+// after the last one of the batch before. Uses message_search_unchecked_idx.
+func (q *Queries) ListUncheckedForSearch(ctx context.Context, arg ListUncheckedForSearchParams) ([]ListUncheckedForSearchRow, error) {
+	rows, err := q.db.Query(ctx, listUncheckedForSearch, arg.SentAt, arg.EventID, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUncheckedForSearchRow{}
+	for rows.Next() {
+		var i ListUncheckedForSearchRow
+		if err := rows.Scan(&i.EventID, &i.SentAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockSearchCatchUp = `-- name: LockSearchCatchUp :one
+SELECT pg_try_advisory_lock(hashtextextended('search:catch-up', 0))
+`
+
+// Taken by the one node that corrects what search holds, for as long as its
+// connection lasts.
+func (q *Queries) LockSearchCatchUp(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, lockSearchCatchUp)
+	var pg_try_advisory_lock bool
+	err := row.Scan(&pg_try_advisory_lock)
+	return pg_try_advisory_lock, err
 }
 
 const searchMessages = `-- name: SearchMessages :many

@@ -172,7 +172,7 @@ func (s *Server) handleIncomingPost(c *echo.Context) error {
 	// The same as any message after it is stored: searchable, notified by
 	// each reader's own preferences, delivered live.
 	s.inBackground(ctx, "index", func(ctx context.Context) {
-		s.indexForSearch(ctx, event, filtered.Body)
+		s.indexForSearch(ctx, event.ID)
 	})
 	s.inBackground(ctx, "notify", func(ctx context.Context) {
 		s.notifyRecipients(ctx, event, filtered.Body, hook.RoomID)

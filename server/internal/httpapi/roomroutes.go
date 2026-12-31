@@ -716,9 +716,8 @@ func (s *Server) postMessage(
 afterMessage is what follows a message being stored, however it was sent — by
 somebody now, or by the scheduler on their behalf.
 
-body is what the sender wrote, before any masking, which is what search and
-mentions are worked out from. readUpTo is how far a reply's author has read its
-thread.
+body is what the sender wrote, before any masking, which is what mentions are
+worked out from. readUpTo is how far a reply's author has read its thread.
 */
 func (s *Server) afterMessage(ctx context.Context, event dbgen.Event, body string, readUpTo int64) {
 	// A reply follows its thread for whoever wrote it and whoever started
@@ -735,7 +734,7 @@ func (s *Server) afterMessage(ctx context.Context, event dbgen.Event, body strin
 	// and a set of badges before their message appears is a cost paid on every
 	// send for something nobody is watching.
 	s.inBackground(ctx, "index", func(ctx context.Context) {
-		s.indexForSearch(ctx, event, body)
+		s.indexForSearch(ctx, event.ID)
 	})
 	s.inBackground(ctx, "notify", func(ctx context.Context) {
 		s.notifyRecipients(ctx, event, body, event.RoomID)
@@ -1205,18 +1204,18 @@ func roomError(err error) error {
 	}
 }
 
-// indexForSearch records a message so it can be found later.
+// indexForSearch has search hold what a message says now, so it can be found.
 //
 // Failures are logged rather than returned. Somebody whose message did not
 // send because a search index was unavailable has lost something real;
 // somebody whose message is briefly unsearchable has not.
-func (s *Server) indexForSearch(ctx context.Context, event dbgen.Event, body string) {
+func (s *Server) indexForSearch(ctx context.Context, eventID string) {
 	if s.search == nil {
 		return
 	}
 
-	if err := s.search.Index(ctx, event, body); err != nil {
-		s.log.Error("cannot index a message for search", "eventId", event.ID, "error", err)
+	if err := s.search.Index(ctx, eventID); err != nil {
+		s.log.Error("cannot index a message for search", "eventId", eventID, "error", err)
 	}
 }
 
