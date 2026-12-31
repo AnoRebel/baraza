@@ -289,6 +289,55 @@ func TestScheduledMessagesAreFilteredWhenScheduled(t *testing.T) {
 }
 
 /*
+TestACommentOnAForwardedMessageIsFiltered covers what somebody writes beside a
+message they pass on, under each of the three actions.
+*/
+func TestACommentOnAForwardedMessageIsFiltered(t *testing.T) {
+	for action, want := range map[string]struct {
+		code    int
+		comment string
+		reports int
+	}{
+		"block": {http.StatusUnprocessableEntity, "", 0},
+		"mask":  {http.StatusCreated, "hii ni ****** kabisa", 1},
+		"flag":  {http.StatusCreated, "hii ni matusi kabisa", 1},
+	} {
+		t.Run(action, func(t *testing.T) {
+			handler := newTestAPI(t)
+			owner := completeSetup(t, handler)
+			source := makeRoom(t, handler, owner, "source", "public")
+			destination := makeRoom(t, handler, owner, "destination", "public")
+			eventID := sendMessage(t, handler, owner, source, "habari za asubuhi")
+			configureFilter(t, handler, owner, "matusi", action)
+
+			forwarded := call(t, handler, http.MethodPost,
+				"/api/rooms/"+source+"/messages/"+eventID+"/forward",
+				map[string]any{"to": destination, "comment": "hii ni matusi kabisa"}, owner)
+			if forwarded.Code != want.code {
+				t.Fatalf("forwarding returned %d, want %d: %s",
+					forwarded.Code, want.code, truncate(forwarded.Body.String()))
+			}
+
+			// What was stored, which is what other people read.
+			timeline := call(t, handler, http.MethodGet,
+				"/api/rooms/"+destination+"/timeline?limit=50", nil, owner).Body.String()
+			if arrived := strings.Contains(timeline, "forwardedFrom"); arrived != (want.comment != "") {
+				t.Errorf("the message arrived: %t, for %q", arrived, action)
+			}
+			if !strings.Contains(timeline, want.comment) {
+				t.Errorf("the comment is not %q: %s", want.comment, truncate(timeline))
+			}
+			if action != "flag" && strings.Contains(timeline, "matusi") {
+				t.Errorf("the word was stored: %s", truncate(timeline))
+			}
+			if open := openReportCount(t, handler, owner); open != want.reports {
+				t.Errorf("%d reports are open, want %d", open, want.reports)
+			}
+		})
+	}
+}
+
+/*
 TestAWordListDoesNotCatchWordsContainingIt is the Scunthorpe problem, checked
 through the API rather than only in the filter's own tests.
 
