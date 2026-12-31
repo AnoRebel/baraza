@@ -53,11 +53,15 @@ Held outside the event log until it is sent. An event is a fact about something
 that happened, and a message that has not been sent has not happened — putting
 it in the log early would mean either that it appears in timelines before its
 time or that every reader has to know to filter it out.
+
+matched is what the content filter found in it. It is kept with the message, for
+reporting once it is sent.
 */
 func (s *Service) Schedule(
 	ctx context.Context,
 	roomID, senderID uuid.UUID,
 	body string,
+	matched []string,
 	attachmentIDs []uuid.UUID,
 	threadRootID string,
 	sendAt time.Time,
@@ -101,6 +105,7 @@ func (s *Service) Schedule(
 		AttachmentIds: attachmentIDs,
 		ThreadRootID:  optionalString(threadRootID),
 		SendAt:        sendAt,
+		FilterMatched: matched,
 	})
 	if err != nil {
 		return ScheduledMessage{}, fmt.Errorf("schedule a message: %w", err)
@@ -161,7 +166,8 @@ type ScheduledDelivery struct {
 	// a ban, a restriction or a withdrawn permission made after scheduling
 	// stops the message as it would have stopped them typing it.
 	MayPost func(ctx context.Context, roomID, senderID uuid.UUID) error
-	// Sent is told about each message once it is out.
+	// Sent is told about each message once it is out. The row's FilterMatched
+	// has what was found in its files' captions too.
 	Sent func(ctx context.Context, event dbgen.Event, row dbgen.ScheduledMessage)
 }
 
@@ -229,7 +235,7 @@ func (s *Service) sendClaimed(
 	defer cancel()
 
 	event, err := dbgen.Event{}, errors.New("something went wrong on this server")
-	guard.Run(log, "sending a scheduled message", func() { event, err = s.deliver(ctx, row, delivery) })
+	guard.Run(log, "sending a scheduled message", func() { event, err = s.deliver(ctx, &row, delivery) })
 	if err != nil {
 		// Recorded rather than retried forever. The sender can see why.
 		if markErr := s.store.MarkScheduledMessageFailed(ctx,
@@ -267,12 +273,13 @@ ChangeScheduled rewords or moves a message that has not been sent.
 The same rules as scheduling it in the first place — the time far enough ahead
 and not too far — and the same scope as cancelling it: only the sender's, and
 not while a delivery pass is sending it. A nil body or time leaves that part as
-it was.
+it was. matched is what the content filter found in a new body.
 */
 func (s *Service) ChangeScheduled(
 	ctx context.Context,
 	id, senderID uuid.UUID,
 	body *string,
+	matched []string,
 	sendAt *time.Time,
 ) (ScheduledMessage, error) {
 	if sendAt != nil {
@@ -286,10 +293,11 @@ func (s *Service) ChangeScheduled(
 	}
 
 	row, err := s.store.ChangeScheduledMessage(ctx, dbgen.ChangeScheduledMessageParams{
-		ID:       id,
-		SenderID: senderID,
-		Body:     body,
-		SendAt:   sendAt,
+		ID:            id,
+		SenderID:      senderID,
+		Body:          body,
+		FilterMatched: matched,
+		SendAt:        sendAt,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ScheduledMessage{}, ErrNoSuchScheduledMessage
@@ -346,7 +354,8 @@ type AttachmentBinder func(
 
 /*
 AttachmentDescriber says what a sender's not-yet-sent uploads are, for the
-content of the message that will carry them. Refuses any that are not the
+content of the message that will carry them, with the captions as they may be
+posted and what the content filter matched in them. Refuses any that are not the
 sender's own uploads in that room, so a description cannot claim somebody
 else's file.
 */
@@ -354,12 +363,13 @@ type AttachmentDescriber func(
 	ctx context.Context,
 	uploaderID, roomID uuid.UUID,
 	ids []uuid.UUID,
-) ([]FileRef, error)
+) (files []FileRef, matched []string, err error)
 
-// deliver sends one scheduled message as an ordinary one.
+// deliver sends one scheduled message as an ordinary one, adding to the row what
+// the content filter matched in its files' captions.
 func (s *Service) deliver(
 	ctx context.Context,
-	row dbgen.ScheduledMessage,
+	row *dbgen.ScheduledMessage,
 	delivery ScheduledDelivery,
 ) (dbgen.Event, error) {
 	// Membership is checked again at send time, not only when scheduling: a
@@ -390,10 +400,12 @@ func (s *Service) deliver(
 	// caption written after scheduling is the one sent.
 	var files []FileRef
 	if delivery.Describe != nil && len(row.AttachmentIds) > 0 {
-		files, err = delivery.Describe(ctx, row.SenderID, row.RoomID, row.AttachmentIds)
+		var matched []string
+		files, matched, err = delivery.Describe(ctx, row.SenderID, row.RoomID, row.AttachmentIds)
 		if err != nil {
 			return dbgen.Event{}, err
 		}
+		row.FilterMatched = append(row.FilterMatched, matched...)
 	}
 
 	if threadRootID != "" {

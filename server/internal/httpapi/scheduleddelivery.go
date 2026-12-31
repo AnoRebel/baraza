@@ -74,14 +74,43 @@ func (s *Server) scheduledDelivery() rooms.ScheduledDelivery {
 	delivery := rooms.ScheduledDelivery{
 		MayPost: s.mayStillPost,
 		Sent: func(ctx context.Context, event dbgen.Event, row dbgen.ScheduledMessage) {
+			// Reported now that others can read it, as the message it became.
+			if len(row.FilterMatched) > 0 {
+				sent := filterOutcome{Texts: append([]string{row.Body}, captionsOf(rooms.FilesIn(event.Content))...)}
+				s.flagForReview(ctx, event.RoomID, event.ID, event.SenderAddress, row.FilterMatched, sent.Said())
+			}
 			s.afterMessage(ctx, event, row.Body, event.Sequence)
 		},
 	}
 	if s.attachments != nil {
 		delivery.Bind = s.attachments.Bind
-		delivery.Describe = s.describeUploads
+		delivery.Describe = s.describeScheduledUploads
 	}
 	return delivery
+}
+
+/*
+describeScheduledUploads describes the files of a scheduled message as it goes,
+their captions held to the content filter as it is then: a caption can be
+written up to that moment.
+
+One the filter blocks was refused when the message was scheduled, so this is a
+caption or a word list that has changed since. Nobody is there to be told, and
+an author would believe a message dropped now had been sent, so it goes with the
+words masked, and is reported.
+*/
+func (s *Server) describeScheduledUploads(
+	ctx context.Context,
+	uploaderID, roomID uuid.UUID,
+	ids []uuid.UUID,
+) ([]rooms.FileRef, []string, error) {
+	files, err := s.describeUploads(ctx, uploaderID, roomID, ids)
+	if err != nil || len(files) == 0 {
+		return nil, nil, err
+	}
+	filtered := s.judge(ctx, captionsOf(files)...)
+	setCaptions(files, filtered.Texts)
+	return files, filtered.Matched, nil
 }
 
 /*

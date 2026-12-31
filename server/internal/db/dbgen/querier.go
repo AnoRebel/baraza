@@ -118,7 +118,8 @@ type Querier interface {
 	CancelPendingWebhookDeliveries(ctx context.Context, subscriptionID *uuid.UUID) (int64, error)
 	// Rewording or moving a message that has not gone, on the same terms as
 	// cancelling it: the sender's, unsent, not failed, and not being sent. Either
-	// may be left out to keep it as it was.
+	// may be left out to keep it as it was. What the filter matched goes with the
+	// words it was found in.
 	ChangeScheduledMessage(ctx context.Context, arg ChangeScheduledMessageParams) (ScheduledMessage, error)
 	// Somebody deciding for themselves, which participation never overrides.
 	ChooseThreadFollowing(ctx context.Context, arg ChooseThreadFollowingParams) error

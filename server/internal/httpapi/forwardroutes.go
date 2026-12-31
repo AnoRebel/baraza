@@ -8,6 +8,7 @@ import (
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/AnoRebel/baraza/server/internal/attachments"
 	"github.com/AnoRebel/baraza/server/internal/authz"
 
 	"github.com/AnoRebel/baraza/server/internal/notify"
@@ -173,15 +174,28 @@ func (s *Server) handleScheduleMessage(c *echo.Context) error {
 		The cost is that a word added to the list afterwards does not catch
 		what is already queued. That is the right trade: the alternative
 		refuses a message with nobody to tell.
+
+		The captions on its files are judged with it, for refusing. They are
+		masked as the message goes, since they can be written until then. A
+		message naming a file its author may not send is never sent, so there is
+		nothing in that one to judge.
 	*/
-	filtered, err := s.applyContentFilter(c.Request().Context(), request.Body)
+	var files []rooms.FileRef
+	if len(attachmentIDs) > 0 {
+		files, err = s.describeUploads(c.Request().Context(), user.ID, roomID, attachmentIDs)
+		if err != nil && !errors.Is(err, attachments.ErrNotFound) {
+			return attachmentError(err)
+		}
+	}
+	filtered, err := s.applyContentFilter(c.Request().Context(),
+		append([]string{request.Body}, captionsOf(files)...)...)
 	if err != nil {
 		return err
 	}
 
 	scheduled, err := s.rooms.Schedule(
 		c.Request().Context(), roomID, user.ID,
-		filtered.Body, attachmentIDs, request.ThreadRoot, sendAt)
+		filtered.Body, filtered.Matched, attachmentIDs, request.ThreadRoot, sendAt)
 
 	switch {
 	case errors.Is(err, rooms.ErrScheduledInThePast):
@@ -265,15 +279,16 @@ func (s *Server) handleChangeScheduled(c *echo.Context) error {
 	// Filtered on the way in, as scheduling it was: a reworded message is a
 	// message written now, and is held to what one written now would be.
 	var body *string
+	var matched []string
 	if request.Body != nil {
 		filtered, err := s.applyContentFilter(ctx, *request.Body)
 		if err != nil {
 			return err
 		}
-		body = &filtered.Body
+		body, matched = &filtered.Body, filtered.Matched
 	}
 
-	changed, err := s.rooms.ChangeScheduled(ctx, id, user.ID, body, sendAt)
+	changed, err := s.rooms.ChangeScheduled(ctx, id, user.ID, body, matched, sendAt)
 	switch {
 	case errors.Is(err, rooms.ErrNoSuchScheduledMessage):
 		return echo.NewHTTPError(http.StatusNotFound, "no such scheduled message")

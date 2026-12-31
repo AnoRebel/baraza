@@ -515,6 +515,117 @@ func TestAMessageWithACaptionSentAgainIsNotReportedAgain(t *testing.T) {
 	filterReport(t, handler, owner)
 }
 
+/*
+TestAScheduledMessageIsReportedOnceSent: nobody but its author may know of it
+before, and what they are told of is the message it became.
+*/
+func TestAScheduledMessageIsReportedOnceSent(t *testing.T) {
+	for _, action := range []string{"mask", "flag"} {
+		for _, how := range []string{"when due", "now"} {
+			t.Run(action+" "+how, func(t *testing.T) {
+				handler := newTestAPI(t)
+				owner := completeSetup(t, handler)
+				roomID := makeRoom(t, handler, owner, "general", "public")
+				file := captioned(t, handler, owner, roomID, "picha ya matusi")
+				configureFilter(t, handler, owner, "matusi, tusi", action)
+
+				id, _ := decode(t, mustCall(t, handler, http.MethodPost, "/api/rooms/"+roomID+"/scheduled", map[string]any{
+					"body": "hili ni tusi", "attachments": []string{file}, "sendAt": whenSoon(),
+				}, owner, http.StatusCreated))["id"].(string)
+				if open := openReportCount(t, handler, owner); open != 0 {
+					t.Fatalf("%d reports are open before it is sent", open)
+				}
+
+				if how == "now" {
+					mustCall(t, handler, http.MethodPost, "/api/me/scheduled/"+id+"/send", nil, owner, http.StatusCreated)
+				} else {
+					makeDue(t, scheduledDatabase(t))
+					if sent := serverOf(handler).DeliverScheduled(t.Context()); sent != 1 {
+						t.Fatalf("%d messages were sent, want 1", sent)
+					}
+				}
+
+				want := map[string]string{"mask": "picha ya ******", "flag": "picha ya matusi"}[action]
+				if inMessage, onFile := captionsKept(t, file); inMessage != want || onFile != want {
+					t.Errorf("the message keeps %q and the file %q, want %q", inMessage, onFile, want)
+				}
+				detail, said := filterReport(t, handler, owner)
+				if !strings.HasSuffix(detail, ": tusi, matusi") {
+					t.Errorf("the report says %q, want both words, once", detail)
+				}
+				if !strings.Contains(said, want) || !strings.Contains(said, "hili ni ") {
+					t.Errorf("the report carries %q", said)
+				}
+				if named := countOf(t, `SELECT count(*) FROM reports r JOIN scheduled_messages s ON s.sent_event_id = r.event_id
+					WHERE s.id = $1 AND r.room_id = s.room_id`, id); named != 1 {
+					t.Error("the report does not name the message it became")
+				}
+			})
+		}
+	}
+}
+
+// What a scheduled message is reported for is what it says when it goes.
+func TestRewordingAScheduledMessageReplacesWhatMatched(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "general", "public")
+	configureFilter(t, handler, owner, "matusi, tusi", "mask")
+	reword := func(id string, change map[string]any) {
+		t.Helper()
+		mustCall(t, handler, http.MethodPatch, "/api/me/scheduled/"+id, change, owner, http.StatusOK)
+	}
+	send := func(id string) {
+		t.Helper()
+		mustCall(t, handler, http.MethodPost, "/api/me/scheduled/"+id+"/send", nil, owner, http.StatusCreated)
+	}
+
+	cleaned := schedule(t, handler, owner, roomID, "hii ni matusi")
+	reword(cleaned, map[string]any{"body": "habari"})
+	send(cleaned)
+	if open := openReportCount(t, handler, owner); open != 0 {
+		t.Errorf("%d reports are open for a message that no longer says it", open)
+	}
+
+	changed := schedule(t, handler, owner, roomID, "hii ni matusi")
+	reword(changed, map[string]any{"body": "hili ni tusi"})
+	// Moving it says nothing about its words.
+	reword(changed, map[string]any{"sendAt": whenSoon()})
+	send(changed)
+	if detail, said := filterReport(t, handler, owner); !strings.HasSuffix(detail, ": tusi") || said != "hili ni ****" {
+		t.Errorf("the report says %q of %q", detail, said)
+	}
+}
+
+/*
+A caption is refused while its author is scheduling the message. One that is
+refused only by the time it goes has nobody to be told: the message goes with
+the words masked, and is reported.
+*/
+func TestABlockedCaptionOnAScheduledMessage(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "general", "public")
+	configureFilter(t, handler, owner, "matusi", "block")
+	file := captioned(t, handler, owner, roomID, "picha ya matusi")
+	later := map[string]any{"body": "habari", "attachments": []string{file}, "sendAt": whenSoon()}
+
+	mustCall(t, handler, http.MethodPost, "/api/rooms/"+roomID+"/scheduled", later, owner, http.StatusUnprocessableEntity)
+
+	mustCall(t, handler, http.MethodPut, "/api/attachments/"+file+"/caption",
+		map[string]any{"caption": "picha ya tusi"}, owner, http.StatusNoContent)
+	mustCall(t, handler, http.MethodPost, "/api/rooms/"+roomID+"/scheduled", later, owner, http.StatusCreated)
+	configureFilter(t, handler, owner, "tusi", "block")
+	makeDue(t, scheduledDatabase(t))
+	if sent := serverOf(handler).DeliverScheduled(t.Context()); sent != 1 {
+		t.Fatalf("%d messages were sent, want 1", sent)
+	}
+	if inMessage, onFile := captionsKept(t, file); inMessage != "picha ya ****" || onFile != inMessage {
+		t.Errorf("the message keeps %q and the file %q", inMessage, onFile)
+	}
+	filterReport(t, handler, owner)
+}
+
 // Its author alone sees an automatic reply as it is saved, and is told there
 // when it may not be.
 func TestSavingAnAutomaticReplyIsFiltered(t *testing.T) {

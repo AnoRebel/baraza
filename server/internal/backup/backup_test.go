@@ -137,6 +137,9 @@ func seed(t *testing.T, pool *pgxpool.Pool, store storage.Store) fixture {
 		{`INSERT INTO attachments (id, storage_key, uploader_id, uploader_address, room_id, event_id, filename, content_type, size_bytes)
 			VALUES ($1, $2, $3, 'alice@localhost', $4, $5, 'notes.txt', 'text/plain', $6)`,
 			[]any{uuid.New(), f.attachmentKey, f.alice, f.general, f.rootEvent, len(f.attachmentBytes)}},
+		{`INSERT INTO scheduled_messages (id, room_id, sender_id, sender_address, body, send_at, filter_matched)
+			VALUES ($1, $2, $3, 'alice@localhost', 'a **** for later', now() + interval '1 day', '{word,"two words"}')`,
+			[]any{uuid.New(), f.general, f.alice}},
 		{`INSERT INTO removed_files (event_id, file_group) VALUES ($1, 'photos')`, []any{f.rootEvent}},
 		{`INSERT INTO projects (id, key, key_folded, name) VALUES ($1, 'BARAZA', 'baraza', 'The platform')`, []any{f.project}},
 		{`INSERT INTO issue_states (id, project_id, name, name_folded, position) VALUES ($1, $2, 'Open', 'open', 1)`, []any{state, f.project}},
