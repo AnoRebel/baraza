@@ -8,7 +8,7 @@
  */
 import { registerI18n, type Translations } from "@videojs/html/i18n";
 
-const sw = {
+export const sw = {
   buttons: {
     play: "Cheza",
     pause: "Sitisha",
@@ -20,6 +20,8 @@ const sw = {
     forward: "Sogeza mbele sekunde {seconds}",
     backward: "Rudisha nyuma sekunde {seconds}",
   },
+  loop: { enable: "Washa kurudia", disable: "Zima kurudia" },
+  controls: { show: "Onyesha vitufe", hide: "Ficha vitufe" },
   fullscreen: { enter: "Skrini nzima", exit: "Toka kwenye skrini nzima" },
   captions: { enable: "Washa manukuu", disable: "Zima manukuu" },
   pip: { enter: "Picha ndani ya picha", exit: "Toka kwenye picha ndani ya picha" },
@@ -34,11 +36,9 @@ const sw = {
     elapsedSuffix: "{duration} zimepita",
     durationSuffix: "urefu {duration}",
     remainingSuffix: "{duration} zimebaki",
-    showElapsed: "Onyesha muda uliopita, {duration}.",
-    showDuration: "Onyesha urefu, {duration}.",
-    showRemaining: "Onyesha muda uliobaki, {duration}.",
-    toggleElapsed: "Badilisha kati ya muda uliopita na uliobaki.",
-    toggleDuration: "Badilisha kati ya urefu na muda uliobaki.",
+    showElapsed: "{time}, {duration}. Onyesha muda uliopita.",
+    showDuration: "{time}, {duration}. Onyesha urefu.",
+    showRemaining: "{time}, {duration}. Onyesha muda uliobaki.",
     position: "{current} kati ya {duration}",
     unknown: "Haijafunguka, muda haujulikani.",
   },
@@ -87,6 +87,7 @@ const sw = {
     auto: "Otomatiki",
     autoWithLabel: "Otomatiki ({label})",
     subtitles: "Manukuu",
+    loop: "Rudia",
   },
 } satisfies Translations;
 
