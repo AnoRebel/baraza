@@ -499,7 +499,9 @@ func (s *Service) writeDeletion(
 		moderator their decision travelled when it did not.
 	*/
 	if room.HomeServer != "" && !strings.EqualFold(room.HomeServer, s.serverName) {
-		if err := s.store.RedactEvent(ctx, redaction); err != nil {
+		if err := s.emptying(ctx, []string{target.ID}, func(q *dbgen.Queries) error {
+			return q.RedactEvent(ctx, redaction)
+		}); err != nil {
 			return dbgen.Event{}, fmt.Errorf("redact message: %w", err)
 		}
 		return target, ErrRedactedLocally
@@ -526,6 +528,10 @@ func (s *Service) writeDeletion(
 	if err != nil {
 		return dbgen.Event{}, err
 	}
+	staying, err := holdMessagesOf(ctx, within.store, []string{target.ID})
+	if err != nil {
+		return dbgen.Event{}, err
+	}
 	if err := within.store.RedactEvent(ctx, redaction); err != nil {
 		return dbgen.Event{}, fmt.Errorf("redact message: %w", err)
 	}
@@ -533,6 +539,7 @@ func (s *Service) writeDeletion(
 		return dbgen.Event{}, fmt.Errorf("commit: %w", err)
 	}
 	s.told(ctx, deletion)
+	s.toldReworded(ctx, staying)
 	return deletion, nil
 }
 

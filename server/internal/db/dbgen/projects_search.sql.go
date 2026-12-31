@@ -55,6 +55,7 @@ LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = $2
 WHERE (p.visibility = 'public' OR pm.user_id IS NOT NULL)
   AND i.deleted_at IS NULL
   AND m.search_vector @@ websearch_to_tsquery('english', $1::text)
+  AND m.body <> ''
   AND ($3::uuid IS NULL OR i.id = $3::uuid)
   AND ($4::uuid IS NULL OR i.project_id = $4::uuid)
   AND NOT EXISTS (

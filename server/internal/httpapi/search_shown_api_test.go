@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/httpapi"
 )
 
 // foundOnly fails unless a search for each of the words to find gives the
@@ -161,5 +162,74 @@ func TestTheServerCorrectsWhatSearchHeldBefore(t *testing.T) {
 	serverOf(handler).CatchUpSearch(t.Context())
 	if left := countOf(t, "SELECT count(*) FROM message_search WHERE sequence IS NULL"); left != 1 {
 		t.Errorf("%d messages are left to correct in maintenance, want 1", left)
+	}
+}
+
+/*
+An edit that goes while its message stays takes its words out of search, and the
+message is found by what its conversation shows instead.
+*/
+func TestTheWordsOfAnEditThatIsRemovedLeaveSearch(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	room := makeRoom(t, handler, owner, "general", "public")
+	author := registerAndSignIn(t, handler, "amina")
+	joinRoom(t, handler, author, room)
+	edited := func(message, body string) string {
+		return decode(t, mustCall(t, handler, http.MethodPatch, "/api/rooms/"+room+"/messages/"+message,
+			map[string]string{"body": body}, owner, http.StatusCreated))["id"].(string)
+	}
+
+	first := sendMessage(t, handler, owner, room, "kwanza")
+	edit := edited(first, "pili")
+	mustCall(t, handler, http.MethodDelete, "/api/rooms/"+room+"/messages/"+edit, nil, owner, http.StatusCreated)
+	foundOnly(t, handler, owner, first, []string{"kwanza"}, []string{"pili"})
+
+	// An earlier edit going changes nothing of what is shown.
+	edit = edited(first, "tatu")
+	edited(first, "nne")
+	mustCall(t, handler, http.MethodDelete, "/api/rooms/"+room+"/messages/"+edit, nil, owner, http.StatusCreated)
+	foundOnly(t, handler, owner, first, []string{"nne"}, []string{"kwanza", "tatu"})
+
+	// A moderator changed what somebody else said, and is erased.
+	hers := sendMessage(t, handler, author, room, "asubuhi")
+	edited(hers, "jioni")
+	founder, err := peopleForTest.UserByUsername(t.Context(), "founder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := httpapi.RoomsForTest(serverOf(handler)).Erase(t.Context(), founder.ID); err != nil {
+		t.Fatal(err)
+	}
+	serverOf(handler).WaitForBackground()
+	foundOnly(t, handler, author, hers, []string{"asubuhi"}, []string{"jioni", "nne"})
+}
+
+func TestADeletionFromTheHomeThatNamesAnEditTakesItsWordsOutOfSearch(t *testing.T) {
+	handler := newTestAPIWithAddress(t, thisServer)
+	peer := newFakePeer(t, "home-key")
+	_, token := replicaOf(t, handler, peer)
+	message := messageFrom(t, peer, 100)
+	edit := eventOf(t, peer, message.Room, 101, events.TypeMessageEdited, map[string]any{"replaces": message.ID, "body": "secondwording"})
+	deliver(t, handler, peer, message, edit)
+	foundOnly(t, handler, token, message.ID, []string{"secondwording"}, []string{"afar"})
+
+	deliver(t, handler, peer, eventOf(t, peer, message.Room, 102, events.TypeMessageDeleted, map[string]any{"redacts": edit.ID}))
+	foundOnly(t, handler, token, message.ID, []string{"afar"}, []string{"secondwording"})
+}
+
+// A row without words is not a match for a search that would take anything.
+func TestAMessageSearchHoldsNoWordsOfIsNotFound(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	room := makeRoom(t, handler, owner, "general", "public")
+	sendMessage(t, handler, owner, room, "words")
+	if _, err := poolForTest.Exec(t.Context(), "UPDATE message_search SET body = '', sequence = NULL"); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"-anything", "%25&prefix=true", "words&prefix=true"} {
+		if hits := searchFor(t, handler, owner, query); len(hits) != 0 {
+			t.Errorf("a search for %q finds %+v", query, hits)
+		}
 	}
 }

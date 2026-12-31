@@ -623,6 +623,10 @@ func (r *restoreRun) statements(info *tableInfo, spec tableSpec, narrow bool) (i
 		switch ref, isOptional := optional[col.name]; {
 		case self[col.name]:
 			values[i] = "NULL"
+		// Words of a message that may say something else here by now: NULL
+		// has search read it again.
+		case r.opts.Mode == ModeMerge && info.name == "message_search" && col.name == "sequence":
+			values[i] = "NULL"
 		case isOptional:
 			values[i] = "CASE WHEN EXISTS (SELECT 1 FROM " + quote(ref.table) + " x WHERE x." +
 				quote(ref.refColumn) + " = r." + name + ") THEN r." + name + " END"

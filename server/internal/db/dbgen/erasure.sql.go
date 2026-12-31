@@ -85,18 +85,6 @@ func (q *Queries) ErasePersonsAuthorship(ctx context.Context, senderID *uuid.UUI
 
 const erasePersonsEvents = `-- name: ErasePersonsEvents :execrows
 /*
-Erasing a person's data on request.
-
-Three statements rather than one DELETE, because deleting the account alone
-leaves personal data behind in the places that deliberately do not cascade —
-which would make "erased" a claim an operator could not defend.
-
-What each of them does, and what necessarily survives, is documented in
-docs/privacy-policy.md. That documentation is part of the requirement rather
-than a courtesy: an operator has to be able to state exactly what remains.
-*/
-
-/*
 The content of everything this person said.
 
 Redacted rather than deleted, for the same reason a message somebody removes
@@ -158,4 +146,58 @@ func (q *Queries) ErasePersonsSearchIndex(ctx context.Context, senderID *uuid.UU
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const holdPersonsMessages = `-- name: HoldPersonsMessages :many
+/*
+Erasing a person's data on request.
+
+Three statements rather than one DELETE, because deleting the account alone
+leaves personal data behind in the places that deliberately do not cascade —
+which would make "erased" a claim an operator could not defend.
+
+What each of them does, and what necessarily survives, is documented in
+docs/privacy-policy.md. That documentation is part of the requirement rather
+than a courtesy: an operator has to be able to state exactly what remains.
+*/
+
+SELECT m.id, (m.sender_id IS DISTINCT FROM $1::uuid)::boolean AS stays
+FROM events m
+WHERE m.type = 'message.sent' AND m.redacted_at IS NULL
+  AND m.id = ANY(ARRAY(
+      SELECT CASE e.type WHEN 'message.sent' THEN e.id
+             ELSE COALESCE(e.content->>'replaces', e.content->>'updates') END
+      FROM events e
+      WHERE e.sender_id = $1::uuid AND e.redacted_at IS NULL
+        AND e.type IN ('message.sent', 'message.edited', 'message.updated')
+  ))
+ORDER BY m.room_id, m.sequence
+FOR NO KEY UPDATE
+`
+
+type HoldPersonsMessagesRow struct {
+	ID    string
+	Stays bool
+}
+
+// HoldMessagesOf for everything a person wrote: their own messages, and those of
+// others that they changed, which stay and say something else afterwards.
+func (q *Queries) HoldPersonsMessages(ctx context.Context, senderID uuid.UUID) ([]HoldPersonsMessagesRow, error) {
+	rows, err := q.db.Query(ctx, holdPersonsMessages, senderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []HoldPersonsMessagesRow{}
+	for rows.Next() {
+		var i HoldPersonsMessagesRow
+		if err := rows.Scan(&i.ID, &i.Stays); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

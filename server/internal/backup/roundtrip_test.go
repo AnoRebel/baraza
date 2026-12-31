@@ -342,11 +342,13 @@ func TestMergingKeepsWhatWasDeletedDeleted(t *testing.T) {
 	attach(f.reply, "of-a-deleted-message")
 	attach(f.rootEvent, "deleted-by-itself")
 	for _, id := range []string{f.rootEvent, f.reply} {
-		exec(`INSERT INTO message_search (event_id, room_id, sender_address, body, sent_at) VALUES ($1, $2, 'alice@localhost', 'words', 1)`, id, f.general)
+		exec(`INSERT INTO message_search (event_id, room_id, sender_address, body, sent_at, sequence) VALUES ($1, $2, 'alice@localhost', 'words', 1, 1)`, id, f.general)
 		exec(`INSERT INTO message_interactions (event_id, room_id, version, body) VALUES ($1, $2, 1, 'words')`, id, f.general)
 	}
 	archive, _, _ := export(t, pool, store, Selection{Parts: Parts})
 
+	// The words of a message that stayed are lost, and come back to be read again.
+	exec(`DELETE FROM message_search WHERE event_id = $1`, f.rootEvent)
 	exec(`UPDATE events SET content = '{}', redacted_at = NOW() WHERE id = $1`, f.reply)
 	exec(`DELETE FROM attachments WHERE storage_key IN ('of-a-deleted-message', 'deleted-by-itself')`)
 	exec(`INSERT INTO removed_files (event_id, file_group) VALUES ($1, 'photos')`, f.rootEvent)
@@ -366,6 +368,9 @@ func TestMergingKeepsWhatWasDeletedDeleted(t *testing.T) {
 		if n := count("SELECT COUNT(*) FROM "+table+" WHERE event_id = $1", f.reply); n != 0 {
 			t.Errorf("%s: %d rows of a deleted message came back", table, n)
 		}
+	}
+	if n := count("SELECT COUNT(*) FROM message_search WHERE event_id = $1 AND sequence IS NULL", f.rootEvent); n != 1 {
+		t.Error("the words of a message that stayed came back as ones its conversation shows, or not at all")
 	}
 	if n := count("SELECT COUNT(*) FROM attachments WHERE storage_key = 'deleted-by-itself'"); n != 0 {
 		t.Error("a file deleted from a message that stayed came back")

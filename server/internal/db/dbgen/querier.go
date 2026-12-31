@@ -681,6 +681,17 @@ type Querier interface {
 	// Holds a message until this transaction ends, and says whether there is one:
 	// not once it was deleted. Whoever else indexes, changes or deletes it waits.
 	HoldMessageForSearch(ctx context.Context, id string) (int64, error)
+	// Holds, until this transaction ends, the messages that some events about to be
+	// emptied are, or are a change of, and says which of them stay.
+	//
+	// Everybody who empties, changes or indexes a message holds it first, before its
+	// changes and before what search holds of it, and several messages in the order
+	// of their places. That order is what keeps two of them from waiting for each
+	// other.
+	HoldMessagesOf(ctx context.Context, ids []string) ([]HoldMessagesOfRow, error)
+	// HoldMessagesOf for everything a person wrote: their own messages, and those of
+	// others that they changed, which stay and say something else afterwards.
+	HoldPersonsMessages(ctx context.Context, senderID uuid.UUID) ([]HoldPersonsMessagesRow, error)
 	// Whether a server holds an accepted replica of a project, which is what lets
 	// it ask for changes to it.
 	HoldsReplica(ctx context.Context, arg HoldsReplicaParams) (bool, error)

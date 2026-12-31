@@ -4,6 +4,10 @@ import (
 	"context"
 	"fmt"
 	"uuid"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 )
 
 /*
@@ -67,9 +71,25 @@ func (s *Service) Erase(ctx context.Context, userID uuid.UUID) (Erasure, error) 
 	if erased.ReportedCopiesRemoved, err = s.store.ErasePersonsReportedContent(ctx, &userID); err != nil {
 		return Erasure{}, fmt.Errorf("erase the reported copies: %w", err)
 	}
-	if erased.MessagesEmptied, err = s.store.ErasePersonsEvents(ctx, &userID); err != nil {
+	// What others said and this person changed says something else afterwards.
+	var staying []string
+	if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		queries := dbgen.New(tx)
+		held, err := queries.HoldPersonsMessages(ctx, userID)
+		if err != nil {
+			return err
+		}
+		for _, message := range held {
+			if message.Stays {
+				staying = append(staying, message.ID)
+			}
+		}
+		erased.MessagesEmptied, err = queries.ErasePersonsEvents(ctx, &userID)
+		return err
+	}); err != nil {
 		return Erasure{}, fmt.Errorf("erase the messages: %w", err)
 	}
+	s.toldReworded(ctx, staying)
 	if erased.AuthorshipRemoved, err = s.store.ErasePersonsAuthorship(ctx, &userID); err != nil {
 		return Erasure{}, fmt.Errorf("erase the authorship: %w", err)
 	}

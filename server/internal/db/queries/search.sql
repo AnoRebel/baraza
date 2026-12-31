@@ -54,6 +54,8 @@ SELECT s.event_id, s.room_id, s.sender_address, s.body, s.sent_at,
 FROM message_search s
 JOIN room_members m ON m.room_id = s.room_id AND m.user_id = @user_id
 WHERE s.search_vector @@ websearch_to_tsquery('english', @query::text)
+  -- Emptied, to be read again. A search for what is not there would match it.
+  AND s.body <> ''
   AND (@all_rooms::boolean OR s.room_id = @room_id::uuid)
   AND NOT EXISTS (
       SELECT 1 FROM user_blocks b JOIN rooms r ON r.id = s.room_id
@@ -77,6 +79,7 @@ WHERE (
         s.body ILIKE '%' || @query::text || '%'
         OR similarity(s.body, @query::text) > 0.2
       )
+  AND s.body <> ''
   AND (@all_rooms::boolean OR s.room_id = @room_id::uuid)
   AND NOT EXISTS (
       SELECT 1 FROM user_blocks b JOIN rooms r ON r.id = s.room_id

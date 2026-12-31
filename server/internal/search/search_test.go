@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -196,6 +197,82 @@ func TestIndexingWaitsForAChangeUnderWay(t *testing.T) {
 	}
 }
 
+// emptyEdit empties an edit and leaves its message, within a transaction or not.
+const emptyEdit = `UPDATE events SET content = '{}', redacted_at = NOW() WHERE id = $1`
+
+/*
+An edit that is emptied takes its words out of search in the same transaction,
+and only its own: the words of a later change stay.
+*/
+func TestTheWordsOfAnEmptiedEditGoWithIt(t *testing.T) {
+	h := newHeld(t)
+	h.said("m", 1, "first")
+	h.edited("m", 2, "second")
+	h.edited("m", 3, "third")
+	h.index("m")
+	h.run(emptyEdit, "m edited 2")
+	h.want("m", "third at 3")
+	h.run(emptyEdit, "m edited 3")
+	h.want("m", " at no place")
+	if corrected := h.catchUp(always); corrected != 1 {
+		t.Errorf("%d messages corrected, want 1", corrected)
+	}
+	h.want("m", "first at 1")
+
+	// Whose words these are is not known, so they go as well.
+	h.edited("m", 4, "fourth")
+	h.asBefore("m", "fourth")
+	h.run(emptyEdit, "m edited 4")
+	h.want("m", " at no place")
+}
+
+// Whichever comes first of indexing a message and emptying its edit, the other
+// waits, and the words of the edit are gone after both.
+func TestIndexingBesideAnEditThatIsEmptied(t *testing.T) {
+	h := newHeld(t)
+	for i, name := range []string{"indexed first", "emptied first"} {
+		t.Run(name, func(t *testing.T) {
+			h := held{h.Service, t}
+			h.said(name, int64(10*i+1), "shown")
+			h.edited(name, int64(10*i+2), "of the edit")
+			edit := fmt.Sprintf("%s edited %d", name, 10*i+2)
+			tx, err := h.pool.Begin(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(context.Background()) }()
+			indexing, emptying := func() error { return h.Index(context.Background(), name) }, func() error {
+				_, err := h.pool.Exec(context.Background(), emptyEdit, edit)
+				return err
+			}
+			second := emptying
+			if name == "indexed first" {
+				err = index(t.Context(), tx, name)
+			} else {
+				second = indexing
+				_, err = tx.Exec(t.Context(), emptyEdit, edit)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- second() }()
+			h.waitForALock()
+			if err := tx.Commit(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if held := h.holds(name); strings.Contains(held, "of the edit") {
+				t.Errorf("search holds %q", held)
+			}
+			h.index(name)
+			h.want(name, fmt.Sprintf("shown at %d", 10*i+1))
+		})
+	}
+}
+
 func (h held) waitForALock() {
 	h.t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
@@ -333,6 +410,28 @@ func newOther(t *testing.T) held {
 	}
 	t.Cleanup(pool.Close)
 	return held{NewService(pool), t}
+}
+
+// A pass keeps a connection for as long as it lasts, so a server that has only one
+// is left it.
+func TestNothingIsCorrectedOnTheOnlyConnection(t *testing.T) {
+	h := newHeld(t)
+	h.said("m", 1, "shown")
+	h.asBefore("m", "before")
+	pool, err := db.Open(t.Context(), db.Config{URL: dbtest.URL(t, "search"), MaxConnections: 1}, dbtest.Logger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	var logged strings.Builder
+	log := slog.New(slog.NewTextHandler(&logged, nil))
+	if corrected, err := NewService(pool).CatchUp(t.Context(), log, always); corrected != 0 || err != nil {
+		t.Errorf("%d corrected (%v), want none", corrected, err)
+	}
+	if lines := strings.Count(logged.String(), "\n"); lines != 1 {
+		t.Errorf("%d lines are logged: %s", lines, logged.String())
+	}
+	h.want("m", "before at no place")
 }
 
 // Looking for what is left to correct reads the index of exactly that.

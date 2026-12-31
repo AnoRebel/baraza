@@ -22,11 +22,19 @@ WITH due AS (
       AND events.redacted_at IS NULL
     ORDER BY lifetime.expires_at
     LIMIT $1::int
+), held AS (
+    -- As HoldMessagesOf has it, and before the first of them is emptied.
+    SELECT m.id FROM events m
+    WHERE m.id = ANY(ARRAY(SELECT event_id FROM due))
+    ORDER BY m.room_id, m.sequence
+    FOR NO KEY UPDATE
 )
 UPDATE events
 SET content = '{}'::jsonb, redacted_at = NOW()
 FROM due
 WHERE events.id = due.event_id
+  AND events.redacted_at IS NULL
+  AND (SELECT count(*) FROM held) >= 0
 RETURNING events.id, events.room_id
 `
 

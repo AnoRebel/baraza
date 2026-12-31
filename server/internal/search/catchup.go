@@ -29,14 +29,19 @@ on with by the next one, and one with nothing to do is a single look at an index
 
 One node at a time, holding a lock for as long as its connection lasts; a node
 that finds it taken leaves the work to the other. The pass uses that one
-connection and no other. Every message is a transaction of its own, so nobody
-waits here for longer than one message takes, and after each batch it rests for
-as long as the batch took: a database with much to do is asked less of.
+connection and no other, and is left out where the pool has only one. Every
+message is a transaction of its own, so nobody waits here for longer than one
+message takes, and after each batch it rests for as long as the batch took: a
+database with much to do is asked less of.
 
 mayGoOn is asked before each batch. A message that cannot be corrected is logged
 and left for the next pass.
 */
 func (s *Service) CatchUp(ctx context.Context, log *slog.Logger, mayGoOn func() bool) (int, error) {
+	if s.pool.Config().MaxConns < 2 {
+		log.Warn("not correcting what search holds, which would keep the only database connection from everything else")
+		return 0, nil
+	}
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("search: catching up: %w", err)
