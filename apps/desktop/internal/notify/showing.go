@@ -3,6 +3,8 @@ package notify
 import (
 	"errors"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -28,6 +30,61 @@ const (
 type said struct {
 	title, body string
 	target      Target
+	// What else the title says: the name of its conversation, and how many this
+	// stands for, in which words. See How.
+	where   string
+	missed  int
+	several string
+}
+
+// heading is the title as it is shown: who, where that was, and how many. Empty
+// where neither of the first two is known.
+func (s said) heading() string {
+	title, where := s.title, oneLine(s.where)
+	switch {
+	case strings.TrimSpace(title) == "":
+		title = where
+	case where != "":
+		title += " · " + where
+	}
+	if title != "" && s.several != "" {
+		return strings.ReplaceAll(strings.ReplaceAll(s.several, "{count}", strconv.Itoa(s.missed)), "{name}", title)
+	}
+	return title
+}
+
+// count is how many messages these stand for.
+func count(all []said) int {
+	sum := 0
+	for _, one := range all {
+		sum += max(one.missed, 1)
+	}
+	return sum
+}
+
+// counting has one of several messages, which stands for them all, say how many
+// that is where any of them was to say so.
+func (s said) counting(all []said) said {
+	s.missed, s.several = count(all), ""
+	for _, one := range all {
+		if one.several != "" {
+			s.several = one.several
+		}
+	}
+	return s
+}
+
+/*
+wordless is a message with its words hidden, and something in place of them, if
+anything. The name of its conversation goes too, which may be a private one. One
+from nobody known had only that, and goes by the application's.
+*/
+func (s said) wordless(instead string) said {
+	s.body, s.where = instead, ""
+	if strings.TrimSpace(s.title) == "" {
+		s.title = "Baraza"
+	}
+	return s
 }
 
 // notice is one notification, by its identifier: on its way, showing, or both
@@ -260,18 +317,19 @@ func (n *Notifier) waits(server, room, message string) (found bool) {
 	return found
 }
 
-// eachWaiting is each thing still to be shown, but for those whose words are
-// hidden, which stay so.
+// eachWaiting is each message still to be shown, with buttons or without. None
+// while words are hidden, which stay so.
 func (n *Notifier) eachWaiting(do func(*said)) {
+	if n.hidden {
+		return
+	}
 	for _, b := range n.bursts {
-		if b.kind == KindMessage {
-			for i := range b.waiting {
-				do(&b.waiting[i])
-			}
+		for i := range b.waiting {
+			do(&b.waiting[i])
 		}
 	}
 	for _, w := range n.queued {
-		if w.kind == KindMessage && !w.gone && !w.shown {
+		if saysWords(w.target()) && !w.gone {
 			for i := range w.all {
 				do(&w.all[i])
 			}

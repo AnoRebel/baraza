@@ -36,6 +36,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/passkeys"
 	"github.com/AnoRebel/baraza/server/internal/presence"
 	"github.com/AnoRebel/baraza/server/internal/push"
+	"github.com/AnoRebel/baraza/server/internal/realtime"
 	"github.com/AnoRebel/baraza/server/internal/recovery"
 	"github.com/AnoRebel/baraza/server/internal/rooms"
 	"github.com/AnoRebel/baraza/server/internal/search"
@@ -165,11 +166,19 @@ Nil on almost every test, which is a server with no keys that pushes nothing.
 */
 var pushForTest func(ctx context.Context, userID uuid.UUID, payload push.Payload) error
 
+// pushOnlyToDevicesForTest has pushes go where they would, for a test of who is
+// not reached.
+var pushOnlyToDevicesForTest bool
+
 func pushServiceForTest(pool *db.Pool, logger *slog.Logger) *push.Service {
-	if pushForTest == nil {
+	if pushForTest == nil && !pushOnlyToDevicesForTest {
 		return nil
 	}
-	return push.NewService(pool, push.Keys{Public: "public", Private: "private"}, logger).WithSending(pushForTest)
+	service := push.NewService(pool, push.Keys{Public: "public", Private: "private"}, logger)
+	if pushOnlyToDevicesForTest {
+		return service
+	}
+	return service.WithSending(pushForTest)
 }
 
 // Configured is true whenever a test made one, which is what "this server sends
@@ -250,6 +259,10 @@ func newTestAPIWithWebRoot(t *testing.T, root string) http.Handler {
 
 // limiterForTest wraps the limiter of the handler built next, or is nil.
 var limiterForTest func(cache.Rates) cache.Rates
+
+// brokerForTest makes what the handler built next reaches other nodes through,
+// or is nil for a server running alone.
+var brokerForTest func(*db.Pool) realtime.Broker
 
 func newTestAPIConfigured(
 	t *testing.T,
@@ -349,6 +362,11 @@ func newTestAPIConfigured(
 		limiter = limiterForTest(limiter)
 	}
 
+	var broker realtime.Broker
+	if brokerForTest != nil {
+		broker = brokerForTest(pool)
+	}
+
 	server := httpapi.New(httpapi.Config{
 		// Described from the same loader the real server uses, so the
 		// inspection endpoint is exercised against real shapes — sources,
@@ -397,6 +415,7 @@ func newTestAPIConfigured(
 		Settings:    settingsForTest,
 		Invitations: invitations.NewService(pool),
 		Presence:    presence.NewService(queries),
+		Broker:      broker,
 		// Nil on almost every test, which is the ordinary server: no provider
 		// configured and the routes answering 404.
 		OAuth: oauthForTest(queries, logger),

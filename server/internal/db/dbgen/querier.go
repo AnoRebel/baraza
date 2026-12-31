@@ -922,6 +922,11 @@ type Querier interface {
 	ListMilestonesForIssues(ctx context.Context, issueIds []uuid.UUID) ([]ListMilestonesForIssuesRow, error)
 	ListMilestonesForStream(ctx context.Context, projectID uuid.UUID) ([]ListMilestonesForStreamRow, error)
 	ListMilestonesOfProject(ctx context.Context, projectID uuid.UUID) ([]Milestone, error)
+	// The last few messages somebody was notified of since a moment and has not
+	// read, in each conversation, with how many there were there. The conversation
+	// with the newest comes first, and its newest message. Uses
+	// notifications_unread_idx.
+	ListMissedMessages(ctx context.Context, arg ListMissedMessagesParams) ([]ListMissedMessagesRow, error)
 	ListMyCalendarAnswers(ctx context.Context, userID uuid.UUID) ([]ListMyCalendarAnswersRow, error)
 	// Somebody's own associations, answered and unanswered.
 	ListMyCompanies(ctx context.Context, userID uuid.UUID) ([]ListMyCompaniesRow, error)
@@ -932,6 +937,9 @@ type Querier interface {
 	ListMyIssues(ctx context.Context, arg ListMyIssuesParams) ([]ListMyIssuesRow, error)
 	ListNodes(ctx context.Context) ([]ServerNode, error)
 	ListNotificationPreferences(ctx context.Context, userID uuid.UUID) ([]ListNotificationPreferencesRow, error)
+	// Who holds a notification about a message, read or not: what their desktop
+	// shows of it may still be there after they have read it somewhere else.
+	ListNotifiedAbout(ctx context.Context, eventID string) ([]uuid.UUID, error)
 	ListOAuthCredentialsForUser(ctx context.Context, userID uuid.UUID) ([]Credential, error)
 	// The moderation queue: oldest first, so nothing waits indefinitely behind
 	// newer arrivals.
@@ -1241,6 +1249,10 @@ type Querier interface {
 	// Never backwards: a view that is behind cannot resurface replies already read.
 	// A mark that stays where it is writes nothing.
 	MarkThreadRead(ctx context.Context, arg MarkThreadReadParams) error
+	// What a message says now: its own content, or that of the last edit or update
+	// of it, and the place in the conversation of whichever it is. Nothing for one
+	// that is gone. Uses events_refers_to_idx.
+	MessageAsItStands(ctx context.Context, id string) (MessageAsItStandsRow, error)
 	// A moderator replacing what a profile says — in practice, clearing it. The
 	// visibility can be lowered in the same change, so abusive content can be
 	// taken out of the directory while it is dealt with.

@@ -243,6 +243,15 @@ to give it to drops it unread. Only when presence says the person is connected
 to another node is it sent at all, and the program waits — a second at most —
 for those nodes to say they delivered it, so the count it is given is true.
 
+**So does a desktop notification.** When somebody is to be told of a message and
+their desktop application is connected to another node, what it shows travels the
+same way: who wrote, in which conversation, and up to 1000 characters of the
+message.
+
+**Update all nodes close together.** Until the last one is done, desktop
+notifications may be missing for people connected to a different node from the one
+a message was sent through.
+
 Scheduled messages are sent by whichever node gets to them first. Every node
 looks; each claims what it sends in the same statement that finds it, so
 nothing is sent twice.

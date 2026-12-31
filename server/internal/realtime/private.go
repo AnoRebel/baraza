@@ -23,7 +23,8 @@ how many were found to take it, those it was kept from included.
 Every connection rather than the one they pressed from: somebody who pressed on
 their phone and picked up their laptop should find the answer there too. Less
 those that may not have it: a program connected for somebody may read less than
-they do.
+they do. And a notice goes only to those that asked for notices; the others are
+not counted, since it was never for them.
 
 Only this node's connections. The other nodes are reached through the
 broker's Whisper, which carries the frame in the notification itself rather
@@ -33,6 +34,9 @@ func (h *Hub) SendToUser(userID uuid.UUID, frame Frame) int {
 	h.mu.RLock()
 	targets := make([]*Connection, 0, len(h.byUser[userID]))
 	for _, conn := range h.byUser[userID] {
+		if (frame.Type == FrameNotice || frame.Type == FrameNoticeChanged) && !conn.Notices {
+			continue
+		}
 		targets = append(targets, conn)
 	}
 	h.mu.RUnlock()
@@ -60,8 +64,12 @@ func (h *Hub) SendToUser(userID uuid.UUID, frame Frame) int {
 
 // Holds reports whether this node has any connection for a person, which is
 // what lets a node ignore another's private frame without reading it.
-func (h *Hub) Holds(userID uuid.UUID) bool {
+func (h *Hub) Holds(userID uuid.UUID) bool { return h.Connections(userID) > 0 }
+
+// Connections is how many connections a person has to this node, whatever each
+// of them may have or asked for.
+func (h *Hub) Connections(userID uuid.UUID) int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	return len(h.byUser[userID]) > 0
+	return len(h.byUser[userID])
 }

@@ -2,8 +2,13 @@ package httpapi
 
 import (
 	"context"
+	"log/slog"
 	"time"
+	"uuid"
 
+	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
+	"github.com/AnoRebel/baraza/server/internal/notify"
+	"github.com/AnoRebel/baraza/server/internal/push"
 	"github.com/AnoRebel/baraza/server/internal/realtime"
 )
 
@@ -29,3 +34,25 @@ func SetDeletionLimit(limit time.Duration) time.Duration {
 func (s *Server) DeliverAnnounced(ctx context.Context, eventID, roomID string) {
 	s.deliverAnnounced(ctx, realtime.Announcement{EventID: eventID, RoomID: roomID})
 }
+
+// TellForTest tells somebody's desktops of a message, for a test of what is
+// said when the message has changed since that was decided.
+func (s *Server) TellForTest(ctx context.Context, userID uuid.UUID, about notify.Delivery, reason notify.Reason) {
+	desktops{s}.Tell(ctx, userID, about, reason)
+}
+
+// NoticeEditedForTest tells desktops of an edit, for a test of one that was
+// emptied since it was made.
+func (s *Server) NoticeEditedForTest(ctx context.Context, change dbgen.Event) {
+	s.noticeEdited(ctx, change)
+	s.WaitForBackground()
+}
+
+// PushForTest delivers to somebody's devices, as TellForTest does to their
+// desktops.
+func (s *Server) PushForTest(ctx context.Context, userID uuid.UUID, about notify.Delivery) {
+	devices{s, push.Deliveries(s.push)}.Deliver(ctx, userID, about)
+}
+
+// LogForTest has a server write its log somewhere a test can read it.
+func LogForTest(s *Server, log *slog.Logger) { s.log = log }

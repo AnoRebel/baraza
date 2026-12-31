@@ -987,7 +987,8 @@ func (s *Server) deleteThread(c *echo.Context, moderator dbgen.User, roomID uuid
 
 /*
 forgetMessage removes what is kept of a deleted message outside the log, whether
-it was deleted here or by the home of its room.
+it was deleted here or by the home of its room, and tells the desktops that may
+be showing it.
 
 The files go with it. Leaving them reachable would mean a deletion removed the
 words and kept the photograph, which is not what anyone deleting a message
@@ -1008,6 +1009,7 @@ func (s *Server) forgetMessage(ctx context.Context, eventID string) {
 			s.log.Error("cannot remove a deleted message from the search index", "eventId", eventID, "error", err)
 		}
 	}
+	s.noticeGone(ctx, eventID)
 }
 
 /*
@@ -1253,21 +1255,42 @@ func (s *Server) notifyRecipients(
 		return slices.Contains(hidden, member.ID)
 	})
 
-	room, err := s.queries.GetRoomByID(ctx, roomID)
+	about, direct, err := s.deliveryOf(ctx, event)
 	if err != nil {
 		s.log.Error("cannot read a room to notify its members",
 			"roomId", roomID, "error", err)
 		return
 	}
 
-	/*
-		What a notification says, for the devices that are not open.
+	// A direct conversation notifies whoever is in it regardless of their
+	// level: somebody set to "mentions" should still hear from a person
+	// speaking to them privately.
+	if event.ThreadRootID == nil {
+		s.notify.ForMessageIn(ctx, event, body, members, direct, about)
+		return
+	}
 
-		Names rather than identifiers, because a phone shows this to whoever is
-		holding it. Read here because this is where the room is already in
-		hand; how much of it is disclosed is decided further down, against the
-		recipient's own setting.
-	*/
+	followers, err := s.rooms.ThreadFollowers(ctx, *event.ThreadRootID)
+	if err != nil {
+		s.log.Error("cannot read a thread's followers", "eventId", event.ID, "error", err)
+	}
+	s.notify.ForReplyIn(ctx, event, body, members, direct, about, followers)
+}
+
+/*
+deliveryOf is where a message was said, and by whom, for a notification of it,
+and whether the conversation is a direct one.
+
+Names rather than identifiers, because a phone shows this to whoever is holding
+it. How much of it is disclosed is decided further down, against the recipient's
+own setting.
+*/
+func (s *Server) deliveryOf(ctx context.Context, event dbgen.Event) (notify.Delivery, bool, error) {
+	room, err := s.queries.GetRoomByID(ctx, event.RoomID)
+	if err != nil {
+		return notify.Delivery{}, false, err
+	}
+
 	about := notify.Delivery{
 		Room: room.Name,
 		// A private channel is one whose contents are not already public on
@@ -1286,21 +1309,7 @@ func (s *Server) notifyRecipients(
 	} else {
 		about.Sender = nameWithoutAccount(event)
 	}
-
-	// A direct conversation notifies whoever is in it regardless of their
-	// level: somebody set to "mentions" should still hear from a person
-	// speaking to them privately.
-	direct := room.Kind == "direct"
-	if event.ThreadRootID == nil {
-		s.notify.ForMessageIn(ctx, event, body, members, direct, about)
-		return
-	}
-
-	followers, err := s.rooms.ThreadFollowers(ctx, *event.ThreadRootID)
-	if err != nil {
-		s.log.Error("cannot read a thread's followers", "eventId", event.ID, "error", err)
-	}
-	s.notify.ForReplyIn(ctx, event, body, members, direct, about, followers)
+	return about, room.Kind == "direct", nil
 }
 
 // nameWithoutAccount is what to call a sender who has no account here, as the

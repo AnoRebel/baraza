@@ -1034,8 +1034,8 @@ configured that. **You can choose to hide the content** in those, so a push for
 a private conversation says that something arrived without saying what. That
 switch is in your settings, and it fails closed — a push it cannot be sure about
 conceals the sender rather than guessing. The desktop application follows the
-same switch, which you set in a browser: it hides the words, and still names who
-wrote.
+same switch, which you set in a browser: it hides the words and the name of the
+channel, and still names who wrote.
 
 #### Replying from a notification
 
@@ -1085,10 +1085,9 @@ replies that were waiting on that device are forgotten.
 If **Mark as read** does not reach your baraza, nothing tells you: the
 conversation simply stays unread.
 
-**A message about an event** has no **Reply** and no **Mark as read** in a
-browser, since an event's page has no message box. If a reply to one is waiting
-on your device all the same, it is on the event's page, with **Copy** and
-**Delete**.
+**A message about an event** has no **Reply** and no **Mark as read**, since an
+event's page has no message box. If a reply to one is waiting on your device all
+the same, it is on the event's page, with **Copy** and **Delete**.
 
 **If you hide message text**, there is no **Reply** and no **Mark as read**, since
 you would be acting on something you cannot see. Pressing the notification still
@@ -2384,14 +2383,25 @@ A new message does not replace the notification you may be typing in. If you
 answer one, or mark it as read, the others from that conversation go too, and so
 they do when you open it. On Windows they stay until you dismiss them.
 
+**Where it was written.** In a channel, the notification names who wrote and the
+channel: "Amina · general". In a direct conversation, or while you hide message
+text, it is only who wrote.
+
+**After a lost connection**, as when your computer has slept, you get one
+notification for each conversation with messages you missed and have not read
+elsewhere. It shows the newest one and says how many there were: "Amina · general —
+5 new". That covers up to 20 conversations and the last week. The rest is in your
+notification list, and so is everything that came while Baraza was not running.
+
 **In a conversation you are using**, nothing is shown. A reply in one of its
 threads is, unless you have that thread open.
 
-**What you chose for a conversation** counts here as well: see [How much to hear
-from one conversation](#how-much-to-hear-from-one-conversation). Replies in the
-threads of a channel are the exception, because the desktop application cannot
-tell yet which threads you follow. With **Mentions and replies to me** it shows
-only those that mention you, and with **Every new message** it shows them all.
+**Every conversation you are in** can notify you, whether or not you have opened
+it, and with the window closed to the tray as well. What you chose for each one
+decides, as it does on your other devices: see [How much to hear from one
+conversation](#how-much-to-hear-from-one-conversation). So do the threads you
+follow, a status that suppresses notifications, and a summary by email if you
+asked for one.
 
 **When you quit**, notifications you could have answered are taken down where the
 system allows it. Answer before you quit: a reply typed in one that is left over

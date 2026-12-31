@@ -141,7 +141,7 @@ type Service struct {
 	// Ends the live connection, which is one person's at one server. See live.go.
 	hangUp func()
 	// Told whether message text is hidden. See OnHidden.
-	hidden func(instead string)
+	hidden func(hidden bool, instead string)
 	// The servers somebody removed in this run, and has not added again.
 	removed map[string]bool
 	// What is in front of somebody. See onscreen.go.
@@ -165,7 +165,7 @@ func New() *Service {
 		clients:   map[string]*http.Client{},
 		removed:   map[string]bool{},
 		forgotten: func(string, string) {},
-		hidden:    func(string) {},
+		hidden:    func(bool, string) {},
 		hangUp:    func() {},
 		keeping: keeping{
 			notes:  map[string]note{},
@@ -187,10 +187,11 @@ func OnForgotten(s *Service, do func(server, who string)) { s.forgotten = do }
 
 /*
 OnHidden says what to do about messages handed over and not yet shown, when
-somebody chooses to have their text hidden: what to say instead, or empty where
-it may be shown again. A function for the same reason.
+somebody chooses to have their text hidden, and has gone, or may see it again:
+whether it is, and what to say instead, which may be nothing. A function for the
+same reason.
 */
-func OnHidden(s *Service, do func(instead string)) { s.hidden = do }
+func OnHidden(s *Service, do func(hidden bool, instead string)) { s.hidden = do }
 
 /*
 clientFor returns the client holding this server's session, making one if this

@@ -386,7 +386,7 @@ settings. Then a notification says only that something arrived, and in which
 channel if that channel is public. It still carries the identifiers of the
 conversation, the message and your account, but not the thread, and it offers no
 reply. A call still names the caller. The desktop application, which does not
-use push, hides the text too but names the sender.
+use push, hides the text and the channel's name, and names the sender.
 
 `[This server has push notifications ON / OFF.]`
 

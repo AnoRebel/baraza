@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"time"
 	"uuid"
 
@@ -185,6 +186,18 @@ func (s *Server) handleWebSocket(c *echo.Context) error {
 		}
 		conn.Permits = func(frame realtime.Frame) bool { return s.tokenMayHave(token, conn, frame) }
 	}
+	// Said only where it is so: a client that is not answered raises what it
+	// raises from the messages themselves.
+	if c.QueryParam(noticesQuery) == "1" && s.notify != nil {
+		conn.Notices = true
+		now := time.Now()
+		c.Response().Header().Set(noticesHeader, "1")
+		c.Response().Header().Set(timeHeader, strconv.FormatInt(now.UnixMilli(), 10))
+		if since, asked := missedFrom(c.QueryParam(sinceQuery), now); asked {
+			ctx := c.Request().Context()
+			conn.Opened = func() { s.tellMissed(ctx, conn, since) }
+		}
+	}
 	return s.realtime.Handle(c.Response(), c.Request(), conn, origins)
 }
 
@@ -232,7 +245,7 @@ func (s *Server) tokenMayHave(token apitokens.Token, conn *realtime.Connection, 
 	named := err == nil
 
 	switch frame.Type {
-	case realtime.FramePrivate, realtime.FrameEvent:
+	case realtime.FramePrivate, realtime.FrameEvent, realtime.FrameNotice, realtime.FrameNoticeChanged:
 		return named && held.AllowsChannel(authz.PermChannelRead, about).Allowed
 	case realtime.FrameEventReminder:
 		if application || !named {
@@ -326,8 +339,10 @@ func (s *Server) blockersOf(ctx context.Context, event dbgen.Event) []uuid.UUID 
 
 	blockers, err := s.queries.ListBlockersOf(ctx, event.ID)
 	if err != nil {
-		s.log.Error("cannot read who has blocked a message's sender",
-			"eventId", event.ID, "error", err)
+		if !calledOff(ctx) {
+			s.log.Error("cannot read who has blocked a message's sender",
+				"eventId", event.ID, "error", err)
+		}
 		return nil
 	}
 
@@ -365,6 +380,10 @@ func (s *Server) publishEvent(ctx context.Context, event dbgen.Event) {
 		return
 	}
 	s.hub.Publish(ctx, event.RoomID, frame, s.hiddenLive(ctx, event))
+
+	// Every edit and every update passes here, whoever made it and wherever,
+	// and only on the node that stored it.
+	s.noticeEdited(ctx, event)
 
 	// Webhooks are not queued here but where the event was stored, which
 	// every event passes and not every event is published from: see

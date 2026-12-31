@@ -42,14 +42,15 @@ type identity struct {
 	choices map[membership]Choices
 
 	/*
-		Whether banners keep what was written to themselves, and what they say
-		instead. The account's "keep messages off the lock screen", which the
-		web client applies to its push notifications; a desktop banner is shown
-		to whoever is at the screen just the same. The words are the webview's,
-		in this person's language.
+		Whether banners keep what was written to themselves. The account's "keep
+		messages off the lock screen", which the web client applies to its push
+		notifications; a desktop banner is shown to whoever is at the screen just
+		the same.
+
+		They do for anybody not in here: until the webview has read the setting
+		nobody knows, and words that were shown cannot be taken back.
 	*/
-	private     bool
-	placeholder string
+	private map[membership]bool
 }
 
 // person is who signed in to a server, and the session they were given.
@@ -59,29 +60,42 @@ type person struct{ address, session string }
 type membership struct{ server, who string }
 
 /*
-KeepContentPrivate says whether message banners show what was written, and
-what they say in its place when they do not.
+KeepContentPrivate says whether somebody's message banners keep what was written
+to themselves, on the current server, each time that is read or changed. Until
+then, and after they or the baraza have gone, they do.
 */
-func (s *Service) KeepContentPrivate(private bool, placeholder string) {
+func (s *Service) KeepContentPrivate(who string, private bool) {
+	server := s.CurrentServer()
 	s.who.mu.Lock()
-	s.who.private = private
-	s.who.placeholder = placeholder
-	s.who.mu.Unlock()
-	if !private {
-		placeholder = ""
+	if s.who.private == nil {
+		s.who.private = map[membership]bool{}
 	}
-	s.hidden(placeholder)
+	s.who.private[membership{server, who}] = private
+	here := s.who.people[server].address
+	s.who.mu.Unlock()
+	// What waits to be shown is not for somebody who went to another baraza as
+	// this was asked for them to decide on.
+	if here == "" || here == who {
+		s.hidden(private, s.insteadOfWords())
+	}
 }
 
-// bannerBody is what a message's banner says, its words or the placeholder,
-// and whether the words are kept back.
-func (s *Service) bannerBody(words string) (string, bool) {
+// insteadOfWords is what a message says with its words hidden, or empty where the
+// interface has not said yet.
+func (s *Service) insteadOfWords() string {
+	return s.banner(func(w BannerWords) string { return w.HiddenMessage }, nil)
+}
+
+// bannerBody is what the banner of a message on a server says, its words or what
+// stands for them, and whether the words are kept back.
+func (s *Service) bannerBody(server, words string) (string, bool) {
 	s.who.mu.RLock()
-	defer s.who.mu.RUnlock()
-	if s.who.private && s.who.placeholder != "" {
-		return s.who.placeholder, true
+	private, known := s.who.private[membership{server, s.who.people[server].address}]
+	s.who.mu.RUnlock()
+	if known && !private {
+		return words, false
 	}
-	return words, s.who.private
+	return s.insteadOfWords(), true
 }
 
 /*
@@ -184,6 +198,16 @@ func (i *identity) know(server string, who person, before string) {
 			}
 		}
 		i.renamed[membership{server, before}] = who.address
+
+		// Their choice about hidden words goes with them, and whoever else had
+		// either name has left none behind.
+		had, now := membership{server, before}, membership{server, who.address}
+		private, known := i.private[had]
+		delete(i.private, had)
+		delete(i.private, now)
+		if known {
+			i.private[now] = private
+		}
 	}
 }
 
@@ -206,8 +230,8 @@ func (s *Service) SignedOut(who string) {
 		}
 	}
 	s.who.forget(server)
-	// The next person at this machine has their own setting.
-	s.KeepContentPrivate(false, "")
+	// Nor is what still waits to be shown for whoever comes to this machine next.
+	s.hidden(true, s.insteadOfWords())
 }
 
 func (i *identity) forget(server string) {
@@ -215,6 +239,7 @@ func (i *identity) forget(server string) {
 	defer i.mu.Unlock()
 	delete(i.people, server)
 	maps.DeleteFunc(i.choices, func(of membership, _ Choices) bool { return of.server == server })
+	maps.DeleteFunc(i.private, func(of membership, _ bool) bool { return of.server == server })
 }
 
 // Choice is how much somebody wants to hear of one conversation.
@@ -234,6 +259,10 @@ type Choices struct {
 UseChoices records how much somebody wants to hear of on the current server,
 each time they are read or changed. Until then, and after they have gone, it is
 what everybody starts with: mentions, and what is written to them alone.
+
+Only for a server that does not send notices, being older. One that does goes by
+them itself, and by what is not known here: which threads they follow, a status
+that silences, a summary instead.
 */
 func (s *Service) UseChoices(who string, choices Choices) {
 	server := s.CurrentServer()
@@ -245,15 +274,18 @@ func (s *Service) UseChoices(who string, choices Choices) {
 	s.who.choices[membership{server, who}] = choices
 }
 
-// chooseAgain forgets the choices, which are read again wherever somebody goes.
+// chooseAgain forgets the choices, and whether words are hidden, which are read
+// again wherever somebody goes.
 func (i *identity) chooseAgain() {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	clear(i.choices)
+	clear(i.private)
 }
 
 // wants is whether who is signed in to a server wants to hear of a message in
-// one of its conversations: one that is to them, or any.
+// one of its conversations: one that is to them, or any. See UseChoices for where
+// that is asked.
 func (s *Service) wants(server, room string, toThem bool) bool {
 	s.who.mu.RLock()
 	defer s.who.mu.RUnlock()

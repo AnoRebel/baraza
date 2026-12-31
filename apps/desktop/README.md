@@ -338,12 +338,31 @@ ordinary priority rather than time-sensitive, because whether a message is
 worth interrupting for is a judgement the person made about their own
 attention.
 
+Which messages have one is the server's to say, for every conversation somebody
+is in: it sends the application a notice of each. A server too old to do that
+sends only the messages of conversations opened since the application started, and
+the choices made for them are applied here.
+
+The title says who wrote and in which channel, "Amina · general", and in a direct
+conversation only who. With message text hidden the channel is not named either:
+it may be a private one.
+
+Connecting again after the connection was lost, the application says when it was
+last known to be alive, by the server's clock, and is sent one notice for each
+conversation with messages that were missed and are still unread. Its notification
+shows the newest and says how many there were. A message it has already told of is
+left out. Nothing is asked for on the first connection after a start, a sign-in or
+a change of server.
+
+For two seconds after connecting, or until the interface has said what is in front,
+a notification waits, so that there is none for the conversation being read.
+
 A message's notification has a box to answer in, so the next message does not
 replace it: what somebody has half typed there is the system's, and would be
 gone. The first is shown at once, and what comes in the same conversation (or
 thread) soon after is gathered into one more: after ten seconds, then less
 often, up to once a minute while it goes on. A direct conversation stays at ten
-seconds, and a message that names the person does not wait at all. Those of a
+seconds, and a message that names the person does not wait for that at all. Those of a
 conversation are taken down together when it is opened, or when one of them is
 answered or marked as read. One goes when its message is deleted, and any others
 told in the same one go with it. A message that expires is not heard of, so its

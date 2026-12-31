@@ -451,6 +451,29 @@ a single node costs nothing, and somebody connected only here costs one
 presence read.
 */
 func (s *Server) whisperElsewhere(ctx context.Context, userID uuid.UUID, frame realtime.Frame, here int) int {
+	return s.whisperWithin(ctx, userID, frame, here, privateReachLimit)
+}
+
+// whisperWithin is whisperElsewhere waiting no longer than it is told to. With
+// no wait at all the frame is sent as surely, and nobody hears who had it.
+func (s *Server) whisperWithin(
+	ctx context.Context, userID uuid.UUID, frame realtime.Frame, here int, wait time.Duration,
+) int {
+	expected := s.connectedElsewhere(ctx, userID, here)
+	if expected == 0 {
+		return 0
+	}
+
+	elsewhere, err := s.broker.Whisper(ctx, userID, frame, expected, wait)
+	if err != nil {
+		s.log.Warn("could not share a private answer with the other nodes", "error", err)
+	}
+	return elsewhere
+}
+
+// connectedElsewhere is how many connections somebody has to the other nodes,
+// given how many of them are accounted for here.
+func (s *Server) connectedElsewhere(ctx context.Context, userID uuid.UUID, here int) int {
 	if s.broker == nil || s.presence == nil {
 		return 0
 	}
@@ -460,13 +483,8 @@ func (s *Server) whisperElsewhere(ctx context.Context, userID uuid.UUID, frame r
 		return 0
 	}
 	total, err := s.presence.Connections(ctx, userID)
-	if err != nil || total <= here {
+	if err != nil {
 		return 0
 	}
-
-	elsewhere, err := s.broker.Whisper(ctx, userID, frame, total-here, privateReachLimit)
-	if err != nil {
-		s.log.Warn("could not share a private answer with the other nodes", "error", err)
-	}
-	return elsewhere
+	return max(total-here, 0)
 }

@@ -51,6 +51,8 @@ export default defineNuxtPlugin({
         signedOut: $ts("notification.actions.signedOut"),
         notMarkedRead: $ts("notification.actions.notMarkedRead"),
         openToRead: $ts("notification.actions.openToRead"),
+        hiddenMessage: $ts("notification.privateBody"),
+        missed: $ts("notification.reasons.grouped", { people: "{name}", count: "{count}" }),
       }).catch(() => {});
       // And on their buttons.
       void Notify.Service.UseWords({
@@ -61,6 +63,18 @@ export default defineNuxtPlugin({
       }).catch(() => {});
     }
     watch(() => $getLocale(), sendBannerWords, { immediate: true });
+
+    /** The last reading of whether words are hidden, while it is on its way. */
+    let reading: Promise<void> | undefined;
+    function readPrivacy() {
+      const mine = privacy
+        .refresh()
+        .catch(() => {})
+        .finally(() => {
+          if (reading === mine) reading = undefined;
+        });
+      reading = mine;
+    }
 
     watch(
       () => user.value,
@@ -80,13 +94,21 @@ export default defineNuxtPlugin({
           void Api.Service.SignedInAs(address, renamedFrom).catch(() => {});
           // Whether their banners show what was written: an account setting,
           // so read once they are somebody.
-          void privacy.refresh().catch(() => {});
+          readPrivacy();
         } else {
           void Api.Service.SignedOut(last!.address).catch(() => {});
         }
       },
       { immediate: true },
     );
+
+    // Go hides the words of messages until it knows whether they may be shown,
+    // and forgets that with each change of baraza. Asked again each time the
+    // connection opens, unless an answer is still on its way, or one that did not
+    // come would hide them for good.
+    window.addEventListener("baraza:connected", () => {
+      if (user.value && !reading) readPrivacy();
+    });
 
     // How much they want to hear of from each conversation, each time that is
     // read or changed.

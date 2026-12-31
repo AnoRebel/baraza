@@ -128,6 +128,57 @@ WHERE e.id = n.event_id AND r.id = n.room_id
   AND n.user_id = @user_id AND n.read_at IS NULL
   AND e.sender_id = @sender_id AND e.type = 'message.sent' AND r.kind <> 'direct';
 
+-- name: ListNotifiedAbout :many
+-- Who holds a notification about a message, read or not: what their desktop
+-- shows of it may still be there after they have read it somewhere else.
+SELECT DISTINCT user_id FROM notifications WHERE event_id = $1;
+
+-- name: ListMissedMessages :many
+-- The last few messages somebody was notified of since a moment and has not
+-- read, in each conversation, with how many there were there. The conversation
+-- with the newest comes first, and its newest message. Uses
+-- notifications_unread_idx.
+WITH missed AS (
+    -- Once for a message, whatever it was raised for.
+    SELECT DISTINCT ON (n.event_id)
+           n.event_id, n.room_id, n.reason, n.created_at, e.sequence
+    FROM notifications n
+    JOIN events e ON e.id = n.event_id
+    WHERE n.user_id = @user_id AND n.read_at IS NULL
+      AND n.created_at >= @since::timestamptz
+      AND n.reason IN ('mention', 'direct', 'thread', 'reply')
+      AND e.redacted_at IS NULL
+    ORDER BY n.event_id, n.created_at
+), placed AS (
+    SELECT event_id, room_id, reason,
+           row_number() OVER (PARTITION BY room_id ORDER BY sequence DESC) AS place,
+           count(*) OVER (PARTITION BY room_id) AS in_room,
+           max(created_at) OVER (PARTITION BY room_id) AS latest
+    FROM missed
+)
+SELECT event_id, room_id, reason, in_room::bigint AS in_room
+FROM placed
+WHERE place <= @each::bigint
+ORDER BY latest DESC, room_id, place;
+
+-- name: MessageAsItStands :one
+-- What a message says now: its own content, or that of the last edit or update
+-- of it, and the place in the conversation of whichever it is. Nothing for one
+-- that is gone. Uses events_refers_to_idx.
+SELECT COALESCE(change.content, said.content)::jsonb AS content,
+       COALESCE(change.sequence, said.sequence)::bigint AS sequence
+FROM events said
+LEFT JOIN LATERAL (
+    SELECT e.content, e.sequence FROM events e
+    WHERE COALESCE(e.content->>'replaces', e.content->>'updates', e.content->>'redacts') = said.id
+      AND e.room_id = said.room_id
+      AND e.type IN ('message.edited', 'message.updated')
+      AND e.redacted_at IS NULL
+    ORDER BY e.sequence DESC
+    LIMIT 1
+) change ON TRUE
+WHERE said.id = $1 AND said.redacted_at IS NULL;
+
 -- name: SavePushSubscription :one
 -- Records where a device can be reached.
 --

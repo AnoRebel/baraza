@@ -427,6 +427,37 @@ func TestNobodyWaitsForAConnectionThatMayNotHaveAFrame(t *testing.T) {
 	}
 }
 
+// A notice is for the connections that asked for notices. The others are not
+// sent it, nor counted as found, and are sent everything else as before.
+func TestOnlyAConnectionThatAskedIsSentANotice(t *testing.T) {
+	hub := NewHub(newStubMembership(), discardLogger())
+	page := NewConnection(uuid.New())
+	desktop := NewConnection(page.UserID)
+	desktop.Notices = true
+	hub.Add(page)
+
+	for _, kind := range []string{FrameNotice, FrameNoticeChanged} {
+		if found := hub.SendToUser(page.UserID, Frame{Type: kind}); found != 0 {
+			t.Errorf("%s: found %d connections among those that did not ask", kind, found)
+		}
+	}
+	hub.Add(desktop)
+	for kind, want := range map[string]int{FrameNotice: 1, FrameNoticeChanged: 1, FramePrivate: 2} {
+		if found := hub.SendToUser(page.UserID, Frame{Type: kind}); found != want {
+			t.Errorf("%s: found %d connections, want %d", kind, found, want)
+		}
+		if _, sent := receive(page); sent != (want == 2) {
+			t.Errorf("%s: sent to the page %v", kind, sent)
+		}
+		if _, sent := receive(desktop); !sent {
+			t.Errorf("%s: not sent to the desktop", kind)
+		}
+	}
+	if held := hub.Connections(page.UserID); held != 2 {
+		t.Errorf("the person holds %d connections here, want 2", held)
+	}
+}
+
 // What is on screen counts only for a conversation the connection receives,
 // whichever of the two it said first.
 func TestViewingCountsOnlyWhereSubscribed(t *testing.T) {
