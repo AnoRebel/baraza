@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -229,10 +230,28 @@ func (s *Server) handleUpdateAutomaticReply(c *echo.Context) error {
 	if err := s.checkStatuses(ctx, request.Statuses); err != nil {
 		return err
 	}
-	if err := s.checkReplyWords(ctx, request); err != nil {
-		return err
+	/*
+		Leaving it off is always allowed, or somebody whose words have been
+		blocked since could not switch it off; and so is changing the rest of one
+		that is on. Neither says anything new.
+	*/
+	rule := request.rule()
+	if rule.Enabled {
+		kept, err := s.autoreplies.List(ctx, user.ID)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(kept, func(now dbgen.AutomaticReply) bool {
+			return now.ID == id && now.Enabled &&
+				now.Message == strings.TrimSpace(rule.Message) &&
+				now.MentionMessage == strings.TrimSpace(rule.MentionMessage)
+		}) {
+			if err := s.checkReplyWords(ctx, request); err != nil {
+				return err
+			}
+		}
 	}
-	updated, err := s.autoreplies.Update(ctx, user.ID, id, request.rule())
+	updated, err := s.autoreplies.Update(ctx, user.ID, id, rule)
 	if err != nil {
 		return automaticReplyError(err)
 	}

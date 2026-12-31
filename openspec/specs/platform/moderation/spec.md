@@ -14,7 +14,7 @@ What is said together SHALL be judged together: a message with the captions on i
 
 A scheduled message SHALL be judged when it is scheduled and when it is reworded, while its author can be told of a refusal, and MUST NOT be reported before it is sent. The captions on its files SHALL be judged again as it is sent; one that is blocked only by then MUST be masked and reported.
 
-An automatic reply SHALL be refused as it is saved if the filter blocks it, and otherwise kept as written. It SHALL be judged again each time it is posted, by the filter as it is then: a blocked one MUST NOT be posted, and one that is flagged or masked MUST be reported.
+An automatic reply SHALL be refused as it is saved if the filter blocks it, and otherwise kept as written. Switching one off, or changing it while it is on without changing its words, MUST NOT be refused by the filter; switching one on MUST be judged as saving it is. It SHALL be judged again each time it is posted, by the filter as it is then: a blocked one MUST NOT be posted, and one that is flagged or masked MUST be reported.
 
 #### Scenario: Filter blocks matching content
 

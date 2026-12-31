@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -653,6 +654,34 @@ func TestSavingAnAutomaticReplyIsFiltered(t *testing.T) {
 	}
 	if open := openReportCount(t, handler, owner); open != 0 {
 		t.Errorf("%d reports are open for what only its author has seen", open)
+	}
+}
+
+// One whose words have been blocked since can be switched off, and otherwise
+// changed while its words stay as they are. Switching it on is saying them.
+func TestAnAutomaticReplyBlockedSinceCanBeSwitchedOff(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	words := map[string]any{"message": "hii ni matusi", "mentionMessage": "nipo likizo"}
+	id := setAutomaticReply(t, handler, owner, maps.Clone(words))
+	configureFilter(t, handler, owner, "matusi", "block")
+	for _, step := range []struct {
+		name   string
+		change map[string]any
+		want   int
+	}{
+		{"changing when it answers", map[string]any{"enabled": true, "replyToGroups": true}, http.StatusOK},
+		{"changing its other words", map[string]any{"enabled": true, "mentionMessage": "narudi kesho"}, http.StatusUnprocessableEntity},
+		{"switching it off", map[string]any{"enabled": false}, http.StatusOK},
+		{"rewording it while it is off", map[string]any{"enabled": false, "mentionMessage": "narudi kesho"}, http.StatusOK},
+		{"switching it on", map[string]any{"enabled": true, "mentionMessage": "narudi kesho"}, http.StatusUnprocessableEntity},
+		{"switching it on with other words", map[string]any{"enabled": true, "message": "narudi kesho"}, http.StatusOK},
+	} {
+		change := maps.Clone(words)
+		maps.Copy(change, step.change)
+		if got := call(t, handler, http.MethodPut, "/api/me/automatic-replies/"+id, change, owner); got.Code != step.want {
+			t.Errorf("%s returned %d, want %d: %s", step.name, got.Code, step.want, truncate(got.Body.String()))
+		}
 	}
 }
 
