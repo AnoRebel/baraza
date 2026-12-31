@@ -110,14 +110,6 @@ export default defineNuxtConfig({
     publicAssets: [{ dir: `${here}../../docs/images`, baseURL: "/guide-images" }],
   },
 
-  /*
-   * Nitro's server auto-imports, which compatibility version 5 turns off.
-   * nuxt-i18n-micro's server code imports useRuntimeConfig from #imports, and
-   * without them neither client builds. Drop this once the module imports
-   * from nuxt/server.
-   */
-  experimental: { nitroAutoImports: true },
-
   app: {
     head: {
       meta: [
