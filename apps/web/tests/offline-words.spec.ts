@@ -1,7 +1,12 @@
+import { createHash } from "node:crypto";
 import { createServer, request as ask, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { gunzipSync, gzipSync } from "node:zlib";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect as expected, test, type Page } from "@playwright/test";
+
+import { SEEN } from "./introductions";
+import { asFounder } from "./stored-session";
 
 /*
  * The words of the interface, opened without a connection.
@@ -20,7 +25,8 @@ const WORDS = "/_locales/index/";
 const PAGE_ENTRY = /\{[^{}]*"\/"[^{}]*\}/g;
 const WORDS_ENTRY = /\{[^{}]*"_locales\/[^{}]*\},?/g;
 
-// Several loads, and a worker or two to install.
+// Several loads, and a worker or two to install, which keep a busy machine busy.
+const expect = expected.configure({ timeout: 20_000 });
 test.describe.configure({ timeout: 120_000 });
 
 let door: Server;
@@ -30,18 +36,31 @@ let away: boolean;
 let good: string;
 /** What is served: this build, one that kept no words, or the one after. */
 let version: "this" | "before" | "next";
+/** What is answered in place of the words, by a server only half upgraded. */
+let instead: string | undefined;
+/** The English words, as this build has them. */
+let english: string;
 /** Which words were asked for from outside the browser. */
 let asked: string[];
 
+const reworded = (words: string) => words.replaceAll('"Settings"', '"Settings, next"');
+
 /** The same file, as the version being served has it. */
 function inVersion(path: string, body: string): string {
+  if (instead !== undefined && path.startsWith(WORDS)) return instead;
   if (version === "before" && path === "/sw.js") return body.replace(WORDS_ENTRY, "");
   if (version !== "next") return body;
   if (path === "/") return body.replace("<html", '<html data-version="next"');
-  if (path === `${WORDS}en/data.json`) return body.replaceAll('"Settings"', '"Settings, next"');
+  if (path === `${WORDS}en/data.json`) return reworded(body);
   if (path !== "/sw.js") return body;
   const anew = (entry: string) => entry.replace(/(revision"?:")/, "$1next");
-  return body.replace(PAGE_ENTRY, anew).replace(WORDS_ENTRY, anew);
+  const digest = createHash("sha384").update(reworded(english)).digest("base64");
+  return body
+    .replace(PAGE_ENTRY, anew)
+    .replace(WORDS_ENTRY, anew)
+    .replace(/\{[^{}]*index\/en\/data\.json[^{}]*\}/, (entry) =>
+      entry.replace(/(integrity"?:")[^"]*/, `$1sha384-${digest}`),
+    );
 }
 
 test.beforeEach(async ({ baseURL }) => {
@@ -49,16 +68,18 @@ test.beforeEach(async ({ baseURL }) => {
   good = "no-store";
   version = "this";
   asked = [];
+  instead = undefined;
 
   const inside = new URL(baseURL!);
+  english = await (await fetch(new URL(`${WORDS}en/data.json`, inside))).text();
   door = createServer((incoming, outgoing) => {
     if (away) return incoming.socket.destroy();
     const path = incoming.url!.split("?")[0]!;
     if (path.startsWith("/_locales/")) asked.push(path);
-    // Whole and as it is, so that it can be changed on its way.
+    // Always the whole of it, so that it can be changed on its way.
     const headers = Object.fromEntries(
       Object.entries(incoming.headers).filter(
-        ([name, value]) => value !== undefined && !/^(if-|accept-encoding)/.test(name),
+        ([name, value]) => value !== undefined && !name.startsWith("if-"),
       ),
     );
     const onward = ask(
@@ -75,7 +96,10 @@ test.beforeEach(async ({ baseURL }) => {
         answer.on("end", () => {
           let body = Buffer.concat(parts);
           if (path === "/" || path === "/sw.js" || path.startsWith(WORDS)) {
-            body = Buffer.from(inVersion(path, body.toString()));
+            const packed = answer.headers["content-encoding"] === "gzip";
+            body = Buffer.from(inVersion(path, (packed ? gunzipSync(body) : body).toString()));
+            if (packed) body = gzipSync(body);
+            delete answer.headers["transfer-encoding"];
             answer.headers["content-length"] = String(body.length);
           }
           if (path.startsWith(WORDS)) answer.headers["cache-control"] = good;
@@ -92,9 +116,16 @@ test.beforeEach(async ({ baseURL }) => {
   await new Promise<void>((ready) => door.listen(0, "127.0.0.1", ready));
   home = `http://127.0.0.1:${(door.address() as AddressInfo).port}`;
 });
-test.afterEach(() => {
+test.afterEach(async ({ baseURL }) => {
   door.closeAllConnections();
   door.close();
+  // Opened offline, a page cannot tell which introductions were given, and
+  // gives them again. The checks after these are not to find one.
+  await fetch(new URL("/api/me/preferences/tours", baseURL), {
+    method: "PUT",
+    headers: { ...asFounder(), "Content-Type": "application/json" },
+    body: JSON.stringify(SEEN),
+  });
 });
 
 function leave() {
@@ -115,21 +146,21 @@ async function open(page: Page) {
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 }
 
-/** Brings out another version, and waits until the browser has all of it. */
+/** Brings out another version, and says how the browser's installing it ends. */
 async function release(page: Page, which: typeof version) {
   version = which;
-  await page.evaluate(async () => {
-    await (await navigator.serviceWorker.getRegistration())!.update();
+  return page.evaluate(async () => {
+    const registration = (await navigator.serviceWorker.getRegistration())!;
+    await registration.update();
+    const next = registration.installing ?? registration.waiting;
+    return new Promise((done) => {
+      const look = () => {
+        if (!next || ["installed", "redundant"].includes(next.state)) done(next?.state);
+      };
+      next?.addEventListener("statechange", look);
+      look();
+    });
   });
-  await expect
-    .poll(
-      () =>
-        page.evaluate(async () =>
-          Boolean((await navigator.serviceWorker.getRegistration())!.waiting),
-        ),
-      { timeout: 30_000 },
-    )
-    .toBe(true);
 }
 
 /** The waiting version takes over, as somebody asks it to. */
@@ -137,6 +168,8 @@ async function takeOver(page: Page) {
   await page.evaluate(() => ((window as { old?: boolean }).old = true));
   await page.getByRole("button", { name: "Reload", exact: true }).click({ timeout: 15_000 });
   await page.waitForFunction(() => !(window as { old?: boolean }).old);
+  // Open again, or what follows would cut its loading short.
+  await page.locator("nav").first().waitFor();
 }
 
 const settings = (page: Page, word: string) =>
@@ -171,7 +204,7 @@ test("brings the words to an application installed before they were kept", async
   version = "before";
   await visit(page);
   await open(page);
-  await release(page, "this");
+  expect(await release(page, "this")).toBe("installed");
   await takeOver(page);
   leave();
 
@@ -186,7 +219,7 @@ for (const how of ["when it is told to", "when every window was closed"] as cons
   test(`changes the words together with the application, ${how}`, async ({ page, context }) => {
     await visit(page);
     await open(page);
-    await release(page, "next");
+    expect(await release(page, "next")).toBe("installed");
 
     // The new version has arrived, and the old one is still what runs.
     const root = page.locator("html");
@@ -202,11 +235,48 @@ for (const how of ["when it is told to", "when every window was closed"] as cons
       leave();
       await page.close();
       page = await context.newPage();
-      // A browser takes its time over the change once nobody is looking.
-      await page.waitForTimeout(3_000);
-      await open(page);
+      // A browser takes its time over the change once nobody is looking, and
+      // does not make it while the old version is open.
+      await expect(async () => {
+        await page.goto("about:blank");
+        await open(page);
+        await expect(page.locator("html")).toHaveAttribute("data-version", "next", {
+          timeout: 500,
+        });
+      }).toPass({ timeout: 30_000 });
     }
     await expect(settings(page, "Settings, next")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-version", "next");
   });
 }
+
+test("does not take a new version whose words are not its own", async ({ page }) => {
+  await visit(page);
+  await open(page);
+
+  // The words of the version before, and the application's page for a file that
+  // is not there yet. Both are answers like any other.
+  for (const wrong of [english, "<!DOCTYPE html><html></html>"]) {
+    instead = wrong;
+    asked = [];
+    expect(await release(page, "next")).toBe("redundant");
+    expect(asked).not.toEqual([]);
+
+    leave();
+    await open(page);
+    await expect(settings(page, "Settings")).toBeVisible();
+    await expect(page.locator("html")).not.toHaveAttribute("data-version");
+    // Closed before the connection is back, with the introduction it gave.
+    await page.goto("about:blank");
+    away = false;
+    await open(page);
+  }
+
+  instead = undefined;
+  expect(await release(page, "next")).toBe("installed");
+  await takeOver(page);
+  leave();
+  await open(page);
+  await expect(settings(page, "Settings, next")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-version", "next");
+});

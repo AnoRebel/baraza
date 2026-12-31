@@ -62,6 +62,11 @@ Real-time and interactive paths MUST always reach the network and MUST NOT be se
 - **WHEN** a new version has arrived and the one before is still running
 - **THEN** the interface keeps the words of the version that is running, until the new one takes over with its own
 
+#### Scenario: A server in the middle of an upgrade
+
+- **WHEN** a new version arrives and the server answers for its words with anything else
+- **THEN** the new version is not installed, the one running goes on with its own words, and installing is tried again later
+
 #### Scenario: Real-time paths are never served from cache
 
 - **WHEN** the application is offline

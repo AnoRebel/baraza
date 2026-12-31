@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -219,6 +220,21 @@ export default defineNuxtConfig({
     "pwa:beforeBuildServiceWorker": ({ injectManifest }) => {
       injectManifest.manifestTransforms!.push((entries) => ({
         manifest: entries.filter(({ url }) => !codeReader.has(url)),
+      }));
+
+      /*
+       * The words are named by what is in them. Their address is the same in
+       * every version, so a server in the middle of an upgrade may answer with
+       * those of another, or with the page. The new worker is then not
+       * installed, the one before goes on, and the browser tries again later.
+       */
+      injectManifest.manifestTransforms!.push((entries) => ({
+        manifest: entries.map((entry) => {
+          if (!entry.url.startsWith("_locales/")) return entry;
+          const words = readFileSync(join(injectManifest.globDirectory!, entry.url));
+          const digest = createHash("sha384").update(words).digest("base64");
+          return { ...entry, integrity: `sha384-${digest}` };
+        }),
       }));
     },
 
