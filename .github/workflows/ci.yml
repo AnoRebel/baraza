@@ -110,7 +110,7 @@ jobs:
 
       # The content layer indexes the guides with node:sqlite, which the
       # runner's default Node may predate.
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: lts/*
 
@@ -363,7 +363,7 @@ jobs:
       # server/.golangci.yml, chosen by running each candidate against this
       # codebase rather than by reputation.
       - name: Lint
-        uses: golangci/golangci-lint-action@v9
+        uses: golangci/golangci-lint-action@v10
         with:
           working-directory: server
 
