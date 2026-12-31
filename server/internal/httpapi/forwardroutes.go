@@ -92,7 +92,7 @@ func (s *Server) handleForward(c *echo.Context) error {
 	defer cancel()
 
 	if filtered.Flagged {
-		s.flagForReview(c, toRoomID, event.ID,
+		s.flagForReview(ctx, toRoomID, event.ID,
 			s.rooms.UserAddress(user.Username), filtered.Matched, filtered.Body)
 	}
 

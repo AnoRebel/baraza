@@ -655,11 +655,15 @@ func (s *Server) postMessage(
 		changes what is stored, which is why this runs before the message is
 		written rather than after: a message stored and then edited would have
 		existed unmasked, and anything watching the timeline would have seen it.
+
+		The captions on its files with it: until now only their author could
+		read them.
 	*/
-	filtered, err := s.applyContentFilter(ctx, request.Body)
+	filtered, err := s.applyContentFilter(ctx, append([]string{request.Body}, captionsOf(files)...)...)
 	if err != nil {
 		return err
 	}
+	setCaptions(files, filtered.Texts[1:])
 
 	var event dbgen.Event
 	if threadRoot == "" {
@@ -681,8 +685,8 @@ func (s *Server) postMessage(
 	// Delivered first, then queued for review: a moderation queue that could
 	// not accept an entry must not turn a successful send into an error.
 	if filtered.Flagged {
-		s.flagForReview(c, roomID, event.ID,
-			s.rooms.UserAddress(user.Username), filtered.Matched, filtered.Body)
+		s.flagForReview(ctx, roomID, event.ID,
+			s.rooms.UserAddress(user.Username), filtered.Matched, filtered.Said())
 	}
 
 	// Bound after the event exists, since the binding names it. Scoped to this
@@ -787,7 +791,7 @@ func (s *Server) handleEditMessage(c *echo.Context) error {
 	}
 
 	if filtered.Flagged {
-		s.flagForReview(c, roomID, event.ID,
+		s.flagForReview(ctx, roomID, event.ID,
 			s.rooms.UserAddress(user.Username), filtered.Matched, filtered.Body)
 	}
 

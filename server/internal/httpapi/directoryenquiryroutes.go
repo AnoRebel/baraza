@@ -158,7 +158,7 @@ func (api *directoryAPI) handleSendEnquiry(c *echo.Context) error {
 	}
 
 	if filtered.Flagged {
-		api.flagForReview(c, room.ID, event.ID,
+		api.flagForReview(ctx, room.ID, event.ID,
 			api.rooms.UserAddress(sender.Username), filtered.Matched, filtered.Body)
 	}
 

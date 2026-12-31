@@ -87,6 +87,10 @@ type Querier interface {
 	// Scoped to the uploader and to attachments not already attached, so one
 	// person cannot claim another's upload, and an attachment cannot be moved
 	// between messages after the fact.
+	//
+	// Its caption becomes the one in the message, which may have been masked or
+	// read before the uploader last changed it: what is kept beside the message
+	// says what the message says.
 	AttachToEvent(ctx context.Context, arg AttachToEventParams) (int64, error)
 	// What one person's files occupy, counted once per stored file: sending the
 	// same file twice costs no more space, so it costs no more quota. The picture

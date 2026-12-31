@@ -366,6 +366,155 @@ func TestAForwardSentAgainIsNotReportedAgain(t *testing.T) {
 	}
 }
 
+// captioned uploads a picture and says something about it.
+func captioned(t *testing.T, handler http.Handler, token, roomID, caption string) string {
+	t.Helper()
+	id := uploadedID(t, handler, token, roomID, "beach.png")
+	mustCall(t, handler, http.MethodPut, "/api/attachments/"+id+"/caption",
+		map[string]any{"caption": caption}, token, http.StatusNoContent)
+	return id
+}
+
+// captionsKept is a file's caption everywhere one is kept: in the message that
+// carries it, and on the file itself, which is what the lists of files read.
+func captionsKept(t *testing.T, fileID string) (inMessage, onFile string) {
+	t.Helper()
+	if err := poolForTest.QueryRow(t.Context(), `
+		SELECT COALESCE(file->>'caption', ''), a.caption
+		FROM attachments a JOIN events e ON e.id = a.event_id,
+		     jsonb_array_elements(e.content->'attachments') file
+		WHERE a.id = $1 AND file->>'id' = a.id::text`, fileID).Scan(&inMessage, &onFile); err != nil {
+		t.Fatalf("reading what is kept of a file: %v", err)
+	}
+	return inMessage, onFile
+}
+
+// filterReport is the one report waiting: what matched, and what was said.
+func filterReport(t *testing.T, handler http.Handler, token string) (detail, said string) {
+	t.Helper()
+	serverOf(handler).WaitForBackground()
+	reports := decodeList(t, call(t, handler, http.MethodGet, "/api/reports", nil, token))
+	if len(reports) != 1 {
+		t.Fatalf("%d reports are open, want 1: %v", len(reports), reports)
+	}
+	report, _ := reports[0].(map[string]any)
+	detail, _ = report["detail"].(string)
+	said, _ = report["reportedBody"].(string)
+	return detail, said
+}
+
+/*
+TestCaptionsAreFiltered covers what is said about a file, under each of the
+three actions and wherever a message with files is sent.
+*/
+func TestCaptionsAreFiltered(t *testing.T) {
+	for action, caption := range map[string]string{
+		"block": "",
+		"mask":  "picha ya ******",
+		"flag":  "picha ya matusi",
+	} {
+		for _, where := range []string{"messages", "replies"} {
+			t.Run(action+" in "+where, func(t *testing.T) {
+				handler := newTestAPI(t)
+				owner := completeSetup(t, handler)
+				roomID := makeRoom(t, handler, owner, "general", "public")
+				path := "/api/rooms/" + roomID + "/messages"
+				if where == "replies" {
+					path = "/api/rooms/" + roomID + "/threads/" +
+						sendMessage(t, handler, owner, roomID, "swali langu") + "/replies"
+				}
+				innocent := captioned(t, handler, owner, roomID, "bahari")
+				file := captioned(t, handler, owner, roomID, "picha ya matusi")
+				configureFilter(t, handler, owner, "matusi, tusi", action)
+				before := countOf(t, "SELECT count(*) FROM events WHERE room_id = $1", roomID)
+
+				words := "hili ni tusi"
+				if action == "block" {
+					words = "habari"
+				}
+				sent := call(t, handler, http.MethodPost, path, map[string]any{
+					"body": words, "attachmentIds": []string{innocent, file},
+				}, owner)
+
+				if action == "block" {
+					if sent.Code != http.StatusUnprocessableEntity {
+						t.Fatalf("sending returned %d, want 422: %s", sent.Code, truncate(sent.Body.String()))
+					}
+					if now := countOf(t, "SELECT count(*) FROM events WHERE room_id = $1", roomID); now != before {
+						t.Error("a refused message was stored")
+					}
+					if open := openReportCount(t, handler, owner); open != 0 {
+						t.Errorf("%d reports are open for a refused message", open)
+					}
+					// Its caption put right, the same file can be sent.
+					mustCall(t, handler, http.MethodPut, "/api/attachments/"+file+"/caption",
+						map[string]any{"caption": "picha"}, owner, http.StatusNoContent)
+					mustCall(t, handler, http.MethodPost, path,
+						map[string]any{"attachmentIds": []string{innocent, file}}, owner, http.StatusCreated)
+					return
+				}
+
+				if sent.Code != http.StatusCreated {
+					t.Fatalf("sending returned %d: %s", sent.Code, truncate(sent.Body.String()))
+				}
+				if inMessage, onFile := captionsKept(t, file); inMessage != caption || onFile != caption {
+					t.Errorf("the message keeps %q and the file %q, want %q", inMessage, onFile, caption)
+				}
+				if inMessage, onFile := captionsKept(t, innocent); inMessage != "bahari" || onFile != "bahari" {
+					t.Errorf("an innocent caption became %q and %q", inMessage, onFile)
+				}
+				if action == "mask" && strings.Contains(sent.Body.String(), "matusi") {
+					t.Errorf("the sender is shown the word: %s", truncate(sent.Body.String()))
+				}
+				listed := mustCall(t, handler, http.MethodGet, "/api/me/files", nil, owner, http.StatusOK).Body.String()
+				if !strings.Contains(listed, caption) {
+					t.Errorf("the list of files does not say %q: %s", caption, truncate(listed))
+				}
+				detail, said := filterReport(t, handler, owner)
+				if !strings.HasSuffix(detail, ": tusi, matusi") {
+					t.Errorf("the report says %q, want both words", detail)
+				}
+				if !strings.Contains(said, caption) || !strings.Contains(said, "hili ni ") {
+					t.Errorf("the report carries %q, want the message and its caption", said)
+				}
+			})
+		}
+	}
+}
+
+/*
+A message sent again is the one already sent, and one whose files were not put
+on it the first time gets them with the captions the message has.
+*/
+func TestAMessageWithACaptionSentAgainIsNotReportedAgain(t *testing.T) {
+	handler := newTestAPI(t)
+	owner := completeSetup(t, handler)
+	roomID := makeRoom(t, handler, owner, "general", "public")
+	file := captioned(t, handler, owner, roomID, "picha ya matusi")
+	configureFilter(t, handler, owner, "matusi", "mask")
+	send := func() any {
+		t.Helper()
+		return decode(t, mustCall(t, handler, http.MethodPost, "/api/rooms/"+roomID+"/messages",
+			map[string]any{"attachmentIds": []string{file}, "clientToken": "one"}, owner, http.StatusCreated))["id"]
+	}
+
+	first := send()
+	filterReport(t, handler, owner)
+	// As it was left by a server that stopped before putting the file on it.
+	if _, err := poolForTest.Exec(t.Context(),
+		"UPDATE attachments SET event_id = NULL, caption = 'picha ya matusi' WHERE id = $1", file); err != nil {
+		t.Fatal(err)
+	}
+	configureFilter(t, handler, owner, "matusi", "block")
+	if again := send(); again != first {
+		t.Errorf("sent again it is %v, want %v", again, first)
+	}
+	if inMessage, onFile := captionsKept(t, file); inMessage != "picha ya ******" || onFile != inMessage {
+		t.Errorf("the message keeps %q and the file %q", inMessage, onFile)
+	}
+	filterReport(t, handler, owner)
+}
+
 /*
 TestAWordListDoesNotCatchWordsContainingIt is the Scunthorpe problem, checked
 through the API rather than only in the filter's own tests.
