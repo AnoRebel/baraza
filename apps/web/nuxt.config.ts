@@ -138,8 +138,12 @@ export default defineNuxtConfig({
      */
     injectManifest: {
       // The built assets, which carry content hashes and so can be cached
-      // until they are replaced.
-      globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
+      // until they are replaced. And the words of every language, which the
+      // application asks for as it opens and when the language is changed:
+      // without them it shows the names of its words instead. Those under
+      // index/ only: the copies beside them are what is asked for when these
+      // cannot be had.
+      globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}", "_locales/index/**/*.json"],
       /*
        * Four megabytes, which is more than any built asset here and less than
        * a phone will resent. Without a limit a single large chunk silently
@@ -222,8 +226,8 @@ export default defineNuxtConfig({
      * What is new in each version, served beside the application so that a page
      * of the version before can ask for it. Written from the project's one copy
      * as it is built, so a missing one stops the build. The service worker
-     * keeps no .json (globPatterns above), and must not: the page wants the new
-     * version's words, and what is kept is the old one's.
+     * does not keep it (globPatterns above), and must not: the page wants the
+     * new version's words, and what is kept is the old one's.
      *
      * Only up to the version being built.
      */
