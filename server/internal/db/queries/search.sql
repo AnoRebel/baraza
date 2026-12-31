@@ -1,12 +1,34 @@
+-- name: HoldMessageForSearch :execrows
+-- Holds a message until this transaction ends, and says whether there is one:
+-- not once it was deleted. Whoever else indexes, changes or deletes it waits.
+SELECT id FROM events
+WHERE id = $1 AND type = 'message.sent' AND redacted_at IS NULL
+FOR NO KEY UPDATE;
+
 -- name: IndexMessage :exec
--- Never one deleted in the meantime: a message is indexed after it is shown,
--- and waits here for a deletion of it that is under way.
-INSERT INTO message_search (event_id, room_id, sender_id, sender_address, body, sent_at)
-SELECT id, @room_id, sqlc.narg(sender_id), @sender_address, @body, @sent_at
+-- Holds the words of a message, which are those of the event at @sequence: the
+-- message or a change of it. Never over the words of a later change, and never
+-- for a message that was deleted.
+INSERT INTO message_search (event_id, room_id, sender_id, sender_address, body, sent_at, sequence)
+SELECT id, room_id, sender_id, sender_address, @body, created_at, @sequence::bigint
 FROM events WHERE id = @event_id AND redacted_at IS NULL
 FOR SHARE
 ON CONFLICT (event_id) DO UPDATE
-SET body = EXCLUDED.body;
+SET body = EXCLUDED.body, sequence = EXCLUDED.sequence
+WHERE message_search.sequence IS NULL OR message_search.sequence <= EXCLUDED.sequence;
+
+-- name: LockSearchCatchUp :one
+-- Taken by the one node that corrects what search holds, for as long as its
+-- connection lasts.
+SELECT pg_try_advisory_lock(hashtextextended('search:catch-up', 0));
+
+-- name: ListUncheckedForSearch :many
+-- Messages whose words may not be what their conversation shows, newest first,
+-- after the last one of the batch before. Uses message_search_unchecked_idx.
+SELECT event_id, sent_at FROM message_search
+WHERE sequence IS NULL AND (sent_at, event_id) < (@sent_at::bigint, @event_id::text)
+ORDER BY sent_at DESC, event_id DESC
+LIMIT @batch;
 
 -- name: UnindexMessage :exec
 DELETE FROM message_search WHERE event_id = $1;
@@ -32,6 +54,8 @@ SELECT s.event_id, s.room_id, s.sender_address, s.body, s.sent_at,
 FROM message_search s
 JOIN room_members m ON m.room_id = s.room_id AND m.user_id = @user_id
 WHERE s.search_vector @@ websearch_to_tsquery('english', @query::text)
+  -- Emptied, to be read again. A search for what is not there would match it.
+  AND s.body <> ''
   AND (@all_rooms::boolean OR s.room_id = @room_id::uuid)
   AND NOT EXISTS (
       SELECT 1 FROM user_blocks b JOIN rooms r ON r.id = s.room_id
@@ -55,6 +79,7 @@ WHERE (
         s.body ILIKE '%' || @query::text || '%'
         OR similarity(s.body, @query::text) > 0.2
       )
+  AND s.body <> ''
   AND (@all_rooms::boolean OR s.room_id = @room_id::uuid)
   AND NOT EXISTS (
       SELECT 1 FROM user_blocks b JOIN rooms r ON r.id = s.room_id

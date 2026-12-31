@@ -36,6 +36,15 @@ do says `applying migrations` with the versions it is moving between, then
 it does not, the log says why rather than the server silently running against a
 schema it does not understand.
 
+Some work goes on after that, while people use the server. Search holds a copy of
+each message's words, and after an upgrade that changes how, the messages already
+there are brought up to date in the background, newest first. A hundred thousand
+take in the order of ten minutes. Until it is done, search may still show older
+messages with their earlier words. A restart part way loses nothing: the next
+start carries on from there. The log says `corrected what search holds` with how
+many messages it went through. It needs a second database connection: with
+`database.max_connections` at 1 it is left out, and the log says so once.
+
 ### Take a backup first
 
 Every time, not only for the upgrades that look risky.

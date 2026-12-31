@@ -157,6 +157,7 @@ func (s *Service) settleChanges(
 	if err != nil {
 		return nil, fmt.Errorf("read what changes the messages of %s: %w", room.ID, err)
 	}
+	var emptying []string
 	for _, change := range changes {
 		event := events.Event{
 			ID: change.ID, Type: events.Type(change.Type), Sender: change.SenderAddress,
@@ -171,15 +172,24 @@ func (s *Service) settleChanges(
 			return nil, err
 		}
 		if decided != refuse {
+			if decided == follow && event.Type == events.TypeMessageDeleted {
+				emptying = append(emptying, named)
+			}
 			continue
 		}
 		s.logRefused(peer, change.RoomID, event, named)
-		if err := s.store.RedactEvent(ctx, dbgen.RedactEventParams{ID: change.ID}); err != nil {
+		if err := s.emptying(ctx, []string{change.ID}, func(q *dbgen.Queries) error {
+			return q.RedactEvent(ctx, dbgen.RedactEventParams{ID: change.ID})
+		}); err != nil {
 			return nil, fmt.Errorf("empty %s: %w", change.ID, err)
 		}
 	}
 
-	deleted, err := s.store.FollowForeignDeletions(ctx, dbgen.FollowForeignDeletionsParams{RoomID: room.ID, Arrived: ids})
+	var deleted []string
+	err = s.emptying(ctx, emptying, func(q *dbgen.Queries) (err error) {
+		deleted, err = q.FollowForeignDeletions(ctx, dbgen.FollowForeignDeletionsParams{RoomID: room.ID, Arrived: ids})
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("follow deletions in %s: %w", room.ID, err)
 	}

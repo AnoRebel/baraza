@@ -129,11 +129,24 @@ WITH due AS (
       )
     ORDER BY e.created_at
     LIMIT $2::int
+), held AS (
+    -- As HoldMessagesOf has it, and before the first of them is emptied: an
+    -- edit may be due while its message is not, where clocks differ.
+    SELECT m.id FROM events m
+    WHERE m.type = 'message.sent' AND m.redacted_at IS NULL
+      AND m.id = ANY(ARRAY(
+          SELECT CASE e.type WHEN 'message.sent' THEN e.id ELSE e.content->>'replaces' END
+          FROM events e JOIN due ON due.id = e.id
+      ))
+    ORDER BY m.room_id, m.sequence
+    FOR NO KEY UPDATE
 )
 UPDATE events
 SET content = '{}'::jsonb, redacted_at = NOW()
 FROM due
 WHERE events.id = due.id
+  AND events.redacted_at IS NULL
+  AND (SELECT count(*) FROM held) >= 0
 RETURNING events.id, events.room_id
 `
 
@@ -225,6 +238,52 @@ func (q *Queries) GetEventByID(ctx context.Context, id string) (Event, error) {
 		&i.ContentHash,
 	)
 	return i, err
+}
+
+const holdMessagesOf = `-- name: HoldMessagesOf :many
+SELECT m.id, (NOT m.id = ANY($1::text[]))::boolean AS stays
+FROM events m
+WHERE m.type = 'message.sent' AND m.redacted_at IS NULL
+  AND m.id = ANY(ARRAY(
+      SELECT unnest($1::text[])
+      UNION ALL
+      SELECT COALESCE(e.content->>'replaces', e.content->>'updates') FROM events e
+      WHERE e.id = ANY($1::text[]) AND e.type IN ('message.edited', 'message.updated')
+  ))
+ORDER BY m.room_id, m.sequence
+FOR NO KEY UPDATE
+`
+
+type HoldMessagesOfRow struct {
+	ID    string
+	Stays bool
+}
+
+// Holds, until this transaction ends, the messages that some events about to be
+// emptied are, or are a change of, and says which of them stay.
+//
+// Everybody who empties, changes or indexes a message holds it first, before its
+// changes and before what search holds of it, and several messages in the order
+// of their places. That order is what keeps two of them from waiting for each
+// other.
+func (q *Queries) HoldMessagesOf(ctx context.Context, ids []string) ([]HoldMessagesOfRow, error) {
+	rows, err := q.db.Query(ctx, holdMessagesOf, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []HoldMessagesOfRow{}
+	for rows.Next() {
+		var i HoldMessagesOfRow
+		if err := rows.Scan(&i.ID, &i.Stays); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const latestRoomSequence = `-- name: LatestRoomSequence :one

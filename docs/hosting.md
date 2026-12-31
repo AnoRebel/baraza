@@ -250,7 +250,8 @@ message.
 
 **Update all nodes close together.** Until the last one is done, desktop
 notifications may be missing for people connected to a different node from the one
-a message was sent through.
+a message was sent through. What a node not yet updated stores for search is
+corrected by the others, which look for it every hour.
 
 Scheduled messages are sent by whichever node gets to them first. Every node
 looks; each claims what it sends in the same statement that finds it, so

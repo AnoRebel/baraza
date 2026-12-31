@@ -520,7 +520,7 @@ func (s *Server) arrived(ctx context.Context, room dbgen.Room, batch []events.Ev
 				Body string `json:"body"`
 			}
 			if events.ReadContent(event.Content, &content) == nil {
-				s.inBackground(ctx, "index", func(ctx context.Context) { s.indexForSearch(ctx, event, content.Body) })
+				s.inBackground(ctx, "index", func(ctx context.Context) { s.indexForSearch(ctx, event.ID) })
 				s.inBackground(ctx, "notify", func(ctx context.Context) { s.notifyRecipients(ctx, event, content.Body, event.RoomID) })
 			}
 		}

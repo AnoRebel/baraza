@@ -35,6 +35,12 @@ func init() {
 		*/
 		if s.rooms != nil {
 			s.rooms.OnAppended(s.queueWebhooks)
+			// And what a message says once a change of it is gone.
+			s.rooms.OnReworded(func(ctx context.Context, messages []string) {
+				for _, message := range messages {
+					s.indexForSearch(ctx, message)
+				}
+			})
 		}
 		if s.identity != nil {
 			s.identity.OnCreated(func(ctx context.Context, user dbgen.User) {

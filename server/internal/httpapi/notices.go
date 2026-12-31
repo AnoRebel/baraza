@@ -218,23 +218,30 @@ func noticeWords(now dbgen.MessageAsItStandsRow) string {
 	return shortened(notify.Words(now.Content), maxNoticeWords)
 }
 
-// noticeEdited tells the desktops of whoever was notified of a message what it
-// says now, given the edit or the update that changed it.
-func (s *Server) noticeEdited(ctx context.Context, change dbgen.Event) {
+// changedMessage is the message an edit or an update changed, and empty for any
+// other event.
+func changedMessage(change dbgen.Event) string {
 	var content struct {
 		Replaces string `json:"replaces"`
 		Updates  string `json:"updates"`
 	}
 	if events.ReadContent(change.Content, &content) != nil {
-		return
+		return ""
 	}
-	var message string
 	switch events.Type(change.Type) {
 	case events.TypeMessageEdited:
-		message = content.Replaces
+		return content.Replaces
 	case events.TypeMessageUpdated:
-		message = content.Updates
-	default:
+		return content.Updates
+	}
+	return ""
+}
+
+// noticeEdited tells the desktops of whoever was notified of a message what it
+// says now, given the edit or the update that changed it.
+func (s *Server) noticeEdited(ctx context.Context, change dbgen.Event) {
+	message := changedMessage(change)
+	if message == "" {
 		return
 	}
 

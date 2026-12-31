@@ -10,6 +10,22 @@ docs/privacy-policy.md. That documentation is part of the requirement rather
 than a courtesy: an operator has to be able to state exactly what remains.
 */
 
+-- name: HoldPersonsMessages :many
+-- HoldMessagesOf for everything a person wrote: their own messages, and those of
+-- others that they changed, which stay and say something else afterwards.
+SELECT m.id, (m.sender_id IS DISTINCT FROM @sender_id::uuid)::boolean AS stays
+FROM events m
+WHERE m.type = 'message.sent' AND m.redacted_at IS NULL
+  AND m.id = ANY(ARRAY(
+      SELECT CASE e.type WHEN 'message.sent' THEN e.id
+             ELSE COALESCE(e.content->>'replaces', e.content->>'updates') END
+      FROM events e
+      WHERE e.sender_id = @sender_id::uuid AND e.redacted_at IS NULL
+        AND e.type IN ('message.sent', 'message.edited', 'message.updated')
+  ))
+ORDER BY m.room_id, m.sequence
+FOR NO KEY UPDATE;
+
 /*
 The content of everything this person said.
 

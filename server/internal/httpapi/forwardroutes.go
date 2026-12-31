@@ -65,9 +65,24 @@ func (s *Server) handleForward(c *echo.Context) error {
 		return err
 	}
 
+	// A retry is answered with what was sent, before its comment is judged again.
+	sent, err := s.rooms.Submitted(c.Request().Context(), toRoomID, user.ID, request.ClientToken)
+	if err != nil {
+		return roomError(err)
+	}
+	if sent != nil {
+		return c.JSON(http.StatusCreated, messageResponseOf(*sent))
+	}
+
+	// The comment is written now, and held to what any message is.
+	filtered, err := s.applyContentFilter(c.Request().Context(), request.Comment)
+	if err != nil {
+		return err
+	}
+
 	event, err := s.rooms.Forward(
 		c.Request().Context(), fromRoomID, toRoomID, user.ID,
-		c.Param("eventId"), request.Comment, request.ClientToken)
+		c.Param("eventId"), filtered.Body, request.ClientToken)
 	if err != nil {
 		return roomError(err)
 	}
@@ -75,6 +90,11 @@ func (s *Server) handleForward(c *echo.Context) error {
 	// Stored, so what follows is done whether or not the connection lasts.
 	ctx, cancel := detached(c.Request().Context(), backgroundLimit)
 	defer cancel()
+
+	if filtered.Flagged {
+		s.flagForReview(c, toRoomID, event.ID,
+			s.rooms.UserAddress(user.Username), filtered.Matched, filtered.Body)
+	}
 
 	// Whoever wrote it hears that it has been repeated elsewhere. Where it
 	// went is deliberately not said: the destination may be a room they cannot

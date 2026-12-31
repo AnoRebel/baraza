@@ -10,6 +10,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/notify"
 	"github.com/AnoRebel/baraza/server/internal/push"
 	"github.com/AnoRebel/baraza/server/internal/realtime"
+	"github.com/AnoRebel/baraza/server/internal/rooms"
 )
 
 // SetRingTimeout shortens how long a ring lasts, so a test of a missed call
@@ -56,3 +57,7 @@ func (s *Server) PushForTest(ctx context.Context, userID uuid.UUID, about notify
 
 // LogForTest has a server write its log somewhere a test can read it.
 func LogForTest(s *Server, log *slog.Logger) { s.log = log }
+
+// RoomsForTest is a server's own rooms service, which tells the server of what
+// it empties.
+func RoomsForTest(s *Server) *rooms.Service { return s.rooms }

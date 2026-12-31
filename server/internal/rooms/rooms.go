@@ -69,6 +69,8 @@ type Service struct {
 	// appended is told about every event this server stores, once it is
 	// stored. See OnAppended.
 	appended func(context.Context, dbgen.Event)
+	// reworded is told of messages that lost a change. See OnReworded.
+	reworded func(context.Context, []string)
 }
 
 /*
@@ -92,6 +94,56 @@ func (s *Service) Told(ctx context.Context, event dbgen.Event) { s.told(ctx, eve
 func (s *Service) told(ctx context.Context, event dbgen.Event) {
 	if s.appended != nil {
 		s.appended(ctx, event)
+	}
+}
+
+/*
+OnReworded sets what is told of messages that say something else because an edit
+or an update of them was emptied while they stayed, once that is stored: the
+change no longer says which message it was of. Set as OnAppended is.
+*/
+func (s *Service) OnReworded(tell func(context.Context, []string)) { s.reworded = tell }
+
+/*
+emptying empties some events in a transaction, and holds the messages they are or
+changed before it does. See HoldMessagesOf for why that comes first.
+*/
+func (s *Service) emptying(ctx context.Context, ids []string, empty func(*dbgen.Queries) error) error {
+	var staying []string
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		queries := dbgen.New(tx)
+		var err error
+		if staying, err = holdMessagesOf(ctx, queries, ids); err != nil {
+			return err
+		}
+		return empty(queries)
+	})
+	if err != nil {
+		return err
+	}
+	s.toldReworded(ctx, staying)
+	return nil
+}
+
+// holdMessagesOf holds the messages some events are or changed, and returns those
+// that stay when the events are emptied.
+func holdMessagesOf(ctx context.Context, store Store, ids []string) ([]string, error) {
+	held, err := store.HoldMessagesOf(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("hold the messages to empty: %w", err)
+	}
+	var staying []string
+	for _, message := range held {
+		if message.Stays {
+			staying = append(staying, message.ID)
+		}
+	}
+	return staying, nil
+}
+
+func (s *Service) toldReworded(ctx context.Context, messages []string) {
+	if s.reworded != nil && len(messages) > 0 {
+		s.reworded(ctx, messages)
 	}
 }
 

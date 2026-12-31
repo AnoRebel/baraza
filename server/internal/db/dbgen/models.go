@@ -686,6 +686,7 @@ type MessageSearch struct {
 	Body          string
 	SentAt        int64
 	SearchVector  interface{}
+	Sequence      *int64
 }
 
 type MessageTranslation struct {
