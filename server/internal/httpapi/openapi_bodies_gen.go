@@ -757,6 +757,9 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 200, Type: reflect.TypeFor[map[string]any]()},
 		},
 	},
+	"GET /api/live": {
+		Query: []string{"notices", "since"},
+	},
 	"GET /api/me": {
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[userResponse]()},
