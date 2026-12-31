@@ -8,7 +8,13 @@ Defines the tools a Baraza server operator and their moderators use to keep a co
 
 The server SHALL support operator-configured filters for undesired content, including a configurable word list. Filters MUST be per-server, disabled by default, and MUST NOT require a paid service.
 
-A filter MUST be able to act by blocking the message, flagging it for moderator review, or masking the matched content, as configured.
+A filter MUST be able to act by blocking the message, flagging it for moderator review, or masking the matched content, as configured. A message that is flagged or masked MUST appear in the moderation queue, once, with everything in it that matched and everything it says.
+
+What is said together SHALL be judged together: a message with the captions on its files, and the subject of a directory enquiry with its body. Blocking any of it MUST refuse all of it and store nothing. Masking a caption MUST mask it everywhere it is kept. A message sent again with the same client token MUST be answered with the one already sent, and MUST NOT be reported again.
+
+A scheduled message SHALL be judged when it is scheduled and when it is reworded, while its author can be told of a refusal, and MUST NOT be reported before it is sent. The captions on its files SHALL be judged again as it is sent; one that is blocked only by then MUST be masked and reported.
+
+An automatic reply SHALL be refused as it is saved if the filter blocks it, and otherwise kept as written. It SHALL be judged again each time it is posted, by the filter as it is then: a blocked one MUST NOT be posted, and one that is flagged or masked MUST be reported.
 
 #### Scenario: Filter blocks matching content
 
@@ -21,6 +27,28 @@ A filter MUST be able to act by blocking the message, flagging it for moderator 
 - **WHEN** a filter is configured to flag and a matching message is submitted
 - **THEN** the message is delivered
 - **AND** it appears in the moderation queue for review
+
+#### Scenario: A caption is part of its message
+
+- **WHEN** a filter is configured to mask and a message is sent whose text and whose file's caption both match it
+- **THEN** both are masked, in the conversation and in the lists of files
+- **AND** one report appears in the moderation queue
+
+#### Scenario: A scheduled message is reported once sent
+
+- **WHEN** a filter is configured to flag and a matching message is scheduled
+- **THEN** nothing appears in the moderation queue while it waits
+- **AND** it appears there once the message is sent, whether when due or at once
+
+#### Scenario: An automatic reply blocked since it was saved
+
+- **WHEN** a word in somebody's automatic reply is added to a filter configured to block
+- **THEN** the reply is no longer posted
+
+#### Scenario: The subject of an enquiry matches
+
+- **WHEN** a filter is configured to block and an enquiry whose subject matches it is sent
+- **THEN** the enquiry is refused and no conversation is opened
 
 #### Scenario: Filters are per-server
 
