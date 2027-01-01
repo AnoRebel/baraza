@@ -282,7 +282,7 @@ func (s *Server) handleStoredFiles(c *echo.Context) error {
 
 		waiting := file.State == attachments.FileUnsent || file.State == attachments.FileScheduled
 		stored := storedFileResponse{Conversation: place, Unsent: place.Member && waiting && file.UploaderID != user.ID}
-		stored.Hidden = !place.Member || stored.Unsent || file.State == attachments.FileDisappearing
+		stored.Hidden = !place.Member || !tokenMayRead(c) || stored.Unsent || file.State == attachments.FileDisappearing
 		unseen := place.Member && file.State == attachments.FileDisappearing && !file.Seen
 		mayDelete := !unseen && !file.InUse && mayRemoveStored(permissions, file.RoomID)
 		full := s.listedFileResponse(ctx, names, file, mayDelete)

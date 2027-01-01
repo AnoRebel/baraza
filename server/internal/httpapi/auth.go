@@ -199,9 +199,61 @@ whose reading is decided channel by channel.
 */
 func requireReadingToken(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
-		if token, ok := currentAPIToken(c); ok && !slices.Contains(token.Scope, authz.PermChannelRead) {
-			decision := currentPermissions(c).AllowsServer(authz.PermChannelRead)
-			return echo.NewHTTPError(http.StatusForbidden, decision.Error())
+		if !tokenMayRead(c) {
+			return mayNotRead(c)
+		}
+		return next(c)
+	}
+}
+
+// tokenMayRead is whether what people wrote in channels may be answered to this
+// request at all: always to a person's own session, and to an API token only
+// where its scope holds channel.read.
+func tokenMayRead(c *echo.Context) bool {
+	token, ok := currentAPIToken(c)
+	return !ok || slices.Contains(token.Scope, authz.PermChannelRead)
+}
+
+func mayNotRead(c *echo.Context) error {
+	decision := currentPermissions(c).AllowsServer(authz.PermChannelRead)
+	return echo.NewHTTPError(http.StatusForbidden, decision.Error())
+}
+
+/*
+requirePostingToken refuses an API token without channel.post, where a message
+or a letter of its person's is written, sent, changed or taken back. As with
+reading, a person's own session is let by.
+*/
+func requirePostingToken(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		if !tokenMayPost(c) {
+			return mayNotPost(c)
+		}
+		return next(c)
+	}
+}
+
+func tokenMayPost(c *echo.Context) bool {
+	token, ok := currentAPIToken(c)
+	return !ok || slices.Contains(token.Scope, authz.PermChannelPost)
+}
+
+func mayNotPost(c *echo.Context) error {
+	decision := currentPermissions(c).AllowsServer(authz.PermChannelPost)
+	return echo.NewHTTPError(http.StatusForbidden, decision.Error())
+}
+
+/*
+requirePerson refuses an API token, whatever its scope and whoever's it is, where
+what is asked decides how somebody signs in or what may act as them: their
+passkeys, second factor, address, sessions and tokens, and whatever else would
+still be there once the token is not.
+*/
+func requirePerson(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		if _, program := currentAPIToken(c); program {
+			return echo.NewHTTPError(http.StatusForbidden,
+				"only the person can do that, signed in, and not a program holding a token")
 		}
 		return next(c)
 	}

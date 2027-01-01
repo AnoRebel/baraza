@@ -204,12 +204,40 @@ Ending a session or an API token, for whatever reason, MUST at once close the li
 
 ### Requirement: What an API token may read
 
-An API token without `channel.read` MUST NOT be given what people wrote or shared in channels: not by reading a channel, nor through the account's notifications, scheduled messages and files, search or translations. It MUST NOT register for push notifications.
+An API token without `channel.read` MUST NOT be given what people wrote or shared in channels: not by reading a channel, nor through the account's notifications, scheduled messages and files, search or translations, nor by downloading a file that was sent. It MAY read issues, and MUST NOT be given what was said about them or the message one was made from. It MUST NOT register for push notifications. The directory's enquiries, engagements and agreements are letters, and it MUST NOT be given them either.
 
 #### Scenario: A token that may only post
 
 - **WHEN** a token with `channel.post` alone asks for the account's notifications, or registers for push notifications
 - **THEN** it is refused, and the refusal names the permission it lacks
+
+#### Scenario: An issue made from a message
+
+- **WHEN** a token without `channel.read` reads or searches for an issue that was made from a message and has a discussion
+- **THEN** it is given the issue, that it came from a conversation, and nothing that was said
+
+### Requirement: What an API token may change of what was written
+
+An API token without `channel.post` MUST NOT change or take back what its person wrote: edit or delete a message of theirs or a file on it, set when it expires, or change, send or cancel a scheduled message. A permission to moderate allows what it allows without it. Such a token MUST NOT write or answer a directory letter; a step in one whose answer is the letter itself MUST ask for `channel.read` as well.
+
+#### Scenario: A token that may only read
+
+- **WHEN** a token with `channel.read` alone deletes its person's message or sends their scheduled message now
+- **THEN** it is refused, the refusal names `channel.post`, and nothing is changed
+
+#### Scenario: A token that moderates
+
+- **WHEN** a token with `message.delete.any` and without `channel.post` deletes a message
+- **THEN** the message is deleted
+
+### Requirement: How somebody signs in is theirs alone
+
+An API token, whatever its scope and whether it is an account's or an application's, MUST NOT see or change how its person signs in: their passkeys, second factor and recovery codes, sessions, API tokens and sign-in providers. It MUST NOT ask for a change of email address, change the username, make or revoke the calendar address, set the services that translate the person's messages, or approve an application or issue or revoke its credentials. Each is refused with one plain reason. Reading the account's own profile, permissions and address stays allowed.
+
+#### Scenario: A token that holds everything
+
+- **WHEN** a token whose scope is every permission its account holds begins a passkey, asks for the list of sessions or creates a token
+- **THEN** it is refused, and nothing is changed
 
 ### Requirement: Account recovery
 

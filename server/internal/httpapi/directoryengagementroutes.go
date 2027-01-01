@@ -40,21 +40,23 @@ func init() {
 	})
 }
 
+// Enquiries and agreements are letters, and what answers a step in one is the
+// whole of it: so a step asks a token for reading as well as for posting.
 func (api *directoryAPI) mountEngagements(directoryGroup, me *echo.Group) {
-	enquiries := directoryGroup.Group("/enquiries", requireAuthentication)
+	enquiries := directoryGroup.Group("/enquiries", requireAuthentication, requireReadingToken, requirePostingToken)
 	enquiries.POST("/:id/accept", api.handleAcceptEnquiry)
 	enquiries.POST("/:id/decline", api.handleDeclineEnquiry)
 	enquiries.POST("/:id/withdraw", api.handleWithdrawEnquiry)
 
-	me.GET("/engagements", api.handleListEngagements)
+	me.GET("/engagements", api.handleListEngagements, requireReadingToken)
 
-	engagements := directoryGroup.Group("/engagements", requireAuthentication)
+	engagements := directoryGroup.Group("/engagements", requireAuthentication, requireReadingToken)
 	engagements.GET("/:id", api.handleGetEngagement)
-	engagements.POST("/:id/withdraw", api.handleWithdrawEngagement)
-	engagements.PUT("/:id/project", api.handleLinkProject)
-	engagements.DELETE("/:id/project", api.handleUnlinkProject)
+	engagements.POST("/:id/withdraw", api.handleWithdrawEngagement, requirePostingToken)
+	engagements.PUT("/:id/project", api.handleLinkProject, requirePostingToken)
+	engagements.DELETE("/:id/project", api.handleUnlinkProject, requirePostingToken)
 
-	directoryGroup.GET("/projects/:key/engagements", api.handleProjectEngagements, requireAuthentication)
+	directoryGroup.GET("/projects/:key/engagements", api.handleProjectEngagements, requireAuthentication, requireReadingToken)
 }
 
 type partyView struct {

@@ -39,16 +39,16 @@ func init() {
 }
 
 func (api *directoryAPI) mountAgreements(directoryGroup *echo.Group) {
-	engagements := directoryGroup.Group("/engagements", requireAuthentication)
+	engagements := directoryGroup.Group("/engagements", requireAuthentication, requireReadingToken)
 	engagements.GET("/:id/proposals", api.handleNegotiation)
-	engagements.POST("/:id/proposals", api.handlePropose)
-	engagements.POST("/:id/proposals/:versionId/responses", api.handleRespond)
-	engagements.POST("/:id/start", api.handleStartWork)
-	engagements.POST("/:id/complete", api.handleRequestCompletion)
-	engagements.POST("/:id/confirm-completion", api.handleConfirmCompletion)
+	engagements.POST("/:id/proposals", api.handlePropose, requirePostingToken)
+	engagements.POST("/:id/proposals/:versionId/responses", api.handleRespond, requirePostingToken)
+	engagements.POST("/:id/start", api.handleStartWork, requirePostingToken)
+	engagements.POST("/:id/complete", api.handleRequestCompletion, requirePostingToken)
+	engagements.POST("/:id/confirm-completion", api.handleConfirmCompletion, requirePostingToken)
 	engagements.GET("/:id/agreement/export", api.handleExportAgreement)
-	engagements.POST("/:id/revisions", api.handleOpenRevision)
-	engagements.POST("/:id/revisions/:number/withdraw", api.handleWithdrawRevision)
+	engagements.POST("/:id/revisions", api.handleOpenRevision, requirePostingToken)
+	engagements.POST("/:id/revisions/:number/withdraw", api.handleWithdrawRevision, requirePostingToken)
 }
 
 type versionView struct {

@@ -845,6 +845,9 @@ func (s *Server) handleDeleteMessage(c *echo.Context) error {
 		}
 		return s.deleteThread(c, user, roomID, eventID)
 	}
+	if !decision.Allowed && !tokenMayPost(c) {
+		return mayNotPost(c)
+	}
 
 	event, err := s.deleteMessage(ctx, roomID, user.ID, eventID, decision.Allowed)
 

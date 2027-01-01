@@ -139,12 +139,12 @@ func (s *Server) routes() {
 		The callback is a browser navigation from the provider, not a client
 		call, which is why it is a GET that answers with a redirect.
 
-		No middleware on the start: s.authenticate already runs for every
-		request and leaves the user on the context when there is one, so the
-		handler can tell the two cases apart without a route that refuses
-		either.
+		s.authenticate already runs for every request and leaves the user on the
+		context when there is one, so the start can tell the two cases apart
+		without a route that refuses either. A program is refused: a provider is
+		attached by the person.
 	*/
-	s.echo.GET("/api/auth/oauth/:provider/start", s.handleOAuthStart)
+	s.echo.GET("/api/auth/oauth/:provider/start", s.handleOAuthStart, requirePerson)
 	s.echo.GET("/api/auth/oauth/:provider/begin", s.handleOAuthBegin)
 	s.echo.GET("/api/auth/oauth/callback", s.handleOAuthCallback)
 	s.echo.POST("/api/auth/oauth/finish", s.handleOAuthFinish)
@@ -203,7 +203,7 @@ func (s *Server) routes() {
 		removing it are all things done by somebody who has already signed in —
 		and removing it needs the password again besides.
 	*/
-	secondFactor := s.echo.Group("/api/me/second-factor", requireAuthentication)
+	secondFactor := s.echo.Group("/api/me/second-factor", requireAuthentication, requirePerson)
 	secondFactor.GET("", s.handleSecondFactorStatus)
 	secondFactor.POST("/begin", s.handleBeginSecondFactor)
 	secondFactor.POST("/confirm", s.handleConfirmSecondFactor)
@@ -220,7 +220,7 @@ func (s *Server) routes() {
 	*/
 	secondFactor.POST("/disable", s.handleDisableSecondFactor)
 
-	passkeys := s.echo.Group("/api/me/passkeys", requireAuthentication)
+	passkeys := s.echo.Group("/api/me/passkeys", requireAuthentication, requirePerson)
 	passkeys.GET("", s.handleListPasskeys)
 	passkeys.POST("/begin", s.handleBeginPasskeyEnrolment)
 	passkeys.POST("/finish", s.handleFinishPasskeyEnrolment)
@@ -238,7 +238,7 @@ func (s *Server) routes() {
 		program that could mint a successor would make revocation less than
 		final.
 	*/
-	tokens := s.echo.Group("/api/me/tokens", requireAuthentication)
+	tokens := s.echo.Group("/api/me/tokens", requireAuthentication, requirePerson)
 	tokens.GET("", s.handleListTokens)
 	tokens.POST("", s.handleCreateToken)
 	tokens.DELETE("/:id", s.handleRevokeToken)
@@ -249,9 +249,9 @@ func (s *Server) routes() {
 	// Adding or changing the address the account can be recovered through. The
 	// account keeps its current one until the link is used.
 	me.GET("/email", s.handleCurrentEmail)
-	me.POST("/email", s.handleRequestEmailConfirmation)
-	me.GET("/sessions", s.handleListSessions)
-	me.DELETE("/sessions/:id", s.handleRevokeSession)
+	me.POST("/email", s.handleRequestEmailConfirmation, requirePerson)
+	me.GET("/sessions", s.handleListSessions, requirePerson)
+	me.DELETE("/sessions/:id", s.handleRevokeSession, requirePerson)
 
 	// Rooms and messages.
 	rooms := s.echo.Group("/api/rooms", requireAuthentication)
@@ -430,9 +430,9 @@ func (s *Server) routes() {
 	// Scheduled messages a person has outstanding: changing one, sending it
 	// now rather than later, and cancelling it.
 	s.echo.GET("/api/me/scheduled", s.handleListScheduled, requireAuthentication, requireReadingToken)
-	s.echo.PATCH("/api/me/scheduled/:id", s.handleChangeScheduled, requireAuthentication)
-	s.echo.POST("/api/me/scheduled/:id/send", s.handleSendScheduledNow, requireAuthentication)
-	s.echo.DELETE("/api/me/scheduled/:id", s.handleCancelScheduled, requireAuthentication)
+	s.echo.PATCH("/api/me/scheduled/:id", s.handleChangeScheduled, requireAuthentication, requireReadingToken, requirePostingToken)
+	s.echo.POST("/api/me/scheduled/:id/send", s.handleSendScheduledNow, requireAuthentication, requireReadingToken, requirePostingToken)
+	s.echo.DELETE("/api/me/scheduled/:id", s.handleCancelScheduled, requireAuthentication, requirePostingToken)
 
 	// Reporting abuse. Filing is open to anybody signed in — requiring
 	// membership would stop somebody reporting what they saw before leaving —
@@ -474,8 +474,8 @@ func (s *Server) routes() {
 	translate := s.requireFeature(settings.FeatureTranslation)
 	s.echo.GET("/api/me/translation", s.handleTranslationOverview, requireAuthentication, translate)
 	s.echo.PUT("/api/me/translation/preferences", s.handleSetTranslationPreferences, requireAuthentication, translate)
-	s.echo.PUT("/api/me/translation/connections/:provider", s.handleConnectTranslation, requireAuthentication, translate)
-	s.echo.DELETE("/api/me/translation/connections/:provider", s.handleDisconnectTranslation, requireAuthentication, translate)
+	s.echo.PUT("/api/me/translation/connections/:provider", s.handleConnectTranslation, requireAuthentication, requirePerson, translate)
+	s.echo.DELETE("/api/me/translation/connections/:provider", s.handleDisconnectTranslation, requireAuthentication, requirePerson, translate)
 	s.echo.PUT("/api/me/translation/rooms/:id", s.handleSetTranslationRoomRule, requireAuthentication, translate)
 	s.echo.DELETE("/api/me/translation/rooms/:id", s.handleClearTranslationRoomRule, requireAuthentication, translate)
 	s.echo.POST("/api/rooms/:id/translations", s.handleTranslateMessages, requireAuthentication, translate, requireReadingToken)

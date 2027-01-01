@@ -187,10 +187,27 @@ afternoon's script stops mattering by the evening.
 last used, so a token nobody has touched for a year is easy to spot.
 `DELETE /api/me/tokens/{id}` stops one working immediately.
 
-Two things a token deliberately cannot do. It cannot issue another token — a
-program able to mint its own successor would make revocation less than final —
-and it does not appear in the account's list of signed-in devices, because it is
-not one.
+**How its person signs in is not a token's to touch**, whatever its scope. It is
+refused (403) everything under `/api/me/passkeys`, `/api/me/second-factor`,
+`/api/me/tokens` and `/api/me/sessions`, a change of email address, adding a
+sign-in provider, a new username, making or revoking the calendar address, the
+account's connections to translation services, and approving an application or
+issuing and revoking its credentials. It reads its account's own profile,
+permissions and address as before, and it does not appear in the account's list
+of signed-in devices, because it is not one.
+
+**What a token made stays when the token ends.** Its person ends each where it is
+kept:
+
+- **Outgoing webhooks**, in **Settings → More → Integrations**. They go on
+  delivering what the account may read.
+- **Incoming webhooks**, in the same place, under their channel. Whoever has the
+  address can go on posting there.
+- **Invitations**: a channel's under **Invite with a code** in its **⋯** menu, and
+  the baraza's in **Settings → More → Administration → People**. Each works until it
+  runs out or is cancelled.
+- **Links to a call**, in the call's own window. Each works until it runs out or
+  is withdrawn.
 
 **Recovering an account ends every token it held.** A password is changed after
 a compromise, and a token minted by whoever had the account is exactly what
@@ -200,8 +217,9 @@ would let them back in.
 
 A bot may still authenticate as an account somebody made for it, which is what
 to do when it needs to act continuously as a distinct identity rather than on
-somebody's behalf. Sessions last 30 days by default
-(`server.session_lifetime`) and are renewed by use.
+somebody's behalf. By default a session lasts 30 days from when it was opened
+(`server.session_lifetime`), however much it is used. After that the bot signs
+in again.
 
 ### Other ways in
 
@@ -1439,7 +1457,16 @@ application's connection follows its grant, in the channels it was given.
 
 Over HTTP too, a token needs `channel.read` for everything that holds what people
 wrote or shared: the account's notifications, its scheduled messages and its
-files, search, translations, and registering for push notifications.
+files, search, translations, downloading a file that was sent, and registering
+for push notifications. An issue is read without it, but not its discussion, nor
+the message it was made from. The directory's enquiries, engagements and
+agreements are letters, and are read with `channel.read` too.
+
+Changing what its person wrote asks a token for `channel.post`, as posting does:
+editing or deleting their message or a file on it, setting when it expires, and
+changing, sending or cancelling a scheduled one. So does sending an enquiry.
+Every other step in a directory letter asks for both, because what
+comes back is the whole of it.
 
 ## Signed deliveries
 

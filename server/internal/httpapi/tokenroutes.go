@@ -79,7 +79,7 @@ func (s *Server) handleListTokens(c *echo.Context) error {
 /*
 handleCreateToken issues one, and shows it once.
 
-Refused to a caller that is itself a token. A program that can mint a new
+Refused to a caller that is itself a token, as the whole group is. A program that can mint a new
 credential can mint one outliving its own revocation, which would make
 revoking a token something less than final — and the person who issued it would
 have no way to know it had happened.
@@ -90,10 +90,6 @@ func (s *Server) handleCreateToken(c *echo.Context) error {
 
 	if s.apiTokens == nil {
 		return tokensUnavailable()
-	}
-	if _, byToken := currentAPIToken(c); byToken {
-		return echo.NewHTTPError(http.StatusForbidden,
-			"a token cannot issue another token; sign in to do that")
 	}
 
 	var request createTokenRequest

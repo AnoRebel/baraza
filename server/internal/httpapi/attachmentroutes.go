@@ -229,7 +229,8 @@ allowed its bytes. Every way of fetching a file by its id goes through here, on
 every request: knowing an id is not authorisation, and a preview is a smaller
 copy of the same content.
 
-A file on a message is governed by its conversation. One on no message, not sent
+A file on a message is governed by its conversation, and is not for an API token
+that may not read channels. One on no message, not sent
 yet or waiting for its time, is its uploader's alone, and to anybody else is
 answered as an id that names nothing. An event's cover is on no message either,
 and is seen by whoever sees the event.
@@ -257,6 +258,13 @@ func (s *Server) fileToServe(c *echo.Context) (*attachments.Attachment, error) {
 		return nil, roomError(err)
 	}
 	if attachment.EventID != "" {
+		if !tokenMayRead(c) {
+			return nil, mayNotRead(c)
+		}
+		// As reading the message it is on asks.
+		if decision := currentPermissions(c).AllowsChannel(authz.PermChannelRead, attachment.RoomID); !decision.Allowed {
+			return nil, echo.NewHTTPError(http.StatusForbidden, decision.Error())
+		}
 		if gone, err := s.messageGone(ctx, attachment.EventID); err != nil {
 			return nil, err
 		} else if gone {
@@ -695,6 +703,16 @@ func (s *Server) handleMarkSensitive(c *echo.Context) error {
 	// cannot see — and learn which identifiers exist by which ones succeed.
 	if _, err := s.rooms.Visible(ctx, attachment.RoomID, user.ID); err != nil {
 		return roomError(err)
+	}
+
+	// What is answered is the file's name and caption, as its message has them.
+	if attachment.EventID != "" {
+		if !tokenMayRead(c) {
+			return mayNotRead(c)
+		}
+		if decision := currentPermissions(c).AllowsChannel(authz.PermChannelRead, attachment.RoomID); !decision.Allowed {
+			return echo.NewHTTPError(http.StatusForbidden, decision.Error())
+		}
 	}
 
 	moderator := currentPermissions(c).AllowsServer(authz.PermModerationReview).Allowed

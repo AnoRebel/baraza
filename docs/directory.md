@@ -684,3 +684,7 @@ deliberate decision, not something the protocol backs into.
 | `PUT /api/directory/moderation/profiles/:username`                   | change or clear a profile (`directory.profile.manage`)                                                                                             |
 
 Every directory route answers `404` while the directory is switched off.
+
+With an [API token](integrating.md), reading enquiries, engagements and proposals
+takes `channel.read`, sending an enquiry takes `channel.post`, and every other
+step in them takes both.

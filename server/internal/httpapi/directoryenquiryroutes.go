@@ -37,8 +37,8 @@ func init() {
 }
 
 func (api *directoryAPI) mountEnquiries(directoryGroup, me *echo.Group) {
-	directoryGroup.POST("/profiles/:username/enquiries", api.handleSendEnquiry, requireAuthentication)
-	me.GET("/enquiries", api.handleListEnquiries)
+	directoryGroup.POST("/profiles/:username/enquiries", api.handleSendEnquiry, requireAuthentication, requirePostingToken)
+	me.GET("/enquiries", api.handleListEnquiries, requireReadingToken)
 }
 
 type enquiryRequest struct {

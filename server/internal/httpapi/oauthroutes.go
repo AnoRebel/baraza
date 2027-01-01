@@ -100,14 +100,8 @@ func (s *Server) handleOAuthStart(c *echo.Context) error {
 		return err
 	}
 
-	/*
-		Somebody already signed in is adding a provider to their account, not
-		signing in. That is for a person to do, and not for a program with a
-		token of theirs.
-	*/
-	if _, program := currentAPIToken(c); program {
-		return echo.NewHTTPError(http.StatusForbidden, "a token cannot add a way to sign in")
-	}
+	// Somebody already signed in is adding a provider to their account, not
+	// signing in.
 	var userID *uuid.UUID
 	if user, ok := currentUser(c); ok {
 		id := user.ID

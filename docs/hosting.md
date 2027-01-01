@@ -109,7 +109,7 @@ The settings an operator is most likely to touch:
 | `server.address`           | `:8080`              | What to listen on                                    |
 | `server.name`              | `Baraza`             | What it calls itself                                 |
 | `server.secure_cookies`    | `true`               | Session cookies only over TLS                        |
-| `server.session_lifetime`  | `720h`               | How long a session lasts unrenewed                   |
+| `server.session_lifetime`  | `720h`               | How long a session lasts, counted from signing in    |
 | `server.keepalive`         | `45s`                | How often an idle live connection is pinged          |
 | `server.allowed_origins`   | —                    | Browser origins allowed to call the API cross-origin |
 | `trusted_proxies`          | `loopback`           | [Proxies to believe](#whose-address-the-server-sees) |

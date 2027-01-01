@@ -170,7 +170,8 @@ what it may do, when it was made, when it was last used and when it expires —
 a token nobody has used for a year is easy to spot. Revoking one asks first and
 stops it working immediately.
 
-A token cannot make another token, and it does not appear among your sessions.
+A token cannot make another token or change how you sign in, and it does not
+appear among your sessions.
 Recovering your account ends every token it held. The details for whoever
 writes the program are in [Integrating](integrating.md#api-tokens).
 
