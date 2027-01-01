@@ -202,6 +202,8 @@ describe("the language", () => {
   });
   let opened: (() => void)[];
   let arrived: (() => void)[];
+  let broken: (() => void)[];
+  let failed: { value: unknown };
   let nuxt: { isHydrating: boolean; _middlewareTo?: unknown };
   let page = effectScope();
 
@@ -212,8 +214,14 @@ describe("the language", () => {
     const preferences = await fresh();
     opened = [];
     arrived = [];
+    broken = [];
+    failed = { value: undefined };
     nuxt = { isHydrating };
-    vi.stubGlobal("useRouter", () => ({ afterEach: (then: () => void) => arrived.push(then) }));
+    vi.stubGlobal("useRouter", () => ({
+      afterEach: (then: () => void) => arrived.push(then),
+      onError: (then: () => void) => broken.push(then),
+    }));
+    vi.stubGlobal("useError", () => failed);
     vi.stubGlobal("defineNuxtPlugin", (plugin: unknown) => plugin);
     vi.stubGlobal("watch", watch);
     vi.stubGlobal("watchEffect", watchEffect);
@@ -372,6 +380,34 @@ describe("the language", () => {
 
     delete nuxt._middlewareTo;
     arrived.forEach((then) => then());
+    expect(switchLocale).toHaveBeenCalledExactlyOnceWith("sw");
+  });
+
+  it("does not wait for a page that failed, nor take its error away", async () => {
+    device("en-GB");
+    const preferences = await start();
+    nuxt._middlewareTo = {};
+    preferences.languagePreference.value = "sw";
+    await nextTick();
+    delete nuxt._middlewareTo;
+    failed.value = new Error("no page");
+    broken.forEach((then) => then());
+    expect(switchLocale).not.toHaveBeenCalled();
+
+    failed.value = undefined;
+    broken.forEach((then) => then());
+    expect(switchLocale).toHaveBeenCalledExactlyOnceWith("sw");
+  });
+
+  it("does not wait when the same one is asked for again", async () => {
+    device("en-GB");
+    const preferences = await start();
+    nuxt._middlewareTo = {};
+    preferences.languagePreference.value = "sw";
+    await nextTick();
+    expect(switchLocale).not.toHaveBeenCalled();
+    preferences.languagePreference.value = "sw";
+    await nextTick();
     expect(switchLocale).toHaveBeenCalledExactlyOnceWith("sw");
   });
 

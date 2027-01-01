@@ -28,9 +28,24 @@ import { spoken } from "./spoken";
  * from a tray can differ from the session that started it.
  */
 
-/** A month or a day by name, from the browser: date-fns has no Swahili. */
-const named = (date: number, options: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat("sw", { ...options, timeZone: "UTC" }).format(date);
+/** Made when first asked for, and then kept: making one takes a millisecond or two. */
+function kept<T>(make: () => T) {
+  let made: T | undefined;
+  return () => (made ??= make());
+}
+
+/** In a browser without Swahili, English rather than whatever its own is. */
+const IN_SWAHILI = ["sw", "en"];
+
+/** Months or days by name, from the browser: date-fns has no Swahili. */
+const named = (options: Intl.DateTimeFormatOptions) =>
+  kept(
+    () => new Intl.DateTimeFormat(IN_SWAHILI, { ...options, calendar: "gregory", timeZone: "UTC" }),
+  );
+const months = named({ month: "long" });
+const shortMonths = named({ month: "short" });
+const weekdays = named({ weekday: "long" });
+const durations = kept(() => new Intl.RelativeTimeFormat(IN_SWAHILI));
 
 /** Sunday first. The browser shortens the days to themselves, or to "S M T". */
 const SHORTEST_DAYS = ["Jpi", "Jtt", "Jnn", "Jtn", "Alh", "Iju", "Jmo"];
@@ -42,17 +57,15 @@ const swahili: Locale = {
     ...enUS.localize,
     ordinalNumber: String,
     month: (month, { width } = {}) =>
-      named(Date.UTC(2026, month), { month: width === "wide" ? "long" : "short" }),
+      (width === "wide" ? months() : shortMonths()).format(Date.UTC(2026, month)),
     // The first of February 2026 was a Sunday.
     day: (day, { width } = {}) =>
-      width === "short"
-        ? SHORTEST_DAYS[day]!
-        : named(Date.UTC(2026, 1, 1 + day), { weekday: "long" }),
+      width === "short" ? SHORTEST_DAYS[day]! : weekdays().format(Date.UTC(2026, 1, 1 + day)),
   },
   // Only as howLongAgo asks for it, with a token like "xMinutes". In lower case,
   // since the browser begins seconds, and nothing else, with a capital.
   formatDistance: (token, count, options) =>
-    new Intl.RelativeTimeFormat("sw")
+    durations()
       .format(
         (options?.comparison ?? 0) > 0 ? count : -count,
         token.slice(1).toLowerCase() as Intl.RelativeTimeFormatUnit,

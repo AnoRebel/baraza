@@ -1158,13 +1158,18 @@
       "account_created": "Akaunti mpya imefunguliwa",
       "account_role_changed": "Jukumu la mtu limebadilika",
       "call_recording_started": "Mtu anaanza kurekodi simu",
-      "call_recording_stopped": "Kurekodi simu kunakoma"
+      "call_recording_stopped": "Kurekodi simu kunakoma",
+      "event_created": "Tukio limepangwa",
+      "event_updated": "Maelezo ya tukio yamebadilika",
+      "event_cancelled": "Tukio limeahirishwa",
+      "event_rsvp": "Mtu amejibu kama atahudhuria tukio"
     },
     "eventGroups": {
       "messages": "Ujumbe",
       "members": "Wanachama",
       "channels": "Vijiwe",
       "calls": "Simu",
+      "events": "Matukio",
       "directory": "Saraka",
       "projects": "Miradi",
       "issues": "Masuala",

@@ -26,13 +26,20 @@ export default defineNuxtPlugin({
     // somebody is on their way to. So it waits for the first one and for the
     // next, which also makes good what a page opened meanwhile put a stop to.
     let open = !nuxt.isHydrating;
-    function follow() {
-      if (!open || nuxt._middlewareTo || nuxt.$getLocale() === language.value) return;
+    function follow(wait = true) {
+      if (!open || (wait && nuxt._middlewareTo) || nuxt.$getLocale() === language.value) return;
       // Again once done, in case another was asked for while its words came.
       void nuxt.$switchLocale(language.value).then((done) => done && follow());
     }
-    watch([language, languageAsked], follow);
-    useRouter().afterEach(follow);
+    // Asked for a second time, it is not to wait.
+    watch([language, languageAsked], ([now], [before]) => follow(now !== before));
+    const router = useRouter();
+    router.afterEach(() => follow());
+    // Going anywhere takes away the page that says what went wrong.
+    const error = useError();
+    router.onError(() => {
+      if (!error.value) follow();
+    });
     nuxt.hooks.hookOnce("app:suspense:resolve", () => {
       open = true;
       follow();

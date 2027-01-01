@@ -245,6 +245,27 @@ describe("in Swahili", () => {
     expect(from(3 * 3600)).toBe("baada ya saa 3");
   });
 
+  it("keeps what it asks the browser with, and asks for English where it has no Swahili", async () => {
+    vi.resetModules();
+    const dates = vi.spyOn(Intl, "DateTimeFormat");
+    const durations = vi.spyOn(Intl, "RelativeTimeFormat");
+    const fresh = await import("./dates");
+    (await import("./spoken")).spoken.value = "sw";
+    for (let month = 0; month < 12; month++) {
+      const day = new Date(2026, month, 8, 12);
+      fresh.onDay(day);
+      fresh.onDate(day);
+      fresh.howLongAgo(day);
+    }
+    expect(dates).toHaveBeenCalledTimes(3);
+    for (const [locales, options] of dates.mock.calls) {
+      expect(locales).toEqual(["sw", "en"]);
+      expect(options).toMatchObject({ calendar: "gregory" });
+    }
+    expect(durations).toHaveBeenCalledExactlyOnceWith(["sw", "en"]);
+    vi.restoreAllMocks();
+  });
+
   it("changes what has been said when the language does", () => {
     const day = computed(() => onDay(afternoon, DAR));
     expect(day.value).toBe("Jumanne, 8 Septemba");

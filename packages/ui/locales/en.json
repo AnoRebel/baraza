@@ -1158,13 +1158,18 @@
       "account_created": "A new account is made",
       "account_role_changed": "Somebody's role changes",
       "call_recording_started": "Somebody starts recording a call",
-      "call_recording_stopped": "A call's recording stops"
+      "call_recording_stopped": "A call's recording stops",
+      "event_created": "An event is scheduled",
+      "event_updated": "An event's details change",
+      "event_cancelled": "An event is cancelled",
+      "event_rsvp": "Somebody answers whether they are going"
     },
     "eventGroups": {
       "messages": "Messages",
       "members": "Members",
       "channels": "Channels",
       "calls": "Calls",
+      "events": "Events",
       "directory": "Directory",
       "projects": "Projects",
       "issues": "Issues",
