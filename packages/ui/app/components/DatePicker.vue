@@ -3,6 +3,7 @@ import type { Component } from "vue";
 
 import { Button } from "#layers/ui/app/components/ui/button";
 import { loadCalendar } from "#layers/ui/app/lib/calendar";
+import { dateLocale } from "#layers/ui/app/lib/dates";
 
 /**
  * The date picker, fetched when it is first shown. Takes what the picker takes.
@@ -38,7 +39,7 @@ function again() {
 
 <template>
   <div ref="place" tabindex="-1" class="outline-none">
-    <component :is="picker" v-if="picker" v-bind="$attrs" />
+    <component :is="picker" v-if="picker" :locale="dateLocale()" v-bind="$attrs" />
     <div v-else-if="failed" role="alert" class="space-y-2">
       <p class="text-xs text-destructive">{{ $t("room.calendarNotLoaded") }}</p>
       <Button variant="outline" @click="again">{{ $t("action.retry") }}</Button>

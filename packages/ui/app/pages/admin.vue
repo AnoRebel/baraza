@@ -6,7 +6,7 @@ import { Select } from "#layers/ui/app/components/ui/select";
 import { Input } from "#layers/ui/app/components/ui/input";
 import { Textarea } from "#layers/ui/app/components/ui/textarea";
 
-const { $t, $ts, $localeRoute: localeRoute } = useI18n();
+const { $t, $ts, $tn, $localeRoute: localeRoute } = useI18n();
 
 /**
  * Server administration.
@@ -147,7 +147,7 @@ async function toggle(name: string, enabled: boolean) {
 
 /** A limit of zero means none, which is what an operator needs to read. */
 function limitLabel(limit: number): string {
-  return limit === 0 ? $ts("admin.noLimit") : limit.toLocaleString();
+  return limit === 0 ? $ts("admin.noLimit") : $tn(limit);
 }
 
 function bytes(value: number): string {
@@ -210,7 +210,7 @@ function bytes(value: number): string {
             <div class="rounded-lg border bg-surface px-3 py-2.5">
               <dt class="text-xs text-muted-foreground">{{ $t("nav.people") }}</dt>
               <dd class="tabular mt-0.5 text-sm">
-                {{ admin.usage.value.users.used.toLocaleString() }}
+                {{ $tn(admin.usage.value.users.used) }}
                 <span class="text-xs text-muted-foreground">
                   {{ $t("admin.ofLimit", { limit: limitLabel(admin.usage.value.users.limit) }) }}
                 </span>
@@ -219,7 +219,7 @@ function bytes(value: number): string {
             <div class="rounded-lg border bg-surface px-3 py-2.5">
               <dt class="text-xs text-muted-foreground">{{ $t("nav.channels") }}</dt>
               <dd class="tabular mt-0.5 text-sm">
-                {{ admin.usage.value.channels.used.toLocaleString() }}
+                {{ $tn(admin.usage.value.channels.used) }}
                 <span class="text-xs text-muted-foreground">
                   {{ $t("admin.ofLimit", { limit: limitLabel(admin.usage.value.channels.limit) }) }}
                 </span>

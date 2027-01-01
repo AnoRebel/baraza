@@ -3,11 +3,14 @@ import {
   addDays,
   format,
   formatDistanceToNowStrict,
-  intlFormat,
   isSameDay,
   isSameYear,
+  type Locale,
   parseISO,
 } from "date-fns";
+import { enUS } from "date-fns/locale/en-US";
+
+import { spoken } from "./spoken";
 
 /**
  * When something happened, said the same way everywhere.
@@ -25,6 +28,53 @@ import {
  * from a tray can differ from the session that started it.
  */
 
+/** A month or a day by name, from the browser: date-fns has no Swahili. */
+const named = (date: number, options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("sw", { ...options, timeZone: "UTC" }).format(date);
+
+/** Sunday first. The browser shortens the days to themselves, or to "S M T". */
+const SHORTEST_DAYS = ["Jpi", "Jtt", "Jnn", "Jtn", "Alh", "Iju", "Jmo"];
+
+const swahili: Locale = {
+  ...enUS,
+  code: "sw",
+  localize: {
+    ...enUS.localize,
+    ordinalNumber: String,
+    month: (month, { width } = {}) =>
+      named(Date.UTC(2026, month), { month: width === "wide" ? "long" : "short" }),
+    // The first of February 2026 was a Sunday.
+    day: (day, { width } = {}) =>
+      width === "short"
+        ? SHORTEST_DAYS[day]!
+        : named(Date.UTC(2026, 1, 1 + day), { weekday: "long" }),
+  },
+  // Only as howLongAgo asks for it, with a token like "xMinutes". In lower case,
+  // since the browser begins seconds, and nothing else, with a capital.
+  formatDistance: (token, count, options) =>
+    new Intl.RelativeTimeFormat("sw")
+      .format(
+        (options?.comparison ?? 0) > 0 ? count : -count,
+        token.slice(1).toLowerCase() as Intl.RelativeTimeFormatUnit,
+      )
+      .toLowerCase(),
+};
+
+/** The language being spoken, for what takes one of date-fns's. */
+export const dateLocale = () => (spoken.value === "sw" ? swahili : enUS);
+
+/**
+ * A date in a pattern of its own, for reading. Never for the server or a field,
+ * which want it the same in every language: that is date-fns's own `format`.
+ */
+export function formatSpoken(
+  value: string | number | Date,
+  pattern: string,
+  timeZone?: string,
+): string {
+  return format(instant(value), pattern, { ...zone(timeZone), locale: dateLocale() });
+}
+
 /** The zone times are shown in: this machine's, unless one is given. */
 function zone(timeZone?: string) {
   return timeZone ? { in: tz(timeZone) } : undefined;
@@ -39,85 +89,60 @@ function instant(value: string | number | Date): Date {
 
 /** "14:32" — the time alone, for a message in a conversation. */
 export function atTime(value: string | number | Date, timeZone?: string): string {
-  return format(instant(value), "HH:mm", zone(timeZone));
+  return formatSpoken(value, "HH:mm", timeZone);
 }
 
 /** "Monday, 7 September" — the separator between days in a conversation. */
 export function onDay(value: string | number | Date, timeZone?: string): string {
-  return format(instant(value), "EEEE, d MMMM", zone(timeZone));
+  return formatSpoken(value, "EEEE, d MMMM", timeZone);
 }
 
 /** "7 Sep 14:32" — a day and time together, where both matter. */
 export function onDayAtTime(value: string | number | Date, timeZone?: string): string {
-  return format(instant(value), "d MMM HH:mm", zone(timeZone));
+  return formatSpoken(value, "d MMM HH:mm", timeZone);
 }
 
 /** "7 Sep 2026" — a date where the year is worth stating. */
 export function onDate(value: string | number | Date, timeZone?: string): string {
-  return format(instant(value), "d MMM yyyy", zone(timeZone));
+  return formatSpoken(value, "d MMM yyyy", timeZone);
 }
 
 /** "7 Sep 2026, 14:32" — everything, for a record somebody may quote. */
 export function fully(value: string | number | Date, timeZone?: string): string {
-  return format(instant(value), "d MMM yyyy, HH:mm", zone(timeZone));
-}
-
-/*
- * The two below name a month in the reader's language. date-fns has no Swahili
- * of its own, so they go through its door to the browser's.
- */
-function inLanguage(
-  value: string | number | Date,
-  options: Intl.DateTimeFormatOptions,
-  locale: string,
-  timeZone?: string,
-): string {
-  // English here puts the day first, as every other date in the interface does.
-  return intlFormat(
-    instant(value),
-    { ...options, timeZone },
-    { locale: locale === "en" ? "en-GB" : locale },
-  );
+  return formatSpoken(value, "d MMM yyyy, HH:mm", timeZone);
 }
 
 /** "December 2026" — the heading over a month of something. */
-export function inMonth(value: string | number | Date, locale: string, timeZone?: string): string {
-  return inLanguage(value, { month: "long", year: "numeric" }, locale, timeZone);
+export function inMonth(value: string | number | Date, timeZone?: string): string {
+  return formatSpoken(value, "MMMM yyyy", timeZone);
 }
 
 /** "7 Dec" — a day, under a heading that already gives the year. */
-export function dayOfMonth(
-  value: string | number | Date,
-  locale: string,
-  timeZone?: string,
-): string {
-  return inLanguage(value, { day: "numeric", month: "short" }, locale, timeZone);
+export function dayOfMonth(value: string | number | Date, timeZone?: string): string {
+  return formatSpoken(value, "d MMM", timeZone);
 }
 
 /** "31 December", or "4 January 2027" in another year — a day, in a sentence. */
-export function dayAndMonth(
-  value: string | number | Date,
-  locale: string,
-  timeZone?: string,
-): string {
-  const year = isSameYear(instant(value), Date.now(), zone(timeZone)) ? undefined : "numeric";
-  return inLanguage(value, { day: "numeric", month: "long", year }, locale, timeZone);
+export function dayAndMonth(value: string | number | Date, timeZone?: string): string {
+  const thisYear = isSameYear(instant(value), Date.now(), zone(timeZone));
+  return formatSpoken(value, thisYear ? "d MMMM" : "d MMMM yyyy", timeZone);
 }
 
 /** "Tue 14:32" — a weekday and a time, for something being scheduled. */
 export function onWeekdayAtTime(value: string | number | Date, timeZone?: string): string {
-  return format(instant(value), "EEE HH:mm", zone(timeZone));
+  return formatSpoken(value, "EEE HH:mm", timeZone);
 }
 
 /**
- * "3 minutes" — how long ago, without the "ago".
+ * "3 minutes ago", or "in 3 minutes" for what is to come. The whole of it, since
+ * in Swahili the word for "ago" goes by what is counted.
  *
  * Strict, so a minute and a half is "2 minutes" rather than "about 2 minutes":
  * a conversation wants the number, and the hedging reads as uncertainty about
  * something the client knows exactly.
  */
 export function howLongAgo(value: string | number | Date): string {
-  return formatDistanceToNowStrict(instant(value));
+  return formatDistanceToNowStrict(instant(value), { addSuffix: true, locale: dateLocale() });
 }
 
 /**
@@ -137,12 +162,12 @@ function calendarDay(day: string): Date {
 
 /** "18 Oct 2026" — a day a project planned by, exactly as it was chosen. */
 export function onCalendarDay(day: string): string {
-  return format(calendarDay(day), "d MMM yyyy");
+  return formatSpoken(calendarDay(day), "d MMM yyyy");
 }
 
 /** "Sun 18 Oct" — a planned day, with its weekday, where the year goes without saying. */
-export function onCalendarWeekday(day: string, locale = "en"): string {
-  return inLanguage(calendarDay(day), { weekday: "short", day: "numeric", month: "short" }, locale);
+export function onCalendarWeekday(day: string): string {
+  return formatSpoken(calendarDay(day), "EEE d MMM");
 }
 
 /** Today in a zone, as a day: "2026-10-18". What a project's calendar says now. */

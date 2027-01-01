@@ -7,7 +7,7 @@ import { nameAt } from "#layers/ui/app/lib/names";
 defineProps<{ invitations: ServerInvitation[] }>();
 const emit = defineEmits<{ cancel: [invitation: ServerInvitation] }>();
 
-const { $t, $getLocale } = useI18n();
+const { $t } = useI18n();
 const id = useId();
 </script>
 
@@ -41,7 +41,7 @@ const id = useId();
             ·
             {{
               invitation.expiresAt
-                ? $t("invitation.until", { when: dayAndMonth(invitation.expiresAt, $getLocale()) })
+                ? $t("invitation.until", { when: dayAndMonth(invitation.expiresAt) })
                 : $t("invitation.noEnd")
             }}
           </template>

@@ -108,6 +108,11 @@ test("a language whose words do not come is not said to be spoken", async ({ pag
   come();
   await expect(page.getByRole("link", { name: "Mipangilio" }).first()).toBeVisible();
   await expect(page).toHaveURL(/\/events$/);
+
+  // Dates as well, which have no Swahili but the browser's.
+  await page.getByRole("button", { name: "Mwezi", exact: true }).first().click();
+  const month = new Date().toLocaleDateString("sw", { month: "long", year: "numeric" });
+  await expect(page.getByRole("heading", { name: month })).toBeVisible();
 });
 
 test.describe("before signing in", () => {

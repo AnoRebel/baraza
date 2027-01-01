@@ -21,7 +21,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ open: []; go: []; reply: []; download: []; remove: [] }>();
 
-const { $t, $getLocale } = useI18n();
+const { $t } = useI18n();
 const { allow } = useMediaLoading();
 const { source, loaded, mayDraw, picture } = useFilePicture(props);
 
@@ -97,8 +97,7 @@ function press() {
       </template>
 
       <span class="sr-only">
-        <bdi>{{ file.senderName || nameAt(file.sender) }}</bdi
-        >, {{ dayOfMonth(file.createdAt, $getLocale()) }}
+        <bdi>{{ file.senderName || nameAt(file.sender) }}</bdi>, {{ dayOfMonth(file.createdAt) }}
       </span>
     </button>
 

@@ -2103,6 +2103,7 @@ application.
 Switching changes what is on screen: every sentence the interface writes goes
 through the translation layer, so a Kiswahili speaker reads a Kiswahili
 application rather than an English one with a Kiswahili menu.
+Dates and times follow as well, in the same order and on the same 24-hour clock.
 
 What is never translated is what people wrote — messages, channel names, status
 text, somebody's display name. Those are shown as they were typed, in whatever

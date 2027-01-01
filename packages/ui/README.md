@@ -254,6 +254,10 @@ the template. `locales/locales.test.ts` will fail if the two files disagree —
 if a key exists in one and not the other, if a placeholder like `{room}` is
 dropped in translation, or if anything is left empty.
 
+A date for somebody to read comes from `app/lib/dates.ts`, which says it in the
+language being spoken; date-fns's own `format` is for the server and for fields.
+Its `howLongAgo` is the whole of "3 minutes ago", so a sentence adds nothing to it.
+
 ### What is not translated yet
 
 The mechanism is complete; wiring every screen through it is not. To see what

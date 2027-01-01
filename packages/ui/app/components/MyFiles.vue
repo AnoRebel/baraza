@@ -18,7 +18,7 @@ import { otherParticipants } from "#layers/ui/app/lib/sidebar";
  * An event's cover and a file waiting on a scheduled message are listed so that
  * the list adds up, and are changed where they are used rather than here.
  */
-const { $t, $ts, $getLocale, $localeRoute: localeRoute } = useI18n();
+const { $t, $ts, $localeRoute: localeRoute } = useI18n();
 const api = useApi();
 const router = useRouter();
 const { user } = useAuth();
@@ -327,9 +327,7 @@ watch(asking, async (now) => {
             </span>
             <span class="flex text-xs text-muted-foreground">
               <bdi class="truncate">{{ where(file) }}</bdi>
-              <span class="shrink-0 whitespace-pre">
-                · {{ dayOfMonth(file.createdAt, $getLocale()) }}</span
-              >
+              <span class="shrink-0 whitespace-pre"> · {{ dayOfMonth(file.createdAt) }}</span>
             </span>
           </template>
           <template #size>

@@ -11,6 +11,8 @@ import {
 } from "date-fns";
 import type { CalendarEvent } from "@baraza/types";
 
+import { atTime, formatSpoken, onWeekdayAtTime } from "./dates";
+
 /**
  * Times, repeats and calendars for events.
  *
@@ -97,21 +99,17 @@ export function describeWhen(
   if (event.allDay) {
     // Whole days belong to the event's zone, never shifted by the reader's.
     const lastDay = addDays(new TZDate(end.getTime(), event.timeZone), -1);
-    const first = format(start, "EEE d MMM yyyy", { in: tz(event.timeZone) });
-    const last = format(lastDay, "EEE d MMM yyyy", { in: tz(event.timeZone) });
+    const first = formatSpoken(start, "EEE d MMM yyyy", event.timeZone);
+    const last = formatSpoken(lastDay, "EEE d MMM yyyy", event.timeZone);
     return { day: first === last ? first : `${first} – ${last}`, time: "" };
   }
-  const mine = { in: tz(zone) };
-  const sameDay = isSameDay(start, end, mine);
+  const sameDay = isSameDay(start, end, { in: tz(zone) });
   const when: When = {
-    day: format(start, "EEE d MMM yyyy", mine),
-    time: sameDay
-      ? `${format(start, "HH:mm", mine)} – ${format(end, "HH:mm", mine)}`
-      : `${format(start, "HH:mm", mine)} – ${format(end, "EEE d MMM HH:mm", mine)}`,
+    day: formatSpoken(start, "EEE d MMM yyyy", zone),
+    time: `${atTime(start, zone)} – ${sameDay ? atTime(end, zone) : formatSpoken(end, "EEE d MMM HH:mm", zone)}`,
   };
   if (offsetAt(start, zone) !== offsetAt(start, event.timeZone)) {
-    const theirs = { in: tz(event.timeZone) };
-    when.theirs = `${format(start, "EEE HH:mm", theirs)} ${zoneLabel(start, event.timeZone)}`;
+    when.theirs = `${onWeekdayAtTime(start, event.timeZone)} ${zoneLabel(start, event.timeZone)}`;
   }
   return when;
 }

@@ -23,7 +23,7 @@ import { Textarea } from "#layers/ui/app/components/ui/textarea";
 import { dayAndMonth, onDayAtTime } from "#layers/ui/app/lib/dates";
 import { Field } from "#layers/ui/app/components/ui/field";
 
-const { $t, $ts, $getLocale, $localeRoute: localeRoute } = useI18n();
+const { $t, $ts, $localeRoute: localeRoute } = useI18n();
 
 /**
  * Who is on this server: suspending somebody, lifting it, and inviting people.
@@ -450,7 +450,7 @@ function until(person: Person): string {
     v-if="showingCode && issued?.url && issued.expiresAt"
     v-model:open="showingCode"
     :title="branding.name"
-    :hint="$ts('invitation.accountUntil', { when: dayAndMonth(issued.expiresAt, $getLocale()) })"
+    :hint="$ts('invitation.accountUntil', { when: dayAndMonth(issued.expiresAt) })"
     :url="issued.url"
     file-name="baraza.png"
   />

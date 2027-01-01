@@ -31,7 +31,7 @@ defineSlots<{
 
 defineEmits<{ open: []; go: []; reply: []; download: []; remove: [] }>();
 
-const { $t, $getLocale } = useI18n();
+const { $t } = useI18n();
 const { loaded, picture } = useFilePicture(props);
 /** Not an animation, which would move, and is the whole file. */
 const small = computed(() =>
@@ -76,9 +76,7 @@ const small = computed(() =>
         <slot name="about">
           <span class="flex text-xs text-muted-foreground">
             <bdi class="truncate">{{ file.senderName || nameAt(file.sender) }}</bdi>
-            <span class="shrink-0 whitespace-pre">
-              · {{ dayOfMonth(file.createdAt, $getLocale()) }}</span
-            >
+            <span class="shrink-0 whitespace-pre"> · {{ dayOfMonth(file.createdAt) }}</span>
           </span>
         </slot>
       </span>

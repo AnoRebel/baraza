@@ -1,3 +1,6 @@
+import type { Language } from "#layers/ui/app/lib/interface";
+import { spoken } from "#layers/ui/app/lib/spoken";
+
 /**
  * Applies the interface preferences from the moment the application starts.
  *
@@ -15,7 +18,9 @@ export default defineNuxtPlugin({
   enforce: "pre",
   setup(nuxt) {
     const { language, languageAsked } = useInterfacePreferences();
-    useI18nLocale().setLocale(language.value);
+    const words = useI18nLocale();
+    words.setLocale(language.value);
+    watchEffect(() => (spoken.value = words.locale.value as Language));
 
     // Changing it goes to the page that is open once more, in place of any that
     // somebody is on their way to. So it waits for the first one and for the

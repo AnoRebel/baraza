@@ -210,7 +210,7 @@ async function goTo(id: string) {
                     >
                       {{ onWeekdayAtTime(item.sendAt) }}
                     </time>
-                    <span>· {{ $t("scheduled.inTime", { time: howLongAgo(item.sendAt) }) }}</span>
+                    <span>· {{ howLongAgo(item.sendAt) }}</span>
                     <button
                       v-if="!roomId || !onlyHere"
                       type="button"

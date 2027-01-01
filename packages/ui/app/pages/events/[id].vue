@@ -5,6 +5,7 @@ import { Button } from "#layers/ui/app/components/ui/button";
 import { Avatar } from "#layers/ui/app/components/ui/avatar";
 import { Input } from "#layers/ui/app/components/ui/input";
 import { Switch } from "#layers/ui/app/components/ui/switch";
+import { onCalendarDay } from "#layers/ui/app/lib/dates";
 import { googleCalendarLink, outlookLink, parseRule } from "#layers/ui/app/lib/events";
 
 /**
@@ -111,7 +112,7 @@ const repeatText = computed(() => {
   if (repeat.end === "count")
     return `${every} · ${$ts("events.repeat.summary.times", { count: repeat.count })}`;
   if (repeat.end === "until")
-    return `${every} · ${$ts("events.repeat.summary.until", { day: repeat.until })}`;
+    return `${every} · ${$ts("events.repeat.summary.until", { day: onCalendarDay(repeat.until) })}`;
   return every;
 });
 

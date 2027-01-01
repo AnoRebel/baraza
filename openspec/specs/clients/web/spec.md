@@ -449,6 +449,8 @@ People MUST be able to choose the language themselves, in settings and wherever 
 
 For somebody who has not chosen, the language SHALL be the first of their device's languages that the application has, whatever the country, and MUST follow the device when that changes. The server's configured default MUST be used where the device has neither, and English where that is not one the application has. The first words drawn MUST already be in the device's language.
 
+Dates, times and how long ago something was MUST be in the language spoken, day before month before year and on a 24-hour clock in each. What is sent to the server MUST NOT depend on the language. The language marked as chosen MUST be the one spoken: where its words cannot be had it is not marked, and choosing it again tries again.
+
 #### Scenario: Swahili is available
 
 - **WHEN** a user selects Swahili
@@ -468,6 +470,11 @@ For somebody who has not chosen, the language SHALL be the first of their device
 
 - **WHEN** somebody chooses a language on the sign-in page
 - **THEN** the page changes to it, keeping what they had typed, and it is still used after they sign in
+
+#### Scenario: Dates in Swahili
+
+- **WHEN** somebody who uses Swahili reads a conversation from an earlier day
+- **THEN** the day above its messages is in Swahili, such as "Jumanne, 8 Septemba"
 
 #### Scenario: Untranslated text falls back
 

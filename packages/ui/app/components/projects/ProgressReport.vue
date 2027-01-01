@@ -7,7 +7,7 @@ import PlanProgress from "#layers/ui/app/components/projects/PlanProgress.vue";
 import { onCalendarDay } from "#layers/ui/app/lib/dates";
 import { percentDone, progressFigures } from "#layers/ui/app/lib/progress";
 
-const { $t, $ts, $getLocale } = useI18n();
+const { $t, $ts } = useI18n();
 
 /**
  * How much of a project, a cycle or a milestone is done, now and day by day.
@@ -50,20 +50,16 @@ watch(focused, (now) => {
 
 const figures = computed(() =>
   progress.value
-    ? progressFigures(
-        progress.value,
-        {
-          completed: $ts("projects.progress.completed"),
-          total: $ts("projects.progress.total"),
-          describedAs: $ts("projects.progress.describedAs", {
-            completed: progress.value.completed,
-            total: progress.value.total,
-            from: onCalendarDay(progress.value.from),
-            to: onCalendarDay(progress.value.to),
-          }),
-        },
-        $getLocale(),
-      )
+    ? progressFigures(progress.value, {
+        completed: $ts("projects.progress.completed"),
+        total: $ts("projects.progress.total"),
+        describedAs: $ts("projects.progress.describedAs", {
+          completed: progress.value.completed,
+          total: progress.value.total,
+          from: onCalendarDay(progress.value.from),
+          to: onCalendarDay(progress.value.to),
+        }),
+      })
     : null,
 );
 </script>

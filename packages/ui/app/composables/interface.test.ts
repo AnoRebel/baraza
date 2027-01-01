@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { effectScope, nextTick, watch } from "vue";
+import { effectScope, nextTick, shallowRef, watch, watchEffect } from "vue";
 
 /*
  * The interface preferences: motion, shortcuts and density.
@@ -195,9 +195,9 @@ describe("the language", () => {
   };
   const setLocale = vi.fn();
   /** What the words on the screen are in, which a switch that fails leaves. */
-  let spoken: string;
+  const spoken = shallowRef("");
   const switchLocale = vi.fn(async (code: string) => {
-    spoken = code;
+    spoken.value = code;
     return true;
   });
   let opened: (() => void)[];
@@ -216,8 +216,9 @@ describe("the language", () => {
     vi.stubGlobal("useRouter", () => ({ afterEach: (then: () => void) => arrived.push(then) }));
     vi.stubGlobal("defineNuxtPlugin", (plugin: unknown) => plugin);
     vi.stubGlobal("watch", watch);
+    vi.stubGlobal("watchEffect", watchEffect);
     vi.stubGlobal("useInterfacePreferences", () => preferences);
-    vi.stubGlobal("useI18nLocale", () => ({ setLocale }));
+    vi.stubGlobal("useI18nLocale", () => ({ setLocale, locale: spoken }));
     const plugin = (await import("../plugins/interface.client")).default as unknown as {
       enforce: string;
       setup(nuxt: unknown): void;
@@ -228,7 +229,7 @@ describe("the language", () => {
       plugin.setup(
         Object.assign(nuxt, {
           hooks: { hookOnce: (_: string, then: () => void) => opened.push(then) },
-          $getLocale: () => spoken,
+          $getLocale: () => spoken.value,
           $switchLocale: switchLocale,
         }),
       ),
@@ -238,8 +239,8 @@ describe("the language", () => {
 
   beforeEach(() => {
     localStorage.clear();
-    spoken = "";
-    setLocale.mockReset().mockImplementation((code: string) => (spoken = code));
+    spoken.value = "";
+    setLocale.mockReset().mockImplementation((code: string) => (spoken.value = code));
     switchLocale.mockClear();
     stubSystemMotion(false);
     document.cookie = "user-locale=en";
@@ -306,6 +307,21 @@ describe("the language", () => {
     expect(setLocale).toHaveBeenCalledWith("sw");
   });
 
+  it("has dates said in the words' language, and not before they have come", async () => {
+    device("sw");
+    const preferences = await start();
+    const { spoken: dates } = await import("../lib/spoken");
+    expect(dates.value).toBe("sw");
+    switchLocale.mockResolvedValueOnce(false);
+    preferences.languagePreference.value = "en";
+    await nextTick();
+    expect(dates.value).toBe("sw");
+    preferences.languagePreference.value = "en";
+    await nextTick();
+    await nextTick();
+    expect(dates.value).toBe("en");
+  });
+
   it("tries again when the same one is asked for, and as somebody moves on", async () => {
     device("en-GB");
     const preferences = await start();
@@ -321,7 +337,7 @@ describe("the language", () => {
 
     arrived.forEach((then) => then());
     expect(switchLocale).toHaveBeenCalledTimes(3);
-    expect(spoken).toBe("sw");
+    expect(spoken.value).toBe("sw");
 
     // And no more once it is spoken.
     arrived.forEach((then) => then());
@@ -334,7 +350,7 @@ describe("the language", () => {
     let come = () => {};
     switchLocale.mockImplementationOnce(async (code) => {
       await new Promise<void>((then) => (come = then));
-      spoken = code;
+      spoken.value = code;
       return true;
     });
     preferences.languagePreference.value = "sw";
@@ -343,7 +359,7 @@ describe("the language", () => {
     await nextTick();
     come();
     await vi.waitFor(() => expect(switchLocale).toHaveBeenCalledTimes(2));
-    expect(spoken).toBe("en");
+    expect(spoken.value).toBe("en");
   });
 
   it("waits for a page somebody is on their way to", async () => {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CalendarEvent } from "@baraza/types";
-import { format, parseISO } from "date-fns";
+import { formatSpoken } from "#layers/ui/app/lib/dates";
 import { byDay, dayKey, describeWhen, monthGrid, viewerZone } from "#layers/ui/app/lib/events";
 
 /**
@@ -17,10 +17,6 @@ const days = computed(() => monthGrid(props.month));
 const grouped = computed(() => byDay(props.events, viewerZone()));
 const today = dayKey(new Date());
 const shown = 3;
-
-const weekdayNames = computed(() =>
-  days.value.slice(0, 7).map((day) => format(parseISO(day), "EEE")),
-);
 
 function timeOf(event: CalendarEvent): string {
   return (
@@ -39,11 +35,13 @@ function timeOf(event: CalendarEvent): string {
   <div class="overflow-hidden rounded-xl border bg-card">
     <div class="grid grid-cols-7 border-b bg-muted/40" aria-hidden="true">
       <span
-        v-for="name in weekdayNames"
-        :key="name"
+        v-for="day in days.slice(0, 7)"
+        :key="day"
         class="px-2 py-1.5 text-[0.6875rem] font-medium text-muted-foreground"
       >
-        {{ name }}
+        <!-- A day's name in Swahili is wider than its column on a phone. -->
+        <span class="sm:hidden">{{ formatSpoken(day, "EEEEEE") }}</span>
+        <span class="max-sm:hidden">{{ formatSpoken(day, "EEE") }}</span>
       </span>
     </div>
     <ol class="grid grid-cols-7" :aria-label="$ts('events.views.month')">
