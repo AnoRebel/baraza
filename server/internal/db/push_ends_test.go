@@ -22,6 +22,10 @@ func TestRegisteredDevicesAreKeptByTheUpgrade(t *testing.T) {
 	defer func() { _ = conn.Close(ctx) }()
 
 	migrateTo(t, databaseURL, 464)
+	// The database is used again by the next run.
+	if _, err := conn.Exec(ctx, `DELETE FROM users WHERE username_folded = 'asha'`); err != nil {
+		t.Fatalf("clear up after the last run: %v", err)
+	}
 	if _, err := conn.Exec(ctx, `
 		WITH person AS (
 			INSERT INTO users (id, username, username_folded, display_name)
