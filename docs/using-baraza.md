@@ -170,7 +170,8 @@ what it may do, when it was made, when it was last used and when it expires —
 a token nobody has used for a year is easy to spot. Revoking one asks first and
 stops it working immediately.
 
-A token cannot make another token, and it does not appear among your sessions.
+A token cannot make another token or change how you sign in, and it does not
+appear among your sessions.
 Recovering your account ends every token it held. The details for whoever
 writes the program are in [Integrating](integrating.md#api-tokens).
 
@@ -1037,7 +1038,9 @@ a private conversation says that something arrived without saying what. That
 switch is in your settings, and it fails closed — a push it cannot be sure about
 conceals the sender rather than guessing. The desktop application follows the
 same switch, which you set in a browser: it hides the words and the name of the
-channel, and still names who wrote.
+channel, and still names who wrote. They stop in a browser when you sign out
+there, or when its session ends, and come back when you sign in there again,
+unless you removed it from your devices.
 
 #### Replying from a notification
 

@@ -102,6 +102,9 @@ type Service struct {
 	*/
 	opener Opener
 
+	// The sign-in through a provider that is going on, or nil. See provider.go.
+	provider *providerSignIn
+
 	// chooser asks where to save a file, and is nil until main wires one.
 	chooser SaveChooser
 
@@ -335,8 +338,13 @@ status and an unreachable server does not, and the difference is whether to
 retry or to keep somebody's work rather than discard it.
 */
 func (s *Service) Send(ctx context.Context, request Request) (Response, error) {
+	return s.sendTo(ctx, s.CurrentServer(), request)
+}
+
+// sendTo is Send to one of the servers held here, whichever is in use by now.
+func (s *Service) sendTo(ctx context.Context, base string, request Request) (Response, error) {
 	s.mu.RLock()
-	base, client := s.current, s.clients[s.current]
+	client := s.clients[base]
 	s.mu.RUnlock()
 
 	if base == "" || client == nil {
@@ -441,8 +449,7 @@ func isPersonal(path string) bool {
 signedIn takes the session out of the answer to a sign-in: the server puts it
 there for programs that keep it themselves, and the window has no use for it.
 
-It is normally given as a cookie too. Not to somebody who signed in through a
-provider, whose cookie went to the browser they did it in.
+It is normally given as a cookie too, but need not be.
 */
 func signedIn(jar *sessionJar, before string, response *Response, guest bool) {
 	var fields map[string]json.RawMessage

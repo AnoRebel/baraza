@@ -31,8 +31,8 @@ worse than one that never worked. Each node reads the event itself, which it
 can, because the event is in the database they share.
 */
 type Announcement struct {
-	EventID string `json:"e"`
-	RoomID  string `json:"r"`
+	EventID string `json:"e,omitempty"`
+	RoomID  string `json:"r,omitempty"`
 	/*
 		Origin is the node that published it.
 
@@ -41,6 +41,9 @@ type Announcement struct {
 		everybody on that node the same message.
 	*/
 	Origin string `json:"o"`
+	// UserID is whose session or token has ended, and there is no event then.
+	// See Hub.CloseEnded.
+	UserID string `json:"u,omitempty"`
 }
 
 /*

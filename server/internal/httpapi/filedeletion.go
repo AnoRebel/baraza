@@ -79,11 +79,13 @@ func (s *Server) handleDeleteAttachment(c *echo.Context) error {
 		}
 	}
 
-	if !own {
-		decision := currentPermissions(c).AllowsChannel(authz.PermMessageDeleteAny, file.RoomID)
-		if !decision.Allowed {
-			return echo.NewHTTPError(http.StatusForbidden, decision.Error())
-		}
+	decision := currentPermissions(c).AllowsChannel(authz.PermMessageDeleteAny, file.RoomID)
+	if !own && !decision.Allowed {
+		return echo.NewHTTPError(http.StatusForbidden, decision.Error())
+	}
+	// Part of a message by now, so taken back as the message is.
+	if file.EventID != "" && !decision.Allowed && !tokenMayPost(c) {
+		return mayNotPost(c)
 	}
 
 	held, err := s.fileHeld(ctx, file)

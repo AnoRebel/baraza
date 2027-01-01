@@ -105,7 +105,7 @@ SHA-256 hash, so a copy of the database does not hand anyone a working session.
 
 You can see all of your sessions in the application and end any of them.
 
-By default a session lasts `[720 hours / 30 days]` without being renewed.
+By default a session lasts `[720 hours / 30 days]` from when you signed in.
 `[ADJUST IF YOU HAVE CHANGED server.session_lifetime.]`
 
 ### What you write

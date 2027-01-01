@@ -3,8 +3,8 @@ import { useForm } from "@tanstack/vue-form";
 import type { AnyFieldApi } from "@tanstack/vue-form";
 import * as v from "valibot";
 
-import type { OAuthResult, SecondFactorRequired } from "@baraza/types";
-import { isApiError, needsSecondFactor } from "@baraza/types";
+import type { OAuthReply, OAuthResult, OAuthStatus, SecondFactorRequired } from "@baraza/types";
+import { createApiClient, isApiError, needsSecondFactor } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Checkbox } from "#layers/ui/app/components/ui/checkbox";
 import { Field } from "#layers/ui/app/components/ui/field";
@@ -12,6 +12,8 @@ import { Input } from "#layers/ui/app/components/ui/input";
 import { Spinner } from "#layers/ui/app/components/ui/spinner";
 import { returnAddress } from "#layers/ui/app/lib/return-address";
 import * as Api from "#bindings/api";
+
+import { createWailsTransport, type Binding } from "~/lib/transport";
 
 /**
  * Signing in to the chosen server.
@@ -43,42 +45,16 @@ const submitting = ref(false);
 const looking = ref(true);
 const askingPasskey = ref(false);
 
-const { begin, finish } = useOAuth();
 const { available: recoveryAvailable } = useRecovery();
 
-/*
- * Signing in through a provider, which works differently here.
- *
- * The web navigates to the provider and the callback brings the same browser
- * back. This client has no browser to send: it hands the URL to the system one,
- * where the address bar shows whose page is asking for the password, and stays
- * where it is. The callback then resolves somewhere this window cannot see.
- *
- * What it holds is the state the server issued, which is enough to collect the
- * outcome of its own sign-in afterwards — so it asks, at intervals, until the
- * answer arrives or the sign-in expires.
- */
 // A sign-in that stopped short of a session, as on the web.
 const awaitingSecondFactor = ref<SecondFactorRequired | null>(null);
 
 // Asking for a way back in. The link itself lands in a browser, not here.
 const askingForRecovery = ref(false);
 
-const openingProvider = ref<string | null>(null);
-const waitingForProvider = ref(false);
+const waitingForProvider = ref<string | null>(null);
 const returned = ref<OAuthResult | null>(null);
-const returnedState = ref("");
-
-/*
- * How often to ask, and for how long.
- *
- * Every two seconds is prompt enough that somebody returning to this window
- * finds it already signed in, and rare enough to be nothing. The sign-in itself
- * expires after ten minutes at the server, so asking past that would be asking
- * about something that no longer exists.
- */
-const askInterval = 2000;
-const giveUpAfter = 10 * 60 * 1000;
 
 /*
  * Where they were trying to reach before any of this started: the sign-in
@@ -90,52 +66,54 @@ function intendedNext(): string | undefined {
   return returnAddress(router.currentRoute.value.query.next);
 }
 
+/*
+ * Signing in through a provider, which works differently here.
+ *
+ * The web goes to the provider itself. This client has nobody to send: Go opens
+ * the system browser, where the address bar shows whose page is asking for the
+ * password, and waits for it to come back. What it is given there, and the
+ * secret that goes with it, stay in Go; this window is told what came of it.
+ */
+function throughGo(send: Binding["Send"]) {
+  const api = createApiClient(createWailsTransport({ Send: send }, $ts, () => ""));
+  return api.post<Omit<OAuthResult, "status"> & { status: OAuthStatus | EndedHere }>("", {});
+}
+
+/** How one ends without the server: see provider.go. */
+type EndedHere = "cancelled" | "server-too-old" | "no-browser";
+
 async function chooseProvider(provider: string) {
   error.value = null;
-  openingProvider.value = provider;
+  waitingForProvider.value = provider;
 
   try {
-    const start = await begin(provider, intendedNext());
-    await Api.Service.OpenSignIn(start.url);
-    openingProvider.value = null;
-    await waitForProvider(start.state);
+    const { status, ...rest } = await throughGo(() =>
+      Api.Service.SignInThrough(provider, intendedNext() ?? ""),
+    );
+    if (left || status === "cancelled") return;
+    if (status === "server-too-old") error.value = $ts("desktop.signin.serverTooOld");
+    else if (status === "no-browser") error.value = $ts("desktop.signin.couldNotOpenBrowser");
+    else if (status === "signed-in" || status === "linked")
+      await signedInThroughProvider({ status, ...rest });
+    // A question, or a way it did not happen. Either way it is shown here.
+    else returned.value = { status, ...rest };
   } catch (cause) {
-    openingProvider.value = null;
-    waitingForProvider.value = false;
+    if (left) return;
     const refusal = invitationRefusal(cause);
     if (refusal) error.value = $ts(refusal);
-    else
-      error.value = isApiError(cause) ? cause.message : $ts("desktop.signin.couldNotOpenBrowser");
+    else error.value = isApiError(cause) ? cause.message : $ts("error.couldNotReach");
+  } finally {
+    waitingForProvider.value = null;
   }
 }
 
-/** Ask for the outcome of this sign-in until there is one. */
-async function waitForProvider(state: string) {
-  waitingForProvider.value = true;
-  const until = Date.now() + giveUpAfter;
+/** Sends a reply to what was asked. */
+const answerProvider = (reply: OAuthReply) =>
+  throughGo(() => Api.Service.AnswerProvider(reply)) as Promise<OAuthResult>;
 
-  while (waitingForProvider.value && Date.now() < until) {
-    const result = await finish({ state });
-
-    if (result.status === "waiting") {
-      await new Promise((resolve) => setTimeout(resolve, askInterval));
-      continue;
-    }
-
-    waitingForProvider.value = false;
-
-    if (result.status === "signed-in" || result.status === "linked") {
-      await signedInThroughProvider(result);
-      return;
-    }
-
-    // A question, or a way it did not happen. Either way it is shown here.
-    returnedState.value = state;
-    returned.value = result;
-    return;
-  }
-
-  waitingForProvider.value = false;
+function cancelProvider() {
+  returned.value = null;
+  void Api.Service.CancelProvider().catch(() => {});
 }
 
 /** Somebody finished a sign-in that owed a second factor. */
@@ -161,7 +139,7 @@ let left = false;
 // Nothing is waited for once this screen is gone.
 onBeforeUnmount(() => {
   left = true;
-  waitingForProvider.value = false;
+  cancelProvider();
 });
 
 /*
@@ -219,7 +197,6 @@ function signingIn(): boolean {
   return Boolean(
     submitting.value ||
     askingPasskey.value ||
-    openingProvider.value ||
     waitingForProvider.value ||
     returned.value ||
     awaitingSecondFactor.value ||
@@ -333,10 +310,10 @@ const form = useForm({
          is not shown underneath it: there is one thing to do here. -->
     <SignInProviderReturn
       v-if="returned"
-      :state="returnedState"
       :result="returned"
+      :answer="answerProvider"
       @done="signedInThroughProvider"
-      @cancel="returned = null"
+      @cancel="cancelProvider"
     />
 
     <RecoveryRequest v-else-if="askingForRecovery" @cancel="askingForRecovery = false" />
@@ -424,19 +401,23 @@ const form = useForm({
       </form>
 
       <!-- Draws nothing when the server offers no providers. -->
-      <SignInProviders :busy="openingProvider" @choose="chooseProvider" />
+      <SignInProviders :busy="waitingForProvider" @choose="chooseProvider" />
 
       <!-- The browser is open somewhere else, and this window is waiting for
            it. Said plainly, because a window that looks idle while something is
            happening reads as a window that did nothing. -->
-      <p
-        v-if="waitingForProvider"
-        class="mt-4 flex items-center justify-center gap-2 text-xs text-muted-foreground"
-        role="status"
-      >
-        <Spinner size="sm" />
-        {{ $t("desktop.signin.waitingForBrowser") }}
-      </p>
+      <div v-if="waitingForProvider" class="mt-4 space-y-2 text-center">
+        <p
+          class="flex items-center justify-center gap-2 text-xs text-muted-foreground"
+          role="status"
+        >
+          <Spinner size="sm" />
+          {{ $t("desktop.signin.waitingForBrowser") }}
+        </p>
+        <Button type="button" variant="outline" @click="cancelProvider">
+          {{ $t("action.cancel") }}
+        </Button>
+      </div>
 
       <!-- The mail carries a link to the server's own page, which opens in a
            browser. This client then signs in with the new password like any

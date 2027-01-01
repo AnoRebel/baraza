@@ -1,21 +1,21 @@
-import type { OAuthResult, OAuthStart, SignInProvider } from "@baraza/types";
+import type { OAuthReply, OAuthResult, OAuthStart, SignInProvider } from "@baraza/types";
 
 /*
  * The handle the callback left, and where it leaves it.
  *
  * In the fragment rather than the query string, because the server put it
  * there: a query string reaches browser history, the referer header and every
- * proxy in between, and what this handle stands for may be a session token.
+ * proxy in between.
  */
 const handleParameter = "oauth";
 
 /**
  * Signing in through a provider somebody else runs.
  *
- * Shared because both clients do the same three things — offer the providers,
- * send somebody to one, collect what came back — and differ only in how the
- * browser is opened. The web navigates; the desktop hands the URL to the
- * system browser and waits.
+ * Offering the providers is the same in both clients. Sending somebody to one
+ * and collecting what came back are the web's: the sign-in belongs to the
+ * browser it began in, which holds a cookie for it. The desktop does both in
+ * Go, which holds its own secret.
  */
 export function useOAuth() {
   const api = useApi();
@@ -69,26 +69,13 @@ export function useOAuth() {
   }
 
   /**
-   * Collect what the callback decided, and answer any question it asked.
+   * Collect what the provider answered, and reply to any question it led to.
    *
-   * accept answers a link offer, and password is what proves the account it was
-   * offered for. username and displayName name a new account. None of them
-   * applies to an outcome that asked nothing, and sending them does no harm.
+   * The handle is the same each time. A reply may be wrong and be given again;
+   * anything else is collected once.
    */
-  async function finish(request: {
-    /** For a client whose browser received the redirect. */
-    handle?: string;
-    /**
-     * For a client that never saw one, and collects its own sign-in by the
-     * state it was issued. One or the other, never both.
-     */
-    state?: string;
-    accept?: boolean;
-    password?: string;
-    username?: string;
-    displayName?: string;
-  }): Promise<OAuthResult> {
-    return api.post<OAuthResult>("/api/auth/oauth/finish", request);
+  async function finish(handle: string, reply: OAuthReply = {}): Promise<OAuthResult> {
+    return api.post<OAuthResult>("/api/auth/oauth/finish", { handle, ...reply });
   }
 
   return { providers, offered, begin, pendingHandle, finish };

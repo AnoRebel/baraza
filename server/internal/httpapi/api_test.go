@@ -166,6 +166,9 @@ Nil on almost every test, which is a server with no keys that pushes nothing.
 */
 var pushForTest func(ctx context.Context, userID uuid.UUID, payload push.Payload) error
 
+// secureCookiesForTest is a server reached over HTTPS, as the default is.
+var secureCookiesForTest bool
+
 // pushOnlyToDevicesForTest has pushes go where they would, for a test of who is
 // not reached.
 var pushOnlyToDevicesForTest bool
@@ -263,6 +266,10 @@ var limiterForTest func(cache.Rates) cache.Rates
 // brokerForTest makes what the handler built next reaches other nodes through,
 // or is nil for a server running alone.
 var brokerForTest func(*db.Pool) realtime.Broker
+
+// keepaliveForTest is how often the handler built next looks at its live
+// connections, where a test cannot wait as long as usual.
+var keepaliveForTest time.Duration
 
 func newTestAPIConfigured(
 	t *testing.T,
@@ -389,9 +396,10 @@ func newTestAPIConfigured(
 		DefaultLanguage:  "en",
 		SessionLifetime:  time.Hour,
 		WebRoot:          webRootForTest,
+		Keepalive:        keepaliveForTest,
 		// Off so the test client's cookie jar behaves as a browser would over
 		// plain HTTP.
-		SecureCookies:  false,
+		SecureCookies:  secureCookiesForTest,
 		AllowedOrigins: origins,
 		TrustedProxies: trustedProxiesForTest,
 	}, pool, httpapi.Services{

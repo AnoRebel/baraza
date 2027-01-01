@@ -513,8 +513,14 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 200, Type: reflect.TypeFor[limitsResponse]()},
 		},
 	},
-	"GET /api/auth/oauth/:provider/start": {
+	"GET /api/auth/oauth/:provider/begin": {
 		Query: []string{"next"},
+		Responses: []responseBody{
+			{Status: 302, Type: nil},
+		},
+	},
+	"GET /api/auth/oauth/:provider/start": {
+		Query: []string{"challenge", "next", "port"},
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[oauthStartResponse]()},
 		},
@@ -1489,6 +1495,7 @@ var routeBodies = map[string]routeBodySet{
 		Request: reflect.TypeFor[oauthFinishRequest](),
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[map[string]any]()},
+			{Status: 400, Type: reflect.TypeFor[map[string]string]()},
 			{Status: 403, Type: reflect.TypeFor[invitationNeededResponse]()},
 		},
 	},
@@ -1991,6 +1998,7 @@ var routeBodies = map[string]routeBodySet{
 		Request: reflect.TypeFor[subscribeRequest](),
 		Responses: []responseBody{
 			{Status: 201, Type: reflect.TypeFor[subscriptionResponse]()},
+			{Status: 404, Type: reflect.TypeFor[map[string]string]()},
 		},
 	},
 	"POST /api/me/scheduled/:id/send": {

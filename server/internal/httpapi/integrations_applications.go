@@ -50,10 +50,11 @@ func init() {
 		// who need not be able to manage roles to read the list.
 		manage.GET("/permissions", s.handleApplicationPermissions)
 		manage.GET("/:appId", s.handleGetApplication)
-		manage.POST("/:appId/approve", s.handleApproveApplication)
+		// Approving gives out a credential, as issuing one does.
+		manage.POST("/:appId/approve", s.handleApproveApplication, requirePerson)
 		manage.PUT("/:appId/channels", s.handleRestrictApplication)
-		manage.POST("/:appId/credentials", s.handleIssueApplicationCredential)
-		manage.DELETE("/:appId/credentials/:tokenId", s.handleRevokeApplicationCredential)
+		manage.POST("/:appId/credentials", s.handleIssueApplicationCredential, requirePerson)
+		manage.DELETE("/:appId/credentials/:tokenId", s.handleRevokeApplicationCredential, requirePerson)
 		manage.POST("/:appId/remove", s.handleRemoveApplication)
 
 		s.echo.GET("/api/applications", s.handleInstalledApplications, requireAuthentication)
@@ -67,10 +68,10 @@ func init() {
 		"POST /api/admin/applications":                               {Summary: "Register an application", Authentication: "session or token", Permission: manage},
 		"GET /api/admin/applications/permissions":                    {Summary: "Permissions an application can be granted", Authentication: "session or token", Permission: manage},
 		"GET /api/admin/applications/:appId":                         {Summary: "An application, its channels and credentials", Authentication: "session or token", Permission: manage},
-		"POST /api/admin/applications/:appId/approve":                {Summary: "Approve an application", Authentication: "session or token", Permission: manage},
+		"POST /api/admin/applications/:appId/approve":                {Summary: "Approve an application", Authentication: "session", Permission: manage},
 		"PUT /api/admin/applications/:appId/channels":                {Summary: "Restrict an application to channels", Authentication: "session or token", Permission: manage},
-		"POST /api/admin/applications/:appId/credentials":            {Summary: "Issue an application another credential", Authentication: "session or token", Permission: manage},
-		"DELETE /api/admin/applications/:appId/credentials/:tokenId": {Summary: "Revoke an application's credential", Authentication: "session or token", Permission: manage},
+		"POST /api/admin/applications/:appId/credentials":            {Summary: "Issue an application another credential", Authentication: "session", Permission: manage},
+		"DELETE /api/admin/applications/:appId/credentials/:tokenId": {Summary: "Revoke an application's credential", Authentication: "session", Permission: manage},
 		"POST /api/admin/applications/:appId/remove":                 {Summary: "Remove an application", Authentication: "session or token", Permission: manage},
 		"GET /api/applications":                                      {Summary: "Applications installed on this server", Authentication: "session or token"},
 		"GET /api/applications/me":                                   {Summary: "The application making the request", Authentication: "session or token"},
@@ -458,9 +459,8 @@ func (s *Server) handleApproveApplication(c *echo.Context) error {
 	}
 
 	/*
-		The approver's own permissions, read afresh rather than from the
-		request: a token used to approve carries a narrowed set, and an
-		approval must not grant more than the person behind it holds.
+		The approver's own permissions: an approval must not grant more than
+		the person behind it holds.
 	*/
 	approval, err := s.applicationService().Approve(c.Request().Context(), application.ID, user,
 		currentPermissions(c), request.Permissions, channels)
@@ -556,6 +556,9 @@ func (s *Server) handleRevokeApplicationCredential(c *echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "no such credential")
 	}
+	if application.AccountID != nil {
+		s.closeEnded(c.Request().Context(), *application.AccountID)
+	}
 	s.recordModeration(c, user, audit.ActionApplicationCredentialRevoke, "application", application.ID.String(),
 		map[string]any{"name": application.Name, "credential": revoked.ID.String()})
 	return c.NoContent(http.StatusNoContent)
@@ -582,6 +585,10 @@ func (s *Server) handleRemoveApplication(c *echo.Context) error {
 	ctx = context.WithoutCancel(ctx)
 	c.SetRequest(c.Request().WithContext(ctx))
 	removal, err := s.applicationService().Remove(ctx, application.ID, user, applications.Disposition(request.Content))
+	// Its credentials went first, whatever came of the rest.
+	if application.AccountID != nil {
+		s.closeEnded(ctx, *application.AccountID)
+	}
 	if err != nil {
 		return applicationError(err)
 	}

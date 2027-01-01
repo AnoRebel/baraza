@@ -109,7 +109,7 @@ The settings an operator is most likely to touch:
 | `server.address`           | `:8080`              | What to listen on                                    |
 | `server.name`              | `Baraza`             | What it calls itself                                 |
 | `server.secure_cookies`    | `true`               | Session cookies only over TLS                        |
-| `server.session_lifetime`  | `720h`               | How long a session lasts unrenewed                   |
+| `server.session_lifetime`  | `720h`               | How long a session lasts, counted from signing in    |
 | `server.keepalive`         | `45s`                | How often an idle live connection is pinged          |
 | `server.allowed_origins`   | —                    | Browser origins allowed to call the API cross-origin |
 | `trusted_proxies`          | `loopback`           | [Proxies to believe](#whose-address-the-server-sees) |
@@ -206,6 +206,18 @@ followed by `/api/auth/oauth/callback`. It is built from
 `server.canonical_address` and never from a request header, so it stays right
 behind a proxy — and so nobody can choose where an authorization code is
 delivered.
+
+**People who come by another address are signed in at the canonical one.** A
+sign-in ends in the browser that began it, which the server knows by a cookie,
+and a cookie belongs to one address. So somebody who opens your server by an IP
+address or a second name and chooses a provider is taken to the canonical
+address first, and stays there. The desktop application is not affected.
+
+The desktop application signs in through a provider from the version after
+0.2.0 on, and with a server as new. Where either is older, it says so, and
+people sign in there with a password or a passkey meanwhile. Nothing has to be
+opened in a firewall: what it listens at is on the person's own computer, and
+only while they are signing in.
 
 **What happens when an email matches an existing account.** If the provider says
 it has verified the address, the person is offered the chance to connect the two
@@ -2039,9 +2051,10 @@ integrations. Every archive can therefore be restored into an empty server.
 Each event has a conversation of its own, so a backup of only some channels
 holds no events.
 
-What is never in a backup: sessions, sign-ins and recovery links in progress,
-presence and typing, who was sent an automatic reply today, uploads still in
-progress, offers of direct transfers, and the record of backups and restarts themselves. Each
+What is never in a backup: sessions and the browsers notified while closed,
+which end with them, sign-ins and recovery links in progress, presence and
+typing, who was sent an automatic reply today, uploads still in progress, offers
+of direct transfers, and the record of backups and restarts themselves. Each
 either lapses within minutes or describes the running server rather than the
 community. After a restore everybody signs in again.
 

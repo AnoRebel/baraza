@@ -304,6 +304,7 @@ func (s *Server) handleRevokePasskey(c *echo.Context) error {
 		if err := s.identity.RevokeOtherSessions(ctx, user.ID, session.ID); err != nil {
 			return err
 		}
+		s.closeEnded(ctx, user.ID)
 	}
 
 	if err := s.audit.Record(ctx, audit.Entry{

@@ -24,7 +24,7 @@ func init() {
 	registerRoutes(func(s *Server) {
 		s.echo.GET("/api/issues/search", s.handleSearchIssues, requireAuthentication, s.requireProjects)
 		s.echo.GET("/api/issues/:ref/discussion/search", s.handleSearchDiscussion,
-			requireAuthentication, s.requireProjects)
+			requireAuthentication, s.requireProjects, requireReadingToken)
 	})
 	documentRoutes(map[string]entry{
 		"GET /api/issues/search":                 {Summary: "Search issues, and their discussions", Authentication: "session or token"},
@@ -126,9 +126,10 @@ func (s *Server) handleSearchIssues(c *echo.Context) error {
 	results := searchResults(issues)
 
 	// What was said about issues, alongside the issues themselves — unless
-	// the search was only filters, where there are no words to find.
+	// the search was only filters, where there are no words to find, or is a
+	// token's that may not read channels.
 	discussions := []discussionSearchResult{}
-	if query.Text != "" && !query.Prefix && c.QueryParam("discussions") != "false" {
+	if tokenMayRead(c) && query.Text != "" && !query.Prefix && c.QueryParam("discussions") != "false" {
 		moderates, except := currentPermissions(c).Channels(authz.PermMessageDeleteAny)
 		found, err := s.search.SearchDiscussions(ctx, user.ID, search.DiscussionQuery{
 			Text: query.Text, Project: query.Project, Limit: query.Limit,

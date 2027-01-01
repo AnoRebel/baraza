@@ -57,6 +57,10 @@ The server SHALL support web push notifications to browsers and installed web ap
 
 Push subscriptions MUST be per-device, revocable, and removed automatically when rejected as expired or invalid by the push service.
 
+A push subscription MUST end with the session or the API token it was made with: when that is signed out of, revoked, expired, behind a changed password or of a suspended account, nothing more is sent to it and it is removed. Nothing is sent for a token without `channel.read`. A subscription recorded before this was kept is sent to only while its person has a session from before then, in the same kind of browser.
+
+The web client SHALL register a browser again by itself for the person who turned notifications on in it, whenever they are signed in there. The server MUST refuse that where the person removed the device or never registered it. The exception is a device removed from elsewhere whose session then ended before that browser was opened again: signing in there begins anew, and it is registered again.
+
 #### Scenario: Push arrives when application is closed
 
 - **WHEN** a notification is generated for a user whose browser is closed but who has an active push subscription
@@ -71,6 +75,26 @@ Push subscriptions MUST be per-device, revocable, and removed automatically when
 
 - **WHEN** the push service reports a subscription as expired or invalid
 - **THEN** the server removes it and stops attempting delivery to it
+
+#### Scenario: Signing out
+
+- **WHEN** somebody signs out in a browser that is subscribed
+- **THEN** nothing more of theirs is sent to it, their other devices are still sent to, and so is another person who subscribed the same browser after them
+
+#### Scenario: Signing in again
+
+- **WHEN** they sign in again in that browser
+- **THEN** it is subscribed again without being asked, unless they had turned notifications off in it
+
+#### Scenario: A removed device
+
+- **WHEN** somebody removes a device from elsewhere, and opens that browser while its session lasts
+- **THEN** it is not subscribed again, then or at a later sign-in
+
+#### Scenario: A removed device whose session ended first
+
+- **WHEN** somebody removes a device from elsewhere, and its session ends before that browser is opened again
+- **THEN** it is subscribed again at their next sign-in there, and can be removed again
 
 #### Scenario: Push payload does not leak private content
 

@@ -875,7 +875,8 @@ only by subscription.
 
 `POST /api/admin/applications/{id}/credentials` issues another, shown once;
 `DELETE /api/admin/applications/{id}/credentials/{credentialId}` revokes one,
-refused from the very next request. To rotate without a gap, issue the new one,
+refused from the very next request. Both, and approving, are done by a person
+signed in, not with an [API token](integrating.md#api-tokens). To rotate without a gap, issue the new one,
 put it in place, then revoke the old. `GET /api/admin/applications/{id}` lists
 its credentials with when each was issued and last used — never the credentials
 themselves.
@@ -902,7 +903,7 @@ Both are under **Installed applications** in **Settings → More → Integration
 
 Each application may make 600 requests a minute
 (`integrations.application_requests_per_minute`), counted across all its
-credentials, so issuing itself more does not buy it more. Past that it is
+credentials, so another one does not buy it more. Past that it is
 refused with **429** and a `Retry-After` header, and each refusal is counted on
 the application — `rateLimited` and `lastRateLimited` — so whoever manages it
 sees that it was throttled.

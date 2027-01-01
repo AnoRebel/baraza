@@ -126,16 +126,71 @@ An OAuth2 identity MUST be linkable to an existing account rather than silently 
 - **WHEN** an OAuth2 provider asserts an email it has not verified
 - **THEN** the server does not automatically link it to an existing account
 
+### Requirement: A sign-in through a provider belongs to whoever began it
+
+A sign-in through a provider SHALL end only in the browser or the installed application that began it. Whoever begins one holds a secret for it: a browser in a cookie of its own for each sign-in, an installed application to itself, having sent only the SHA-256 challenge of it. The server SHALL keep no more than the hash, and MUST ask for the secret when the sign-in is collected. From a browser it MUST ask for it when the provider returns as well, before the provider is asked anything. An installed application's secret is not with the browser that the provider returns to: what comes of that return goes only to the port the application named, and is of no use without the secret.
+
+Where the server is reached over HTTPS, the browser's cookie MUST be one that the browser takes from that host alone.
+
+A callback that matches no sign-in begun there MUST be answered as one that has expired, whatever the reason, and MUST leave the sign-in of whoever did begin it as it was.
+
+An installed application SHALL name the port it listens at, from 1024 to 65535. The browser MUST be sent to that port on 127.0.0.1 with a code that is of use once, for a short time and with the secret, and never to another host.
+
+No session SHALL exist, and nothing SHALL be attached to an account, before the sign-in is collected. The session SHALL record the device and address of whoever collected it. Whether the account may sign in MUST be decided at that moment.
+
+#### Scenario: The same browser finishes
+
+- **WHEN** the provider returns to the browser in which somebody began
+- **THEN** they are signed in there
+
+#### Scenario: Another browser does not
+
+- **WHEN** a callback or a handle reaches a browser that did not begin that sign-in
+- **THEN** it is told that the sign-in has expired, the provider is not asked about it, and the browser that began can still finish
+
+#### Scenario: Several at once
+
+- **WHEN** somebody begins a sign-in in each of two tabs
+- **THEN** each can be finished, in any order
+
+#### Scenario: An installed application
+
+- **WHEN** an application begins with a port and a challenge, and the provider returns to the system browser
+- **THEN** the browser is sent to that port on 127.0.0.1 with a code, and the application is signed in for the code and its secret, once
+
+#### Scenario: Suspended meanwhile
+
+- **WHEN** an account is suspended between the provider's answer and the collection
+- **THEN** nobody is signed in to it
+
+#### Scenario: Adding a provider to an account
+
+- **WHEN** somebody signed in adds a provider
+- **THEN** it is attached only if the account that began is the one signed in where it is collected
+
+#### Scenario: Answering a question
+
+- **WHEN** a sign-in leads to a question and the password given is wrong
+- **THEN** the same client can answer again for as long as the question lasts, and the attempt counts and is recorded as any sign-in with a password
+
+#### Scenario: Another address of the same server
+
+- **WHEN** somebody begins at an address other than the server's canonical one
+- **THEN** the browser begins at the canonical address, where the provider returns to, and is signed in there
+
 ### Requirement: Sessions
 
 Authenticating SHALL establish a session bound to the authenticating device. Session credentials MUST expire, MUST be revocable individually and in bulk, and MUST be invalidated when the user's password is changed or a credential is revoked.
 
 Users MUST be able to see their active sessions with enough context to recognise them, and end any of them.
 
+Ending a session or an API token, for whatever reason, MUST at once close the live connections opened with it, on every node, and leave the person's others open. One that expires is closed soon after.
+
 #### Scenario: User ends a remote session
 
 - **WHEN** a user ends one of their active sessions
 - **THEN** requests using that session's credentials are rejected immediately
+- **AND** its live connection closes, while that of the session they did it from stays
 
 #### Scenario: Password change invalidates other sessions
 
@@ -146,6 +201,43 @@ Users MUST be able to see their active sessions with enough context to recognise
 
 - **WHEN** a session credential is used after expiry
 - **THEN** the request is rejected and the client is directed to re-authenticate
+
+### Requirement: What an API token may read
+
+An API token without `channel.read` MUST NOT be given what people wrote or shared in channels: not by reading a channel, nor through the account's notifications, scheduled messages and files, search or translations, nor by downloading a file that was sent. It MAY read issues, and MUST NOT be given what was said about them or the message one was made from. It MUST NOT register for push notifications. The directory's enquiries, engagements and agreements are letters, and it MUST NOT be given them either.
+
+#### Scenario: A token that may only post
+
+- **WHEN** a token with `channel.post` alone asks for the account's notifications, or registers for push notifications
+- **THEN** it is refused, and the refusal names the permission it lacks
+
+#### Scenario: An issue made from a message
+
+- **WHEN** a token without `channel.read` reads or searches for an issue that was made from a message and has a discussion
+- **THEN** it is given the issue, that it came from a conversation, and nothing that was said
+
+### Requirement: What an API token may change of what was written
+
+An API token without `channel.post` MUST NOT change or take back what its person wrote: edit or delete a message of theirs or a file on it, set when it expires, or change, send or cancel a scheduled message. A permission to moderate allows what it allows without it. Such a token MUST NOT write or answer a directory letter; a step in one whose answer is the letter itself MUST ask for `channel.read` as well.
+
+#### Scenario: A token that may only read
+
+- **WHEN** a token with `channel.read` alone deletes its person's message or sends their scheduled message now
+- **THEN** it is refused, the refusal names `channel.post`, and nothing is changed
+
+#### Scenario: A token that moderates
+
+- **WHEN** a token with `message.delete.any` and without `channel.post` deletes a message
+- **THEN** the message is deleted
+
+### Requirement: How somebody signs in is theirs alone
+
+An API token, whatever its scope and whether it is an account's or an application's, MUST NOT see or change how its person signs in: their passkeys, second factor and recovery codes, sessions, API tokens and sign-in providers. It MUST NOT ask for a change of email address, change the username, make or revoke the calendar address, set the services that translate the person's messages, or approve an application or issue or revoke its credentials. Each is refused with one plain reason. Reading the account's own profile, permissions and address stays allowed.
+
+#### Scenario: A token that holds everything
+
+- **WHEN** a token whose scope is every permission its account holds begins a passkey, asks for the list of sessions or creates a token
+- **THEN** it is refused, and nothing is changed
 
 ### Requirement: Account recovery
 

@@ -139,12 +139,13 @@ func (s *Server) routes() {
 		The callback is a browser navigation from the provider, not a client
 		call, which is why it is a GET that answers with a redirect.
 
-		No middleware on the start: s.authenticate already runs for every
-		request and leaves the user on the context when there is one, so the
-		handler can tell the two cases apart without a route that refuses
-		either.
+		s.authenticate already runs for every request and leaves the user on the
+		context when there is one, so the start can tell the two cases apart
+		without a route that refuses either. A program is refused: a provider is
+		attached by the person.
 	*/
-	s.echo.GET("/api/auth/oauth/:provider/start", s.handleOAuthStart)
+	s.echo.GET("/api/auth/oauth/:provider/start", s.handleOAuthStart, requirePerson)
+	s.echo.GET("/api/auth/oauth/:provider/begin", s.handleOAuthBegin)
 	s.echo.GET("/api/auth/oauth/callback", s.handleOAuthCallback)
 	s.echo.POST("/api/auth/oauth/finish", s.handleOAuthFinish)
 
@@ -202,7 +203,7 @@ func (s *Server) routes() {
 		removing it are all things done by somebody who has already signed in —
 		and removing it needs the password again besides.
 	*/
-	secondFactor := s.echo.Group("/api/me/second-factor", requireAuthentication)
+	secondFactor := s.echo.Group("/api/me/second-factor", requireAuthentication, requirePerson)
 	secondFactor.GET("", s.handleSecondFactorStatus)
 	secondFactor.POST("/begin", s.handleBeginSecondFactor)
 	secondFactor.POST("/confirm", s.handleConfirmSecondFactor)
@@ -219,7 +220,7 @@ func (s *Server) routes() {
 	*/
 	secondFactor.POST("/disable", s.handleDisableSecondFactor)
 
-	passkeys := s.echo.Group("/api/me/passkeys", requireAuthentication)
+	passkeys := s.echo.Group("/api/me/passkeys", requireAuthentication, requirePerson)
 	passkeys.GET("", s.handleListPasskeys)
 	passkeys.POST("/begin", s.handleBeginPasskeyEnrolment)
 	passkeys.POST("/finish", s.handleFinishPasskeyEnrolment)
@@ -237,7 +238,7 @@ func (s *Server) routes() {
 		program that could mint a successor would make revocation less than
 		final.
 	*/
-	tokens := s.echo.Group("/api/me/tokens", requireAuthentication)
+	tokens := s.echo.Group("/api/me/tokens", requireAuthentication, requirePerson)
 	tokens.GET("", s.handleListTokens)
 	tokens.POST("", s.handleCreateToken)
 	tokens.DELETE("/:id", s.handleRevokeToken)
@@ -248,9 +249,9 @@ func (s *Server) routes() {
 	// Adding or changing the address the account can be recovered through. The
 	// account keeps its current one until the link is used.
 	me.GET("/email", s.handleCurrentEmail)
-	me.POST("/email", s.handleRequestEmailConfirmation)
-	me.GET("/sessions", s.handleListSessions)
-	me.DELETE("/sessions/:id", s.handleRevokeSession)
+	me.POST("/email", s.handleRequestEmailConfirmation, requirePerson)
+	me.GET("/sessions", s.handleListSessions, requirePerson)
+	me.DELETE("/sessions/:id", s.handleRevokeSession, requirePerson)
 
 	// Rooms and messages.
 	rooms := s.echo.Group("/api/rooms", requireAuthentication)
@@ -382,9 +383,9 @@ func (s *Server) routes() {
 	s.echo.PUT("/api/attachments/:id/sensitive", s.handleMarkSensitive, requireAuthentication)
 
 	// Notifications, and what a person wants to be told about.
-	me.GET("/notifications", s.handleListNotifications)
-	me.GET("/notifications/count", s.handleNotificationCount)
-	me.POST("/notifications/:id/read", s.handleMarkNotificationRead)
+	me.GET("/notifications", s.handleListNotifications, requireReadingToken)
+	me.GET("/notifications/count", s.handleNotificationCount, requireReadingToken)
+	me.POST("/notifications/:id/read", s.handleMarkNotificationRead, requireReadingToken)
 	// Read back as well as set, so a client can show which conversations are
 	// muted rather than only offering to mute them.
 	me.GET("/preferences/notifications", s.handleGetNotificationPreferences)
@@ -400,7 +401,7 @@ func (s *Server) routes() {
 	// announcement and so is kept per person.
 	// Dismissing everything unread in one conversation, which is what a
 	// grouped notification entry stands for.
-	me.POST("/notifications/rooms/:id/read", s.handleDismissRoomNotifications)
+	me.POST("/notifications/rooms/:id/read", s.handleDismissRoomNotifications, requireReadingToken)
 
 	// Blocking, which is a personal boundary rather than an exercise of
 	// authority: no permission, and never disclosed to the person blocked.
@@ -424,14 +425,14 @@ func (s *Server) routes() {
 	s.echo.DELETE("/api/me/pins/:id", s.handleUnpinRoom, requireAuthentication)
 
 	// Everything somebody has shared that takes space, wherever it is.
-	s.echo.GET("/api/me/files", s.handleMyFiles, requireAuthentication)
+	s.echo.GET("/api/me/files", s.handleMyFiles, requireAuthentication, requireReadingToken)
 
 	// Scheduled messages a person has outstanding: changing one, sending it
 	// now rather than later, and cancelling it.
-	s.echo.GET("/api/me/scheduled", s.handleListScheduled, requireAuthentication)
-	s.echo.PATCH("/api/me/scheduled/:id", s.handleChangeScheduled, requireAuthentication)
-	s.echo.POST("/api/me/scheduled/:id/send", s.handleSendScheduledNow, requireAuthentication)
-	s.echo.DELETE("/api/me/scheduled/:id", s.handleCancelScheduled, requireAuthentication)
+	s.echo.GET("/api/me/scheduled", s.handleListScheduled, requireAuthentication, requireReadingToken)
+	s.echo.PATCH("/api/me/scheduled/:id", s.handleChangeScheduled, requireAuthentication, requireReadingToken, requirePostingToken)
+	s.echo.POST("/api/me/scheduled/:id/send", s.handleSendScheduledNow, requireAuthentication, requireReadingToken, requirePostingToken)
+	s.echo.DELETE("/api/me/scheduled/:id", s.handleCancelScheduled, requireAuthentication, requirePostingToken)
 
 	// Reporting abuse. Filing is open to anybody signed in — requiring
 	// membership would stop somebody reporting what they saw before leaving —
@@ -473,16 +474,16 @@ func (s *Server) routes() {
 	translate := s.requireFeature(settings.FeatureTranslation)
 	s.echo.GET("/api/me/translation", s.handleTranslationOverview, requireAuthentication, translate)
 	s.echo.PUT("/api/me/translation/preferences", s.handleSetTranslationPreferences, requireAuthentication, translate)
-	s.echo.PUT("/api/me/translation/connections/:provider", s.handleConnectTranslation, requireAuthentication, translate)
-	s.echo.DELETE("/api/me/translation/connections/:provider", s.handleDisconnectTranslation, requireAuthentication, translate)
+	s.echo.PUT("/api/me/translation/connections/:provider", s.handleConnectTranslation, requireAuthentication, requirePerson, translate)
+	s.echo.DELETE("/api/me/translation/connections/:provider", s.handleDisconnectTranslation, requireAuthentication, requirePerson, translate)
 	s.echo.PUT("/api/me/translation/rooms/:id", s.handleSetTranslationRoomRule, requireAuthentication, translate)
 	s.echo.DELETE("/api/me/translation/rooms/:id", s.handleClearTranslationRoomRule, requireAuthentication, translate)
-	s.echo.POST("/api/rooms/:id/translations", s.handleTranslateMessages, requireAuthentication, translate)
+	s.echo.POST("/api/rooms/:id/translations", s.handleTranslateMessages, requireAuthentication, translate, requireReadingToken)
 
-	s.echo.GET("/api/search", s.handleSearch, requireAuthentication)
+	s.echo.GET("/api/search", s.handleSearch, requireAuthentication, requireReadingToken)
 	// One box, one question: messages, conversations and people together,
 	// rather than three requests resolving at different times.
-	s.echo.GET("/api/search/everything", s.handleSearchEverything, requireAuthentication)
+	s.echo.GET("/api/search/everything", s.handleSearchEverything, requireAuthentication, requireReadingToken)
 	// One person by their username, for the page their code leads to.
 	s.echo.GET("/api/people/:username", s.handleFindPerson, requireAuthentication)
 
@@ -502,7 +503,7 @@ func (s *Server) routes() {
 	*/
 	s.echo.GET("/api/push/config", s.handlePushConfig)
 	me.GET("/push/subscriptions", s.handleListPushSubscriptions)
-	me.POST("/push/subscriptions", s.handleSubscribeToPush)
+	me.POST("/push/subscriptions", s.handleSubscribeToPush, requireReadingToken)
 	me.DELETE("/push/subscriptions/:id", s.handleUnsubscribeFromPush)
 	me.GET("/preferences/hide-push-content", s.handleGetHidePushContent)
 	me.PUT("/preferences/hide-push-content", s.handleSetHidePushContent)

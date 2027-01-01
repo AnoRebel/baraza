@@ -9,6 +9,8 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 	"uuid"
@@ -107,6 +109,9 @@ type Connection struct {
 	// Permits is whether it may be sent a frame meant for its person. Nil where
 	// it may be sent all of them, as somebody signed in may.
 	Permits func(frame Frame) bool
+	// Ended is whether what it was opened with, a session or a token, is over.
+	// Nil where it cannot be.
+	Ended func(ctx context.Context) bool
 	// Notices is whether it asked to be told what its person is to hear of. One
 	// that did not is never sent FrameNotice or FrameNoticeChanged.
 	Notices bool
@@ -163,6 +168,15 @@ func (c *Connection) Frames() <-chan Frame { return c.send }
 
 // Closed reports when the connection has been closed.
 func (c *Connection) Closed() <-chan struct{} { return c.closed }
+
+func (c *Connection) isClosed() bool {
+	select {
+	case <-c.closed:
+		return true
+	default:
+		return false
+	}
+}
 
 // Close ends the connection. Safe to call more than once.
 func (c *Connection) Close() {
@@ -407,6 +421,28 @@ func (h *Hub) SendTo(conn *Connection, frame Frame) {
 	if !conn.deliver(frame) {
 		h.Remove(conn)
 	}
+}
+
+/*
+CloseEnded closes the connections a person has here whose session or token is
+over, and leaves their others. Asked after either has been ended.
+*/
+func (h *Hub) CloseEnded(ctx context.Context, userID uuid.UUID) {
+	h.mu.RLock()
+	held := slices.Collect(maps.Values(h.byUser[userID]))
+	h.mu.RUnlock()
+
+	for _, conn := range held {
+		h.closeIfEnded(ctx, conn)
+	}
+}
+
+func (h *Hub) closeIfEnded(ctx context.Context, conn *Connection) bool {
+	if conn.Ended == nil || !conn.Ended(ctx) {
+		return false
+	}
+	h.Remove(conn)
+	return true
 }
 
 // CloseAll ends every connection, for shutdown.

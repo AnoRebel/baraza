@@ -1,7 +1,9 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"uuid"
@@ -47,6 +49,14 @@ type subscribeRequest struct {
 		P256dh string `json:"p256dh"`
 		Auth   string `json:"auth"`
 	} `json:"keys"`
+	/*
+		Renew says that the application asks by itself, and nobody pressed a
+		button. MadeWith is then the session it was answered with the last time
+		this person registered here, if it has one. Refused where they removed
+		this device or never registered it.
+	*/
+	Renew    bool   `json:"renew"`
+	MadeWith string `json:"madeWith"`
 }
 
 type subscriptionResponse struct {
@@ -61,6 +71,9 @@ type subscriptionResponse struct {
 	// Current marks the device making the request, so somebody can tell which
 	// one they are about to remove.
 	Current bool `json:"current"`
+	// Session is the session this registration ends with, for the device to
+	// name when it renews it. Absent where it was made with a token.
+	Session string `json:"session,omitempty"`
 }
 
 func (s *Server) handleSubscribeToPush(c *echo.Context) error {
@@ -89,14 +102,56 @@ func (s *Server) handleSubscribeToPush(c *echo.Context) error {
 			"a subscription needs an endpoint and its keys")
 	}
 
-	subscription, err := s.push.Subscribe(c.Request().Context(), user.ID,
-		request.Endpoint, request.Keys.P256dh, request.Keys.Auth,
-		c.Request().UserAgent())
+	if request.Renew {
+		may, err := s.mayRenewPush(c.Request().Context(), user.ID, request)
+		if err != nil {
+			return err
+		}
+		if !may {
+			// A code, so that it is not taken for a server that offers none.
+			return c.JSON(http.StatusNotFound, map[string]string{
+				"code": "not_registered", "message": "this device is not registered",
+			})
+		}
+	}
+
+	device := dbgen.SavePushSubscriptionParams{
+		UserID: user.ID, Endpoint: request.Endpoint,
+		P256dhKey: request.Keys.P256dh, AuthKey: request.Keys.Auth,
+		UserAgent: c.Request().UserAgent(),
+	}
+	if session, ok := currentSession(c); ok {
+		device.SessionID = &session.ID
+	} else if token, ok := currentAPIToken(c); ok {
+		device.TokenID = &token.ID
+	}
+	subscription, err := s.push.Subscribe(c.Request().Context(), device)
 	if err != nil {
 		return err
 	}
 
 	return c.JSON(http.StatusCreated, s.subscriptionResponse(c, subscription))
+}
+
+/*
+mayRenewPush is whether a device may be registered again without being asked: it
+still is for this person, or it was until the session it was made with ended.
+One that is gone while its session is not was removed.
+*/
+func (s *Server) mayRenewPush(ctx context.Context, userID uuid.UUID, request subscribeRequest) (bool, error) {
+	registered, err := s.push.Subscribed(ctx, userID, request.Endpoint)
+	if err != nil || registered {
+		return registered, err
+	}
+	madeWith, err := uuid.Parse(request.MadeWith)
+	if err != nil {
+		return false, nil
+	}
+	sessions, err := s.queries.ListSessionsForUser(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	return !slices.ContainsFunc(sessions, func(session dbgen.Session) bool { return session.ID == madeWith }), nil
 }
 
 func (s *Server) handleListPushSubscriptions(c *echo.Context) error {
@@ -152,6 +207,9 @@ func (s *Server) subscriptionResponse(
 		Current: subscription.UserAgent == c.Request().UserAgent(),
 	}
 
+	if subscription.SessionID != nil {
+		response.Session = subscription.SessionID.String()
+	}
 	if subscription.LastUsedAt != nil {
 		response.LastUsedAt = subscription.LastUsedAt.UTC().Format(time.RFC3339)
 	}

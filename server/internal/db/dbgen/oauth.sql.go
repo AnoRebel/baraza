@@ -12,39 +12,23 @@ import (
 	uuid "uuid"
 )
 
-const claimOAuthOutcomeByState = `-- name: ClaimOAuthOutcomeByState :one
-DELETE FROM oauth_outcomes
-WHERE state_hash = $1 AND expires_at > NOW()
-RETURNING id, handle_hash, status, detail, created_at, expires_at, state_hash
-`
-
-// Claiming by the state the client already holds, for a client with no browser
-// to receive the redirect. Consumed as it is read, exactly as the handle is.
-func (q *Queries) ClaimOAuthOutcomeByState(ctx context.Context, stateHash []byte) (OauthOutcome, error) {
-	row := q.db.QueryRow(ctx, claimOAuthOutcomeByState, stateHash)
-	var i OauthOutcome
-	err := row.Scan(
-		&i.ID,
-		&i.HandleHash,
-		&i.Status,
-		&i.Detail,
-		&i.CreatedAt,
-		&i.ExpiresAt,
-		&i.StateHash,
-	)
-	return i, err
-}
-
 const collectOAuthOutcome = `-- name: CollectOAuthOutcome :one
 DELETE FROM oauth_outcomes
 WHERE handle_hash = $1 AND expires_at > NOW()
-RETURNING id, handle_hash, status, detail, created_at, expires_at, state_hash
+  AND collector_hash = ANY($2::bytea[])
+RETURNING id, handle_hash, status, detail, created_at, expires_at, collector_hash
 `
 
+type CollectOAuthOutcomeParams struct {
+	HandleHash []byte
+	Held       [][]byte
+}
+
 // Collected once: the row is deleted as it is read, so a handle presented twice
-// yields nothing the second time.
-func (q *Queries) CollectOAuthOutcome(ctx context.Context, handleHash []byte) (OauthOutcome, error) {
-	row := q.db.QueryRow(ctx, collectOAuthOutcome, handleHash)
+// yields nothing the second time. And only by whoever began the sign-in: for
+// anybody else there is nothing here, and the row stays.
+func (q *Queries) CollectOAuthOutcome(ctx context.Context, arg CollectOAuthOutcomeParams) (OauthOutcome, error) {
+	row := q.db.QueryRow(ctx, collectOAuthOutcome, arg.HandleHash, arg.Held)
 	var i OauthOutcome
 	err := row.Scan(
 		&i.ID,
@@ -53,7 +37,7 @@ func (q *Queries) CollectOAuthOutcome(ctx context.Context, handleHash []byte) (O
 		&i.Detail,
 		&i.CreatedAt,
 		&i.ExpiresAt,
-		&i.StateHash,
+		&i.CollectorHash,
 	)
 	return i, err
 }
@@ -211,18 +195,18 @@ func (q *Queries) ListOAuthCredentialsForUser(ctx context.Context, userID uuid.U
 }
 
 const parkOAuthOutcome = `-- name: ParkOAuthOutcome :one
-INSERT INTO oauth_outcomes (id, handle_hash, status, detail, expires_at, state_hash)
+INSERT INTO oauth_outcomes (id, handle_hash, status, detail, expires_at, collector_hash)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, handle_hash, status, detail, created_at, expires_at, state_hash
+RETURNING id, handle_hash, status, detail, created_at, expires_at, collector_hash
 `
 
 type ParkOAuthOutcomeParams struct {
-	ID         uuid.UUID
-	HandleHash []byte
-	Status     string
-	Detail     []byte
-	ExpiresAt  time.Time
-	StateHash  []byte
+	ID            uuid.UUID
+	HandleHash    []byte
+	Status        string
+	Detail        []byte
+	ExpiresAt     time.Time
+	CollectorHash []byte
 }
 
 func (q *Queries) ParkOAuthOutcome(ctx context.Context, arg ParkOAuthOutcomeParams) (OauthOutcome, error) {
@@ -232,7 +216,7 @@ func (q *Queries) ParkOAuthOutcome(ctx context.Context, arg ParkOAuthOutcomePara
 		arg.Status,
 		arg.Detail,
 		arg.ExpiresAt,
-		arg.StateHash,
+		arg.CollectorHash,
 	)
 	var i OauthOutcome
 	err := row.Scan(
@@ -242,25 +226,29 @@ func (q *Queries) ParkOAuthOutcome(ctx context.Context, arg ParkOAuthOutcomePara
 		&i.Detail,
 		&i.CreatedAt,
 		&i.ExpiresAt,
-		&i.StateHash,
+		&i.CollectorHash,
 	)
 	return i, err
 }
 
 const startOAuthAuthorization = `-- name: StartOAuthAuthorization :one
-INSERT INTO oauth_authorizations (id, state_hash, verifier, provider, redirect_to, user_id, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, state_hash, verifier, provider, redirect_to, user_id, created_at, expires_at
+INSERT INTO oauth_authorizations (
+    id, state_hash, verifier, provider, redirect_to, user_id, expires_at, collector_hash, app_port
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, state_hash, verifier, provider, redirect_to, user_id, created_at, expires_at, collector_hash, app_port
 `
 
 type StartOAuthAuthorizationParams struct {
-	ID         uuid.UUID
-	StateHash  []byte
-	Verifier   string
-	Provider   string
-	RedirectTo string
-	UserID     *uuid.UUID
-	ExpiresAt  time.Time
+	ID            uuid.UUID
+	StateHash     []byte
+	Verifier      string
+	Provider      string
+	RedirectTo    string
+	UserID        *uuid.UUID
+	ExpiresAt     time.Time
+	CollectorHash []byte
+	AppPort       *int32
 }
 
 func (q *Queries) StartOAuthAuthorization(ctx context.Context, arg StartOAuthAuthorizationParams) (OauthAuthorization, error) {
@@ -272,6 +260,8 @@ func (q *Queries) StartOAuthAuthorization(ctx context.Context, arg StartOAuthAut
 		arg.RedirectTo,
 		arg.UserID,
 		arg.ExpiresAt,
+		arg.CollectorHash,
+		arg.AppPort,
 	)
 	var i OauthAuthorization
 	err := row.Scan(
@@ -283,6 +273,8 @@ func (q *Queries) StartOAuthAuthorization(ctx context.Context, arg StartOAuthAut
 		&i.UserID,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.CollectorHash,
+		&i.AppPort,
 	)
 	return i, err
 }
@@ -290,13 +282,24 @@ func (q *Queries) StartOAuthAuthorization(ctx context.Context, arg StartOAuthAut
 const takeOAuthAuthorization = `-- name: TakeOAuthAuthorization :one
 DELETE FROM oauth_authorizations
 WHERE state_hash = $1 AND expires_at > NOW()
-RETURNING id, state_hash, verifier, provider, redirect_to, user_id, created_at, expires_at
+  AND (app_port IS NOT NULL OR collector_hash = ANY($2::bytea[]))
+RETURNING id, state_hash, verifier, provider, redirect_to, user_id, created_at, expires_at, collector_hash, app_port
 `
+
+type TakeOAuthAuthorizationParams struct {
+	StateHash []byte
+	Held      [][]byte
+}
 
 // Taking the authorization consumes it: the row is deleted as it is read, so a
 // state value cannot be presented twice even if two callbacks arrive at once.
-func (q *Queries) TakeOAuthAuthorization(ctx context.Context, stateHash []byte) (OauthAuthorization, error) {
-	row := q.db.QueryRow(ctx, takeOAuthAuthorization, stateHash)
+//
+// One begun in a browser is taken only with what that browser holds, and is
+// left as it is for anybody else. One begun by an installed application comes
+// back in a browser that holds nothing; what comes of it goes to that
+// application's port, and is collected with the application's own secret.
+func (q *Queries) TakeOAuthAuthorization(ctx context.Context, arg TakeOAuthAuthorizationParams) (OauthAuthorization, error) {
+	row := q.db.QueryRow(ctx, takeOAuthAuthorization, arg.StateHash, arg.Held)
 	var i OauthAuthorization
 	err := row.Scan(
 		&i.ID,
@@ -307,6 +310,8 @@ func (q *Queries) TakeOAuthAuthorization(ctx context.Context, stateHash []byte) 
 		&i.UserID,
 		&i.CreatedAt,
 		&i.ExpiresAt,
+		&i.CollectorHash,
+		&i.AppPort,
 	)
 	return i, err
 }

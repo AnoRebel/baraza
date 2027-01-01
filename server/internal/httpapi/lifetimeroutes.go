@@ -60,6 +60,9 @@ func (s *Server) handleSetMessageLifetime(c *echo.Context) error {
 		return echo.NewHTTPError(http.StatusForbidden,
 			"only whoever sent this message, or a moderator, may set when it expires")
 	}
+	if !moderator && !tokenMayPost(c) {
+		return mayNotPost(c)
+	}
 
 	lifetime, err := s.moderation.SetLifetime(ctx, event.ID, roomID, user.ID,
 		moderation.LifetimeKind(request.Kind), request.Seconds,

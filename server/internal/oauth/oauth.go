@@ -4,8 +4,7 @@
 // client, in different processes: a request that sends somebody to the provider,
 // and a callback that receives what the provider decided. Between them this
 // package remembers, in the database, that the state value it issued was its
-// own — which is the only thing standing between a real sign-in and a forged
-// callback.
+// own, and who began the sign-in, who is the only one it goes on for.
 //
 // Providers are read from the configuration rather than discovered over the
 // network, so a self-hosted Forgejo or Keycloak works exactly like a commercial
@@ -38,7 +37,7 @@ var ErrUnknownProvider = errors.New("no such sign-in provider")
 
 // ErrAuthorizationInvalid covers every way a callback can fail to match a
 // sign-in this server started: an unknown state, one already used, one that has
-// expired. They are one error for the same reason authentication failures are —
+// expired, one that somebody else began. They are one error for the same reason authentication failures are —
 // distinguishing them tells a forger which guess was closer.
 var ErrAuthorizationInvalid = errors.New("this sign-in did not come from here, or has expired")
 
@@ -47,19 +46,19 @@ var ErrAuthorizationInvalid = errors.New("this sign-in did not come from here, o
 // sign-in did not happen.
 var ErrProviderRefused = errors.New("the provider did not complete the sign-in")
 
-// authorizationLifetime is how long somebody has to finish at the provider.
+// AuthorizationLifetime is how long somebody has to finish at the provider.
 //
 // Long enough to read a consent screen, create an account there, or find a
 // second factor; short enough that an abandoned attempt is not a credential
 // lying about. Ten minutes is what the OAuth2 security guidance suggests for
 // exactly this value.
-const authorizationLifetime = 10 * time.Minute
+const AuthorizationLifetime = 10 * time.Minute
 
 // Store is the database surface this package needs. Named rather than taking
 // the generated queries directly so a test can supply a substitute.
 type Store interface {
 	StartOAuthAuthorization(ctx context.Context, arg dbgen.StartOAuthAuthorizationParams) (dbgen.OauthAuthorization, error)
-	TakeOAuthAuthorization(ctx context.Context, stateHash []byte) (dbgen.OauthAuthorization, error)
+	TakeOAuthAuthorization(ctx context.Context, arg dbgen.TakeOAuthAuthorizationParams) (dbgen.OauthAuthorization, error)
 	DeleteExpiredOAuthAuthorizations(ctx context.Context) (int64, error)
 }
 
@@ -120,12 +119,18 @@ func (s *Service) Offered() []Offered {
 type Start struct {
 	// URL is where the browser is sent.
 	URL string
-	// State is the value that must come back with the callback. It is returned
-	// so a caller can show it or hand it to a desktop client; only its hash is
-	// stored.
-	State string
 	// ExpiresAt is when this stops being accepted.
 	ExpiresAt time.Time
+}
+
+// Collector is who began a sign-in, and so the only one who may finish it.
+type Collector struct {
+	// Hash is the SHA-256 of a secret they keep: a browser in a cookie, an
+	// installed application to itself.
+	Hash []byte
+	// AppPort is where an installed application listens on the person's own
+	// machine. Nil for a browser.
+	AppPort *int32
 }
 
 // Begin starts a sign-in through the named provider.
@@ -140,6 +145,7 @@ func (s *Service) Begin(
 	callbackURL string,
 	redirectTo string,
 	userID *uuid.UUID,
+	collector Collector,
 ) (Start, error) {
 	provider, ok := s.providers[providerName]
 	if !ok {
@@ -167,13 +173,15 @@ func (s *Service) Begin(
 	}
 
 	record, err := s.store.StartOAuthAuthorization(ctx, dbgen.StartOAuthAuthorizationParams{
-		ID:         uuid.New(),
-		StateHash:  hashToken(state),
-		Verifier:   verifier,
-		Provider:   provider.Name,
-		RedirectTo: redirectTo,
-		UserID:     userID,
-		ExpiresAt:  time.Now().Add(authorizationLifetime),
+		ID:            uuid.New(),
+		StateHash:     hashToken(state),
+		Verifier:      verifier,
+		Provider:      provider.Name,
+		RedirectTo:    redirectTo,
+		UserID:        userID,
+		ExpiresAt:     time.Now().Add(AuthorizationLifetime),
+		CollectorHash: collector.Hash,
+		AppPort:       collector.AppPort,
 	})
 	if err != nil {
 		return Start{}, fmt.Errorf("start authorization: %w", err)
@@ -193,7 +201,6 @@ func (s *Service) Begin(
 
 	return Start{
 		URL:       provider.AuthURL + separatorFor(provider.AuthURL) + query.Encode(),
-		State:     state,
 		ExpiresAt: record.ExpiresAt,
 	}, nil
 }
@@ -233,47 +240,45 @@ type Completed struct {
 	// UserID is set when this was somebody already signed in adding a provider
 	// to their account, and nil when it was a sign-in or a sign-up.
 	UserID *uuid.UUID
-	// RedirectTo is where to send them once this resolves, as it was recorded
-	// when the sign-in began.
-	RedirectTo string
 }
 
-// Complete exchanges a callback for what the provider knows about the person.
+// Take matches a callback to a sign-in this server started, before the provider
+// is asked anything. held is the hash of every secret the caller holds.
 //
 // The authorization is consumed as it is read, so a state value presented twice
-// fails the second time even if both arrive at once.
-func (s *Service) Complete(ctx context.Context, state, code, callbackURL string) (Completed, error) {
-	if state == "" || code == "" {
-		return Completed{}, ErrAuthorizationInvalid
-	}
-
-	record, err := s.store.TakeOAuthAuthorization(ctx, hashToken(state))
+// fails the second time even if both arrive at once. One begun in a browser is
+// left as it is for a caller that does not hold that browser's secret.
+func (s *Service) Take(ctx context.Context, state string, held [][]byte) (dbgen.OauthAuthorization, error) {
+	record, err := s.store.TakeOAuthAuthorization(ctx, dbgen.TakeOAuthAuthorizationParams{
+		StateHash: hashToken(state), Held: held,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Completed{}, ErrAuthorizationInvalid
+		return dbgen.OauthAuthorization{}, ErrAuthorizationInvalid
 	}
 	if err != nil {
-		return Completed{}, fmt.Errorf("take authorization: %w", err)
+		return dbgen.OauthAuthorization{}, fmt.Errorf("take authorization: %w", err)
 	}
+	return record, nil
+}
 
+// Exchange turns the code a callback brought into what the provider knows about
+// the person.
+func (s *Service) Exchange(
+	ctx context.Context, began dbgen.OauthAuthorization, code, callbackURL string,
+) (Identity, error) {
 	// The provider is read from the stored row, not from the callback, so a
 	// state issued for one provider cannot be redeemed at another.
-	provider, ok := s.providers[record.Provider]
+	provider, ok := s.providers[began.Provider]
 	if !ok {
 		// Configured when the sign-in started, gone by the time it came back.
-		return Completed{}, fmt.Errorf("%w: %q", ErrUnknownProvider, record.Provider)
+		return Identity{}, fmt.Errorf("%w: %q", ErrUnknownProvider, began.Provider)
 	}
 
-	token, err := s.exchange(ctx, provider, code, record.Verifier, callbackURL)
+	token, err := s.exchange(ctx, provider, code, began.Verifier, callbackURL)
 	if err != nil {
-		return Completed{}, err
+		return Identity{}, err
 	}
-
-	identity, err := s.fetchIdentity(ctx, provider, token)
-	if err != nil {
-		return Completed{}, err
-	}
-
-	return Completed{Identity: identity, UserID: record.UserID, RedirectTo: record.RedirectTo}, nil
+	return s.fetchIdentity(ctx, provider, token)
 }
 
 // SweepExpired removes authorizations nobody completed. Called by the same

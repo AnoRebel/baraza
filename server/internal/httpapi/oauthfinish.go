@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -9,8 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"uuid"
@@ -28,179 +29,150 @@ import (
 )
 
 /*
-outcomeLifetime is how long a resolved sign-in waits to be collected.
+outcomeLifetime is how long a sign-in the provider has answered waits to be
+collected.
 
 The client is already navigating back when this is written, so the wait is
-measured in seconds rather than minutes. Short because what may be parked here
-is a session token: the window in which an intercepted handle is worth anything
-should be about as long as it takes a page to load.
+measured in seconds rather than minutes.
 */
 const outcomeLifetime = 2 * time.Minute
 
-// oauthOutcome is what the callback decided, before it is parked.
-type oauthOutcome struct {
-	Status     string
-	RedirectTo string
-	Identity   oauth.Identity
-	// Token and ExpiresAt are set when the outcome is a session.
-	Token     string
-	ExpiresAt *time.Time
-	User      *dbgen.User
-	// LinkTo is the account a link is being offered for.
-	LinkTo *dbgen.User
-	/*
-		State is the value this sign-in began with, recorded so a client with no
-		browser to receive the redirect can claim its own outcome.
+// questionLifetime is how long somebody has to answer what they are asked, such
+// as the password of the account to connect to, however often they get it wrong.
+const questionLifetime = 10 * time.Minute
 
-		The web client never needs it — the redirect reaches the browser that
-		started the sign-in — but it is recorded for every sign-in rather than
-		only some, because the callback cannot tell which kind of client began
-		one and guessing would strand the desktop.
-	*/
-	State string
-}
+// What is kept between the callback and the finish. The first is what the
+// provider said, of which nothing is decided yet, and the second is the same
+// once it has led to a question.
+const (
+	outcomeAnswered = "answered"
+	outcomeAsked    = "asked"
+	outcomeDeclined = "declined"
+	outcomeExpired  = "expired"
+	outcomeFailed   = "failed"
+	outcomeAttached = "already-attached"
+)
 
 // parkedDetail is the JSON shape stored beside the status.
 type parkedDetail struct {
-	RedirectTo string     `json:"redirectTo,omitempty"`
-	Token      string     `json:"token,omitempty"`
-	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
-	UserID     string     `json:"userId,omitempty"`
-	LinkToID   string     `json:"linkToId,omitempty"`
-
-	Provider string `json:"provider,omitempty"`
-	Subject  string `json:"subject,omitempty"`
-	Email    string `json:"email,omitempty"`
-	// EmailVerified is carried through because accepting a link is only
-	// offered on a verified address, and the finish route checks rather than
-	// trusts that the callback got it right.
-	EmailVerified bool   `json:"emailVerified,omitempty"`
-	Username      string `json:"username,omitempty"`
-	DisplayName   string `json:"displayName,omitempty"`
+	RedirectTo string `json:"redirectTo,omitempty"`
+	// BeganBy is the account that is adding a provider, or empty for somebody
+	// signing in.
+	BeganBy  string         `json:"beganBy,omitempty"`
+	Identity oauth.Identity `json:"identity"`
+	// Separate is set once somebody has said that they want an account of their
+	// own, and not the one with the same email address.
+	Separate bool `json:"separate,omitempty"`
 }
 
 /*
-finishAtClient parks the outcome and sends the browser back to the application.
+finishAtClient keeps an outcome for whoever began the sign-in, and sends the
+browser to where they are.
 
-The handle goes in the URL fragment rather than the query string. A fragment is
-never sent to the server, never written to a proxy log and not included in a
-referer, so the one part of this that is worth intercepting travels in the one
-part that stays in the browser.
+For a browser that is the application, with the handle in the URL fragment
+rather than the query string. A fragment is never sent to the server, never
+written to a proxy log and not included in a referer, so the one part of this
+that is worth intercepting travels in the one part that stays in the browser.
+
+For an installed application it is the port it listens at on this same machine,
+with the handle as a code. A program cannot see a fragment.
 */
-func (s *Server) finishAtClient(c *echo.Context, outcome oauthOutcome) error {
-	handle, err := randomHandle()
+func (s *Server) finishAtClient(
+	c *echo.Context, began dbgen.OauthAuthorization, status string, detail parkedDetail,
+) error {
+	handle, err := s.parkOutcome(c.Request().Context(), began.CollectorHash, status, detail)
 	if err != nil {
 		return err
 	}
-
-	detail := parkedDetail{
-		RedirectTo:    outcome.RedirectTo,
-		Token:         outcome.Token,
-		ExpiresAt:     outcome.ExpiresAt,
-		Provider:      outcome.Identity.Provider,
-		Subject:       outcome.Identity.Subject,
-		Email:         outcome.Identity.Email,
-		EmailVerified: outcome.Identity.EmailVerified,
-		Username:      outcome.Identity.Username,
-		DisplayName:   outcome.Identity.DisplayName,
+	if began.AppPort != nil {
+		return c.Redirect(http.StatusFound,
+			"http://127.0.0.1:"+strconv.Itoa(int(*began.AppPort))+"/?code="+url.QueryEscape(handle))
 	}
-	if outcome.User != nil {
-		detail.UserID = outcome.User.ID.String()
-	}
-	if outcome.LinkTo != nil {
-		detail.LinkToID = outcome.LinkTo.ID.String()
-	}
-
-	encoded, err := json.Marshal(detail)
-	if err != nil {
-		return fmt.Errorf("encode the outcome: %w", err)
-	}
-
-	parked := dbgen.ParkOAuthOutcomeParams{
-		ID:         uuid.New(),
-		HandleHash: hashHandle(handle),
-		Status:     outcome.Status,
-		Detail:     encoded,
-		ExpiresAt:  time.Now().Add(outcomeLifetime),
-	}
-	/*
-		Only an outcome that resolved something is claimable by its state.
-
-		A client waiting on a state is waiting for its own sign-in. A callback
-		that resolved nothing — a replay, a forged state, one that expired —
-		carries the state it was called with but decided nothing about it, and
-		parking that as claimable would answer a client that has already
-		succeeded with news that it failed.
-
-		Those still reach the browser in front of them by handle, which is how
-		they are said to whoever is actually looking at a page.
-	*/
-	if outcome.State != "" && decidedSomething(outcome.Status) {
-		parked.StateHash = hashHandle(outcome.State)
-	}
-
-	if _, err := s.queries.ParkOAuthOutcome(c.Request().Context(), parked); err != nil {
-		/*
-			One outcome per state, enforced by a unique index.
-
-			A callback replayed with a state that already produced one collides
-			here, and that is the index doing its job: the sign-in it named has
-			already been resolved and claimed, and a second row under the same
-			state would let it be claimed again.
-
-			So the outcome is parked without a state instead of refused. It is
-			still reachable by its handle, which is what the browser in front of
-			this redirect holds, and the replay is told the sign-in expired —
-			which it has. Failing outright would answer a browser navigation
-			with a server error for something that is not one.
-		*/
-		if !isUniqueViolation(err) || parked.StateHash == nil {
-			return fmt.Errorf("park the outcome: %w", err)
-		}
-
-		parked.StateHash = nil
-		if _, err := s.queries.ParkOAuthOutcome(c.Request().Context(), parked); err != nil {
-			return fmt.Errorf("park the outcome: %w", err)
-		}
-	}
-
 	return c.Redirect(http.StatusFound, "/signin#oauth="+url.QueryEscape(handle))
 }
 
-// oauthFinishRequest is the client collecting what the callback decided.
+// tellExpired tells this browser, and nobody else, that there is no such
+// sign-in any more.
+func (s *Server) tellExpired(c *echo.Context) error {
+	secret, err := randomHandle()
+	if err != nil {
+		return err
+	}
+	if err := s.giveSignInCookie(c, secret); err != nil {
+		return err
+	}
+	return s.finishAtClient(c, dbgen.OauthAuthorization{CollectorHash: hashHandle(secret)},
+		outcomeExpired, parkedDetail{})
+}
+
+// parkOutcome keeps an outcome and returns the handle it is collected by.
+func (s *Server) parkOutcome(
+	ctx context.Context, collector []byte, status string, detail parkedDetail,
+) (string, error) {
+	handle, err := randomHandle()
+	if err != nil {
+		return "", err
+	}
+	encoded, err := json.Marshal(detail)
+	if err != nil {
+		return "", fmt.Errorf("encode the outcome: %w", err)
+	}
+	if _, err := s.queries.ParkOAuthOutcome(ctx, dbgen.ParkOAuthOutcomeParams{
+		ID:            uuid.New(),
+		HandleHash:    hashHandle(handle),
+		Status:        status,
+		Detail:        encoded,
+		ExpiresAt:     time.Now().Add(outcomeLifetime),
+		CollectorHash: collector,
+	}); err != nil {
+		return "", fmt.Errorf("park the outcome: %w", err)
+	}
+	return handle, nil
+}
+
+// oauthFinishRequest is the client collecting what the provider answered.
 type oauthFinishRequest struct {
+	// Handle is what the callback sent the client back with.
 	Handle string `json:"handle"`
-	/*
-		State identifies the sign-in for a client that never saw the redirect.
-
-		The desktop opens the system browser and stays where it is, so the
-		callback resolves somewhere it cannot see. What it does hold is the
-		state it was given when the sign-in began, and that is enough to claim
-		the outcome of that sign-in and no other.
-
-		One of Handle or State, never both: they identify the same thing by two
-		routes, and a request carrying both would be a caller guessing.
-	*/
-	State string `json:"state,omitempty"`
-	// Accept is the answer to a link offer. Sent only in reply to one, and
-	// meaningless otherwise.
-	Accept bool `json:"accept,omitempty"`
-	// Password proves the person holds the account a link was offered for.
-	// Without it, a verified email at a provider would be enough to take over
-	// an account here, which is exactly what the offer exists to prevent.
+	// Verifier is the secret an installed application began the sign-in with. A
+	// browser sends its own in a cookie.
+	Verifier string `json:"verifier,omitempty"`
+	// Accept is the answer to a link offer. Left out, the offer is made.
+	Accept *bool `json:"accept,omitempty"`
+	// Password proves the person holds the account a link was offered for. A
+	// verified email at a provider says nothing about that.
 	Password string `json:"password,omitempty"`
-	// Username and DisplayName are what somebody chose for a new account,
-	// having been shown the provider's suggestions.
+	// Username and DisplayName are what somebody chose for a new account.
 	Username    string `json:"username,omitempty"`
 	DisplayName string `json:"displayName,omitempty"`
 }
 
-/*
-handleOAuthFinish collects a resolved sign-in and acts on it.
+// oauthAnswer is what a finish tells the client.
+type oauthAnswer struct {
+	// Question is set when the answer is one, which the same client may reply
+	// to with the same handle.
+	Question bool
+	Body     map[string]any
+}
 
-Separate from the callback because the callback answers a browser navigation and
-this answers a client. It is also where the decisions that need an answer get
-one: whether to link, and what a new account should be called.
+// said is an answer that is its status and nothing else.
+func said(status string, detail parkedDetail) oauthAnswer {
+	return oauthAnswer{Body: map[string]any{"status": status, "redirectTo": detail.RedirectTo}}
+}
+
+func asked(question oauth.Outcome, detail parkedDetail) oauthAnswer {
+	answer := said(string(question), detail)
+	answer.Question = true
+	return answer
+}
+
+/*
+handleOAuthFinish collects a sign-in and acts on it.
+
+Only for the client that began it, which shows so by the secret it has kept.
+This is where everything is decided: whose account it is, whether there is
+something to ask first, and who is signed in — which is whoever is here now, at
+this address and on this device.
 */
 func (s *Server) handleOAuthFinish(c *echo.Context) error {
 	if s.oauth == nil || !s.oauth.Enabled() {
@@ -208,50 +180,29 @@ func (s *Server) handleOAuthFinish(c *echo.Context) error {
 	}
 
 	ctx := c.Request().Context()
-	address := requestIP(c)
 
 	var request oauthFinishRequest
 	if err := c.Bind(&request); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
 	}
-	if (request.Handle == "") == (request.State == "") {
+	if request.Handle == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "this sign-in cannot be completed")
 	}
 
-	/*
-		Claiming by handle or by state.
-
-		Both consume the row as they read it, so either way an outcome is
-		collected once. The desktop polls this while somebody is at the
-		provider, and every poll before they finish finds nothing — which is
-		the same answer as a sign-in that never happened, deliberately.
-	*/
-	var parked dbgen.OauthOutcome
-	var err error
-	if request.Handle != "" {
-		parked, err = s.queries.CollectOAuthOutcome(ctx, hashHandle(request.Handle))
-	} else {
-		parked, err = s.queries.ClaimOAuthOutcomeByState(ctx, hashHandle(request.State))
+	held, cookies := s.signInSecrets(c)
+	if request.Verifier != "" {
+		held = append(held, hashHandle(request.Verifier))
 	}
+	parked, err := s.queries.CollectOAuthOutcome(ctx, dbgen.CollectOAuthOutcomeParams{
+		HandleHash: hashHandle(request.Handle), Held: held,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		/*
-			Nothing to collect.
-
-			For a client claiming by state this is the ordinary answer while
-			somebody is still at the provider, so it is not an error: the client
-			is told to keep waiting, and the same reply covers a sign-in that
-			was abandoned. It stops waiting when the state it holds expires,
-			which it knows without asking.
-
-			For a client holding a handle there is nothing to wait for — the
-			handle only exists because an outcome was parked — so unknown,
-			already collected and expired are one refusal, for the same reason
-			authentication failures are one refusal.
-		*/
-		if request.State != "" {
-			return c.JSON(http.StatusOK, map[string]any{"status": "waiting"})
-		}
-		return echo.NewHTTPError(http.StatusBadRequest, "this sign-in has already been completed, or has expired")
+		// Unknown, already collected, expired and begun by somebody else are one
+		// refusal, for the same reason authentication failures are one refusal.
+		// An application can tell it from a refusal of something it sent.
+		return c.JSON(http.StatusBadRequest, map[string]string{
+			"code": "sign_in_unknown", "message": "this sign-in has already been completed, or has expired",
+		})
 	}
 	if err != nil {
 		return err
@@ -262,69 +213,107 @@ func (s *Server) handleOAuthFinish(c *echo.Context) error {
 		return fmt.Errorf("decode the outcome: %w", err)
 	}
 
-	err = s.actOnOutcome(c, request, parked.Status, detail, address)
-	if isRateLimited(err) {
-		// Kept as it was, for as long as it had, so that trying again does not
-		// begin at the provider.
-		if _, parkErr := s.queries.ParkOAuthOutcome(ctx, dbgen.ParkOAuthOutcomeParams{
-			ID: parked.ID, HandleHash: parked.HandleHash, StateHash: parked.StateHash,
-			Status: parked.Status, Detail: parked.Detail, ExpiresAt: parked.ExpiresAt,
-		}); parkErr != nil {
-			return fmt.Errorf("park the outcome again: %w", parkErr)
+	answer, err := s.actOnOutcome(c, request, parked.Status, &detail)
+	if err != nil || answer.Question {
+		// Kept for another try: a password may have been mistyped, or a limit
+		// reached. Nobody begins again at the provider for that.
+		if parkErr := s.parkAgain(ctx, parked, detail, answer.Question); parkErr != nil {
+			return errors.Join(err, parkErr)
 		}
 	}
-	return err
+	if err != nil {
+		return policyRefusal(c, err)
+	}
+	if !answer.Question {
+		for i, name := range cookies {
+			if bytes.Equal(held[i], parked.CollectorHash) {
+				s.setSignInCookie(c, name, "", -1)
+			}
+		}
+	}
+	return c.JSON(http.StatusOK, answer.Body)
+}
+
+/*
+parkAgain puts back what was collected, under the same handle and for the same
+client.
+
+For as long as it had, so that trying again gives no more time; only the first
+question gives the time there is to answer it. Done even if the request was
+given up, or whoever sent it would find nothing left.
+*/
+func (s *Server) parkAgain(
+	ctx context.Context, parked dbgen.OauthOutcome, detail parkedDetail, question bool,
+) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+
+	if question && parked.Status == outcomeAnswered {
+		parked.Status, parked.ExpiresAt = outcomeAsked, time.Now().Add(questionLifetime)
+	}
+	encoded, err := json.Marshal(detail)
+	if err != nil {
+		return fmt.Errorf("encode the outcome: %w", err)
+	}
+	if !parked.ExpiresAt.After(time.Now()) {
+		return nil
+	}
+	if _, err := s.queries.ParkOAuthOutcome(ctx, dbgen.ParkOAuthOutcomeParams{
+		ID: parked.ID, HandleHash: parked.HandleHash, CollectorHash: parked.CollectorHash,
+		Status: parked.Status, Detail: encoded, ExpiresAt: parked.ExpiresAt,
+	}); err != nil {
+		return fmt.Errorf("park the outcome again: %w", err)
+	}
+	return nil
 }
 
 func (s *Server) actOnOutcome(
-	c *echo.Context,
-	request oauthFinishRequest,
-	status string,
-	detail parkedDetail,
-	address netip.Addr,
-) error {
+	c *echo.Context, request oauthFinishRequest, status string, detail *parkedDetail,
+) (oauthAnswer, error) {
 	switch status {
-	case string(oauth.OutcomeSignedIn), string(oauth.OutcomeLinked):
-		return s.respondWithParkedSession(c, status, detail)
-
-	case string(oauth.OutcomeLinkOffered):
-		return s.finishLink(c, request, detail, address)
-
-	case string(oauth.OutcomeNewAccount):
-		return s.finishNewAccount(c, request, detail, address)
-
-	case "declined", "expired", "failed", "already-attached":
-		return c.JSON(http.StatusOK, map[string]any{
-			"status":     status,
-			"redirectTo": detail.RedirectTo,
-		})
-
+	case outcomeAnswered, outcomeAsked:
+	case outcomeDeclined, outcomeExpired, outcomeFailed:
+		return said(status, *detail), nil
 	default:
-		return echo.NewHTTPError(http.StatusBadRequest, "this sign-in cannot be completed")
+		return oauthAnswer{}, echo.NewHTTPError(http.StatusBadRequest, "this sign-in cannot be completed")
 	}
-}
 
-// respondWithParkedSession hands back a session the callback already issued.
-func (s *Server) respondWithParkedSession(c *echo.Context, status string, detail parkedDetail) error {
-	userID, err := uuid.Parse(detail.UserID)
+	ctx := c.Request().Context()
+	completed := oauth.Completed{Identity: detail.Identity}
+	if detail.BeganBy != "" {
+		// Added to the account that began, while that account is the one signed
+		// in here. For anybody else there is nothing to finish.
+		user, ok := currentUser(c)
+		if _, person := currentSession(c); !ok || !person || user.ID.String() != detail.BeganBy {
+			return said(outcomeExpired, *detail), nil
+		}
+		completed.UserID = &user.ID
+	}
+
+	resolution, err := s.oauth.Resolve(ctx, s.queries, completed)
+	if errors.Is(err, oauth.ErrIdentityBelongsToAnother) || isUniqueViolation(err) {
+		return said(outcomeAttached, *detail), nil
+	}
 	if err != nil {
-		return fmt.Errorf("the parked outcome names no account: %w", err)
+		return oauthAnswer{}, err
 	}
 
-	user, err := s.identity.UserByID(c.Request().Context(), userID)
-	if err != nil {
-		return err
-	}
+	switch {
+	case resolution.Outcome == oauth.OutcomeSignedIn, resolution.Outcome == oauth.OutcomeLinked:
+		return s.signInCollector(c, resolution.User, *detail, resolution.Outcome)
 
-	return c.JSON(http.StatusOK, map[string]any{
-		"status": status,
-		"user":   s.userResponse(user),
-		// Returned in the body as well as the cookie, for clients that cannot
-		// use cookies — which is what the desktop application is.
-		"token":      detail.Token,
-		"expiresAt":  detail.ExpiresAt,
-		"redirectTo": detail.RedirectTo,
-	})
+	case resolution.Outcome == oauth.OutcomeLinkOffered && !detail.Separate:
+		switch {
+		case request.Accept == nil:
+			return asked(oauth.OutcomeLinkOffered, *detail), nil
+		case *request.Accept:
+			return s.finishLink(c, request.Password, resolution.LinkTo, *detail)
+		}
+		// Declining is a real answer: the person wants a separate account, not
+		// the one that happens to share their address.
+		detail.Separate = true
+	}
+	return s.createAccountFromIdentity(c, request, *detail)
 }
 
 /*
@@ -334,89 +323,53 @@ The password is the point. A verified email at a provider says the person
 controls that address; it does not say they hold the account here that uses it.
 Requiring the password means the link is made by somebody who can already sign
 in — which makes this a convenience, as it should be, rather than a way in.
+
+It is asked for through the ordinary sign-in, with its limits, its suspension
+check, its record and its single indistinguishable failure. A separate check
+here would be a second front door with different locks on it.
 */
 func (s *Server) finishLink(
-	c *echo.Context,
-	request oauthFinishRequest,
-	detail parkedDetail,
-	address netip.Addr,
-) error {
-	ctx := c.Request().Context()
-
-	if !request.Accept {
-		// Declining is a real answer: the person wants a separate account, not
-		// the one that happens to share their address.
-		return s.createAccountFromIdentity(c, request, detail, address)
+	c *echo.Context, password string, account dbgen.User, detail parkedDetail,
+) (oauthAnswer, error) {
+	user, _, err := s.checkPassword(c, account.Username, password)
+	if errors.Is(err, identity.ErrAuthenticationFailed) {
+		return oauthAnswer{}, echo.NewHTTPError(http.StatusUnauthorized, "the password is incorrect")
 	}
-
-	// Never offered for an unverified address, and checked again here rather
-	// than trusted from the parked row.
-	if !detail.EmailVerified || detail.Email == "" {
-		return echo.NewHTTPError(http.StatusBadRequest, "this sign-in cannot be linked to an existing account")
-	}
-
-	linkTo, err := uuid.Parse(detail.LinkToID)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "this sign-in cannot be linked to an existing account")
+		return oauthAnswer{}, err
 	}
 
-	account, err := s.identity.UserByID(ctx, linkTo)
-	if err != nil {
-		return err
+	if _, err := s.oauth.Attach(c.Request().Context(), s.queries, user.ID, detail.Identity); isUniqueViolation(err) {
+		return said(outcomeAttached, detail), nil
+	} else if err != nil {
+		return oauthAnswer{}, err
 	}
-
-	/*
-		Proving the account, through the ordinary sign-in path.
-
-		Deliberately the same code as signing in, so this inherits its rate
-		limits, its suspension check and its single indistinguishable failure.
-		A separate check here would be a second front door with different locks
-		on it.
-	*/
-	if _, err := s.identity.Authenticate(ctx,
-		identity.Credentials{Username: account.Username, Password: request.Password},
-		identity.DeviceContext{UserAgent: c.Request().UserAgent(), IPAddress: address},
-		s.config.SessionLifetime,
-	); err != nil {
-		if !errors.Is(err, identity.ErrAuthenticationFailed) {
-			return err
-		}
-		if recordErr := s.audit.Record(ctx, audit.Entry{
-			ActorLabel: account.Username,
-			Action:     audit.ActionSignInFailed,
-			SourceIP:   address,
-			UserAgent:  c.Request().UserAgent(),
-		}); recordErr != nil {
-			return recordErr
-		}
-		return echo.NewHTTPError(http.StatusUnauthorized, "the password is incorrect")
-	}
-
-	if _, err := s.oauth.Attach(ctx, s.queries, account.ID, identityFrom(detail)); err != nil {
-		return err
-	}
-
-	if err := s.audit.Record(ctx, audit.Entry{
-		ActorID:    &account.ID,
-		ActorLabel: account.Username,
-		Action:     audit.ActionSignInSucceeded,
-		SourceIP:   address,
-		UserAgent:  c.Request().UserAgent(),
-	}); err != nil {
-		return err
-	}
-
-	return s.issueSession(c, account, detail.RedirectTo, string(oauth.OutcomeLinked), address)
+	return s.signInCollector(c, user, detail, oauth.OutcomeLinked)
 }
 
-// finishNewAccount creates an account for an identity that matched nothing.
-func (s *Server) finishNewAccount(
-	c *echo.Context,
-	request oauthFinishRequest,
-	detail parkedDetail,
-	address netip.Addr,
-) error {
-	return s.createAccountFromIdentity(c, request, detail, address)
+// signInCollector signs somebody in to an account they already have.
+func (s *Server) signInCollector(
+	c *echo.Context, user dbgen.User, detail parkedDetail, outcome oauth.Outcome,
+) (oauthAnswer, error) {
+	entry := audit.Entry{
+		ActorLabel: user.Username,
+		Action:     audit.ActionSignInFailed,
+		SourceIP:   requestIP(c),
+		UserAgent:  c.Request().UserAgent(),
+	}
+	// Looked at now and not when the provider answered: it may have been
+	// suspended between the two.
+	suspended := identity.IsSuspended(user)
+	if !suspended {
+		entry.ActorID, entry.Action = &user.ID, audit.ActionSignInSucceeded
+	}
+	if err := s.audit.Record(c.Request().Context(), entry); err != nil {
+		return oauthAnswer{}, err
+	}
+	if suspended {
+		return said(outcomeFailed, detail), nil
+	}
+	return s.issueSession(c, user, detail, outcome)
 }
 
 /*
@@ -437,19 +390,16 @@ func invitationFrom(page string) string {
 }
 
 func (s *Server) createAccountFromIdentity(
-	c *echo.Context,
-	request oauthFinishRequest,
-	detail parkedDetail,
-	address netip.Addr,
-) error {
+	c *echo.Context, request oauthFinishRequest, detail parkedDetail,
+) (oauthAnswer, error) {
 	ctx := c.Request().Context()
 
 	// The operator's policy governs this as it governs any other registration:
 	// signing in through a provider is a way of proving who you are, not a way
 	// past who may join.
-	needsInvitation, err := s.mayRegister(ctx, detail.Email)
+	needsInvitation, err := s.mayRegister(ctx, detail.Identity.Email)
 	if err != nil {
-		return policyRefusal(c, err)
+		return oauthAnswer{}, err
 	}
 
 	/*
@@ -461,33 +411,48 @@ func (s *Server) createAccountFromIdentity(
 		finds a matching address on an account with no password.
 	*/
 	email := ""
-	if detail.EmailVerified {
-		email = detail.Email
+	if detail.Identity.EmailVerified {
+		email = detail.Identity.Email
 	}
 
 	// Somebody who came from an invitation's link is on their way back to it,
 	// which is how this knows they hold one.
 	invited, err := s.invitationFor(c, invitationFrom(detail.RedirectTo), email, needsInvitation)
 	if err != nil {
-		return policyRefusal(c, err)
-	}
-	if err := withinRate(c, s.limiter.Allow, "register-any:", anyRegistrationPerAddress); err != nil {
-		return err
-	}
-	if err := s.withinUserLimit(ctx); err != nil {
-		return err
+		return oauthAnswer{}, err
 	}
 
+	// The provider's name for them where it is free, and otherwise they are
+	// asked for one.
 	username := request.Username
 	if username == "" {
-		username = detail.Username
+		suggested, err := s.usernameAvailable(ctx, dbgen.User{}, detail.Identity.Username)
+		if err != nil {
+			return oauthAnswer{}, err
+		}
+		if !suggested.Available {
+			return asked(oauth.OutcomeNewAccount, detail), nil
+		}
+		username = suggested.Username
 	}
+
+	if err := withinRate(c, s.limiter.Allow, "register-any:", anyRegistrationPerAddress); err != nil {
+		return oauthAnswer{}, err
+	}
+	if err := s.withinUserLimit(ctx); err != nil {
+		return oauthAnswer{}, err
+	}
+	// The address stays with the account that has it.
+	if detail.Separate {
+		email = ""
+	}
+
 	displayName := request.DisplayName
 	// The provider's name only where it would be accepted from a person: a
 	// provider's idea of a name is not ours, and refusing the account over a
 	// name nobody here typed would be refusing it for nothing.
-	if displayName == "" && identity.ValidateDisplayName(detail.DisplayName) == nil {
-		displayName = detail.DisplayName
+	if displayName == "" && identity.ValidateDisplayName(detail.Identity.DisplayName) == nil {
+		displayName = detail.Identity.DisplayName
 	}
 
 	user, err := s.createAccount(c, identity.NewUser{
@@ -497,13 +462,13 @@ func (s *Server) createAccountFromIdentity(
 		// Set in the same breath as the address itself, and by the same
 		// condition, so the account cannot end up holding an address it is not
 		// marked as having proved.
-		EmailVerified: detail.EmailVerified,
+		EmailVerified: email != "",
 	}, invited, needsInvitation, func(ctx context.Context, queries *dbgen.Queries, user dbgen.User) error {
-		_, err := s.oauth.Attach(ctx, queries, user.ID, identityFrom(detail))
+		_, err := s.oauth.Attach(ctx, queries, user.ID, detail.Identity)
 		return err
 	}, nil)
 	if err != nil {
-		return policyRefusal(c, err)
+		return oauthAnswer{}, err
 	}
 
 	if err := s.audit.Record(ctx, audit.Entry{
@@ -512,51 +477,39 @@ func (s *Server) createAccountFromIdentity(
 		Action:     audit.ActionUserCreated,
 		TargetKind: "user",
 		TargetID:   user.ID.String(),
-		SourceIP:   address,
+		SourceIP:   requestIP(c),
 		UserAgent:  c.Request().UserAgent(),
 	}); err != nil {
-		return err
+		return oauthAnswer{}, err
 	}
 
-	return s.issueSession(c, user, detail.RedirectTo, string(oauth.OutcomeSignedIn), address)
+	return s.issueSession(c, user, detail, oauth.OutcomeSignedIn)
 }
 
-// issueSession signs somebody in and answers in the shape every sign-in uses.
+// issueSession signs in whoever sent this request, in the shape every sign-in
+// answers in.
 func (s *Server) issueSession(
-	c *echo.Context,
-	user dbgen.User,
-	redirectTo, status string,
-	address netip.Addr,
-) error {
+	c *echo.Context, user dbgen.User, detail parkedDetail, outcome oauth.Outcome,
+) (oauthAnswer, error) {
 	session, err := s.identity.StartSession(c.Request().Context(), user.ID,
-		identity.DeviceContext{UserAgent: c.Request().UserAgent(), IPAddress: address},
+		identity.DeviceContext{UserAgent: c.Request().UserAgent(), IPAddress: requestIP(c)},
 		s.config.SessionLifetime)
 	if err != nil {
-		return err
+		return oauthAnswer{}, err
 	}
 
 	setSessionCookie(c, session.Token, s.config.SecureCookies,
 		int(time.Until(session.Record.ExpiresAt).Seconds()))
 
-	return c.JSON(http.StatusOK, map[string]any{
-		"status":     status,
-		"user":       s.userResponse(user),
+	return oauthAnswer{Body: map[string]any{
+		"status": outcome,
+		"user":   s.userResponse(user),
+		// Returned in the body as well as the cookie, for clients that cannot
+		// use cookies — which is what the desktop application is.
 		"token":      session.Token,
 		"expiresAt":  session.Record.ExpiresAt,
-		"redirectTo": redirectTo,
-	})
-}
-
-// identityFrom reassembles what the provider said from the parked row.
-func identityFrom(detail parkedDetail) oauth.Identity {
-	return oauth.Identity{
-		Provider:      detail.Provider,
-		Subject:       detail.Subject,
-		Email:         detail.Email,
-		EmailVerified: detail.EmailVerified,
-		Username:      detail.Username,
-		DisplayName:   detail.DisplayName,
-	}
+		"redirectTo": detail.RedirectTo,
+	}}, nil
 }
 
 // sweepOAuth removes authorizations and outcomes nobody came back for.
@@ -630,23 +583,6 @@ func (s *Server) sweepCeremoniesPeriodically(ctx context.Context) {
 			s.sweepRecovery(ctx)
 			s.sweepConfirmations(ctx)
 		}
-	}
-}
-
-/*
-decidedSomething says whether an outcome resolved the sign-in it names.
-
-The four that did are a session, an account gaining a provider, a question about
-linking, and an account to create. The rest are ways it did not happen, and none
-of them is news about a particular state — a forged one names no sign-in at all.
-*/
-func decidedSomething(status string) bool {
-	switch status {
-	case string(oauth.OutcomeSignedIn), string(oauth.OutcomeLinked),
-		string(oauth.OutcomeLinkOffered), string(oauth.OutcomeNewAccount):
-		return true
-	default:
-		return false
 	}
 }
 

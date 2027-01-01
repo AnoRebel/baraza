@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -819,11 +818,9 @@ func TestSigningUpThroughAProviderAcceptsTheInvitation(t *testing.T) {
 	issued := issueInvitation(t, handler, owner, roomID, map[string]any{"maxUses": 1})
 	setSetting(t, handler, owner, "registration.policy", "invitation")
 
-	started := decode(t, mustCall(t, handler, http.MethodGet,
-		"/api/auth/oauth/testing/start?next=/invite/"+issued.Token, nil, "", http.StatusOK))
-	state, _ := started["state"].(string)
-	handle := callback(t, handler, state)
-	recorder := finish(t, handler, map[string]any{"handle": handle, "username": "amina"})
+	b := newBrowser(t, handler)
+	handle := b.callback(t, b.begin(t, "/invite/"+issued.Token))
+	recorder := b.finish(t, map[string]any{"handle": handle, "username": "amina"})
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("signing up returned %d: %s", recorder.Code, truncate(recorder.Body.String()))
 	}
@@ -1057,10 +1054,8 @@ func TestTheLastUseMakesOneAccount(t *testing.T) {
 // signUpThroughProvider follows a link into a provider and names a new account.
 func signUpThroughProvider(t *testing.T, handler http.Handler, next, username string) *httptest.ResponseRecorder {
 	t.Helper()
-	started := decode(t, mustCall(t, handler, http.MethodGet,
-		"/api/auth/oauth/testing/start?next="+url.QueryEscape(next), nil, "", http.StatusOK))
-	state, _ := started["state"].(string)
-	return finish(t, handler, map[string]any{"handle": callback(t, handler, state), "username": username})
+	b := newBrowser(t, handler)
+	return b.finish(t, map[string]any{"handle": b.callback(t, b.begin(t, next)), "username": username})
 }
 
 /*
@@ -1195,10 +1190,8 @@ func TestSigningUpNeedsOneConnection(t *testing.T) {
 	roomID := makeRoom(t, handler, owner, "wageni", "private")
 	setSetting(t, handler, owner, "registration.policy", "invitation")
 	issued := issueInvitation(t, handler, owner, roomID, nil)
-	started := decode(t, mustCall(t, handler, http.MethodGet,
-		"/api/auth/oauth/testing/start?next=/invite/"+issued.Token, nil, "", http.StatusOK))
-	state, _ := started["state"].(string)
-	handle := callback(t, handler, state)
+	app := newApplication(t, handler)
+	code := app.callback(t, app.begin(t, "/invite/"+issued.Token))
 
 	for name, one := range map[string]struct {
 		path string
@@ -1209,7 +1202,7 @@ func TestSigningUpNeedsOneConnection(t *testing.T) {
 			"username": "amina", "password": testPassword, "invitation": issued.Token,
 		}, http.StatusCreated},
 		"provider": {"/api/auth/oauth/finish", map[string]any{
-			"handle": handle, "username": "juma",
+			"handle": code, "verifier": app.verifier, "username": "juma",
 		}, http.StatusOK},
 	} {
 		t.Run(name, func(t *testing.T) {

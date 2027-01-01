@@ -32,8 +32,8 @@ func init() {
 
 		me := s.echo.Group("/api/me/calendar-feed", requireAuthentication, feature)
 		me.GET("", s.handleGetCalendarFeed)
-		me.POST("", s.handleMakeCalendarFeed)
-		me.DELETE("", s.handleRevokeCalendarFeed)
+		me.POST("", s.handleMakeCalendarFeed, requirePerson)
+		me.DELETE("", s.handleRevokeCalendarFeed, requirePerson)
 
 		s.echo.GET("/api/calendar/feeds/:secret/events.ics", s.handleCalendarFeed, feature)
 		s.echo.GET("/api/calendar/public.ics", s.handlePublicCalendar, feature)
@@ -43,7 +43,7 @@ func init() {
 		"GET /api/events/:eventId/ics":               {Summary: "An event as an iCalendar file", Authentication: "session or token"},
 		"GET /api/me/calendar-feed":                  {Summary: "Whether you have a calendar subscription address, and when it was last used", Authentication: "session or token"},
 		"POST /api/me/calendar-feed":                 {Summary: "Make or replace your calendar subscription address; its secret is shown once", Authentication: "session"},
-		"DELETE /api/me/calendar-feed":               {Summary: "Revoke your calendar subscription address", Authentication: "session or token"},
+		"DELETE /api/me/calendar-feed":               {Summary: "Revoke your calendar subscription address", Authentication: "session"},
 		"GET /api/calendar/feeds/:secret/events.ics": {Summary: "A person's events as an iCalendar feed", Authentication: "the secret in the address"},
 		"GET /api/calendar/public.ics":               {Summary: "The server's public events as an iCalendar feed, where the operator publishes it", Authentication: "none"},
 	})
@@ -110,11 +110,6 @@ func (s *Server) handleGetCalendarFeed(c *echo.Context) error {
 
 func (s *Server) handleMakeCalendarFeed(c *echo.Context) error {
 	user, _ := currentUser(c)
-	if _, ok := currentAPIToken(c); ok {
-		// A program does not need somebody's calendar address made for it,
-		// and one made this way would be a credential nobody saw issued.
-		return echo.NewHTTPError(http.StatusForbidden, "a calendar address is made by its owner, signed in")
-	}
 	secret, err := s.calendar.MakeFeed(c.Request().Context(), user.ID)
 	if err != nil {
 		return err

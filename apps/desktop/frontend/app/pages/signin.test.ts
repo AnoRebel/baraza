@@ -8,6 +8,7 @@ import * as vue from "vue";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import * as types from "@baraza/types";
+import { createWailsTransport } from "~/lib/transport";
 import { compileComponent } from "#layers/ui/app/lib/testing/compile";
 
 /*
@@ -29,6 +30,9 @@ const Service = {
   SessionHere: (patiently: boolean) => (patiently ? go.unlocked : Promise.resolve(go.here)),
   Recall: async () => go.recalled,
   CredentialStorage: async () => go.storage,
+  SignInThrough: vi.fn(),
+  AnswerProvider: vi.fn(),
+  CancelProvider: vi.fn(async () => {}),
   KeepSignedIn: async (keep: boolean) => void go.said.push(["keep", keep]),
 };
 
@@ -52,7 +56,7 @@ vi.stubGlobal("useRouter", () => ({
   replace: vi.fn(),
   currentRoute: vue.ref({ query: {} }),
 }));
-vi.stubGlobal("useOAuth", () => ({ begin: vi.fn(), finish: vi.fn() }));
+vi.stubGlobal("invitationRefusal", () => undefined);
 vi.stubGlobal("useRecovery", () => ({ available: vue.ref(false) }));
 vi.stubGlobal("useAuth", () => ({
   signIn,
@@ -104,6 +108,18 @@ const passkey = vue.defineComponent({
         onFocus: () => emit("update:busy", true),
       }),
 });
+const providers = vue.defineComponent({
+  emits: ["choose"],
+  setup:
+    (_, { emit }) =>
+    () =>
+      vue.h("i", { id: "provider", onClick: () => emit("choose", "github") }),
+});
+const question = vue.defineComponent({
+  props: ["result", "answer"],
+  emits: ["done", "cancel"],
+  setup: (props) => () => vue.h("i", { id: "question" }, props.result.status),
+});
 const ui = "#layers/ui/app/components/ui";
 
 async function open() {
@@ -113,6 +129,7 @@ async function open() {
       "@baraza/types": types,
       valibot,
       "#bindings/api": { Service },
+      "~/lib/transport": { createWailsTransport },
       "#layers/ui/app/lib/return-address": { returnAddress: () => undefined },
       [`${ui}/button`]: { Button: button },
       [`${ui}/checkbox`]: { Checkbox: field("checkbox") },
@@ -124,8 +141,8 @@ async function open() {
       global: {
         components: {
           SignInWithPasskey: passkey,
-          SignInProviders: nothing,
-          SignInProviderReturn: nothing,
+          SignInProviders: providers,
+          SignInProviderReturn: question,
           SecondFactorPrompt: nothing,
           RecoveryRequest: nothing,
           NuxtLink: slot,
@@ -150,7 +167,7 @@ beforeEach(() => {
   go.said = [];
   signedIn.value = false;
   agrees = true;
-  for (const each of [refresh, signIn, push]) each.mockClear();
+  for (const each of [refresh, signIn, push, Service.CancelProvider]) each.mockClear();
 });
 
 it("goes on without a question where somebody was kept signed in", async () => {
@@ -254,4 +271,73 @@ it("hands no password to anything but the server", async () => {
 it("offers nothing where there is no keychain", async () => {
   go.storage = "none";
   expect(box(await open()).exists()).toBe(false);
+});
+
+/** Chooses a provider, which Go answers with this. */
+async function through(answer: Promise<unknown>) {
+  Service.SignInThrough.mockReturnValue(answer);
+  const page = await open();
+  await page.find("#provider").trigger("click");
+  await flushPromises();
+  return page;
+}
+const said = (status: string) => Promise.resolve({ ok: true, status: 200, body: { status } });
+
+it("waits for the browser, and may be told not to", async () => {
+  let answer = (_: unknown) => {};
+  const page = await through(new Promise((resolve) => (answer = resolve)));
+  expect(Service.SignInThrough).toHaveBeenCalledWith("github", "");
+  expect(page.text()).toContain("desktop.signin.waitingForBrowser");
+
+  await page
+    .findAll("button")
+    .find((each) => each.text() === "action.cancel")!
+    .trigger("click");
+  expect(Service.CancelProvider).toHaveBeenCalledTimes(1);
+  answer(await said("cancelled"));
+  await flushPromises();
+  expect(page.text()).not.toContain("desktop.signin.waitingForBrowser");
+  expect(page.find("[role=alert]").exists()).toBe(false);
+  expect(push).not.toHaveBeenCalled();
+});
+
+it("goes in once the browser is back", async () => {
+  await through(said("signed-in"));
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(push).toHaveBeenCalledWith({ name: "index" });
+});
+
+it.each([
+  ["server-too-old", "desktop.signin.serverTooOld"],
+  ["no-browser", "desktop.signin.couldNotOpenBrowser"],
+])("says why it did not happen: %s", async (status, words) => {
+  const page = await through(said(status));
+  expect(page.find("[role=alert]").text()).toBe(words);
+});
+
+it("gives the server's own word for a refusal", async () => {
+  const page = await through(
+    Promise.resolve({ ok: false, status: 403, body: { message: "this account is suspended" } }),
+  );
+  expect(page.find("[role=alert]").text()).toBe("this account is suspended");
+});
+
+it("asks what the server asks, and sends the answer through Go", async () => {
+  const page = await through(said("link-offered"));
+  const asked = page.findComponent(question);
+  expect(asked.text()).toBe("link-offered");
+
+  Service.AnswerProvider.mockReturnValue(said("linked"));
+  const reply = { accept: true, password: "a password" };
+  expect(await asked.props("answer")(reply)).toEqual({ status: "linked" });
+  expect(Service.AnswerProvider).toHaveBeenCalledWith(reply);
+  asked.vm.$emit("done", { status: "linked" });
+  await flushPromises();
+  expect(push).toHaveBeenCalledTimes(1);
+});
+
+it("stops waiting when the page is left", async () => {
+  const page = await through(new Promise(() => {}));
+  page.unmount();
+  expect(Service.CancelProvider).toHaveBeenCalledTimes(1);
 });

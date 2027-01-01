@@ -1,4 +1,5 @@
 import { subscribeFailure } from "~/lib/pushfailure";
+import { forgetDevice, registerDevice } from "~/lib/registeredDevice";
 
 /** A device subscribed to notifications, as its owner sees it. */
 export interface PushDevice {
@@ -19,6 +20,7 @@ export interface PushDevice {
  */
 export function usePushNotifications() {
   const api = useApi();
+  const { user } = useAuth();
   const { $ts } = useI18n();
 
   const supported = ref(false);
@@ -141,11 +143,7 @@ export function usePushNotifications() {
           applicationServerKey: keyBytes(config.publicKey),
         }));
 
-      const payload = subscription.toJSON();
-      await api.post("/api/me/push/subscriptions", {
-        endpoint: payload.endpoint,
-        keys: payload.keys,
-      });
+      await registerDevice(api, user.value!.id, subscription);
 
       await refresh();
     } catch (cause) {
@@ -175,6 +173,7 @@ export function usePushNotifications() {
         const registration = await navigator.serviceWorker.ready;
         const subscription = await registration.pushManager.getSubscription();
         await subscription?.unsubscribe();
+        forgetDevice();
       }
 
       await refresh();

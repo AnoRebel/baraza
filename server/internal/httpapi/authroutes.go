@@ -215,14 +215,18 @@ func registrationError(err error) error {
 	}
 }
 
-func (s *Server) handleSignIn(c *echo.Context) error {
+/*
+checkPassword asks whether a password is the right one for an account, and is
+the one way any sign-in asks: with the limits for the account and for the
+address, and a record of every failure.
+
+It answers identity.ErrAuthenticationFailed for one that is not, and says
+whether the account owes a second factor. Nobody is signed in by it.
+*/
+func (s *Server) checkPassword(c *echo.Context, username, password string) (user dbgen.User, owed bool, err error) {
 	ctx := c.Request().Context()
 	address := requestIP(c)
-
-	var request signInRequest
-	if err := c.Bind(&request); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
-	}
+	refused := func(err error) (dbgen.User, bool, error) { return dbgen.User{}, false, err }
 
 	/*
 		Two limits for the address. What it may send at all is counted before
@@ -233,37 +237,37 @@ func (s *Server) handleSignIn(c *echo.Context) error {
 	*/
 	limited := func(err error) error {
 		if isRateLimited(err) {
-			s.recordRateLimited(ctx, c, request.Username, address)
+			s.recordRateLimited(ctx, c, username, address)
 		}
 		return err
 	}
 	if err := limited(withinRate(c, s.countAnyway, "signin:any:", anySignInPerAddress)); err != nil {
-		return err
+		return refused(err)
 	}
 	atAddress := func(ask askLimit) error {
 		return limited(withinRate(c, ask, "signin:address:", signInPerAddress))
 	}
 	if err := atAddress(s.limiter.Check); err != nil {
-		return err
+		return refused(err)
 	}
 
 	// By the account and not by what was typed: a username and an email address
 	// share one count. A name nobody has is counted alike, normalised so that
 	// varying its case gives no fresh allowance.
-	accountKey := "signin:name:" + identity.NormaliseUsername(request.Username)
-	id, found, err := s.identity.SignsInAs(ctx, request.Username)
+	accountKey := "signin:name:" + identity.NormaliseUsername(username)
+	id, found, err := s.identity.SignsInAs(ctx, username)
 	if err != nil {
-		return err
+		return refused(err)
 	}
 	if found {
 		accountKey = "signin:account:" + id.String()
 	}
 	decision, err := s.limiter.Allow(ctx, accountKey, signInPerAccount)
 	if err != nil {
-		return err
+		return refused(err)
 	}
 	if !decision.Allowed {
-		return limited(retryAfter(c, decision.RetryAfter))
+		return refused(limited(retryAfter(c, decision.RetryAfter)))
 	}
 
 	/*
@@ -279,35 +283,35 @@ func (s *Server) handleSignIn(c *echo.Context) error {
 		The address is asked about again as the password's turn comes: others
 		may have used up its limit while this one waited in the line.
 	*/
-	user, err := s.identity.VerifyPasswordOnly(ctx, identity.Credentials{
-		Username: request.Username, Password: request.Password,
+	user, err = s.identity.VerifyPasswordOnly(ctx, identity.Credentials{
+		Username: username, Password: password,
 		InTurn: func() error {
 			return withinRate(c, s.limiter.Check, "signin:address:", signInPerAddress)
 		},
 	})
 	if err != nil {
 		if !errors.Is(err, identity.ErrAuthenticationFailed) {
-			return limited(err)
+			return refused(limited(err))
 		}
 		if err := atAddress(s.countAnyway); err != nil {
-			return err
+			return refused(err)
 		}
 
 		// The attempted identifier is recorded, not the password.
 		if recordErr := s.audit.Record(ctx, audit.Entry{
-			ActorLabel: request.Username,
+			ActorLabel: username,
 			Action:     audit.ActionSignInFailed,
 			SourceIP:   address,
 			UserAgent:  c.Request().UserAgent(),
 		}); recordErr != nil {
-			return recordErr
+			return refused(recordErr)
 		}
 
-		return echo.NewHTTPError(http.StatusUnauthorized, "the username or password is incorrect")
+		return refused(identity.ErrAuthenticationFailed)
 	}
 
 	if err := atAddress(s.limiter.Check); err != nil {
-		return err
+		return refused(err)
 	}
 
 	/*
@@ -317,22 +321,41 @@ func (s *Server) handleSignIn(c *echo.Context) error {
 		says only that something more is needed — not what, and not whose
 		account it belongs to beyond what the caller already typed.
 	*/
-	owed, err := s.secondFactorOwed(ctx, user.ID)
+	owed, err = s.secondFactorOwed(ctx, user.ID)
 	if err != nil {
-		return err
+		return refused(err)
 	}
 
 	// One not finished yet is counted too. Each allows some codes to be tried,
 	// so without that there would be no end to them.
 	if owed {
 		if err := atAddress(s.countAnyway); err != nil {
-			return err
+			return refused(err)
 		}
 	}
 
 	// A right password clears the account's count, so earlier failures do
 	// not count against someone who then signs in correctly.
 	if err := s.limiter.Reset(ctx, accountKey); err != nil {
+		return refused(err)
+	}
+	return user, owed, nil
+}
+
+func (s *Server) handleSignIn(c *echo.Context) error {
+	ctx := c.Request().Context()
+	address := requestIP(c)
+
+	var request signInRequest
+	if err := c.Bind(&request); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "the request body could not be read")
+	}
+
+	user, owed, err := s.checkPassword(c, request.Username, request.Password)
+	if errors.Is(err, identity.ErrAuthenticationFailed) {
+		return echo.NewHTTPError(http.StatusUnauthorized, "the username or password is incorrect")
+	}
+	if err != nil {
 		return err
 	}
 
@@ -473,6 +496,7 @@ func (s *Server) handleSignOut(c *echo.Context) error {
 	if err := s.identity.RevokeSession(ctx, user.ID, session.ID); err != nil {
 		return err
 	}
+	s.closeEnded(ctx, user.ID)
 
 	if err := s.audit.Record(ctx, audit.Entry{
 		ActorID:    &user.ID,
@@ -554,6 +578,7 @@ func (s *Server) handleRevokeSession(c *echo.Context) error {
 	if err := s.identity.RevokeSession(ctx, user.ID, sessionID); err != nil {
 		return err
 	}
+	s.closeEnded(ctx, user.ID)
 
 	if err := s.audit.Record(ctx, audit.Entry{
 		ActorID:    &user.ID,

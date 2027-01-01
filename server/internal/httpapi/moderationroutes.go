@@ -625,6 +625,7 @@ func (s *Server) handleSuspendUser(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
+	s.closeEnded(ctx, target)
 
 	s.recordModeration(c, actor, audit.ActionUserSuspended, "user", target.String(),
 		map[string]any{"reason": request.Reason, "hours": request.Hours})

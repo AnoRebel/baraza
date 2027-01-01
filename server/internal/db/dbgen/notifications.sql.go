@@ -64,6 +64,18 @@ func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotification
 	return result.RowsAffected(), nil
 }
 
+const deleteEndedPushSubscriptions = `-- name: DeleteEndedPushSubscriptions :exec
+DELETE FROM push_subscriptions push
+WHERE push.user_id = $1
+  AND NOT EXISTS (SELECT 1 FROM live_push_subscriptions live WHERE live.id = push.id)
+`
+
+// Removes a person's registrations whose session or token is over.
+func (q *Queries) DeleteEndedPushSubscriptions(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteEndedPushSubscriptions, userID)
+	return err
+}
+
 const deletePushSubscription = `-- name: DeletePushSubscription :execrows
 DELETE FROM push_subscriptions WHERE id = $1 AND user_id = $2
 `
@@ -120,6 +132,23 @@ func (q *Queries) GetNotificationPreference(ctx context.Context, arg GetNotifica
 	var i GetNotificationPreferenceRow
 	err := row.Scan(&i.Level, &i.Muted)
 	return i, err
+}
+
+const hasPushSubscription = `-- name: HasPushSubscription :one
+SELECT EXISTS (SELECT 1 FROM push_subscriptions WHERE endpoint = $1 AND user_id = $2)
+`
+
+type HasPushSubscriptionParams struct {
+	Endpoint string
+	UserID   uuid.UUID
+}
+
+// Whether this device is registered for this person.
+func (q *Queries) HasPushSubscription(ctx context.Context, arg HasPushSubscriptionParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPushSubscription, arg.Endpoint, arg.UserID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const listMissedMessages = `-- name: ListMissedMessages :many
@@ -247,9 +276,14 @@ func (q *Queries) ListNotifiedAbout(ctx context.Context, eventID string) ([]uuid
 }
 
 const listPushSubscriptions = `-- name: ListPushSubscriptions :many
-SELECT id, user_id, endpoint, p256dh_key, auth_key, user_agent, created_at, last_used_at, failures FROM push_subscriptions WHERE user_id = $1 ORDER BY created_at
+SELECT push_subscriptions.id, push_subscriptions.user_id, push_subscriptions.endpoint, push_subscriptions.p256dh_key, push_subscriptions.auth_key, push_subscriptions.user_agent, push_subscriptions.created_at, push_subscriptions.last_used_at, push_subscriptions.failures, push_subscriptions.session_id, push_subscriptions.token_id, push_subscriptions.made_before FROM push_subscriptions
+JOIN live_push_subscriptions live ON live.id = push_subscriptions.id
+WHERE push_subscriptions.user_id = $1
+ORDER BY push_subscriptions.created_at
 `
 
+// Only those whose session or token is not over, which is asked each time so
+// that one that ran out a moment ago is not sent to.
 func (q *Queries) ListPushSubscriptions(ctx context.Context, userID uuid.UUID) ([]PushSubscription, error) {
 	rows, err := q.db.Query(ctx, listPushSubscriptions, userID)
 	if err != nil {
@@ -269,6 +303,9 @@ func (q *Queries) ListPushSubscriptions(ctx context.Context, userID uuid.UUID) (
 			&i.CreatedAt,
 			&i.LastUsedAt,
 			&i.Failures,
+			&i.SessionID,
+			&i.TokenID,
+			&i.MadeBefore,
 		); err != nil {
 			return nil, err
 		}
@@ -528,11 +565,13 @@ func (q *Queries) MessageAsItStands(ctx context.Context, id string) (MessageAsIt
 }
 
 const prunePushSubscriptions = `-- name: PrunePushSubscriptions :execrows
-DELETE FROM push_subscriptions WHERE failures >= $1
+DELETE FROM push_subscriptions push
+WHERE push.failures >= $1
+  OR NOT EXISTS (SELECT 1 FROM live_push_subscriptions live WHERE live.id = push.id)
 `
 
 // Removes subscriptions that have failed repeatedly without the service ever
-// saying they are gone.
+// saying they are gone, and those whose session or token has run out.
 //
 // Some services fail for a while and recover, so one failure is not enough;
 // a long run of them means nothing is listening, and continuing to try costs
@@ -566,15 +605,18 @@ func (q *Queries) RecordPushSuccess(ctx context.Context, endpoint string) error 
 }
 
 const savePushSubscription = `-- name: SavePushSubscription :one
-INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh_key, auth_key, user_agent)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh_key, auth_key, user_agent, session_id, token_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (endpoint) DO UPDATE
-SET user_id    = EXCLUDED.user_id,
-    p256dh_key = EXCLUDED.p256dh_key,
-    auth_key   = EXCLUDED.auth_key,
-    user_agent = EXCLUDED.user_agent,
-    failures   = 0
-RETURNING id, user_id, endpoint, p256dh_key, auth_key, user_agent, created_at, last_used_at, failures
+SET user_id     = EXCLUDED.user_id,
+    p256dh_key  = EXCLUDED.p256dh_key,
+    auth_key    = EXCLUDED.auth_key,
+    user_agent  = EXCLUDED.user_agent,
+    session_id  = EXCLUDED.session_id,
+    token_id    = EXCLUDED.token_id,
+    made_before = NULL,
+    failures    = 0
+RETURNING id, user_id, endpoint, p256dh_key, auth_key, user_agent, created_at, last_used_at, failures, session_id, token_id, made_before
 `
 
 type SavePushSubscriptionParams struct {
@@ -584,6 +626,8 @@ type SavePushSubscriptionParams struct {
 	P256dhKey string
 	AuthKey   string
 	UserAgent string
+	SessionID *uuid.UUID
+	TokenID   *uuid.UUID
 }
 
 // Records where a device can be reached.
@@ -591,7 +635,8 @@ type SavePushSubscriptionParams struct {
 // A browser resubscribing returns the same endpoint, so this updates rather
 // than inserting a second row — two rows for one device would deliver every
 // notification twice. The failure count resets, since a resubscription is the
-// browser saying this endpoint works.
+// browser saying this endpoint works. Whoever registers it now is who it is
+// for, and it ends with what they registered it with.
 func (q *Queries) SavePushSubscription(ctx context.Context, arg SavePushSubscriptionParams) (PushSubscription, error) {
 	row := q.db.QueryRow(ctx, savePushSubscription,
 		arg.ID,
@@ -600,6 +645,8 @@ func (q *Queries) SavePushSubscription(ctx context.Context, arg SavePushSubscrip
 		arg.P256dhKey,
 		arg.AuthKey,
 		arg.UserAgent,
+		arg.SessionID,
+		arg.TokenID,
 	)
 	var i PushSubscription
 	err := row.Scan(
@@ -612,6 +659,9 @@ func (q *Queries) SavePushSubscription(ctx context.Context, arg SavePushSubscrip
 		&i.CreatedAt,
 		&i.LastUsedAt,
 		&i.Failures,
+		&i.SessionID,
+		&i.TokenID,
+		&i.MadeBefore,
 	)
 	return i, err
 }

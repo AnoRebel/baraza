@@ -250,6 +250,15 @@ jobs:
           exit $status
         working-directory: apps/web
 
+      # A server with a sign-in provider beside it, both started by the check
+      # itself, on a database of its own.
+      - name: Check signing in through a provider
+        env:
+          BARAZA_TEST_DATABASE_URL: postgres://baraza:baraza@127.0.0.1:5432/baraza?sslmode=disable
+          BARAZA_TEST_ENGINES: ${{ matrix.engine }}
+        run: go test ./internal/httpapi -run TestSigningInThroughAProviderInBrowsers -count=1 -timeout 5m
+        working-directory: server
+
       # The directory's journeys, against the server started afresh on the same
       # database. They sign their two people in about as often as the server
       # allows one account in a quarter hour, and registration is limited per

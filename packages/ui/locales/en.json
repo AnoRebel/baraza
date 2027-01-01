@@ -2218,6 +2218,7 @@
       "startupError": "Startup error: {message}",
       "keepSignedIn": "Keep me signed in on this machine",
       "waitingForBrowser": "Waiting for your browser. You can come back here when you are done.",
+      "serverTooOld": "This server needs a newer version of Baraza before you can sign in this way.",
       "differentServer": "Signing in to a different baraza?",
       "chooseOne": "Choose one"
     },

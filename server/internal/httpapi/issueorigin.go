@@ -51,7 +51,8 @@ originOf resolves an issue's origin for the person asking.
 
 The room's own rule decides: rooms.Visible, the same check a read of the
 channel itself makes, so the reference can never show somebody what the
-channel would not. That check happens before the message is read at all — for
+channel would not; and an API token that may not read channels is answered as
+somebody who cannot see this one. That check happens before the message is read at all — for
 anybody it refuses, the message is never fetched, and there is no second path
 whose cost could differ with what the message is.
 */
@@ -59,6 +60,10 @@ func (s *Server) originOf(ctx context.Context, c *echo.Context, access projects.
 	origin, err := s.projects.OriginOf(ctx, access, issue)
 	if err != nil || origin == nil {
 		return nil, err
+	}
+
+	if !tokenMayRead(c) {
+		return &originResponse{Disclosed: false}, nil
 	}
 
 	user, _ := currentUser(c)
