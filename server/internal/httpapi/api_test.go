@@ -166,6 +166,9 @@ Nil on almost every test, which is a server with no keys that pushes nothing.
 */
 var pushForTest func(ctx context.Context, userID uuid.UUID, payload push.Payload) error
 
+// secureCookiesForTest is a server reached over HTTPS, as the default is.
+var secureCookiesForTest bool
+
 // pushOnlyToDevicesForTest has pushes go where they would, for a test of who is
 // not reached.
 var pushOnlyToDevicesForTest bool
@@ -391,7 +394,7 @@ func newTestAPIConfigured(
 		WebRoot:          webRootForTest,
 		// Off so the test client's cookie jar behaves as a browser would over
 		// plain HTTP.
-		SecureCookies:  false,
+		SecureCookies:  secureCookiesForTest,
 		AllowedOrigins: origins,
 		TrustedProxies: trustedProxiesForTest,
 	}, pool, httpapi.Services{

@@ -1,10 +1,13 @@
 package httpapi_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -99,49 +102,139 @@ func withProvider(t *testing.T, provider *fakeProvider) http.Handler {
 	return newTestAPI(t)
 }
 
-// begin starts a sign-in and returns the state the server issued.
-func begin(t *testing.T, handler http.Handler, token string) string {
-	t.Helper()
+/*
+browser is one person's web browser at the server: it keeps the cookies it is
+given and sends each where it belongs, as a browser does.
+*/
+type browser struct {
+	handler http.Handler
+	jar     http.CookieJar
+	// device and address are what it says of itself, where a test looks.
+	device, address string
+	// secure is that it is at the server over HTTPS.
+	secure bool
+}
 
-	recorder := call(t, handler, http.MethodGet, "/api/auth/oauth/testing/start", nil, token)
+func newBrowser(t *testing.T, handler http.Handler) *browser {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &browser{handler: handler, jar: jar}
+}
+
+func (b *browser) send(t *testing.T, method, target string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	var encoded []byte
+	if body != nil {
+		var err error
+		if encoded, err = json.Marshal(body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	request := httptest.NewRequest(method, target, bytes.NewReader(encoded))
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+	if b.device != "" {
+		request.Header.Set("User-Agent", b.device)
+	}
+	if b.address != "" {
+		request.RemoteAddr = b.address + ":40000"
+	}
+	here := &url.URL{Scheme: "http", Host: request.Host, Path: request.URL.Path}
+	if b.secure {
+		here.Scheme = "https"
+	}
+	for _, cookie := range b.jar.Cookies(here) {
+		request.AddCookie(cookie)
+	}
+	recorder := httptest.NewRecorder()
+	b.handler.ServeHTTP(recorder, request)
+	b.jar.SetCookies(here, recorder.Result().Cookies())
+	return recorder
+}
+
+func (b *browser) signIn(t *testing.T, username string) {
+	t.Helper()
+	if recorder := b.send(t, http.MethodPost, "/api/auth/signin",
+		map[string]any{"username": username, "password": testPassword}); recorder.Code != http.StatusOK {
+		t.Fatalf("signing in: status %d, body %s", recorder.Code, recorder.Body.String())
+	}
+}
+
+// begin starts a sign-in and returns the state the provider is sent.
+func (b *browser) begin(t *testing.T, next string) string {
+	t.Helper()
+	return stateSent(t, decode(t, b.start(t, next)))
+}
+
+func (b *browser) start(t *testing.T, next string) *httptest.ResponseRecorder {
+	t.Helper()
+	recorder := b.send(t, http.MethodGet, "/api/auth/oauth/testing/start?next="+url.QueryEscape(next), nil)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("start: status %d, body %s", recorder.Code, recorder.Body.String())
 	}
-
-	state, ok := decode(t, recorder)["state"].(string)
-	if !ok || state == "" {
-		t.Fatal("starting a sign-in returned no state")
-	}
-	return state
+	return recorder
 }
 
-// callback plays the provider returning, and returns the handle it parked the
-// outcome under.
-func callback(t *testing.T, handler http.Handler, state string) string {
+func stateSent(t *testing.T, started map[string]any) string {
 	t.Helper()
-
-	recorder := call(t, handler, http.MethodGet,
-		"/api/auth/oauth/callback?state="+url.QueryEscape(state)+"&code=granted", nil, "")
-	if recorder.Code != http.StatusFound {
-		t.Fatalf("callback: status %d, body %s", recorder.Code, recorder.Body.String())
+	address, _ := started["url"].(string)
+	parsed, err := url.Parse(address)
+	if err != nil || parsed.Query().Get("state") == "" {
+		t.Fatalf("the provider is sent no state: %v", started)
 	}
+	return parsed.Query().Get("state")
+}
 
+// callback plays the provider returning to this browser, and returns the handle
+// the outcome is collected by.
+func (b *browser) callback(t *testing.T, state string) string {
+	t.Helper()
+	return b.returns(t, "code=granted&state="+url.QueryEscape(state))
+}
+
+func (b *browser) returns(t *testing.T, query string) string {
+	t.Helper()
+	recorder := b.send(t, http.MethodGet, "/api/auth/oauth/callback?"+query, nil)
 	location := recorder.Header().Get("Location")
-	_, fragment, found := strings.Cut(location, "#oauth=")
-	if !found {
-		t.Fatalf("the callback redirected to %q, which carries no handle", location)
-	}
-	handle, err := url.QueryUnescape(fragment)
-	if err != nil {
-		t.Fatalf("the handle could not be decoded: %v", err)
+	handle, found := strings.CutPrefix(location, "/signin#oauth=")
+	if recorder.Code != http.StatusFound || !found {
+		t.Fatalf("callback: status %d, sent to %q, body %s", recorder.Code, location, recorder.Body.String())
 	}
 	return handle
 }
 
-// finish collects a parked outcome.
-func finish(t *testing.T, handler http.Handler, body map[string]any) *httptest.ResponseRecorder {
+// finish collects an outcome.
+func (b *browser) finish(t *testing.T, body map[string]any) *httptest.ResponseRecorder {
 	t.Helper()
-	return call(t, handler, http.MethodPost, "/api/auth/oauth/finish", body, "")
+	return b.send(t, http.MethodPost, "/api/auth/oauth/finish", body)
+}
+
+// status collects an outcome and says what it is.
+func (b *browser) status(t *testing.T, handle string) any {
+	t.Helper()
+	recorder := b.finish(t, map[string]any{"handle": handle})
+	if recorder.Code != http.StatusOK {
+		return strconv.Itoa(recorder.Code) + " " + recorder.Body.String()
+	}
+	return decode(t, recorder)["status"]
+}
+
+// throughProvider goes to the provider and comes back.
+func (b *browser) throughProvider(t *testing.T) string {
+	t.Helper()
+	return b.callback(t, b.begin(t, ""))
+}
+
+// register makes an account with a password.
+func register(t *testing.T, handler http.Handler, username, email string) {
+	t.Helper()
+	mustCall(t, handler, http.MethodPost, "/api/auth/register", map[string]string{
+		"username": username, "email": email, "password": testPassword,
+	}, "", http.StatusCreated)
 }
 
 /*
@@ -158,6 +251,7 @@ func TestAnUnverifiedEmailDoesNotReachAnExistingAccount(t *testing.T) {
 	})
 	handler := withProvider(t, provider)
 	completeSetup(t, handler)
+	b := newBrowser(t, handler)
 
 	if recorder := call(t, handler, http.MethodPost, "/api/auth/register", map[string]string{
 		"username": "amina", "email": "amina@example.test", "password": testPassword,
@@ -165,10 +259,10 @@ func TestAnUnverifiedEmailDoesNotReachAnExistingAccount(t *testing.T) {
 		t.Fatalf("register: status %d, body %s", recorder.Code, recorder.Body.String())
 	}
 
-	handle := callback(t, handler, begin(t, handler, ""))
+	handle := b.throughProvider(t)
 
 	// Collecting it without asking for anything says what it resolved to.
-	recorder := finish(t, handler, map[string]any{"handle": handle, "username": "someone-else"})
+	recorder := b.finish(t, map[string]any{"handle": handle, "username": "someone-else"})
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("finish: status %d, body %s", recorder.Code, recorder.Body.String())
 	}
@@ -198,6 +292,7 @@ func TestAVerifiedEmailAsksBeforeLinking(t *testing.T) {
 	})
 	handler := withProvider(t, provider)
 	completeSetup(t, handler)
+	b := newBrowser(t, handler)
 
 	if recorder := call(t, handler, http.MethodPost, "/api/auth/register", map[string]string{
 		"username": "amina", "email": "amina@example.test", "password": testPassword,
@@ -205,11 +300,11 @@ func TestAVerifiedEmailAsksBeforeLinking(t *testing.T) {
 		t.Fatalf("register: status %d", recorder.Code)
 	}
 
-	handle := callback(t, handler, begin(t, handler, ""))
+	handle := b.throughProvider(t)
 
 	// Accepting without the password: the address was verified at the provider,
 	// but that says nothing about holding the account here.
-	recorder := finish(t, handler, map[string]any{"handle": handle, "accept": true})
+	recorder := b.finish(t, map[string]any{"handle": handle, "accept": true})
 	if recorder.Code != http.StatusUnauthorized {
 		t.Fatalf("accepting a link with no password: status %d, body %s",
 			recorder.Code, recorder.Body.String())
@@ -224,6 +319,7 @@ func TestAcceptingALinkNeedsThePassword(t *testing.T) {
 	})
 	handler := withProvider(t, provider)
 	completeSetup(t, handler)
+	b := newBrowser(t, handler)
 
 	if recorder := call(t, handler, http.MethodPost, "/api/auth/register", map[string]string{
 		"username": "amina", "email": "amina@example.test", "password": testPassword,
@@ -231,9 +327,9 @@ func TestAcceptingALinkNeedsThePassword(t *testing.T) {
 		t.Fatalf("register: status %d", recorder.Code)
 	}
 
-	handle := callback(t, handler, begin(t, handler, ""))
+	handle := b.throughProvider(t)
 
-	recorder := finish(t, handler, map[string]any{
+	recorder := b.finish(t, map[string]any{
 		"handle": handle, "accept": true, "password": testPassword,
 	})
 	if recorder.Code != http.StatusOK {
@@ -251,7 +347,8 @@ func TestAcceptingALinkNeedsThePassword(t *testing.T) {
 
 	// And the identity is now attached, so the next sign-in needs no password
 	// and no question.
-	second := finish(t, handler, map[string]any{"handle": callback(t, handler, begin(t, handler, ""))})
+	b = newBrowser(t, handler)
+	second := b.finish(t, map[string]any{"handle": b.throughProvider(t)})
 	if second.Code != http.StatusOK {
 		t.Fatalf("second sign-in: status %d, body %s", second.Code, second.Body.String())
 	}
@@ -265,21 +362,22 @@ func TestAStateIsGoodOnce(t *testing.T) {
 	provider := newFakeProvider(t, map[string]any{"sub": "once-1", "preferred_username": "once"})
 	handler := withProvider(t, provider)
 	completeSetup(t, handler)
+	b := newBrowser(t, handler)
 
-	state := begin(t, handler, "")
-	callback(t, handler, state)
+	state := b.begin(t, "")
+	b.callback(t, state)
 
 	// The same state again. It is not an error to the browser — it is told the
 	// sign-in expired — but it must not resolve a second time.
-	recorder := call(t, handler, http.MethodGet,
-		"/api/auth/oauth/callback?state="+url.QueryEscape(state)+"&code=granted", nil, "")
+	recorder := b.send(t, http.MethodGet,
+		"/api/auth/oauth/callback?state="+url.QueryEscape(state)+"&code=granted", nil)
 	if recorder.Code != http.StatusFound {
 		t.Fatalf("replayed callback: status %d", recorder.Code)
 	}
 
 	handle := strings.SplitN(recorder.Header().Get("Location"), "#oauth=", 2)[1]
 	decoded, _ := url.QueryUnescape(handle)
-	result := decode(t, finish(t, handler, map[string]any{"handle": decoded}))
+	result := decode(t, b.finish(t, map[string]any{"handle": decoded}))
 	if result["status"] != "expired" {
 		t.Errorf("replaying a state resolved to %v, want expired", result["status"])
 	}
@@ -291,13 +389,14 @@ func TestAHandleIsCollectedOnce(t *testing.T) {
 	provider := newFakeProvider(t, map[string]any{"sub": "twice-1", "preferred_username": "twice"})
 	handler := withProvider(t, provider)
 	completeSetup(t, handler)
+	b := newBrowser(t, handler)
 
-	handle := callback(t, handler, begin(t, handler, ""))
+	handle := b.throughProvider(t)
 
-	if recorder := finish(t, handler, map[string]any{"handle": handle}); recorder.Code != http.StatusOK {
+	if recorder := b.finish(t, map[string]any{"handle": handle}); recorder.Code != http.StatusOK {
 		t.Fatalf("first collection: status %d, body %s", recorder.Code, recorder.Body.String())
 	}
-	if recorder := finish(t, handler, map[string]any{"handle": handle}); recorder.Code != http.StatusBadRequest {
+	if recorder := b.finish(t, map[string]any{"handle": handle}); recorder.Code != http.StatusBadRequest {
 		t.Errorf("collecting a handle twice: status %d, want %d", recorder.Code, http.StatusBadRequest)
 	}
 }
@@ -307,16 +406,17 @@ func TestAnUnknownStateIsRefused(t *testing.T) {
 	provider := newFakeProvider(t, map[string]any{"sub": "nobody"})
 	handler := withProvider(t, provider)
 	completeSetup(t, handler)
+	b := newBrowser(t, handler)
 
-	recorder := call(t, handler, http.MethodGet,
-		"/api/auth/oauth/callback?state=invented&code=granted", nil, "")
+	recorder := b.send(t, http.MethodGet,
+		"/api/auth/oauth/callback?state=invented&code=granted", nil)
 	if recorder.Code != http.StatusFound {
 		t.Fatalf("forged callback: status %d", recorder.Code)
 	}
 
 	handle := strings.SplitN(recorder.Header().Get("Location"), "#oauth=", 2)[1]
 	decoded, _ := url.QueryUnescape(handle)
-	if status := decode(t, finish(t, handler, map[string]any{"handle": decoded}))["status"]; status != "expired" {
+	if status := decode(t, b.finish(t, map[string]any{"handle": decoded}))["status"]; status != "expired" {
 		t.Errorf("a forged state resolved to %v, want expired", status)
 	}
 }
@@ -332,8 +432,9 @@ func TestPKCEAndTheSecretGoToTheProvider(t *testing.T) {
 	provider := newFakeProvider(t, map[string]any{"sub": "pkce-1", "preferred_username": "pkce"})
 	handler := withProvider(t, provider)
 	completeSetup(t, handler)
+	b := newBrowser(t, handler)
 
-	callback(t, handler, begin(t, handler, ""))
+	b.throughProvider(t)
 
 	if provider.lastTokenForm.Get("code_verifier") == "" {
 		t.Error("the token exchange carried no PKCE verifier")
@@ -398,9 +499,10 @@ func TestTheOutcomeIsNotInTheRedirectURL(t *testing.T) {
 	})
 	handler := withProvider(t, provider)
 	completeSetup(t, handler)
+	b := newBrowser(t, handler)
 
-	recorder := call(t, handler, http.MethodGet,
-		"/api/auth/oauth/callback?state="+url.QueryEscape(begin(t, handler, ""))+"&code=granted", nil, "")
+	recorder := b.send(t, http.MethodGet,
+		"/api/auth/oauth/callback?state="+url.QueryEscape(b.begin(t, ""))+"&code=granted", nil)
 	location := recorder.Header().Get("Location")
 
 	before, _, _ := strings.Cut(location, "#")
@@ -420,19 +522,20 @@ func TestAProviderThatRefusesIsNotAnError(t *testing.T) {
 	provider := newFakeProvider(t, map[string]any{"sub": "refused-1"})
 	handler := withProvider(t, provider)
 	completeSetup(t, handler)
+	b := newBrowser(t, handler)
 
-	state := begin(t, handler, "")
+	state := b.begin(t, "")
 	provider.refuseToken = true
 
-	recorder := call(t, handler, http.MethodGet,
-		"/api/auth/oauth/callback?state="+url.QueryEscape(state)+"&code=granted", nil, "")
+	recorder := b.send(t, http.MethodGet,
+		"/api/auth/oauth/callback?state="+url.QueryEscape(state)+"&code=granted", nil)
 	if recorder.Code != http.StatusFound {
 		t.Fatalf("a refused exchange: status %d, body %s", recorder.Code, recorder.Body.String())
 	}
 
 	handle := strings.SplitN(recorder.Header().Get("Location"), "#oauth=", 2)[1]
 	decoded, _ := url.QueryUnescape(handle)
-	if status := decode(t, finish(t, handler, map[string]any{"handle": decoded}))["status"]; status != "failed" {
+	if status := decode(t, b.finish(t, map[string]any{"handle": decoded}))["status"]; status != "failed" {
 		t.Errorf("a refused exchange resolved to %v, want failed", status)
 	}
 }
@@ -443,16 +546,17 @@ func TestDecliningAtTheProviderIsSaidPlainly(t *testing.T) {
 	provider := newFakeProvider(t, map[string]any{"sub": "declined-1"})
 	handler := withProvider(t, provider)
 	completeSetup(t, handler)
+	b := newBrowser(t, handler)
 
-	recorder := call(t, handler, http.MethodGet,
-		"/api/auth/oauth/callback?error=access_denied&state="+url.QueryEscape(begin(t, handler, "")), nil, "")
+	recorder := b.send(t, http.MethodGet,
+		"/api/auth/oauth/callback?error=access_denied&state="+url.QueryEscape(b.begin(t, "")), nil)
 	if recorder.Code != http.StatusFound {
 		t.Fatalf("declined: status %d", recorder.Code)
 	}
 
 	handle := strings.SplitN(recorder.Header().Get("Location"), "#oauth=", 2)[1]
 	decoded, _ := url.QueryUnescape(handle)
-	if status := decode(t, finish(t, handler, map[string]any{"handle": decoded}))["status"]; status != "declined" {
+	if status := decode(t, b.finish(t, map[string]any{"handle": decoded}))["status"]; status != "declined" {
 		t.Errorf("declining resolved to %v, want declined", status)
 	}
 }
@@ -536,9 +640,10 @@ func TestBothShapesOfSubjectAreAccepted(t *testing.T) {
 			provider := newFakeProvider(t, account)
 			handler := withProvider(t, provider)
 			completeSetup(t, handler)
+			b := newBrowser(t, handler)
 
-			recorder := finish(t, handler, map[string]any{
-				"handle": callback(t, handler, begin(t, handler, "")),
+			recorder := b.finish(t, map[string]any{
+				"handle": b.throughProvider(t),
 			})
 			if recorder.Code != http.StatusOK {
 				t.Fatalf("finish: status %d, body %s", recorder.Code, recorder.Body.String())
@@ -557,135 +662,12 @@ func TestAProviderThatNamesNobodyIsRefused(t *testing.T) {
 	provider := newFakeProvider(t, map[string]any{"email": "nobody@example.test"})
 	handler := withProvider(t, provider)
 	completeSetup(t, handler)
+	b := newBrowser(t, handler)
 
-	recorder := finish(t, handler, map[string]any{
-		"handle": callback(t, handler, begin(t, handler, "")),
+	recorder := b.finish(t, map[string]any{
+		"handle": b.throughProvider(t),
 	})
 	if status := decode(t, recorder)["status"]; status != "failed" {
 		t.Errorf("a provider naming nobody resolved to %v, want failed", status)
-	}
-}
-
-/*
-TestAClientWithNoBrowserClaimsItsOwnSignIn.
-
-The desktop opens the system browser and stays where it is, so the callback
-resolves somewhere it cannot see and the redirect lands in a page it is not
-showing. What it holds is the state it was given when the sign-in began, and
-that has to be enough to collect the outcome of that sign-in.
-*/
-func TestAClientWithNoBrowserClaimsItsOwnSignIn(t *testing.T) {
-	provider := newFakeProvider(t, map[string]any{
-		"sub": "desktop-1", "preferred_username": "desktop",
-	})
-	handler := withProvider(t, provider)
-	completeSetup(t, handler)
-
-	state := begin(t, handler, "")
-
-	// Nothing has happened yet, which is what a poll finds while somebody is
-	// still at the provider. It must not read as a failure.
-	waiting := decode(t, finish(t, handler, map[string]any{"state": state}))
-	if waiting["status"] != "waiting" {
-		t.Errorf("polling before the provider answered gave %v, want waiting", waiting["status"])
-	}
-
-	// The browser completes the sign-in somewhere this client cannot see.
-	callback(t, handler, state)
-
-	result := decode(t, finish(t, handler, map[string]any{"state": state}))
-	if result["status"] != "signed-in" {
-		t.Fatalf("claiming by state gave %v, want signed-in", result["status"])
-	}
-	if token, _ := result["token"].(string); token == "" {
-		t.Error("claiming by state issued no session token, which is all this client has")
-	}
-
-	// And it is claimed once, like everything else here.
-	second := decode(t, finish(t, handler, map[string]any{"state": state}))
-	if second["status"] != "waiting" {
-		t.Errorf("claiming twice gave %v; the outcome must be gone", second["status"])
-	}
-}
-
-/*
-TestAStateBelongingToSomebodyElseCollectsNothing.
-
-The state is what identifies a sign-in to a client that never saw the redirect,
-so it is the thing worth guessing. A state nobody issued must yield the same
-nothing as one whose sign-in has not finished.
-*/
-func TestAStateBelongingToSomebodyElseCollectsNothing(t *testing.T) {
-	provider := newFakeProvider(t, map[string]any{"sub": "other-1"})
-	handler := withProvider(t, provider)
-	completeSetup(t, handler)
-
-	callback(t, handler, begin(t, handler, ""))
-
-	result := decode(t, finish(t, handler, map[string]any{"state": "not-a-state-this-server-issued"}))
-	if result["status"] != "waiting" {
-		t.Errorf("an invented state gave %v, want the same nothing as an unfinished sign-in",
-			result["status"])
-	}
-	if _, present := result["token"]; present {
-		t.Error("an invented state produced a session")
-	}
-}
-
-// TestCollectingNeedsOneIdentifier: a request carrying both, or neither, is a
-// caller guessing rather than a client that knows which it has.
-func TestCollectingNeedsOneIdentifier(t *testing.T) {
-	provider := newFakeProvider(t, map[string]any{"sub": "both-1"})
-	handler := withProvider(t, provider)
-	completeSetup(t, handler)
-
-	for name, body := range map[string]map[string]any{
-		"neither": {},
-		"both":    {"handle": "a", "state": "b"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if recorder := finish(t, handler, body); recorder.Code != http.StatusBadRequest {
-				t.Errorf("status %d, want %d", recorder.Code, http.StatusBadRequest)
-			}
-		})
-	}
-}
-
-/*
-TestAReplayedCallbackDoesNotReviveASignIn.
-
-A callback replayed with a state that already produced an outcome collides with
-the unique index that makes claim-by-state safe. That index is doing its job:
-the sign-in has been resolved and claimed, and a second row under the same state
-would let it be claimed a second time.
-
-The replay is told the sign-in expired, which it has, and the already-claimed
-outcome stays claimed.
-*/
-func TestAReplayedCallbackDoesNotReviveASignIn(t *testing.T) {
-	provider := newFakeProvider(t, map[string]any{
-		"sub": "replay-1", "preferred_username": "replay",
-	})
-	handler := withProvider(t, provider)
-	completeSetup(t, handler)
-
-	state := begin(t, handler, "")
-	callback(t, handler, state)
-
-	// The desktop claims its sign-in, as it would.
-	if status := decode(t, finish(t, handler, map[string]any{"state": state}))["status"]; status != "signed-in" {
-		t.Fatalf("claiming gave %v, want signed-in", status)
-	}
-
-	// The same callback again. It must not be a server error, and it must not
-	// leave anything claimable under that state.
-	recorder := call(t, handler, http.MethodGet,
-		"/api/auth/oauth/callback?state="+url.QueryEscape(state)+"&code=granted", nil, "")
-	if recorder.Code != http.StatusFound {
-		t.Fatalf("replayed callback: status %d, body %s", recorder.Code, recorder.Body.String())
-	}
-
-	if status := decode(t, finish(t, handler, map[string]any{"state": state}))["status"]; status != "waiting" {
-		t.Errorf("after a replay the state yields %v; it must yield nothing claimable", status)
 	}
 }

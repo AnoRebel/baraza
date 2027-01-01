@@ -125,7 +125,6 @@ var partTables = map[Part][]tableSpec{
 		{name: "calendar_feeds"},
 		{name: "username_history"},
 		{name: "user_blocks"},
-		{name: "oauth_authorizations"},
 		{name: "push_subscriptions"},
 		{name: "notification_digests"},
 	},
@@ -232,16 +231,17 @@ transient ones — a session for an account the restore replaced must not
 survive it — and never touches the operational ones.
 */
 var excluded = map[string]string{
-	"sessions":            "signed-in sessions; everybody signs in again after a restore",
-	"webauthn_ceremonies": "passkey ceremonies in progress, which expire in minutes",
-	"pending_sign_ins":    "sign-ins waiting for a second factor, which expire in minutes",
-	"recovery_tokens":     "recovery links, which expire and must not outlive a restore",
-	"email_confirmations": "confirmation links, which expire",
-	"oauth_outcomes":      "sign-ins through a provider in progress",
-	"typing_indicators":   "who is typing, which lapses in seconds",
-	"user_presence":       "who is online, which lapses in seconds",
-	"event_idempotency":   "retry keys for messages being sent, which lapse",
-	"call_invites":        "who was let into a call in progress",
+	"sessions":             "signed-in sessions; everybody signs in again after a restore",
+	"webauthn_ceremonies":  "passkey ceremonies in progress, which expire in minutes",
+	"pending_sign_ins":     "sign-ins waiting for a second factor, which expire in minutes",
+	"recovery_tokens":      "recovery links, which expire and must not outlive a restore",
+	"email_confirmations":  "confirmation links, which expire",
+	"oauth_authorizations": "sign-ins through a provider in progress, which expire in minutes",
+	"oauth_outcomes":       "sign-ins through a provider in progress",
+	"typing_indicators":    "who is typing, which lapses in seconds",
+	"user_presence":        "who is online, which lapses in seconds",
+	"event_idempotency":    "retry keys for messages being sent, which lapse",
+	"call_invites":         "who was let into a call in progress",
 	"file_uploads": "files part way through being uploaded, whose pieces are not attachments " +
 		"and lapse within a day; whoever was sending one sends it again",
 	"direct_transfers": "offers to send a file straight between two devices, which lapse in minutes " +

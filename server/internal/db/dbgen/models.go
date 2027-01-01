@@ -752,24 +752,26 @@ type NotificationPreference struct {
 }
 
 type OauthAuthorization struct {
-	ID         uuid.UUID
-	StateHash  []byte
-	Verifier   string
-	Provider   string
-	RedirectTo string
-	UserID     *uuid.UUID
-	CreatedAt  time.Time
-	ExpiresAt  time.Time
+	ID            uuid.UUID
+	StateHash     []byte
+	Verifier      string
+	Provider      string
+	RedirectTo    string
+	UserID        *uuid.UUID
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	CollectorHash []byte
+	AppPort       *int32
 }
 
 type OauthOutcome struct {
-	ID         uuid.UUID
-	HandleHash []byte
-	Status     string
-	Detail     []byte
-	CreatedAt  time.Time
-	ExpiresAt  time.Time
-	StateHash  []byte
+	ID            uuid.UUID
+	HandleHash    []byte
+	Status        string
+	Detail        []byte
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	CollectorHash []byte
 }
 
 type Operation struct {

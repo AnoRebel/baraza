@@ -513,8 +513,14 @@ var routeBodies = map[string]routeBodySet{
 			{Status: 200, Type: reflect.TypeFor[limitsResponse]()},
 		},
 	},
-	"GET /api/auth/oauth/:provider/start": {
+	"GET /api/auth/oauth/:provider/begin": {
 		Query: []string{"next"},
+		Responses: []responseBody{
+			{Status: 302, Type: nil},
+		},
+	},
+	"GET /api/auth/oauth/:provider/start": {
+		Query: []string{"challenge", "next", "port"},
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[oauthStartResponse]()},
 		},

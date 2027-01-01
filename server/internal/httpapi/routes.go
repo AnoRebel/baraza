@@ -145,6 +145,7 @@ func (s *Server) routes() {
 		either.
 	*/
 	s.echo.GET("/api/auth/oauth/:provider/start", s.handleOAuthStart)
+	s.echo.GET("/api/auth/oauth/:provider/begin", s.handleOAuthBegin)
 	s.echo.GET("/api/auth/oauth/callback", s.handleOAuthCallback)
 	s.echo.POST("/api/auth/oauth/finish", s.handleOAuthFinish)
 

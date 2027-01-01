@@ -207,6 +207,12 @@ followed by `/api/auth/oauth/callback`. It is built from
 behind a proxy — and so nobody can choose where an authorization code is
 delivered.
 
+**People who come by another address are signed in at the canonical one.** A
+sign-in ends in the browser that began it, which the server knows by a cookie,
+and a cookie belongs to one address. So somebody who opens your server by an IP
+address or a second name and chooses a provider is taken to the canonical
+address first, and stays there. The desktop application is not affected.
+
 **What happens when an email matches an existing account.** If the provider says
 it has verified the address, the person is offered the chance to connect the two
 and must sign in to the existing account once to accept. If the provider has not

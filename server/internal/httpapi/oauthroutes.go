@@ -1,34 +1,40 @@
 package httpapi
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"uuid"
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/AnoRebel/baraza/server/internal/audit"
 	"github.com/AnoRebel/baraza/server/internal/cache"
-	"github.com/AnoRebel/baraza/server/internal/identity"
 	"github.com/AnoRebel/baraza/server/internal/oauth"
 )
 
 /*
 Signing in through a provider somebody else runs.
 
-Three routes, and the shape of them is dictated by where each half happens. The
+Three steps, and the shape of them is dictated by where each half happens. The
 start is an ordinary request from the client. The callback is a navigation from
 the provider — it arrives at this server as a browser hitting a URL, with no way
 to carry a JSON body or read one, so it answers with a redirect. The finish is
-the client coming back to collect what the callback decided.
+the client coming back to collect what the provider answered.
 
-That last step exists because the callback cannot always answer the client
-directly. On the desktop the callback lands in the system browser while the
-application waits somewhere else entirely, and even on the web the outcome may
-be a question — link this to an existing account? — rather than a session.
+All three belong to one client. Whoever starts a sign-in keeps a secret for it,
+and it ends where that secret is. A browser is given one in a cookie, which the
+callback and the finish both ask for. An installed application keeps its own and
+sends only the hash; its callback happens in the system browser, which is sent
+on to the port the application listens at with a code, and the application
+finishes with the code and the secret.
+
+Nothing is decided before the finish. Until then there is no session, nothing is
+attached to an account, and what is kept is what the provider said.
 */
 
 // oauthStartPerAddress bounds how many sign-ins one caller may begin.
@@ -53,60 +59,226 @@ var oauthCallbackPerAddress = cache.RateLimit{
 type oauthStartResponse struct {
 	// URL is where the client sends the person: a browser navigates to it, the
 	// desktop client opens it in the system browser.
-	URL string `json:"url"`
-	// State is returned so the desktop client knows which sign-in to collect
-	// once the person comes back. It is not a credential on its own — the
-	// callback must still arrive with a code from the provider.
-	State     string    `json:"state"`
+	URL       string    `json:"url"`
 	ExpiresAt time.Time `json:"expiresAt"`
+	// App says that the sign-in comes back to the port that was asked for, so
+	// an installed application knows that it is worth waiting there.
+	App bool `json:"app,omitempty"`
 }
 
-// handleOAuthStart begins a sign-in through a provider.
+// signInCookiePrefix begins the name of the cookie a browser keeps for each
+// sign-in it has begun. One each, so that two tabs do not take one another's.
+const signInCookiePrefix = "baraza_signin_"
+
+/*
+signInCookie is how those names begin here, and the part of the server they are
+sent to.
+
+Over HTTPS the name is one that a browser takes from this host alone, for the
+whole of it. Over plain HTTP it takes no such name, and the cookie is sent only
+where it is read.
+*/
+func (s *Server) signInCookie() (prefix, path string) {
+	if s.config.SecureCookies && strings.HasPrefix(s.oauthCallbackURL(), "https://") {
+		return "__Host-" + signInCookiePrefix, "/"
+	}
+	return signInCookiePrefix, "/api/auth/oauth"
+}
+
+// maxSignInCookies is how many of them are looked at, which is more than a
+// browser may begin in the time they last.
+const maxSignInCookies = 64
+
+/*
+handleOAuthStart begins a sign-in through a provider.
+
+An installed application names the port it listens at and the S256 challenge of
+a secret it keeps. Without those it is a browser, which is given a cookie.
+*/
 func (s *Server) handleOAuthStart(c *echo.Context) error {
-	if s.oauth == nil || !s.oauth.Enabled() {
-		return echo.NewHTTPError(http.StatusNotFound, "this server does not sign people in through other services")
+	if err := s.mayStartOAuth(c); err != nil {
+		return err
 	}
-
-	ctx := c.Request().Context()
-	address := requestIP(c)
-
-	if address.IsValid() {
-		decision, err := s.limiter.Allow(ctx, "oauth:start:"+address.String(), oauthStartPerAddress)
-		if err != nil {
-			return err
-		}
-		if !decision.Allowed {
-			return retryAfter(c, decision.RetryAfter)
-		}
-	}
-
-	provider := c.Param("provider")
 
 	/*
 		Somebody already signed in is adding a provider to their account, not
-		signing in. Recorded now, in the row, rather than read at the callback:
-		the callback arrives as a fresh navigation and may carry no session at
-		all — on the desktop it lands in a different browser entirely.
+		signing in. That is for a person to do, and not for a program with a
+		token of theirs.
 	*/
+	if _, program := currentAPIToken(c); program {
+		return echo.NewHTTPError(http.StatusForbidden, "a token cannot add a way to sign in")
+	}
 	var userID *uuid.UUID
 	if user, ok := currentUser(c); ok {
 		id := user.ID
 		userID = &id
 	}
 
-	start, err := s.oauth.Begin(ctx, provider, s.oauthCallbackURL(), s.safeRedirect(c.QueryParam("next")), userID)
-	if errors.Is(err, oauth.ErrUnknownProvider) {
-		return echo.NewHTTPError(http.StatusNotFound, "this server does not offer that sign-in provider")
+	provider, next := c.Param("provider"), s.safeRedirect(c.QueryParam("next"))
+
+	if c.QueryParams().Has("port") || c.QueryParams().Has("challenge") {
+		collector, err := appCollector(c.QueryParam("port"), c.QueryParam("challenge"))
+		if err != nil {
+			return err
+		}
+		start, err := s.beginOAuth(c, provider, next, userID, collector)
+		if err != nil {
+			return err
+		}
+		return c.JSON(http.StatusOK, oauthStartResponse{URL: start.URL, ExpiresAt: start.ExpiresAt, App: true})
 	}
+
+	// The desktop application before it listened at a port names itself by
+	// nothing but this, and is told before it opens a browser for nothing.
+	if strings.HasPrefix(c.Request().UserAgent(), "Go-http-client/") {
+		return echo.NewHTTPError(http.StatusBadRequest,
+			"this version of Baraza cannot sign in this way; install the latest one and try again")
+	}
+
+	/*
+		Begun at the canonical address, which is where the provider returns to.
+
+		A cookie given here would not be there, so the browser goes through that
+		address first and is given it on the way. Only for signing in: somebody
+		adding a provider is signed in here and not there.
+	*/
+	if userID == nil && s.reachedElsewhere(c) {
+		address := strings.TrimSuffix(s.oauthCallbackURL(), "/callback") + "/" + url.PathEscape(provider) + "/begin"
+		if next != "" {
+			address += "?next=" + url.QueryEscape(next)
+		}
+		return c.JSON(http.StatusOK, oauthStartResponse{
+			URL: address, ExpiresAt: time.Now().Add(oauth.AuthorizationLifetime),
+		})
+	}
+
+	start, err := s.beginInBrowser(c, provider, next, userID)
 	if err != nil {
 		return err
 	}
+	return c.JSON(http.StatusOK, oauthStartResponse{URL: start.URL, ExpiresAt: start.ExpiresAt})
+}
 
-	return c.JSON(http.StatusOK, oauthStartResponse{
-		URL:       start.URL,
-		State:     start.State,
-		ExpiresAt: start.ExpiresAt,
+/*
+handleOAuthBegin is the start as a page: it gives the browser its cookie and
+sends it straight on to the provider.
+
+For a sign-in begun at another address of this server. It only ever signs
+somebody in; whoever is signed in here already goes where they were going.
+*/
+func (s *Server) handleOAuthBegin(c *echo.Context) error {
+	if err := s.mayStartOAuth(c); err != nil {
+		return err
+	}
+	next := s.safeRedirect(c.QueryParam("next"))
+	if _, ok := currentUser(c); ok {
+		if next == "" {
+			next = "/"
+		}
+		return c.Redirect(http.StatusFound, next)
+	}
+	start, err := s.beginInBrowser(c, c.Param("provider"), next, nil)
+	if err != nil {
+		return err
+	}
+	return c.Redirect(http.StatusFound, start.URL)
+}
+
+// mayStartOAuth refuses where there are no providers, and at the limit.
+func (s *Server) mayStartOAuth(c *echo.Context) error {
+	if s.oauth == nil || !s.oauth.Enabled() {
+		return echo.NewHTTPError(http.StatusNotFound, "this server does not sign people in through other services")
+	}
+	return withinRate(c, s.limiter.Allow, "oauth:start:", oauthStartPerAddress)
+}
+
+func (s *Server) beginOAuth(
+	c *echo.Context, provider, next string, userID *uuid.UUID, collector oauth.Collector,
+) (oauth.Start, error) {
+	start, err := s.oauth.Begin(c.Request().Context(), provider, s.oauthCallbackURL(), next, userID, collector)
+	if errors.Is(err, oauth.ErrUnknownProvider) {
+		return oauth.Start{}, echo.NewHTTPError(http.StatusNotFound, "this server does not offer that sign-in provider")
+	}
+	return start, err
+}
+
+// beginInBrowser begins a sign-in and gives the browser what it finishes with.
+func (s *Server) beginInBrowser(
+	c *echo.Context, provider, next string, userID *uuid.UUID,
+) (oauth.Start, error) {
+	secret, err := randomHandle()
+	if err != nil {
+		return oauth.Start{}, err
+	}
+	start, err := s.beginOAuth(c, provider, next, userID, oauth.Collector{Hash: hashHandle(secret)})
+	if err != nil {
+		return oauth.Start{}, err
+	}
+	return start, s.giveSignInCookie(c, secret)
+}
+
+/*
+appCollector reads what an installed application finishes its sign-in with.
+
+Only the port is its to choose. The browser is always sent to this same
+machine, and never to a port that the system keeps for itself.
+*/
+func appCollector(port, challenge string) (oauth.Collector, error) {
+	refused := echo.NewHTTPError(http.StatusBadRequest, "this sign-in cannot be started")
+	number, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || number < 1024 {
+		return oauth.Collector{}, refused
+	}
+	hash, err := base64.RawURLEncoding.Strict().DecodeString(challenge)
+	if err != nil || len(hash) != sha256.Size {
+		return oauth.Collector{}, refused
+	}
+	listening := int32(number)
+	return oauth.Collector{Hash: hash, AppPort: &listening}, nil
+}
+
+/*
+giveSignInCookie gives a browser the secret of a sign-in it has begun.
+
+Lax, because coming back from the provider is a navigation from another site.
+It lasts as long as the sign-in can: the time at the provider, the time to come
+back from it, and the time there is to answer a question.
+*/
+func (s *Server) giveSignInCookie(c *echo.Context, secret string) error {
+	name, err := randomHandle()
+	if err != nil {
+		return err
+	}
+	prefix, _ := s.signInCookie()
+	s.setSignInCookie(c, prefix+name[:12], secret,
+		int((oauth.AuthorizationLifetime + outcomeLifetime + questionLifetime).Seconds()))
+	return nil
+}
+
+func (s *Server) setSignInCookie(c *echo.Context, name, value string, maxAgeSeconds int) {
+	_, path := s.signInCookie()
+	http.SetCookie(c.Response(), &http.Cookie{
+		Name:     name,
+		Value:    value,
+		Path:     path,
+		HttpOnly: true,
+		Secure:   s.config.SecureCookies,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   maxAgeSeconds,
 	})
+}
+
+// signInSecrets is the hash of every sign-in secret a browser sent, with the
+// name of the cookie each came in beside it.
+func (s *Server) signInSecrets(c *echo.Context) (hashes [][]byte, names []string) {
+	prefix, _ := s.signInCookie()
+	for _, cookie := range c.Request().Cookies() {
+		if strings.HasPrefix(cookie.Name, prefix) && len(names) < maxSignInCookies {
+			hashes = append(hashes, hashHandle(cookie.Value))
+			names = append(names, cookie.Name)
+		}
+	}
+	return hashes, names
 }
 
 /*
@@ -114,8 +286,11 @@ handleOAuthCallback receives the provider's decision.
 
 It answers with a redirect rather than JSON because what arrives here is a
 browser navigating, not a client calling: whatever it returns is rendered as a
-page. So it resolves the sign-in, parks the result, and sends the browser to the
-client with a handle to collect it by.
+page. So it keeps what the provider said, and sends the browser to the client
+with a handle to collect it by.
+
+A callback that matches no sign-in begun in this browser is told that it has
+expired, whatever the reason, and the provider is not asked about it.
 
 Nothing about the outcome travels in that URL — not whether an account matched,
 not the email the provider asserted. Query strings end up in history, in
@@ -126,99 +301,47 @@ func (s *Server) handleOAuthCallback(c *echo.Context) error {
 	if s.oauth == nil || !s.oauth.Enabled() {
 		return echo.NewHTTPError(http.StatusNotFound, "this server does not sign people in through other services")
 	}
-
-	ctx := c.Request().Context()
-	address := requestIP(c)
-
-	// Carried onto every outcome below, so a client with no browser to receive
-	// the redirect can claim the sign-in it started.
-	state := c.QueryParam("state")
-
-	if address.IsValid() {
-		decision, err := s.limiter.Allow(ctx, "oauth:callback:"+address.String(), oauthCallbackPerAddress)
-		if err != nil {
-			return err
-		}
-		if !decision.Allowed {
-			return retryAfter(c, decision.RetryAfter)
-		}
-	}
-
-	// The provider refused, or the person declined at the consent screen.
-	// Neither is an error here: they are told, and the sign-in simply did not
-	// happen.
-	if refusal := c.QueryParam("error"); refusal != "" {
-		s.log.Info("a sign-in was declined at the provider", "error", refusal)
-		return s.finishAtClient(c, oauthOutcome{Status: "declined", State: state})
-	}
-
-	completed, err := s.oauth.Complete(ctx, state, c.QueryParam("code"), s.oauthCallbackURL())
-	switch {
-	case errors.Is(err, oauth.ErrAuthorizationInvalid):
-		return s.finishAtClient(c, oauthOutcome{Status: "expired", State: state})
-	case errors.Is(err, oauth.ErrProviderRefused), errors.Is(err, oauth.ErrUnknownProvider):
-		s.log.Warn("a sign-in through a provider could not be completed", "error", err)
-		return s.finishAtClient(c, oauthOutcome{Status: "failed", State: state})
-	case err != nil:
+	if err := withinRate(c, s.limiter.Allow, "oauth:callback:", oauthCallbackPerAddress); err != nil {
 		return err
 	}
 
-	resolution, err := s.oauth.Resolve(ctx, s.queries, completed)
-	if errors.Is(err, oauth.ErrIdentityBelongsToAnother) {
-		return s.finishAtClient(c, oauthOutcome{Status: "already-attached", RedirectTo: completed.RedirectTo, State: state})
+	ctx := c.Request().Context()
+	state, code, refusal := c.QueryParam("state"), c.QueryParam("code"), c.QueryParam("error")
+	if state == "" || (code == "" && refusal == "") {
+		return s.tellExpired(c)
+	}
+
+	held, _ := s.signInSecrets(c)
+	began, err := s.oauth.Take(ctx, state, held)
+	if errors.Is(err, oauth.ErrAuthorizationInvalid) {
+		return s.tellExpired(c)
 	}
 	if err != nil {
 		return err
 	}
 
-	outcome := oauthOutcome{RedirectTo: completed.RedirectTo, Identity: resolution.Identity, State: state}
-
-	switch resolution.Outcome {
-	case oauth.OutcomeSignedIn, oauth.OutcomeLinked:
-		session, err := s.identity.StartSession(ctx, resolution.User.ID,
-			identity.DeviceContext{UserAgent: c.Request().UserAgent(), IPAddress: address},
-			s.config.SessionLifetime)
-		if err != nil {
-			return err
-		}
-
-		if err := s.audit.Record(ctx, audit.Entry{
-			ActorID:    &resolution.User.ID,
-			ActorLabel: resolution.User.Username,
-			Action:     audit.ActionSignInSucceeded,
-			SourceIP:   address,
-			UserAgent:  c.Request().UserAgent(),
-		}); err != nil {
-			return err
-		}
-
-		// Set here as well as handed back at the finish, so a web client is
-		// signed in the moment the redirect lands.
-		setSessionCookie(c, session.Token, s.config.SecureCookies,
-			int(time.Until(session.Record.ExpiresAt).Seconds()))
-
-		outcome.Status = string(resolution.Outcome)
-		outcome.Token = session.Token
-		outcome.ExpiresAt = &session.Record.ExpiresAt
-		outcome.User = &resolution.User
-
-	case oauth.OutcomeLinkOffered:
-		/*
-			An account with this verified address exists, and the person is
-			asked rather than signed in.
-
-			What is parked is the identity and the account it might attach to.
-			Accepting means proving they hold that account — the finish route
-			will not attach anything on the strength of this outcome alone.
-		*/
-		outcome.Status = string(resolution.Outcome)
-		outcome.LinkTo = &resolution.LinkTo
-
-	case oauth.OutcomeNewAccount:
-		outcome.Status = string(resolution.Outcome)
+	outcome := parkedDetail{RedirectTo: began.RedirectTo}
+	if began.UserID != nil {
+		outcome.BeganBy = began.UserID.String()
 	}
 
-	return s.finishAtClient(c, outcome)
+	// The provider refused, or the person declined at the consent screen.
+	// Neither is an error here: they are told, and the sign-in simply did not
+	// happen.
+	if refusal != "" {
+		s.log.Info("a sign-in was declined at the provider", "error", refusal)
+		return s.finishAtClient(c, began, outcomeDeclined, outcome)
+	}
+
+	outcome.Identity, err = s.oauth.Exchange(ctx, began, code, s.oauthCallbackURL())
+	if errors.Is(err, oauth.ErrProviderRefused) || errors.Is(err, oauth.ErrUnknownProvider) {
+		s.log.Warn("a sign-in through a provider could not be completed", "error", err)
+		return s.finishAtClient(c, began, outcomeFailed, outcome)
+	}
+	if err != nil {
+		return err
+	}
+	return s.finishAtClient(c, began, outcomeAnswered, outcome)
 }
 
 // oauthCallbackURL is where providers are told to return to.
@@ -235,6 +358,17 @@ func (s *Server) oauthCallbackURL() string {
 		base = "https://" + base
 	}
 	return base + "/api/auth/oauth/callback"
+}
+
+// reachedElsewhere says whether a request came to another name than the one
+// providers return to. By the name alone, which is what a cookie goes by.
+func (s *Server) reachedElsewhere(c *echo.Context) bool {
+	canonical, err := url.Parse(s.oauthCallbackURL())
+	if err != nil || canonical.Hostname() == "" {
+		return false
+	}
+	here := url.URL{Host: c.Request().Host}
+	return !strings.EqualFold(canonical.Hostname(), here.Hostname())
 }
 
 /*

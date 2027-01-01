@@ -143,9 +143,6 @@ type Querier interface {
 	// Takes over a forwarded call's forwarding from a node that no longer answers
 	// for it, unless another node already has.
 	ClaimForwarding(ctx context.Context, arg ClaimForwardingParams) (int64, error)
-	// Claiming by the state the client already holds, for a client with no browser
-	// to receive the redirect. Consumed as it is read, exactly as the handle is.
-	ClaimOAuthOutcomeByState(ctx context.Context, stateHash []byte) (OauthOutcome, error)
 	ClaimOperation(ctx context.Context, id uuid.UUID) (int64, error)
 	ClaimPeersDue(ctx context.Context, arg ClaimPeersDueParams) ([]RoomPeer, error)
 	// Offers to make and discards to announce, claimed for one pass the way peers
@@ -177,8 +174,9 @@ type Querier interface {
 	ClearVerification(ctx context.Context, id uuid.UUID) (int64, error)
 	CloseCycle(ctx context.Context, arg CloseCycleParams) error
 	// Collected once: the row is deleted as it is read, so a handle presented twice
-	// yields nothing the second time.
-	CollectOAuthOutcome(ctx context.Context, handleHash []byte) (OauthOutcome, error)
+	// yields nothing the second time. And only by whoever began the sign-in: for
+	// anybody else there is nothing here, and the row stays.
+	CollectOAuthOutcome(ctx context.Context, arg CollectOAuthOutcomeParams) (OauthOutcome, error)
 	CompleteBackup(ctx context.Context, arg CompleteBackupParams) error
 	CompleteNotificationDigest(ctx context.Context, arg CompleteNotificationDigestParams) error
 	CompleteWebhookDelivery(ctx context.Context, arg CompleteWebhookDeliveryParams) error
@@ -1746,7 +1744,12 @@ type Querier interface {
 	SuspendUser(ctx context.Context, arg SuspendUserParams) error
 	// Taking the authorization consumes it: the row is deleted as it is read, so a
 	// state value cannot be presented twice even if two callbacks arrive at once.
-	TakeOAuthAuthorization(ctx context.Context, stateHash []byte) (OauthAuthorization, error)
+	//
+	// One begun in a browser is taken only with what that browser holds, and is
+	// left as it is for anybody else. One begun by an installed application comes
+	// back in a browser that holds nothing; what comes of it goes to that
+	// application's port, and is collected with the application's own secret.
+	TakeOAuthAuthorization(ctx context.Context, arg TakeOAuthAuthorizationParams) (OauthAuthorization, error)
 	// Makes somebody the call's presenter, unless somebody else already is.
 	TakeStage(ctx context.Context, arg TakeStageParams) (int64, error)
 	// Taking it consumes it, so a challenge cannot be answered twice even if two

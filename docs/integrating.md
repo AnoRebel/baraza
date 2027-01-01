@@ -211,9 +211,14 @@ a server offers (`signInProviders`, `passkeys`, `recovery`):
 
 - **A sign-in provider** (OAuth 2.0 / OpenID Connect, such as GitHub or
   Google, as the operator configured): `GET /api/auth/oauth/:provider/start`
-  sends the browser to the provider, which returns it to
-  `/api/auth/oauth/callback`; a first sign-in finishes at
-  `POST /api/auth/oauth/finish`.
+  answers with the address at the provider, which returns to
+  `/api/auth/oauth/callback`; the sign-in finishes at
+  `POST /api/auth/oauth/finish`. A browser is given a cookie at the start and
+  finishes with that and the `handle` it comes back with. An installed
+  application makes a random verifier, listens at a port on 127.0.0.1, and
+  starts with `port` and `challenge` (the verifier's SHA-256 in base64url
+  without padding, as in PKCE); the browser comes to that port with a `code`,
+  and the application finishes with it as the `handle`, and the `verifier`.
 - **A passkey**: `POST /api/auth/passkey/signin/begin` returns WebAuthn options
   for the browser, and `POST /api/auth/passkey/signin/finish` takes the
   browser's answer. Passkeys are added under `/api/me/passkeys`.

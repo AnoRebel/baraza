@@ -126,6 +126,58 @@ An OAuth2 identity MUST be linkable to an existing account rather than silently 
 - **WHEN** an OAuth2 provider asserts an email it has not verified
 - **THEN** the server does not automatically link it to an existing account
 
+### Requirement: A sign-in through a provider belongs to whoever began it
+
+A sign-in through a provider SHALL end only in the browser or the installed application that began it. Whoever begins one holds a secret for it: a browser in a cookie of its own for each sign-in, an installed application to itself, having sent only the SHA-256 challenge of it. The server SHALL keep no more than the hash, and MUST ask for the secret when the sign-in is collected. From a browser it MUST ask for it when the provider returns as well, before the provider is asked anything. An installed application's secret is not with the browser that the provider returns to: what comes of that return goes only to the port the application named, and is of no use without the secret.
+
+Where the server is reached over HTTPS, the browser's cookie MUST be one that the browser takes from that host alone.
+
+A callback that matches no sign-in begun there MUST be answered as one that has expired, whatever the reason, and MUST leave the sign-in of whoever did begin it as it was.
+
+An installed application SHALL name the port it listens at, from 1024 to 65535. The browser MUST be sent to that port on 127.0.0.1 with a code that is of use once, for a short time and with the secret, and never to another host.
+
+No session SHALL exist, and nothing SHALL be attached to an account, before the sign-in is collected. The session SHALL record the device and address of whoever collected it. Whether the account may sign in MUST be decided at that moment.
+
+#### Scenario: The same browser finishes
+
+- **WHEN** the provider returns to the browser in which somebody began
+- **THEN** they are signed in there
+
+#### Scenario: Another browser does not
+
+- **WHEN** a callback or a handle reaches a browser that did not begin that sign-in
+- **THEN** it is told that the sign-in has expired, the provider is not asked about it, and the browser that began can still finish
+
+#### Scenario: Several at once
+
+- **WHEN** somebody begins a sign-in in each of two tabs
+- **THEN** each can be finished, in any order
+
+#### Scenario: An installed application
+
+- **WHEN** an application begins with a port and a challenge, and the provider returns to the system browser
+- **THEN** the browser is sent to that port on 127.0.0.1 with a code, and the application is signed in for the code and its secret, once
+
+#### Scenario: Suspended meanwhile
+
+- **WHEN** an account is suspended between the provider's answer and the collection
+- **THEN** nobody is signed in to it
+
+#### Scenario: Adding a provider to an account
+
+- **WHEN** somebody signed in adds a provider
+- **THEN** it is attached only if the account that began is the one signed in where it is collected
+
+#### Scenario: Answering a question
+
+- **WHEN** a sign-in leads to a question and the password given is wrong
+- **THEN** the same client can answer again for as long as the question lasts, and the attempt counts and is recorded as any sign-in with a password
+
+#### Scenario: Another address of the same server
+
+- **WHEN** somebody begins at an address other than the server's canonical one
+- **THEN** the browser begins at the canonical address, where the provider returns to, and is signed in there
+
 ### Requirement: Sessions
 
 Authenticating SHALL establish a session bound to the authenticating device. Session credentials MUST expire, MUST be revocable individually and in bulk, and MUST be invalidated when the user's password is changed or a credential is revoked.

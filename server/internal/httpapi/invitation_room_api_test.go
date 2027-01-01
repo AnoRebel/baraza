@@ -332,16 +332,15 @@ func TestSigningUpThroughAProviderKeepsToTheLimits(t *testing.T) {
 			issued := issueInvitation(t, handler, owner, roomID, nil)
 			setSetting(t, handler, owner, "registration.policy", one.policy)
 
-			state, _ := decode(t, call(t, handler, http.MethodGet,
-				"/api/auth/oauth/testing/start?next=/invite/"+issued.Token, nil, ""))["state"].(string)
-			body := map[string]any{"handle": callback(t, handler, state), "username": "neema"}
+			b := newBrowser(t, handler)
+			body := map[string]any{"handle": b.callback(t, b.begin(t, "/invite/"+issued.Token)), "username": "neema"}
 			for range one.limit.Attempts {
 				if _, err := limits.Allow(t.Context(), one.bucket+here, one.limit); err != nil {
 					t.Fatal(err)
 				}
 			}
 
-			recorder := finish(t, handler, body)
+			recorder := b.finish(t, body)
 			if recorder.Code != one.want || (recorder.Header().Get("Retry-After") != "") != (one.want != http.StatusOK) {
 				t.Fatalf("answered %d %s, to come back in %q", recorder.Code,
 					truncate(recorder.Body.String()), recorder.Header().Get("Retry-After"))
@@ -358,7 +357,7 @@ func TestSigningUpThroughAProviderKeepsToTheLimits(t *testing.T) {
 			if err := limits.Reset(t.Context(), one.bucket+here); err != nil {
 				t.Fatal(err)
 			}
-			if again := finish(t, handler, body); again.Code != http.StatusOK {
+			if again := b.finish(t, body); again.Code != http.StatusOK {
 				t.Errorf("trying again was answered %d %s", again.Code, truncate(again.Body.String()))
 			}
 			if uses, people := usesOf(t, issued.ID); uses != 1 || people != 1 {
