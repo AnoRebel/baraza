@@ -158,27 +158,41 @@ func (s *Service) PublicKey() string {
 	return s.keys.Public
 }
 
-// Subscribe records where a device can be reached.
+/*
+Subscribe records where a device can be reached, and the session or the API
+token it is made with, which is when it ends. The identifier is given here.
+*/
 func (s *Service) Subscribe(
 	ctx context.Context,
-	userID uuid.UUID,
-	endpoint, p256dh, auth, userAgent string,
+	device dbgen.SavePushSubscriptionParams,
 ) (dbgen.PushSubscription, error) {
-	row, err := s.queries.SavePushSubscription(ctx, dbgen.SavePushSubscriptionParams{
-		ID:        uuid.New(),
-		UserID:    userID,
-		Endpoint:  endpoint,
-		P256dhKey: p256dh,
-		AuthKey:   auth,
-		UserAgent: userAgent,
-	})
+	device.ID = uuid.New()
+	row, err := s.queries.SavePushSubscription(ctx, device)
 	if err != nil {
 		return dbgen.PushSubscription{}, fmt.Errorf("push: saving a subscription: %w", err)
 	}
 	return row, nil
 }
 
-// Subscriptions lists a person's devices, so they can see and revoke them.
+// Subscribed reports whether a device is registered for this person.
+func (s *Service) Subscribed(ctx context.Context, userID uuid.UUID, endpoint string) (bool, error) {
+	found, err := s.queries.HasPushSubscription(ctx, dbgen.HasPushSubscriptionParams{Endpoint: endpoint, UserID: userID})
+	if err != nil {
+		return false, fmt.Errorf("push: looking for a subscription: %w", err)
+	}
+	return found, nil
+}
+
+// EndOver removes a person's devices whose session or token is over.
+func (s *Service) EndOver(ctx context.Context, userID uuid.UUID) error {
+	if err := s.queries.DeleteEndedPushSubscriptions(ctx, userID); err != nil {
+		return fmt.Errorf("push: removing ended subscriptions: %w", err)
+	}
+	return nil
+}
+
+// Subscriptions lists a person's devices, so they can see and revoke them:
+// those whose session or token is not over.
 func (s *Service) Subscriptions(
 	ctx context.Context,
 	userID uuid.UUID,
@@ -336,9 +350,10 @@ func Gone(status int) bool {
 }
 
 /*
-Prune removes subscriptions that have failed too many times in a row.
+Prune removes subscriptions that have failed too many times in a row, and those
+whose session or token has run out, which are no longer sent to.
 
-The push service never told us they were gone; they simply stopped working.
+The push service never told us the first were gone; they simply stopped working.
 Without this they are retried on every notification for as long as the account
 exists.
 */
@@ -348,7 +363,7 @@ func (s *Service) Prune(ctx context.Context) (int64, error) {
 		return 0, fmt.Errorf("push: pruning subscriptions: %w", err)
 	}
 	if removed > 0 {
-		s.log.Info("removed push subscriptions that stopped working", "count", removed)
+		s.log.Info("removed push subscriptions that stopped working or ended", "count", removed)
 	}
 	return removed, nil
 }

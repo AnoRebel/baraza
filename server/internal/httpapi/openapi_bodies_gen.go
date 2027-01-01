@@ -1998,6 +1998,7 @@ var routeBodies = map[string]routeBodySet{
 		Request: reflect.TypeFor[subscribeRequest](),
 		Responses: []responseBody{
 			{Status: 201, Type: reflect.TypeFor[subscriptionResponse]()},
+			{Status: 404, Type: reflect.TypeFor[map[string]string]()},
 		},
 	},
 	"POST /api/me/scheduled/:id/send": {

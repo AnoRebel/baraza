@@ -125,7 +125,6 @@ var partTables = map[Part][]tableSpec{
 		{name: "calendar_feeds"},
 		{name: "username_history"},
 		{name: "user_blocks"},
-		{name: "push_subscriptions"},
 		{name: "notification_digests"},
 	},
 	PartChannels: {
@@ -232,6 +231,7 @@ survive it — and never touches the operational ones.
 */
 var excluded = map[string]string{
 	"sessions":             "signed-in sessions; everybody signs in again after a restore",
+	"push_subscriptions":   "devices registered for notifications, which end with the session they were made with",
 	"webauthn_ceremonies":  "passkey ceremonies in progress, which expire in minutes",
 	"pending_sign_ins":     "sign-ins waiting for a second factor, which expire in minutes",
 	"recovery_tokens":      "recovery links, which expire and must not outlive a restore",

@@ -1038,7 +1038,9 @@ a private conversation says that something arrived without saying what. That
 switch is in your settings, and it fails closed — a push it cannot be sure about
 conceals the sender rather than guessing. The desktop application follows the
 same switch, which you set in a browser: it hides the words and the name of the
-channel, and still names who wrote.
+channel, and still names who wrote. They stop in a browser when you sign out
+there, or when its session ends, and come back when you sign in there again,
+unless you removed it from your devices.
 
 #### Replying from a notification
 

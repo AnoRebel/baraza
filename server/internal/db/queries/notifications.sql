@@ -185,19 +185,38 @@ WHERE said.id = $1 AND said.redacted_at IS NULL;
 -- A browser resubscribing returns the same endpoint, so this updates rather
 -- than inserting a second row — two rows for one device would deliver every
 -- notification twice. The failure count resets, since a resubscription is the
--- browser saying this endpoint works.
-INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh_key, auth_key, user_agent)
-VALUES ($1, $2, $3, $4, $5, $6)
+-- browser saying this endpoint works. Whoever registers it now is who it is
+-- for, and it ends with what they registered it with.
+INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh_key, auth_key, user_agent, session_id, token_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (endpoint) DO UPDATE
-SET user_id    = EXCLUDED.user_id,
-    p256dh_key = EXCLUDED.p256dh_key,
-    auth_key   = EXCLUDED.auth_key,
-    user_agent = EXCLUDED.user_agent,
-    failures   = 0
+SET user_id     = EXCLUDED.user_id,
+    p256dh_key  = EXCLUDED.p256dh_key,
+    auth_key    = EXCLUDED.auth_key,
+    user_agent  = EXCLUDED.user_agent,
+    session_id  = EXCLUDED.session_id,
+    token_id    = EXCLUDED.token_id,
+    made_before = NULL,
+    failures    = 0
 RETURNING *;
 
+-- name: HasPushSubscription :one
+-- Whether this device is registered for this person.
+SELECT EXISTS (SELECT 1 FROM push_subscriptions WHERE endpoint = $1 AND user_id = $2);
+
 -- name: ListPushSubscriptions :many
-SELECT * FROM push_subscriptions WHERE user_id = $1 ORDER BY created_at;
+-- Only those whose session or token is not over, which is asked each time so
+-- that one that ran out a moment ago is not sent to.
+SELECT push_subscriptions.* FROM push_subscriptions
+JOIN live_push_subscriptions live ON live.id = push_subscriptions.id
+WHERE push_subscriptions.user_id = $1
+ORDER BY push_subscriptions.created_at;
+
+-- name: DeleteEndedPushSubscriptions :exec
+-- Removes a person's registrations whose session or token is over.
+DELETE FROM push_subscriptions push
+WHERE push.user_id = $1
+  AND NOT EXISTS (SELECT 1 FROM live_push_subscriptions live WHERE live.id = push.id);
 
 -- name: DeletePushSubscription :execrows
 -- Scoped to the owner, so one person cannot unsubscribe another's device.
@@ -218,12 +237,14 @@ UPDATE push_subscriptions SET failures = failures + 1 WHERE endpoint = $1;
 
 -- name: PrunePushSubscriptions :execrows
 -- Removes subscriptions that have failed repeatedly without the service ever
--- saying they are gone.
+-- saying they are gone, and those whose session or token has run out.
 --
 -- Some services fail for a while and recover, so one failure is not enough;
 -- a long run of them means nothing is listening, and continuing to try costs
 -- a request per notification forever.
-DELETE FROM push_subscriptions WHERE failures >= $1;
+DELETE FROM push_subscriptions push
+WHERE push.failures >= $1
+  OR NOT EXISTS (SELECT 1 FROM live_push_subscriptions live WHERE live.id = push.id);
 
 -- name: SetHidePushContent :exec
 UPDATE users SET hide_push_content = $2 WHERE id = $1;

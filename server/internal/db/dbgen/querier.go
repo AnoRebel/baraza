@@ -359,6 +359,8 @@ type Querier interface {
 	// messages and its sessions are other tables and are not touched.
 	DeleteDirectoryProfile(ctx context.Context, userID uuid.UUID) (int64, error)
 	DeleteEndedDirectTransfers(ctx context.Context, endedAt *time.Time) error
+	// Removes a person's registrations whose session or token is over.
+	DeleteEndedPushSubscriptions(ctx context.Context, userID uuid.UUID) error
 	// Only for undoing an enquiry that failed half way; never anybody's room.
 	DeleteEnquiryRoom(ctx context.Context, id uuid.UUID) error
 	DeleteExpiredEmailConfirmations(ctx context.Context) (int64, error)
@@ -678,6 +680,8 @@ type Querier interface {
 	HasConfirmedSecondFactor(ctx context.Context, userID uuid.UUID) (bool, error)
 	// The passkeys an account could answer a second-factor challenge with.
 	HasPasskey(ctx context.Context, userID uuid.UUID) (bool, error)
+	// Whether this device is registered for this person.
+	HasPushSubscription(ctx context.Context, arg HasPushSubscriptionParams) (bool, error)
 	HasUsedInvitation(ctx context.Context, arg HasUsedInvitationParams) (bool, error)
 	// The furthest this server has stored for a room, which is what a catch-up
 	// request asks from.
@@ -1027,6 +1031,8 @@ type Querier interface {
 	ListProposalResponses(ctx context.Context, engagementID uuid.UUID) ([]ProposalResponse, error)
 	ListProposalVersions(ctx context.Context, engagementID uuid.UUID) ([]ProposalVersion, error)
 	ListPublicCalendarEvents(ctx context.Context, since time.Time) ([]ListPublicCalendarEventsRow, error)
+	// Only those whose session or token is not over, which is asked each time so
+	// that one that ran out a moment ago is not sent to.
 	ListPushSubscriptions(ctx context.Context, userID uuid.UUID) ([]PushSubscription, error)
 	ListReceivedEnquiries(ctx context.Context, recipientID uuid.UUID) ([]ListReceivedEnquiriesRow, error)
 	// The most recent events, for opening a room.
@@ -1336,7 +1342,7 @@ type Querier interface {
 	ProjectIssueIDs(ctx context.Context, projectID uuid.UUID) ([]uuid.UUID, error)
 	ProjectJoinRequests(ctx context.Context, projectID uuid.UUID) ([]ProjectJoinRequest, error)
 	// Removes subscriptions that have failed repeatedly without the service ever
-	// saying they are gone.
+	// saying they are gone, and those whose session or token has run out.
 	//
 	// Some services fail for a while and recover, so one failure is not enough;
 	// a long run of them means nothing is listening, and continuing to try costs
@@ -1518,7 +1524,8 @@ type Querier interface {
 	// A browser resubscribing returns the same endpoint, so this updates rather
 	// than inserting a second row — two rows for one device would deliver every
 	// notification twice. The failure count resets, since a resubscription is the
-	// browser saying this endpoint works.
+	// browser saying this endpoint works. Whoever registers it now is who it is
+	// for, and it ends with what they registered it with.
 	SavePushSubscription(ctx context.Context, arg SavePushSubscriptionParams) (PushSubscription, error)
 	// Scheduled archives past the newest few, for retention. Archives made by
 	// hand or uploaded are never returned.

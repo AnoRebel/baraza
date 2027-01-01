@@ -2051,9 +2051,10 @@ integrations. Every archive can therefore be restored into an empty server.
 Each event has a conversation of its own, so a backup of only some channels
 holds no events.
 
-What is never in a backup: sessions, sign-ins and recovery links in progress,
-presence and typing, who was sent an automatic reply today, uploads still in
-progress, offers of direct transfers, and the record of backups and restarts themselves. Each
+What is never in a backup: sessions and the browsers notified while closed,
+which end with them, sign-ins and recovery links in progress, presence and
+typing, who was sent an automatic reply today, uploads still in progress, offers
+of direct transfers, and the record of backups and restarts themselves. Each
 either lapses within minutes or describes the running server rather than the
 community. After a restore everybody signs in again.
 

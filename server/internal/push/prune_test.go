@@ -171,6 +171,12 @@ func createPushUser(t *testing.T, queries *dbgen.Queries, username string) uuid.
 func subscribe(t *testing.T, queries *dbgen.Queries, owner uuid.UUID, endpoint string) string {
 	t.Helper()
 
+	session, err := queries.CreateSession(context.Background(), dbgen.CreateSessionParams{
+		ID: uuid.New(), UserID: owner, TokenHash: []byte(endpoint), ExpiresAt: time.Now().Add(time.Hour),
+	})
+	if err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
 	if _, err := queries.SavePushSubscription(context.Background(),
 		dbgen.SavePushSubscriptionParams{
 			ID:        uuid.New(),
@@ -179,6 +185,7 @@ func subscribe(t *testing.T, queries *dbgen.Queries, owner uuid.UUID, endpoint s
 			P256dhKey: "key",
 			AuthKey:   "secret",
 			UserAgent: "Test",
+			SessionID: &session.ID,
 		}); err != nil {
 		t.Fatalf("SavePushSubscription: %v", err)
 	}

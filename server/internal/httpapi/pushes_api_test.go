@@ -202,8 +202,13 @@ func TestNothingIsReadForSomebodyWithNoDevice(t *testing.T) {
 		t.Error("a message was read for somebody with no device")
 	}
 	// One that cannot be reached: nothing is sent, since the time is up first.
+	sessions, err := dbgen.New(poolForTest).ListSessionsForUser(t.Context(), asha)
+	if err != nil || len(sessions) == 0 {
+		t.Fatalf("%d sessions, %v", len(sessions), err)
+	}
 	if _, err := dbgen.New(poolForTest).SavePushSubscription(t.Context(), dbgen.SavePushSubscriptionParams{
 		ID: uuid.New(), UserID: asha, Endpoint: "https://127.0.0.1:1/push", P256dhKey: "key", AuthKey: "secret",
+		SessionID: &sessions[0].ID,
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -649,6 +649,11 @@ type IssueState struct {
 	CreatedAt    time.Time
 }
 
+type LivePushSubscription struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
 type Maintenance struct {
 	ID              bool
 	Active          bool
@@ -993,6 +998,9 @@ type PushSubscription struct {
 	CreatedAt  time.Time
 	LastUsedAt *time.Time
 	Failures   int32
+	SessionID  *uuid.UUID
+	TokenID    *uuid.UUID
+	MadeBefore *time.Time
 }
 
 type Reaction struct {

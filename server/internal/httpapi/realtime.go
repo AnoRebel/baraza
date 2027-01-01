@@ -213,17 +213,23 @@ func (s *Server) handleWebSocket(c *echo.Context) error {
 }
 
 /*
-closeEnded closes the live connections of a person that were opened with a
-session or a token that is over, on every node. Called wherever one is ended,
-once it has been.
+closeEnded ends what was made with a session or a token of a person that is
+over: the live connections opened with it, on every node, and the devices
+registered with it. Called wherever one is ended, once it has been.
 */
 func (s *Server) closeEnded(ctx context.Context, userID uuid.UUID) {
-	if s.hub == nil {
-		return
-	}
 	// Seen through even if whoever asked has gone.
 	ctx, cancel := detached(ctx, backgroundLimit)
 	defer cancel()
+	// Not sent to from this moment whether or not it is removed.
+	if s.push != nil {
+		if err := s.push.EndOver(ctx, userID); err != nil {
+			s.log.Warn("could not remove the devices of a session or a token that ended", "userId", userID, "error", err)
+		}
+	}
+	if s.hub == nil {
+		return
+	}
 	s.hub.CloseEnded(ctx, userID)
 	if s.broker == nil {
 		return
