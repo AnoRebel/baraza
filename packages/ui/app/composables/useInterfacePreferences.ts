@@ -1,12 +1,12 @@
 import {
   createGlobalState,
-  useLocalStorage,
   usePreferredContrast,
   usePreferredDark,
   usePreferredLanguages,
   usePreferredReducedMotion,
+  useStorage,
 } from "@vueuse/core";
-import { computed, watchEffect } from "vue";
+import { computed, shallowRef, watchEffect } from "vue";
 
 import {
   BARAZA_LANGUAGE_STORAGE_KEY,
@@ -38,6 +38,15 @@ import { loadMaterials } from "#layers/ui/app/lib/materials";
 import { THEME_STORAGE_KEY, meansDark } from "#layers/ui/app/lib/theme";
 
 /**
+ * A choice, kept in this browser once it is made. Where the browser keeps
+ * nothing it lasts until the page is closed: useLocalStorage would throw there,
+ * and nothing at all would open.
+ */
+function kept<T extends string | boolean | string[]>(key: string, initial: T) {
+  return useStorage<T>(key, initial, undefined, { writeDefaults: false });
+}
+
+/**
  * How the interface behaves: motion, keyboard shortcuts, density, formatting,
  * contrast, glass, language, and which of its parts are shown.
  *
@@ -56,46 +65,28 @@ export const useInterfacePreferences = createGlobalState(() => {
   // Not written until somebody chooses: an absent value is what lets the
   // operating system keep deciding, and a stored "system" would read the same
   // but survive a future change to what the default should be.
-  const storedMotion = useLocalStorage<string>(MOTION_STORAGE_KEY, "system", {
-    writeDefaults: false,
-  });
-  const shortcuts = useLocalStorage<boolean>(SHORTCUTS_STORAGE_KEY, true, {
-    writeDefaults: false,
-  });
-  const storedDensity = useLocalStorage<string>(DENSITY_STORAGE_KEY, "comfortable", {
-    writeDefaults: false,
-  });
+  const storedMotion = kept<string>(MOTION_STORAGE_KEY, "system");
+  const shortcuts = kept<boolean>(SHORTCUTS_STORAGE_KEY, true);
+  const storedDensity = kept<string>(DENSITY_STORAGE_KEY, "comfortable");
 
   // On by default: formatting is how somebody who typed a code block meant it
   // to be read. Off shows the source, for anybody who would rather.
-  const formatting = useLocalStorage<boolean>(FORMATTING_STORAGE_KEY, true, {
-    writeDefaults: false,
-  });
+  const formatting = kept<boolean>(FORMATTING_STORAGE_KEY, true);
   // Off by default: the shortcuts and typing the markers cover most of it, and
   // a row of buttons costs a line of the composer on a phone.
-  const formattingToolbar = useLocalStorage<boolean>(FORMATTING_TOOLBAR_STORAGE_KEY, false, {
-    writeDefaults: false,
-  });
+  const formattingToolbar = kept<boolean>(FORMATTING_TOOLBAR_STORAGE_KEY, false);
 
-  const storedContrast = useLocalStorage<string>(CONTRAST_STORAGE_KEY, "standard", {
-    writeDefaults: false,
-  });
+  const storedContrast = kept<string>(CONTRAST_STORAGE_KEY, "standard");
   // Frosted unless somebody asks for solid: the glass is most of what three
   // of the materials are.
-  const glass = useLocalStorage<boolean>(GLASS_STORAGE_KEY, true, { writeDefaults: false });
-  const storedHidden = useLocalStorage<string[]>(HIDDEN_STORAGE_KEY, [], {
-    writeDefaults: false,
-  });
+  const glass = kept<boolean>(GLASS_STORAGE_KEY, true);
+  const storedHidden = kept<string[]>(HIDDEN_STORAGE_KEY, []);
 
-  const storedLanguage = useLocalStorage<string>(LANGUAGE_STORAGE_KEY, "system", {
-    writeDefaults: false,
-  });
+  const storedLanguage = kept<string>(LANGUAGE_STORAGE_KEY, "system");
   // What the baraza says its language is, for somebody whose device speaks
   // none that the interface does. Kept, so that only their first visit to it
   // begins in English.
-  const barazaLanguage = useLocalStorage<string>(BARAZA_LANGUAGE_STORAGE_KEY, "", {
-    writeDefaults: false,
-  });
+  const barazaLanguage = kept<string>(BARAZA_LANGUAGE_STORAGE_KEY, "");
 
   /** What the operating system asks for, followed while the application is open. */
   const system = usePreferredReducedMotion();
@@ -127,8 +118,13 @@ export const useInterfacePreferences = createGlobalState(() => {
 
   const languagePreference = computed<LanguagePreference>({
     get: () => (isLanguage(storedLanguage.value) ? storedLanguage.value : "system"),
-    set: (value) => (storedLanguage.value = value),
+    set: (value) => {
+      storedLanguage.value = value;
+      languageAsked.value++;
+    },
   });
+  /** Counts the asking, so that asking again for the same one tries again. */
+  const languageAsked = shallowRef(0);
   /** What is spoken. plugins/interface.client.ts has the words follow it. */
   const language = computed(() =>
     resolveLanguage(storedLanguage.value, systemLanguages.value, barazaLanguage.value),
@@ -203,6 +199,7 @@ export const useInterfacePreferences = createGlobalState(() => {
     glass,
     languagePreference,
     language,
+    languageAsked,
     barazaLanguage,
     hidden,
     /** Every part that can be put away, in the order a list of them shows. */

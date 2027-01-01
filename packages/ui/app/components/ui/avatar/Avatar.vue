@@ -33,6 +33,7 @@ const props = withDefaults(
 
 // Online status can be put away, for somebody who would rather not watch it.
 const { shows } = useInterfacePreferences();
+const { $ts } = useI18n();
 
 const avatars = useAvatars();
 const base = useMediaBase();
@@ -117,7 +118,7 @@ const sizes = {
       v-if="props.online && shows('presence')"
       class="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-surface bg-success"
       role="img"
-      aria-label="Online"
+      :aria-label="$ts('room.online')"
     />
   </span>
 </template>

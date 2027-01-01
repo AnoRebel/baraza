@@ -194,8 +194,15 @@ describe("the language", () => {
     window.dispatchEvent(new Event("languagechange"));
   };
   const setLocale = vi.fn();
-  const switchLocale = vi.fn();
+  /** What the words on the screen are in, which a switch that fails leaves. */
+  let spoken: string;
+  const switchLocale = vi.fn(async (code: string) => {
+    spoken = code;
+    return true;
+  });
   let opened: (() => void)[];
+  let arrived: (() => void)[];
+  let nuxt: { isHydrating: boolean; _middlewareTo?: unknown };
   let page = effectScope();
 
   async function start(isHydrating = false) {
@@ -204,6 +211,9 @@ describe("the language", () => {
     page = effectScope();
     const preferences = await fresh();
     opened = [];
+    arrived = [];
+    nuxt = { isHydrating };
+    vi.stubGlobal("useRouter", () => ({ afterEach: (then: () => void) => arrived.push(then) }));
     vi.stubGlobal("defineNuxtPlugin", (plugin: unknown) => plugin);
     vi.stubGlobal("watch", watch);
     vi.stubGlobal("useInterfacePreferences", () => preferences);
@@ -215,18 +225,21 @@ describe("the language", () => {
     // Or the words of another language are fetched first.
     expect(plugin.enforce).toBe("pre");
     page.run(() =>
-      plugin.setup({
-        isHydrating,
-        hooks: { hookOnce: (_: string, then: () => void) => opened.push(then) },
-        $switchLocale: switchLocale,
-      }),
+      plugin.setup(
+        Object.assign(nuxt, {
+          hooks: { hookOnce: (_: string, then: () => void) => opened.push(then) },
+          $getLocale: () => spoken,
+          $switchLocale: switchLocale,
+        }),
+      ),
     );
     return preferences;
   }
 
   beforeEach(() => {
     localStorage.clear();
-    setLocale.mockClear();
+    spoken = "";
+    setLocale.mockReset().mockImplementation((code: string) => (spoken = code));
     switchLocale.mockClear();
     stubSystemMotion(false);
     document.cookie = "user-locale=en";
@@ -291,6 +304,73 @@ describe("the language", () => {
     const preferences = await start();
     expect(preferences.languagePreference.value).toBe("system");
     expect(setLocale).toHaveBeenCalledWith("sw");
+  });
+
+  it("tries again when the same one is asked for, and as somebody moves on", async () => {
+    device("en-GB");
+    const preferences = await start();
+    // The words could not be fetched, or a link was followed while they were.
+    switchLocale.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+    preferences.languagePreference.value = "sw";
+    await nextTick();
+    expect(switchLocale).toHaveBeenCalledTimes(1);
+
+    preferences.languagePreference.value = "sw";
+    await nextTick();
+    expect(switchLocale).toHaveBeenCalledTimes(2);
+
+    arrived.forEach((then) => then());
+    expect(switchLocale).toHaveBeenCalledTimes(3);
+    expect(spoken).toBe("sw");
+
+    // And no more once it is spoken.
+    arrived.forEach((then) => then());
+    expect(switchLocale).toHaveBeenCalledTimes(3);
+  });
+
+  it("is the last one asked for, when the words of another come after", async () => {
+    device("en-GB");
+    const preferences = await start();
+    let come = () => {};
+    switchLocale.mockImplementationOnce(async (code) => {
+      await new Promise<void>((then) => (come = then));
+      spoken = code;
+      return true;
+    });
+    preferences.languagePreference.value = "sw";
+    await nextTick();
+    preferences.languagePreference.value = "en";
+    await nextTick();
+    come();
+    await vi.waitFor(() => expect(switchLocale).toHaveBeenCalledTimes(2));
+    expect(spoken).toBe("en");
+  });
+
+  it("waits for a page somebody is on their way to", async () => {
+    device("fr-FR");
+    const preferences = await start();
+    nuxt._middlewareTo = {};
+    preferences.barazaLanguage.value = "sw";
+    await nextTick();
+    expect(switchLocale).not.toHaveBeenCalled();
+
+    delete nuxt._middlewareTo;
+    arrived.forEach((then) => then());
+    expect(switchLocale).toHaveBeenCalledExactlyOnceWith("sw");
+  });
+
+  it("is chosen for this visit where nothing can be kept", async () => {
+    device("sw-TZ");
+    const blocked = vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const preferences = await start();
+    expect(setLocale).toHaveBeenCalledWith("sw");
+    preferences.languagePreference.value = "en";
+    await nextTick();
+    expect(switchLocale).toHaveBeenLastCalledWith("en");
+    blocked.mockRestore();
   });
 
   /*

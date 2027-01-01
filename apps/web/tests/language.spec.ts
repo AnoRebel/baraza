@@ -76,6 +76,40 @@ test.describe("on a device in Swahili", () => {
   });
 });
 
+test("a language whose words do not come is not said to be spoken", async ({ page }) => {
+  const words = "**/_locales/index/sw/**";
+  const settings = "/settings?tab=appearance";
+  await page.route(words, (route) => route.abort());
+  await page.goto(settings);
+  const refused = page.waitForEvent("requestfailed", (request) => /\/sw\//.test(request.url()));
+  await button(page, "Kiswahili").click();
+  await refused;
+  await pressed(page, "English");
+  await page.unroute(words);
+  await button(page, "Kiswahili").click();
+  await pressed(page, "Kiswahili");
+  await expect(page.getByRole("heading", { name: "Mipangilio", exact: true })).toBeVisible();
+
+  // And when somebody follows a link before they do, it goes along.
+  await button(page, "English").click();
+  await pressed(page, "English");
+  await page.reload();
+  let come = () => {};
+  const held = new Promise<void>((then) => (come = then));
+  await page.route(words, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const asking = page.waitForRequest(/_locales\/index\/sw\//);
+  await button(page, "Kiswahili").click();
+  await asking;
+  await page.getByRole("link", { name: "Events", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/events$/);
+  come();
+  await expect(page.getByRole("link", { name: "Mipangilio" }).first()).toBeVisible();
+  await expect(page).toHaveURL(/\/events$/);
+});
+
 test.describe("before signing in", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -101,6 +135,22 @@ test.describe("before signing in", () => {
 
     await page.reload();
     await pressed(page, "Kiswahili");
+  });
+
+  test.describe("where the browser keeps nothing", () => {
+    test.use({ locale: "sw-TZ" });
+
+    test("what is shown instead is shown, in the device's language", async ({ page }) => {
+      await page.addInitScript(() => {
+        Object.defineProperty(window, "localStorage", {
+          get: () => {
+            throw new DOMException("Blocked", "SecurityError");
+          },
+        });
+      });
+      await page.goto("/hakuna/kitu/hapa");
+      await expect(page.getByRole("link", { name: "Fungua Baraza upya" })).toBeVisible();
+    });
   });
 
   test.describe("on a device that speaks neither", () => {

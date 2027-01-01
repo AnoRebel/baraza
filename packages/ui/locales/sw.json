@@ -367,6 +367,7 @@
     },
     "loading": "Inapakia",
     "offline": "Nje ya mtandao",
+    "online": "Mtandaoni",
     "onlineCount": "{count} wako mtandaoni",
     "onePinned": "Ujumbe 1 uliobandikwa",
     "manyPinned": "Ujumbe {count} uliobandikwa",

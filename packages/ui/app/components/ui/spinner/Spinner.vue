@@ -24,6 +24,8 @@ const props = withDefaults(
   { size: "md" },
 );
 
+const { $ts } = useI18n();
+
 const sizes = {
   sm: "size-3 border-[1.5px]",
   md: "size-4 border-2",
@@ -35,7 +37,7 @@ const sizes = {
   <span
     data-slot="spinner"
     role="status"
-    aria-label="Loading"
+    :aria-label="$ts('room.loading')"
     :class="
       cn(
         'inline-block shrink-0 animate-spin rounded-full',

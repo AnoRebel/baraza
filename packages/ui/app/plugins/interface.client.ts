@@ -14,15 +14,23 @@ export default defineNuxtPlugin({
   name: "baraza:interface",
   enforce: "pre",
   setup(nuxt) {
-    const { language } = useInterfacePreferences();
+    const { language, languageAsked } = useInterfacePreferences();
     useI18nLocale().setLocale(language.value);
 
-    const speak = () => void nuxt.$switchLocale(language.value);
-    watch(language, () => {
-      // It goes to the page that is open once more. Before the first one is,
-      // that would be in place of the page somebody asked for.
-      if (nuxt.isHydrating) nuxt.hooks.hookOnce("app:suspense:resolve", speak);
-      else speak();
+    // Changing it goes to the page that is open once more, in place of any that
+    // somebody is on their way to. So it waits for the first one and for the
+    // next, which also makes good what a page opened meanwhile put a stop to.
+    let open = !nuxt.isHydrating;
+    function follow() {
+      if (!open || nuxt._middlewareTo || nuxt.$getLocale() === language.value) return;
+      // Again once done, in case another was asked for while its words came.
+      void nuxt.$switchLocale(language.value).then((done) => done && follow());
+    }
+    watch([language, languageAsked], follow);
+    useRouter().afterEach(follow);
+    nuxt.hooks.hookOnce("app:suspense:resolve", () => {
+      open = true;
+      follow();
     });
   },
 });

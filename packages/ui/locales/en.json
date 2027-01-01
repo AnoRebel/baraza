@@ -367,6 +367,7 @@
     },
     "loading": "Loading",
     "offline": "Offline",
+    "online": "Online",
     "onlineCount": "{count} online",
     "onePinned": "1 pinned message",
     "manyPinned": "{count} pinned messages",
