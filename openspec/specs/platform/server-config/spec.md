@@ -64,14 +64,14 @@ Changing the policy MUST NOT affect existing accounts.
 
 ### Requirement: Language
 
-Operators SHALL be able to set the server's default language, which applies to new users and to server-generated messages.
+Operators SHALL be able to set the server's default language, which applies to people who have not chosen one and whose device has none that the interface speaks, and to server-generated messages.
 
 Users MUST retain the ability to choose a different language for themselves.
 
 #### Scenario: Default applies to new users
 
-- **WHEN** an operator sets the default language and a new user joins
-- **THEN** that user's interface begins in the default language
+- **WHEN** an operator sets the default language and a new user joins on a device with none of the interface's languages
+- **THEN** that user's interface is in the default language
 
 #### Scenario: User choice wins
 

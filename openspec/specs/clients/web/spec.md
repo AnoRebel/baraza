@@ -445,17 +445,29 @@ Each control MUST be reachable from the keyboard, MUST carry an accessible name,
 
 The application SHALL support translation of all user-facing text, with English and Swahili provided.
 
-The server's configured default language MUST be used for new users, and users MUST be able to choose their own.
+People MUST be able to choose the language themselves, in settings and wherever nobody is signed in yet. Each language MUST be written in its own. A choice MUST apply at once, without loading the application again, MUST reach its other windows, and MUST be kept on the device. Only what somebody chose counts as a choice.
+
+For somebody who has not chosen, the language SHALL be the first of their device's languages that the application has, whatever the country, and MUST follow the device when that changes. The server's configured default MUST be used where the device has neither, and English where that is not one the application has. The first words drawn MUST already be in the device's language.
 
 #### Scenario: Swahili is available
 
 - **WHEN** a user selects Swahili
 - **THEN** the interface is presented in Swahili and the choice persists
 
-#### Scenario: Server default applies to new users
+#### Scenario: A device in Swahili
 
-- **WHEN** a new user first opens the application
-- **THEN** the language is the server's configured default until they choose otherwise
+- **WHEN** somebody who has not chosen opens the application on a device whose first known language is Swahili
+- **THEN** the interface is in Swahili from the first words drawn, whatever the server's default is
+
+#### Scenario: A device that speaks neither
+
+- **WHEN** somebody who has not chosen opens the application on a device with neither English nor Swahili
+- **THEN** the language is the server's configured default, once the server has answered, until they choose otherwise
+
+#### Scenario: Choosing before signing in
+
+- **WHEN** somebody chooses a language on the sign-in page
+- **THEN** the page changes to it, keeping what they had typed, and it is still used after they sign in
 
 #### Scenario: Untranslated text falls back
 

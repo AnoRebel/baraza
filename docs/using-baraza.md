@@ -2090,7 +2090,16 @@ it.
 
 ### Language
 
-English and Kiswahili both ship, and your operator sets the server's default.
+Baraza speaks English and Kiswahili. It starts in the first of your device's
+languages that it knows, and if it knows none of them, in the one your operator
+set for the server.
+
+To choose for yourself, open **Settings → Appearance → Language**. **Follow my
+device** goes back to your device's language. Before you sign in, the same two
+languages are under the form. Your choice is kept on that device, so a phone and
+a computer can differ, and it works without a connection in the installed
+application.
+
 Switching changes what is on screen: every sentence the interface writes goes
 through the translation layer, so a Kiswahili speaker reads a Kiswahili
 application rather than an English one with a Kiswahili menu.
