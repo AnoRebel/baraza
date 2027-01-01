@@ -20,11 +20,11 @@ func TestAScheduledMessageThatPanicsDoesNotHoldUpTheRest(t *testing.T) {
 	ctx := context.Background()
 	amina, juma := makeUser(t, queries, "amina"), makeUser(t, queries, "juma")
 	first, second := makeRoom(t, service, amina.ID, "first"), makeRoom(t, service, juma.ID, "second")
-	failing, err := service.Schedule(ctx, first.ID, amina.ID, "Habari", []uuid.UUID{}, "", time.Now().Add(time.Hour))
+	failing, err := service.Schedule(ctx, first.ID, amina.ID, "Habari", nil, []uuid.UUID{}, "", time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Schedule(ctx, second.ID, juma.ID, "Karibu", []uuid.UUID{}, "", time.Now().Add(time.Hour)); err != nil {
+	if _, err := service.Schedule(ctx, second.ID, juma.ID, "Karibu", nil, []uuid.UUID{}, "", time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE scheduled_messages SET send_at = now() - interval '1 second'`); err != nil {
@@ -57,7 +57,7 @@ func TestAScheduledMessageWhoseFilesPanicIsStillSent(t *testing.T) {
 	ctx := context.Background()
 	amina := makeUser(t, queries, "amina")
 	room := makeRoom(t, service, amina.ID, "files")
-	row, err := service.Schedule(ctx, room.ID, amina.ID, "Habari", []uuid.UUID{uuid.New()}, "", time.Now().Add(time.Hour))
+	row, err := service.Schedule(ctx, room.ID, amina.ID, "Habari", nil, []uuid.UUID{uuid.New()}, "", time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

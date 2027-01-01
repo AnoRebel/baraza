@@ -1,8 +1,8 @@
 -- name: CreateScheduledMessage :one
 INSERT INTO scheduled_messages (
     id, room_id, sender_id, sender_address, body, attachment_ids,
-    thread_root_id, send_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    thread_root_id, send_at, filter_matched
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE(@filter_matched::text[], '{}'))
 RETURNING *;
 
 -- name: ClaimDueScheduledMessages :many
@@ -26,10 +26,12 @@ WHERE id IN (
 RETURNING *;
 
 -- name: MarkScheduledMessageSent :exec
-UPDATE scheduled_messages SET sent_event_id = $2 WHERE id = $1;
+-- What the filter matched goes, here and below: it was kept for reporting the
+-- message, which whoever claimed it does from the row as they claimed it.
+UPDATE scheduled_messages SET sent_event_id = $2, filter_matched = '{}' WHERE id = $1;
 
 -- name: MarkScheduledMessageFailed :exec
-UPDATE scheduled_messages SET failed_reason = $2 WHERE id = $1;
+UPDATE scheduled_messages SET failed_reason = $2, filter_matched = '{}' WHERE id = $1;
 
 -- name: ListScheduledMessagesForUser :many
 -- Somebody's own outstanding messages, soonest first.
@@ -54,9 +56,12 @@ WHERE id = $1 AND sender_id = $2 AND sent_event_id IS NULL
 -- name: ChangeScheduledMessage :one
 -- Rewording or moving a message that has not gone, on the same terms as
 -- cancelling it: the sender's, unsent, not failed, and not being sent. Either
--- may be left out to keep it as it was.
+-- may be left out to keep it as it was. What the filter matched goes with the
+-- words it was found in.
 UPDATE scheduled_messages
-SET body    = COALESCE(sqlc.narg(body), body),
+SET filter_matched = CASE WHEN sqlc.narg(body)::text IS NULL THEN filter_matched
+                          ELSE COALESCE(@filter_matched::text[], '{}') END,
+    body    = COALESCE(sqlc.narg(body), body),
     send_at = COALESCE(sqlc.narg(send_at), send_at)
 WHERE id = $1 AND sender_id = $2
   AND sent_event_id IS NULL AND failed_reason = ''

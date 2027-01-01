@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/labstack/echo/v5"
+	"github.com/labstack/echo/v5/middleware"
 )
 
 /*
@@ -67,9 +68,25 @@ func (s *Server) mountWebApp(root string) {
 	*/
 	s.echo.RouteNotFound("/*", func(c *echo.Context) error {
 		return s.serveWebFile(c, files)
-	})
+	}, middleware.GzipWithConfig(middleware.GzipConfig{Skipper: sentAsItIs}))
 
 	s.log.Info("serving the web application", "path", root)
+}
+
+/*
+sentAsItIs says which requests for the web application are not compressed.
+
+Text is, which is all of the application's code and words. A picture or a font
+is packed already, and a part of a file is counted in the bytes of the file as
+it is.
+*/
+func sentAsItIs(c *echo.Context) bool {
+	request := c.Request()
+	switch path.Ext(request.URL.Path) {
+	case ".js", ".mjs", ".css", ".json", ".svg", ".webmanifest":
+		return request.Header.Get("Range") != ""
+	}
+	return true
 }
 
 /*

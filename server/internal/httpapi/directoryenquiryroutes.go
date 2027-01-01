@@ -135,12 +135,12 @@ func (api *directoryAPI) handleSendEnquiry(c *echo.Context) error {
 	}
 
 	// The operator's content filter applies to an enquiry exactly as to any
-	// message: it is one.
-	filtered, err := api.applyContentFilter(ctx, input.Body)
+	// message: it is one, and its subject is part of it.
+	filtered, err := api.applyContentFilter(ctx, input.Subject, input.Body)
 	if err != nil {
 		return err
 	}
-	input.Body = filtered.Body
+	input.Subject, input.Body = filtered.Texts[0], filtered.Texts[1]
 
 	room, err := api.directory.OpenEnquiryRoom(ctx, sender.ID, recipient.ID, input.Subject, api.homeServer())
 	if err != nil {
@@ -158,8 +158,8 @@ func (api *directoryAPI) handleSendEnquiry(c *echo.Context) error {
 	}
 
 	if filtered.Flagged {
-		api.flagForReview(c, room.ID, event.ID,
-			api.rooms.UserAddress(sender.Username), filtered.Matched, filtered.Body)
+		api.flagForReview(ctx, room.ID, event.ID,
+			api.rooms.UserAddress(sender.Username), filtered.Matched, filtered.Said())
 	}
 
 	// The same after-work as any message: indexed for the people in the

@@ -900,6 +900,8 @@ than none, so:
 - At most twenty conversations an hour are answered for any one person.
 - Only conversations on this baraza: somebody in a channel another baraza holds
   is not answered.
+- A reply with a word this baraza refuses is not posted. If the word was already
+  refused when you saved the reply, you were told then.
 
 ### What a member list says about you
 
@@ -1444,8 +1446,8 @@ duration where it has one, and everything on it is reversible. Temporary
 restrictions expire by themselves rather than needing somebody to remember.
 
 Your operator may also have a word filter configured, which can flag a message
-for a human, mask the word, or block the message outright. It is off unless
-somebody set it up.
+for a human, mask the word, or block the message outright. The captions on its
+files count as part of the message. It is off unless somebody set it up.
 
 Where the directory is switched on, three more permissions may be handed out,
 each to whoever the community trusts with that judgement: moderating profiles,

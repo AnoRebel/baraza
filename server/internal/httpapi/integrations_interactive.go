@@ -233,7 +233,7 @@ func (s *Server) handleUpdateControls(c *echo.Context) error {
 	}
 
 	if filtered.Flagged {
-		s.flagForReview(c, roomID, event.ID, s.rooms.UserAddress(user.Username),
+		s.flagForReview(ctx, roomID, event.ID, s.rooms.UserAddress(user.Username),
 			filtered.Matched, filtered.Body)
 	}
 

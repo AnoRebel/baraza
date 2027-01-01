@@ -14,29 +14,34 @@ import (
 
 const changeScheduledMessage = `-- name: ChangeScheduledMessage :one
 UPDATE scheduled_messages
-SET body    = COALESCE($3, body),
-    send_at = COALESCE($4, send_at)
+SET filter_matched = CASE WHEN $3::text IS NULL THEN filter_matched
+                          ELSE COALESCE($4::text[], '{}') END,
+    body    = COALESCE($3, body),
+    send_at = COALESCE($5, send_at)
 WHERE id = $1 AND sender_id = $2
   AND sent_event_id IS NULL AND failed_reason = ''
   AND (claimed_until IS NULL OR claimed_until < now())
-RETURNING id, room_id, sender_id, sender_address, body, attachment_ids, thread_root_id, send_at, created_at, sent_event_id, failed_reason, claimed_until
+RETURNING id, room_id, sender_id, sender_address, body, attachment_ids, thread_root_id, send_at, created_at, sent_event_id, failed_reason, claimed_until, filter_matched
 `
 
 type ChangeScheduledMessageParams struct {
-	ID       uuid.UUID
-	SenderID uuid.UUID
-	Body     *string
-	SendAt   *time.Time
+	ID            uuid.UUID
+	SenderID      uuid.UUID
+	Body          *string
+	FilterMatched []string
+	SendAt        *time.Time
 }
 
 // Rewording or moving a message that has not gone, on the same terms as
 // cancelling it: the sender's, unsent, not failed, and not being sent. Either
-// may be left out to keep it as it was.
+// may be left out to keep it as it was. What the filter matched goes with the
+// words it was found in.
 func (q *Queries) ChangeScheduledMessage(ctx context.Context, arg ChangeScheduledMessageParams) (ScheduledMessage, error) {
 	row := q.db.QueryRow(ctx, changeScheduledMessage,
 		arg.ID,
 		arg.SenderID,
 		arg.Body,
+		arg.FilterMatched,
 		arg.SendAt,
 	)
 	var i ScheduledMessage
@@ -53,6 +58,7 @@ func (q *Queries) ChangeScheduledMessage(ctx context.Context, arg ChangeSchedule
 		&i.SentEventID,
 		&i.FailedReason,
 		&i.ClaimedUntil,
+		&i.FilterMatched,
 	)
 	return i, err
 }
@@ -68,7 +74,7 @@ WHERE id IN (
     LIMIT $1
     FOR UPDATE SKIP LOCKED
 )
-RETURNING id, room_id, sender_id, sender_address, body, attachment_ids, thread_root_id, send_at, created_at, sent_event_id, failed_reason, claimed_until
+RETURNING id, room_id, sender_id, sender_address, body, attachment_ids, thread_root_id, send_at, created_at, sent_event_id, failed_reason, claimed_until, filter_matched
 `
 
 // What is ready to send, claimed by whoever asked.
@@ -100,6 +106,7 @@ func (q *Queries) ClaimDueScheduledMessages(ctx context.Context, limit int32) ([
 			&i.SentEventID,
 			&i.FailedReason,
 			&i.ClaimedUntil,
+			&i.FilterMatched,
 		); err != nil {
 			return nil, err
 		}
@@ -117,7 +124,7 @@ SET claimed_until = now() + interval '5 minutes'
 WHERE id = $1 AND sender_id = $2
   AND sent_event_id IS NULL AND failed_reason = ''
   AND (claimed_until IS NULL OR claimed_until < now())
-RETURNING id, room_id, sender_id, sender_address, body, attachment_ids, thread_root_id, send_at, created_at, sent_event_id, failed_reason, claimed_until
+RETURNING id, room_id, sender_id, sender_address, body, attachment_ids, thread_root_id, send_at, created_at, sent_event_id, failed_reason, claimed_until, filter_matched
 `
 
 type ClaimScheduledMessageParams struct {
@@ -143,6 +150,7 @@ func (q *Queries) ClaimScheduledMessage(ctx context.Context, arg ClaimScheduledM
 		&i.SentEventID,
 		&i.FailedReason,
 		&i.ClaimedUntil,
+		&i.FilterMatched,
 	)
 	return i, err
 }
@@ -150,9 +158,9 @@ func (q *Queries) ClaimScheduledMessage(ctx context.Context, arg ClaimScheduledM
 const createScheduledMessage = `-- name: CreateScheduledMessage :one
 INSERT INTO scheduled_messages (
     id, room_id, sender_id, sender_address, body, attachment_ids,
-    thread_root_id, send_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, room_id, sender_id, sender_address, body, attachment_ids, thread_root_id, send_at, created_at, sent_event_id, failed_reason, claimed_until
+    thread_root_id, send_at, filter_matched
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::text[], '{}'))
+RETURNING id, room_id, sender_id, sender_address, body, attachment_ids, thread_root_id, send_at, created_at, sent_event_id, failed_reason, claimed_until, filter_matched
 `
 
 type CreateScheduledMessageParams struct {
@@ -164,6 +172,7 @@ type CreateScheduledMessageParams struct {
 	AttachmentIds []uuid.UUID
 	ThreadRootID  *string
 	SendAt        time.Time
+	FilterMatched []string
 }
 
 func (q *Queries) CreateScheduledMessage(ctx context.Context, arg CreateScheduledMessageParams) (ScheduledMessage, error) {
@@ -176,6 +185,7 @@ func (q *Queries) CreateScheduledMessage(ctx context.Context, arg CreateSchedule
 		arg.AttachmentIds,
 		arg.ThreadRootID,
 		arg.SendAt,
+		arg.FilterMatched,
 	)
 	var i ScheduledMessage
 	err := row.Scan(
@@ -191,6 +201,7 @@ func (q *Queries) CreateScheduledMessage(ctx context.Context, arg CreateSchedule
 		&i.SentEventID,
 		&i.FailedReason,
 		&i.ClaimedUntil,
+		&i.FilterMatched,
 	)
 	return i, err
 }
@@ -221,7 +232,7 @@ func (q *Queries) DeleteScheduledMessage(ctx context.Context, arg DeleteSchedule
 }
 
 const getScheduledMessage = `-- name: GetScheduledMessage :one
-SELECT id, room_id, sender_id, sender_address, body, attachment_ids, thread_root_id, send_at, created_at, sent_event_id, failed_reason, claimed_until FROM scheduled_messages WHERE id = $1
+SELECT id, room_id, sender_id, sender_address, body, attachment_ids, thread_root_id, send_at, created_at, sent_event_id, failed_reason, claimed_until, filter_matched FROM scheduled_messages WHERE id = $1
 `
 
 func (q *Queries) GetScheduledMessage(ctx context.Context, id uuid.UUID) (ScheduledMessage, error) {
@@ -240,12 +251,13 @@ func (q *Queries) GetScheduledMessage(ctx context.Context, id uuid.UUID) (Schedu
 		&i.SentEventID,
 		&i.FailedReason,
 		&i.ClaimedUntil,
+		&i.FilterMatched,
 	)
 	return i, err
 }
 
 const listScheduledMessagesForUser = `-- name: ListScheduledMessagesForUser :many
-SELECT id, room_id, sender_id, sender_address, body, attachment_ids, thread_root_id, send_at, created_at, sent_event_id, failed_reason, claimed_until FROM scheduled_messages
+SELECT id, room_id, sender_id, sender_address, body, attachment_ids, thread_root_id, send_at, created_at, sent_event_id, failed_reason, claimed_until, filter_matched FROM scheduled_messages
 WHERE sender_id = $1 AND sent_event_id IS NULL AND failed_reason = ''
 ORDER BY send_at
 `
@@ -273,6 +285,7 @@ func (q *Queries) ListScheduledMessagesForUser(ctx context.Context, senderID uui
 			&i.SentEventID,
 			&i.FailedReason,
 			&i.ClaimedUntil,
+			&i.FilterMatched,
 		); err != nil {
 			return nil, err
 		}
@@ -285,7 +298,7 @@ func (q *Queries) ListScheduledMessagesForUser(ctx context.Context, senderID uui
 }
 
 const markScheduledMessageFailed = `-- name: MarkScheduledMessageFailed :exec
-UPDATE scheduled_messages SET failed_reason = $2 WHERE id = $1
+UPDATE scheduled_messages SET failed_reason = $2, filter_matched = '{}' WHERE id = $1
 `
 
 type MarkScheduledMessageFailedParams struct {
@@ -299,7 +312,7 @@ func (q *Queries) MarkScheduledMessageFailed(ctx context.Context, arg MarkSchedu
 }
 
 const markScheduledMessageSent = `-- name: MarkScheduledMessageSent :exec
-UPDATE scheduled_messages SET sent_event_id = $2 WHERE id = $1
+UPDATE scheduled_messages SET sent_event_id = $2, filter_matched = '{}' WHERE id = $1
 `
 
 type MarkScheduledMessageSentParams struct {
@@ -307,6 +320,8 @@ type MarkScheduledMessageSentParams struct {
 	SentEventID *string
 }
 
+// What the filter matched goes, here and below: it was kept for reporting the
+// message, which whoever claimed it does from the row as they claimed it.
 func (q *Queries) MarkScheduledMessageSent(ctx context.Context, arg MarkScheduledMessageSentParams) error {
 	_, err := q.db.Exec(ctx, markScheduledMessageSent, arg.ID, arg.SentEventID)
 	return err

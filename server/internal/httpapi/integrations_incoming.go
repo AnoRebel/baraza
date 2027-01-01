@@ -166,7 +166,7 @@ func (s *Server) handleIncomingPost(c *echo.Context) error {
 		s.log.Warn("could not count an incoming webhook's post", "webhook", hook.ID, "error", err)
 	}
 	if filtered.Flagged {
-		s.flagForReview(c, hook.RoomID, event.ID, event.SenderAddress, filtered.Matched, filtered.Body)
+		s.flagForReview(ctx, hook.RoomID, event.ID, event.SenderAddress, filtered.Matched, filtered.Body)
 	}
 
 	// The same as any message after it is stored: searchable, notified by

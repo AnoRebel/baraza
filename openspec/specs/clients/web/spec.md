@@ -42,6 +42,8 @@ The application SHALL remain usable when connectivity is lost, keeping previousl
 
 What is kept to read offline, and messages somebody was writing, belong to that person. They MUST be removed from the device when the person signs out, when the server says that their session has ended, and before somebody else is let in. A server that is busy, failing or out of reach has not said so. Messages waiting to be sent MUST stay until their author can send them, and MUST NOT be sent by or shown to anybody else.
 
+The words of the interface MUST be kept with the application, in every language it has, for as long as the application itself is kept. They MUST be those of the version that is running, and change when it does.
+
 Real-time and interactive paths MUST always reach the network and MUST NOT be served from a cached application shell.
 
 #### Scenario: Previously loaded content remains readable
@@ -49,6 +51,21 @@ Real-time and interactive paths MUST always reach the network and MUST NOT be se
 - **WHEN** connectivity is lost
 - **THEN** conversations the user has already loaded remain readable
 - **AND** the application shows that it is offline
+
+#### Scenario: Opened offline after a long time
+
+- **WHEN** an installed application is opened without a connection, however long after the last visit
+- **THEN** its interface is in words, in the language the person uses, including one changed to while offline
+
+#### Scenario: A new version waiting
+
+- **WHEN** a new version has arrived and the one before is still running
+- **THEN** the interface keeps the words of the version that is running, until the new one takes over with its own
+
+#### Scenario: A server in the middle of an upgrade
+
+- **WHEN** a new version arrives and the server answers for its words with anything else
+- **THEN** the new version is not installed, the one running goes on with its own words, and installing is tried again later
 
 #### Scenario: Real-time paths are never served from cache
 
@@ -73,7 +90,7 @@ Real-time and interactive paths MUST always reach the network and MUST NOT be se
 
 ### Requirement: Low-bandwidth operation
 
-The application SHALL minimise data use. Media MUST NOT be downloaded at full size for display in a timeline, and the initial load MUST be bounded by a documented budget enforced in continuous integration.
+The application SHALL minimise data use. Its code and its words SHALL be sent compressed to a browser that accepts that. Media MUST NOT be downloaded at full size for display in a timeline, and the initial load MUST be bounded by a documented budget enforced in continuous integration.
 
 Users MUST be able to choose when photos, videos, audio and link previews download by themselves: always, not on mobile data, or never. Not on mobile data SHALL be the default, and a device asking to save data MUST count as being on mobile data. The choice SHALL be kept on the device, and one conversation can be given its own, or go back to the general one.
 

@@ -61,8 +61,16 @@ declare const self: ServiceWorkerGlobalScope & {
  *
  * Their names carry content hashes, so a file that is present is the right
  * one and stale entries can be dropped outright.
+ *
+ * The words of the interface are among them, at an address that stays the
+ * same: the application asks for them with ?v= and which words it was built
+ * with. That is ignored here, because the ones kept are always those of the
+ * version this worker opens.
  */
-precacheAndRoute(self.__WB_MANIFEST);
+precacheAndRoute(self.__WB_MANIFEST, {
+  // The first two are what is ignored when nothing is said.
+  ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^v$/],
+});
 cleanupOutdatedCaches();
 
 // Attachments kept under names nothing reads now.

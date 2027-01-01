@@ -9,6 +9,7 @@ package moderation
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -300,6 +301,10 @@ rather than what somebody thought of them.
 The queue is shared with people's own reports on purpose. A separate queue for
 automatic flags is a queue somebody stops reading, and then the filter is
 decorative.
+
+One report for an event, whoever files it first: a message sent twice at the
+same moment is one message, though each request judged it. Filing it again does
+nothing, and returns an empty report.
 */
 func (s *Service) FileAutomatically(ctx context.Context, filing Filing) (Report, error) {
 	if !knownReason(filing.Reason) {
@@ -312,7 +317,7 @@ func (s *Service) FileAutomatically(ctx context.Context, filing Filing) (Report,
 	}
 
 	row, err := s.queries.CreateReport(ctx, dbgen.CreateReportParams{
-		ID:      uuid.New(),
+		ID:      automaticReportID(filing.EventID),
 		RoomID:  filing.RoomID,
 		EventID: optional(filing.EventID),
 		// A nil reporter is what marks this as the server's own doing. The
@@ -324,6 +329,9 @@ func (s *Service) FileAutomatically(ctx context.Context, filing Filing) (Report,
 		Detail:          detail,
 		ReportedBody:    truncate(filing.ReportedBody, 4000),
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Report{}, nil
+	}
 	if err != nil {
 		return Report{}, fmt.Errorf("moderation: filing an automatic report: %w", err)
 	}
@@ -332,6 +340,20 @@ func (s *Service) FileAutomatically(ctx context.Context, filing Filing) (Report,
 		"reportId", row.ID, "subject", row.SubjectAddress)
 
 	return reportOf(row), nil
+}
+
+// automaticReportID is the identifier of the server's own report of an event,
+// the same each time, so that the database keeps one.
+func automaticReportID(eventID string) uuid.UUID {
+	if eventID == "" {
+		return uuid.New()
+	}
+	digest := sha256.Sum256([]byte(AutomaticReporter + "\x00" + eventID))
+	id := uuid.UUID(digest[:16])
+	// Marked as version 8, an identifier made its own way.
+	id[6] = id[6]&0x0f | 0x80
+	id[8] = id[8]&0x3f | 0x80
+	return id
 }
 
 /*

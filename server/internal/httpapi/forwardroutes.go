@@ -1,13 +1,16 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 	"uuid"
 
 	"github.com/labstack/echo/v5"
 
+	"github.com/AnoRebel/baraza/server/internal/attachments"
 	"github.com/AnoRebel/baraza/server/internal/authz"
 
 	"github.com/AnoRebel/baraza/server/internal/notify"
@@ -92,7 +95,7 @@ func (s *Server) handleForward(c *echo.Context) error {
 	defer cancel()
 
 	if filtered.Flagged {
-		s.flagForReview(c, toRoomID, event.ID,
+		s.flagForReview(ctx, toRoomID, event.ID,
 			s.rooms.UserAddress(user.Username), filtered.Matched, filtered.Body)
 	}
 
@@ -173,15 +176,28 @@ func (s *Server) handleScheduleMessage(c *echo.Context) error {
 		The cost is that a word added to the list afterwards does not catch
 		what is already queued. That is the right trade: the alternative
 		refuses a message with nobody to tell.
+
+		The captions on its files are judged with it, for refusing. They are
+		masked as the message goes, since they can be written until then. A
+		message naming a file its author may not send is never sent, so there is
+		nothing in that one to judge.
 	*/
-	filtered, err := s.applyContentFilter(c.Request().Context(), request.Body)
+	var files []rooms.FileRef
+	if len(attachmentIDs) > 0 {
+		files, err = s.describeUploads(c.Request().Context(), user.ID, roomID, attachmentIDs)
+		if err != nil && !errors.Is(err, attachments.ErrNotFound) {
+			return attachmentError(err)
+		}
+	}
+	filtered, err := s.applyContentFilter(c.Request().Context(),
+		append([]string{request.Body}, captionsOf(files)...)...)
 	if err != nil {
 		return err
 	}
 
 	scheduled, err := s.rooms.Schedule(
 		c.Request().Context(), roomID, user.ID,
-		filtered.Body, attachmentIDs, request.ThreadRoot, sendAt)
+		filtered.Body, filtered.Matched, attachmentIDs, request.ThreadRoot, sendAt)
 
 	switch {
 	case errors.Is(err, rooms.ErrScheduledInThePast):
@@ -265,15 +281,16 @@ func (s *Server) handleChangeScheduled(c *echo.Context) error {
 	// Filtered on the way in, as scheduling it was: a reworded message is a
 	// message written now, and is held to what one written now would be.
 	var body *string
+	var matched []string
 	if request.Body != nil {
 		filtered, err := s.applyContentFilter(ctx, *request.Body)
 		if err != nil {
 			return err
 		}
-		body = &filtered.Body
+		body, matched = &filtered.Body, filtered.Matched
 	}
 
-	changed, err := s.rooms.ChangeScheduled(ctx, id, user.ID, body, sendAt)
+	changed, err := s.rooms.ChangeScheduled(ctx, id, user.ID, body, matched, sendAt)
 	switch {
 	case errors.Is(err, rooms.ErrNoSuchScheduledMessage):
 		return echo.NewHTTPError(http.StatusNotFound, "no such scheduled message")
@@ -294,6 +311,10 @@ handleSendScheduledNow sends one of somebody's scheduled messages immediately.
 Answers with the message as sent. A refusal at send time — they have been
 banned, or may no longer post there — is the same refusal the delivery pass
 would have met, and is said now, while the author is here to read it.
+
+A caption the content filter blocks by now is refused too, before the message is
+taken from those waiting, so that it can still be changed. Its own words are
+not judged again: they were as they were written, and go as they would when due.
 */
 func (s *Server) handleSendScheduledNow(c *echo.Context) error {
 	user, _ := currentUser(c)
@@ -301,6 +322,10 @@ func (s *Server) handleSendScheduledNow(c *echo.Context) error {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "no such scheduled message")
+	}
+
+	if err := s.checkScheduledCaptions(c.Request().Context(), id, user.ID); err != nil {
+		return err
 	}
 
 	event, err := s.rooms.SendScheduledNow(c.Request().Context(), id, user.ID, s.scheduledDelivery(), s.log)
@@ -312,6 +337,28 @@ func (s *Server) handleSendScheduledNow(c *echo.Context) error {
 	}
 
 	return c.JSON(http.StatusCreated, messageResponseOf(event))
+}
+
+// checkScheduledCaptions refuses a scheduled message with a caption the content
+// filter blocks. Anything else that stops it is for sending it to say.
+func (s *Server) checkScheduledCaptions(ctx context.Context, id, senderID uuid.UUID) error {
+	scheduled, err := s.rooms.ScheduledFor(ctx, senderID)
+	if err != nil {
+		return err
+	}
+	at := slices.IndexFunc(scheduled, func(message rooms.ScheduledMessage) bool { return message.ID == id })
+	if at < 0 || len(scheduled[at].AttachmentIDs) == 0 {
+		return nil
+	}
+	files, err := s.describeUploads(ctx, senderID, scheduled[at].RoomID, scheduled[at].AttachmentIDs)
+	if errors.Is(err, attachments.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return attachmentError(err)
+	}
+	_, err = s.applyContentFilter(ctx, captionsOf(files)...)
+	return err
 }
 
 func scheduledResponseOf(scheduled rooms.ScheduledMessage) scheduledResponse {

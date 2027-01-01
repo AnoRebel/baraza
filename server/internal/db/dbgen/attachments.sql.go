@@ -14,11 +14,17 @@ import (
 
 const attachToEvent = `-- name: AttachToEvent :execrows
 UPDATE attachments
-SET event_id = $1
-WHERE id = ANY($4::uuid[])
-  AND uploader_id = $2
-  AND room_id = $3
-  AND event_id IS NULL
+SET event_id = $1,
+    caption = COALESCE((
+        SELECT COALESCE(file->>'caption', '')
+        FROM events e, jsonb_array_elements(e.content->'attachments') file
+        WHERE e.id = $1 AND file->>'id' = attachments.id::text
+        LIMIT 1
+    ), caption)
+WHERE attachments.id = ANY($4::uuid[])
+  AND attachments.uploader_id = $2
+  AND attachments.room_id = $3
+  AND attachments.event_id IS NULL
 `
 
 type AttachToEventParams struct {
@@ -33,6 +39,10 @@ type AttachToEventParams struct {
 // Scoped to the uploader and to attachments not already attached, so one
 // person cannot claim another's upload, and an attachment cannot be moved
 // between messages after the fact.
+//
+// Its caption becomes the one in the message, which may have been masked or
+// read before the uploader last changed it: what is kept beside the message
+// says what the message says.
 func (q *Queries) AttachToEvent(ctx context.Context, arg AttachToEventParams) (int64, error) {
 	result, err := q.db.Exec(ctx, attachToEvent,
 		arg.EventID,

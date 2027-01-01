@@ -1137,6 +1137,7 @@ type ScheduledMessage struct {
 	SentEventID   *string
 	FailedReason  string
 	ClaimedUntil  *time.Time
+	FilterMatched []string
 }
 
 type SchemaVersion struct {

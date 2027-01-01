@@ -87,6 +87,10 @@ type Querier interface {
 	// Scoped to the uploader and to attachments not already attached, so one
 	// person cannot claim another's upload, and an attachment cannot be moved
 	// between messages after the fact.
+	//
+	// Its caption becomes the one in the message, which may have been masked or
+	// read before the uploader last changed it: what is kept beside the message
+	// says what the message says.
 	AttachToEvent(ctx context.Context, arg AttachToEventParams) (int64, error)
 	// What one person's files occupy, counted once per stored file: sending the
 	// same file twice costs no more space, so it costs no more quota. The picture
@@ -114,7 +118,8 @@ type Querier interface {
 	CancelPendingWebhookDeliveries(ctx context.Context, subscriptionID *uuid.UUID) (int64, error)
 	// Rewording or moving a message that has not gone, on the same terms as
 	// cancelling it: the sender's, unsent, not failed, and not being sent. Either
-	// may be left out to keep it as it was.
+	// may be left out to keep it as it was. What the filter matched goes with the
+	// words it was found in.
 	ChangeScheduledMessage(ctx context.Context, arg ChangeScheduledMessageParams) (ScheduledMessage, error)
 	// Somebody deciding for themselves, which participation never overrides.
 	ChooseThreadFollowing(ctx context.Context, arg ChooseThreadFollowingParams) error
@@ -328,6 +333,7 @@ type Querier interface {
 	// somebody opens it and they are copied.
 	CreateRemoteAttachment(ctx context.Context, arg CreateRemoteAttachmentParams) (Attachment, error)
 	CreateRemoteShadow(ctx context.Context, arg CreateRemoteShadowParams) (User, error)
+	// No row for one already filed under this identifier.
 	CreateReport(ctx context.Context, arg CreateReportParams) (Report, error)
 	CreateRole(ctx context.Context, arg CreateRoleParams) (Role, error)
 	CreateRoom(ctx context.Context, arg CreateRoomParams) (Room, error)
@@ -1266,6 +1272,8 @@ type Querier interface {
 	// stood for, or the group reappears the moment the list is redrawn.
 	MarkRoomNotificationsReadForUser(ctx context.Context, arg MarkRoomNotificationsReadForUserParams) error
 	MarkScheduledMessageFailed(ctx context.Context, arg MarkScheduledMessageFailedParams) error
+	// What the filter matched goes, here and below: it was kept for reporting the
+	// message, which whoever claimed it does from the row as they claimed it.
 	MarkScheduledMessageSent(ctx context.Context, arg MarkScheduledMessageSentParams) error
 	// Never backwards: a view that is behind cannot resurface replies already read.
 	// A mark that stays where it is writes nothing.
