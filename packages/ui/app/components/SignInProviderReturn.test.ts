@@ -109,3 +109,14 @@ it("says so where it came to nothing", () => {
     "auth.oauthExpired",
   );
 });
+
+it("goes back to the beginning once the time to answer is up", async () => {
+  const gone = new types.ApiError(
+    { code: "invalid", reason: "sign_in_unknown", message: "this sign-in has expired" },
+    400,
+  );
+  const page = show("new-account", vi.fn().mockRejectedValue(gone));
+  await page.send("amina");
+  expect(page.find("[role=status]").textContent!.trim()).toBe("auth.oauthExpired");
+  expect(page.find("form")).toBeNull();
+});

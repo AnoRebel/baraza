@@ -38,7 +38,7 @@ func TestOnlyAnHTTPSSignInIsOpened(t *testing.T) {
 			service := New()
 			UseOpener(service, opener)
 
-			if err := service.OpenSignIn(address); !errors.Is(err, ErrUnsafeSignInURL) {
+			if err := service.openSignIn(address); !errors.Is(err, ErrUnsafeSignInURL) {
 				t.Errorf("opening %q gave %v, want a refusal", address, err)
 			}
 			if len(opener.opened) != 0 {
@@ -55,7 +55,7 @@ func TestAnHTTPSSignInReachesTheBrowser(t *testing.T) {
 	UseOpener(service, opener)
 
 	const address = "https://provider.test/authorize?client_id=abc&state=xyz"
-	if err := service.OpenSignIn(address); err != nil {
+	if err := service.openSignIn(address); err != nil {
 		t.Fatalf("opening a provider: %v", err)
 	}
 	if len(opener.opened) != 1 || opener.opened[0] != address {
@@ -70,7 +70,7 @@ Rather than falling back to this window, which is the thing the system browser
 exists to avoid here. A client that cannot open one says so.
 */
 func TestWithoutABrowserTheSignInIsRefused(t *testing.T) {
-	if err := New().OpenSignIn("https://provider.test/authorize"); !errors.Is(err, ErrNoBrowser) {
+	if err := New().openSignIn("https://provider.test/authorize"); !errors.Is(err, ErrNoBrowser) {
 		t.Errorf("opening with no browser wired gave %v, want a refusal", err)
 	}
 }

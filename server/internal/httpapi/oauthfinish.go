@@ -199,7 +199,10 @@ func (s *Server) handleOAuthFinish(c *echo.Context) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		// Unknown, already collected, expired and begun by somebody else are one
 		// refusal, for the same reason authentication failures are one refusal.
-		return echo.NewHTTPError(http.StatusBadRequest, "this sign-in has already been completed, or has expired")
+		// An application can tell it from a refusal of something it sent.
+		return c.JSON(http.StatusBadRequest, map[string]string{
+			"code": "sign_in_unknown", "message": "this sign-in has already been completed, or has expired",
+		})
 	}
 	if err != nil {
 		return err

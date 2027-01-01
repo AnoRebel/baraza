@@ -2218,6 +2218,7 @@
       "startupError": "Hitilafu wakati wa kuanza: {message}",
       "keepSignedIn": "Nibaki nimeingia kwenye kompyuta hii",
       "waitingForBrowser": "Inasubiri kivinjari chako. Unaweza kurudi hapa ukimaliza.",
+      "serverTooOld": "Seva hii inahitaji toleo jipya la Baraza ili uweze kuingia kwa njia hii.",
       "differentServer": "Unaingia kwenye baraza jingine?",
       "chooseOne": "Chagua moja"
     },

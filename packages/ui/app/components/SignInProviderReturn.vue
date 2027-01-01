@@ -53,7 +53,10 @@ async function reply(what: OAuthReply) {
     if (result.status === "signed-in" || result.status === "linked") emit("done", result);
     else asked.value = result;
   } catch (cause) {
-    report(cause);
+    // The time to answer is up, and there is no question any more.
+    if (isApiError(cause) && cause.reason === "sign_in_unknown")
+      asked.value = { status: "expired" };
+    else report(cause);
   } finally {
     submitting.value = false;
   }

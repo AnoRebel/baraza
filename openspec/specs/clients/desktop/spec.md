@@ -106,6 +106,27 @@ Where no secure store is available, the application MUST NOT silently fall back 
 - **WHEN** no secure credential store is available
 - **THEN** the application informs the user and applies a documented alternative rather than writing the credential in plaintext
 
+### Requirement: Signing in through a provider
+
+The application SHALL open a provider's page in the system browser, and wait for that browser at a free port on 127.0.0.1 and no other address. It SHALL stop listening once the sign-in is answered, when somebody cancels it, leaves the screen or begins another, and after ten minutes. The secret of a sign-in and the code for it MUST stay out of the window and of every log.
+
+What comes to the port without a code, or with one the server does not know for this sign-in, SHALL be answered with a plain page, in English and Swahili, and MUST NOT end the waiting. Any other refusal, a limit on how often it may be asked among them, ends the waiting and is shown in the window.
+
+#### Scenario: Coming back from the browser
+
+- **WHEN** the browser comes to the port with the code for this sign-in
+- **THEN** it shows that the person can go back to Baraza, and the application is signed in, keeping the session as after any other sign-in
+
+#### Scenario: A question
+
+- **WHEN** the server asks whether to connect an account, or what to call a new one
+- **THEN** the window asks it, and a reply that is refused can be given again
+
+#### Scenario: A server that cannot answer an application
+
+- **WHEN** the chosen server is from before this was possible
+- **THEN** the application says that the server needs a newer version, and does not open the browser
+
 ### Requirement: Launch and window behaviour
 
 The desktop application SHALL optionally start when the user logs in, and MUST restore its previous window size and position on launch.

@@ -12,7 +12,8 @@ they cannot drift apart by accident.
 That includes every screen. The pages live in `packages/ui/app/pages`, and this
 client keeps only what is genuinely its own: the server picker, the appearance
 and updates screens, and its sign-in page, which offers the keychain and hands a
-provider's sign-in to the system browser. A page an application defines at the
+provider's sign-in to the system browser (`internal/api/provider.go` waits for
+it to come back). A page an application defines at the
 same path wins over the layer's, which is how both clients keep their own
 sign-in. The settings page's device-specific section works the same way: it
 renders `DeviceSettings`, which the layer ships empty and each client replaces

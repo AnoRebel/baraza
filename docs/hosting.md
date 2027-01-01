@@ -213,6 +213,12 @@ and a cookie belongs to one address. So somebody who opens your server by an IP
 address or a second name and chooses a provider is taken to the canonical
 address first, and stays there. The desktop application is not affected.
 
+The desktop application signs in through a provider from the version after
+0.2.0 on, and with a server as new. Where either is older, it says so, and
+people sign in there with a password or a passkey meanwhile. Nothing has to be
+opened in a firewall: what it listens at is on the person's own computer, and
+only while they are signing in.
+
 **What happens when an email matches an existing account.** If the provider says
 it has verified the address, the person is offered the chance to connect the two
 and must sign in to the existing account once to accept. If the provider has not

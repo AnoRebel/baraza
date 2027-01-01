@@ -219,6 +219,8 @@ a server offers (`signInProviders`, `passkeys`, `recovery`):
   starts with `port` and `challenge` (the verifier's SHA-256 in base64url
   without padding, as in PKCE); the browser comes to that port with a `code`,
   and the application finishes with it as the `handle`, and the `verifier`.
+  An answer with `app: true` says that the server does this. A code it does not
+  know for that verifier is refused with the code `sign_in_unknown`.
 - **A passkey**: `POST /api/auth/passkey/signin/begin` returns WebAuthn options
   for the browser, and `POST /api/auth/passkey/signin/finish` takes the
   browser's answer. Passkeys are added under `/api/me/passkeys`.

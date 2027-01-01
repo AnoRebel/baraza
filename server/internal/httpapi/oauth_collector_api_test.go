@@ -297,7 +297,8 @@ func TestAnInstalledApplicationFinishesWithItsSecret(t *testing.T) {
 		"somebody else's secret": {"handle": code, "verifier": "another"},
 		"the challenge":          {"handle": code, "verifier": challengeOf(app.verifier)},
 	} {
-		if refused := app.finish(t, body); refused.Code != http.StatusBadRequest {
+		if refused := app.finish(t, body); refused.Code != http.StatusBadRequest ||
+			!strings.Contains(refused.Body.String(), `"code":"sign_in_unknown"`) {
 			t.Errorf("%s: status %d, body %s", name, refused.Code, refused.Body.String())
 		}
 	}

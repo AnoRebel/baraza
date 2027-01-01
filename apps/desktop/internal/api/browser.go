@@ -16,9 +16,8 @@ webview none of that is true: the address is not shown, so a page that looks
 like the provider is indistinguishable from the provider, and this application
 would be asking somebody to type a credential it could read.
 
-So the URL goes out to the system browser and this client waits. What it holds
-meanwhile is the state the server issued, which is how it collects the outcome
-of its own sign-in afterwards — the callback lands on the server, not here.
+So the URL goes out to the system browser and this client waits at a port of its
+own for that browser to come back. See provider.go.
 */
 
 // Opener opens a URL outside this application.
@@ -51,7 +50,7 @@ func UseOpener(service *Service, opener Opener) {
 }
 
 /*
-OpenSignIn hands a provider's authorization URL to the system browser.
+openSignIn hands a provider's authorization URL to the system browser.
 
 The URL is checked before it is opened even though it came from this client's
 own server: it is a value that has crossed the network, an operator sets the
@@ -59,7 +58,7 @@ endpoint it is built from, and handing an unchecked string to the thing that
 opens whatever it is given is not a place to be trusting. Only https, and only
 a URL — a file:// or a javascript: would otherwise open something local.
 */
-func (s *Service) OpenSignIn(address string) error {
+func (s *Service) openSignIn(address string) error {
 	s.mu.RLock()
 	opener := s.opener
 	s.mu.RUnlock()
