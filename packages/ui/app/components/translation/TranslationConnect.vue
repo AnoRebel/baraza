@@ -32,16 +32,20 @@ const saving = ref(false);
 
 const schema = v.object({
   apiKey: needsKey
-    ? v.pipe(v.string(), v.trim(), v.minLength(1, $ts("translation.keyRequired")))
+    ? v.pipe(
+        v.string(),
+        v.trim(),
+        v.minLength(1, () => $ts("translation.keyRequired")),
+      )
     : v.pipe(v.string(), v.trim()),
   endpoint:
     name === "libretranslate"
       ? v.pipe(
           v.string(),
           v.trim(),
-          v.minLength(1, $ts("translation.endpointRequired")),
+          v.minLength(1, () => $ts("translation.endpointRequired")),
           // Over https only: the key travels with every request.
-          v.regex(/^https:\/\/[^\s/]+/i, $ts("translation.endpointHttps")),
+          v.regex(/^https:\/\/[^\s/]+/i, () => $ts("translation.endpointHttps")),
         )
       : v.string(),
   region: v.pipe(v.string(), v.trim()),

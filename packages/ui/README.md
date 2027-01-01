@@ -243,7 +243,9 @@ Swahili speaker but is a great deal better than punctuation.
 
 No locale prefix in the URL. The desktop client has no URLs to put one in, and
 a shared layer whose routing depends on a browser is a layer with one
-consumer; the choice lives in a cookie, which both clients have.
+consumer; the language is decided by `resolveLanguage` in
+`app/lib/interface.ts` — somebody's choice, their device's, the server's
+default, then English — and given to the module as it starts.
 
 ### Adding a string
 

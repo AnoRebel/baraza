@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { nextTick } from "vue";
+import { effectScope, nextTick, watch } from "vue";
 
 /*
  * The interface preferences: motion, shortcuts and density.
@@ -181,5 +181,134 @@ describe("the other interface preferences", () => {
     preferences.density.value = "comfortable";
     await nextTick();
     expect(root().hasAttribute("data-density")).toBe(false);
+  });
+});
+
+/*
+ * The language, which the module that holds the words is told before it asks
+ * for any. Its own cookie said English for everybody, chosen or not.
+ */
+describe("the language", () => {
+  const device = (...languages: string[]) => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(languages);
+    window.dispatchEvent(new Event("languagechange"));
+  };
+  const setLocale = vi.fn();
+  const switchLocale = vi.fn();
+  let opened: (() => void)[];
+  let page = effectScope();
+
+  async function start(isHydrating = false) {
+    // A reload: nothing of the page before is left listening.
+    page.stop();
+    page = effectScope();
+    const preferences = await fresh();
+    opened = [];
+    vi.stubGlobal("defineNuxtPlugin", (plugin: unknown) => plugin);
+    vi.stubGlobal("watch", watch);
+    vi.stubGlobal("useInterfacePreferences", () => preferences);
+    vi.stubGlobal("useI18nLocale", () => ({ setLocale }));
+    const plugin = (await import("../plugins/interface.client")).default as unknown as {
+      enforce: string;
+      setup(nuxt: unknown): void;
+    };
+    // Or the words of another language are fetched first.
+    expect(plugin.enforce).toBe("pre");
+    page.run(() =>
+      plugin.setup({
+        isHydrating,
+        hooks: { hookOnce: (_: string, then: () => void) => opened.push(then) },
+        $switchLocale: switchLocale,
+      }),
+    );
+    return preferences;
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    setLocale.mockClear();
+    switchLocale.mockClear();
+    stubSystemMotion(false);
+    document.cookie = "user-locale=en";
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("is the device's from the start, whatever the old cookie says", async () => {
+    device("sw-TZ", "en");
+    const preferences = await start();
+    expect(setLocale).toHaveBeenCalledWith("sw");
+    expect(preferences.languagePreference.value).toBe("system");
+    await nextTick();
+    expect(localStorage.getItem("baraza-language")).toBeNull();
+  });
+
+  it("follows a choice at once, keeps it, and stops following the device", async () => {
+    device("sw-TZ");
+    const preferences = await start();
+    preferences.languagePreference.value = "en";
+    await nextTick();
+    expect(switchLocale).toHaveBeenLastCalledWith("en");
+    expect(localStorage.getItem("baraza-language")).toBe("en");
+
+    device("sw-KE");
+    await nextTick();
+    expect(switchLocale).toHaveBeenCalledTimes(1);
+
+    await start();
+    expect(setLocale).toHaveBeenLastCalledWith("en");
+  });
+
+  it("goes on following the device", async () => {
+    device("en-GB");
+    await start();
+    device("sw");
+    await nextTick();
+    expect(switchLocale).toHaveBeenLastCalledWith("sw");
+  });
+
+  it("hears of a choice made in another window", async () => {
+    device("en-GB");
+    await start();
+    localStorage.setItem("baraza-language", "sw");
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "baraza-language",
+        newValue: "sw",
+        storageArea: localStorage,
+      }),
+    );
+    await nextTick();
+    expect(switchLocale).toHaveBeenLastCalledWith("sw");
+  });
+
+  it("takes a choice that is nonsense for none", async () => {
+    device("sw");
+    localStorage.setItem("baraza-language", "klingon");
+    const preferences = await start();
+    expect(preferences.languagePreference.value).toBe("system");
+    expect(setLocale).toHaveBeenCalledWith("sw");
+  });
+
+  /*
+   * Changing it goes to the page that is open once more, which would lose the
+   * page somebody asked for if that were still on its way.
+   */
+  it("waits for the first page before it follows the baraza, and remembers it", async () => {
+    device("fr-FR");
+    const preferences = await start(true);
+    expect(setLocale).toHaveBeenCalledWith("en");
+    preferences.barazaLanguage.value = "sw";
+    await nextTick();
+    expect(switchLocale).not.toHaveBeenCalled();
+    opened.forEach((then) => then());
+    expect(switchLocale).toHaveBeenLastCalledWith("sw");
+
+    // Known from the start the next time.
+    await start();
+    expect(setLocale).toHaveBeenLastCalledWith("sw");
   });
 });

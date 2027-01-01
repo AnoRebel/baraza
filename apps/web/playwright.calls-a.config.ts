@@ -24,6 +24,7 @@ export default defineConfig({
   // A call takes a few seconds to join on a machine busy with other calls.
   expect: { timeout: 20_000 },
   use: {
+    locale: "en-US",
     baseURL: process.env.BARAZA_TEST_URL ?? "http://localhost:8511",
     actionTimeout: 20_000,
     navigationTimeout: 30_000,

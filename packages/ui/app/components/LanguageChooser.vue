@@ -1,0 +1,50 @@
+<script setup lang="ts">
+import { Monitor } from "lucide-vue-next";
+
+import { Button } from "#layers/ui/app/components/ui/button";
+import type { Language } from "#layers/ui/app/lib/interface";
+
+/**
+ * What the interface speaks, changed at once and kept on this device.
+ *
+ * Each language is written in itself, so that somebody finds their own whatever
+ * the rest of the page is in. In settings it can also follow the device;
+ * before anybody is signed in it is only the languages, out of the way.
+ */
+defineProps<{ settings?: boolean }>();
+
+const { $t, $ts, $getLocales } = useI18n();
+const { languagePreference, language } = useInterfacePreferences();
+</script>
+
+<template>
+  <div class="flex flex-wrap gap-1.5" role="group" :aria-label="$ts('settings.language')">
+    <Button
+      v-if="settings"
+      :variant="languagePreference === 'system' ? 'primary' : 'outline'"
+      :aria-pressed="languagePreference === 'system'"
+      @click="languagePreference = 'system'"
+    >
+      <Monitor class="size-3.5" aria-hidden="true" />
+      {{ $t("settings.followMyDevice") }}
+    </Button>
+    <Button
+      v-for="{ code, displayName } in $getLocales()"
+      :key="code"
+      :lang="code"
+      :variant="
+        settings
+          ? languagePreference === code
+            ? 'primary'
+            : 'outline'
+          : language === code
+            ? 'outline'
+            : 'ghost'
+      "
+      :aria-pressed="(settings ? languagePreference : language) === code"
+      @click="languagePreference = code as Language"
+    >
+      {{ displayName }}
+    </Button>
+  </div>
+</template>

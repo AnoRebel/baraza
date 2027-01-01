@@ -23,7 +23,7 @@ const { usable, redeem } = useRecovery();
 const router = useRouter();
 const route = useRoute();
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();
-useHead({ title: $ts("auth.setNewPassword") });
+useHead({ title: () => $ts("auth.setNewPassword") });
 
 const token = computed(() => {
   const value = route.query.token;
@@ -46,7 +46,7 @@ const chosen = v.pipe(
       v.string(),
       // The server has the real rule and will say so; this is the one that
       // saves a round trip for the commonest mistake.
-      v.minLength(12, $ts("auth.twelveOrMore")),
+      v.minLength(12, () => $ts("auth.twelveOrMore")),
     ),
     again: v.string(),
   }),
@@ -54,7 +54,7 @@ const chosen = v.pipe(
     v.partialCheck(
       [["password"], ["again"]],
       (input) => input.password === input.again,
-      $ts("auth.doNotMatch"),
+      () => $ts("auth.doNotMatch"),
     ),
     ["again"],
   ),

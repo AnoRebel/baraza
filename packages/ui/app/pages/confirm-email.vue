@@ -19,7 +19,7 @@ const { completeConfirmation } = useRecovery();
 const router = useRouter();
 const route = useRoute();
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();
-useHead({ title: $ts("auth.confirmYourAddress") });
+useHead({ title: () => $ts("auth.confirmYourAddress") });
 
 const working = ref(true);
 const confirmed = ref(false);

@@ -1,6 +1,7 @@
 import { type APIRequestContext, expect as usual, type Page, test } from "@playwright/test";
 
 import { canFail, failNow, notFetched } from "./crash.helpers";
+import { speak } from "./language.helpers";
 import { asFounder } from "./stored-session";
 
 /*
@@ -309,16 +310,13 @@ test("an error in a click leaves what is on the screen", async ({ page, request 
   await expect(page.getByText("Salamu")).toBeVisible();
 });
 
-test("Baraza itself failing has a page of its own, in both languages", async ({
-  page,
-  baseURL,
-}) => {
+test("Baraza itself failing has a page of its own, in both languages", async ({ page }) => {
   // Its words come with it, since the others may be what is missing.
   await page.route("**/_locales/**", (route) => route.abort());
   await canFail(page, "app");
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Something went wrong here" })).toBeVisible();
-  await page.context().addCookies([{ name: "user-locale", value: "sw", url: baseURL! }]);
+  await speak(page, "sw");
   await page.reload();
   await expect(page.getByRole("heading", { name: "Kuna hitilafu hapa" })).toBeVisible();
   await expect(page.locator("#splash")).toHaveCount(0);

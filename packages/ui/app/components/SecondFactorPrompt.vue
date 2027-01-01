@@ -110,7 +110,11 @@ const submitting = ref(false);
  * the codes somebody reaches for precisely when nothing else is working.
  */
 const answer = v.object({
-  code: v.pipe(v.string(), v.trim(), v.minLength(1, $ts("auth.codeOrRecovery"))),
+  code: v.pipe(
+    v.string(),
+    v.trim(),
+    v.minLength(1, () => $ts("auth.codeOrRecovery")),
+  ),
 });
 
 function firstError(field: AnyFieldApi): string | undefined {

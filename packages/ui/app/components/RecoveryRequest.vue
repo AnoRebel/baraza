@@ -33,10 +33,10 @@ const details = v.object({
   email: v.pipe(
     v.string(),
     v.trim(),
-    v.minLength(1, $ts("auth.emailOnAccount")),
+    v.minLength(1, () => $ts("auth.emailOnAccount")),
     // Shallow on purpose: only sending proves an address, and a strict rule
     // refuses ones that work.
-    v.regex(/.+@.+/, $ts("auth.notAnEmail")),
+    v.regex(/.+@.+/, () => $ts("auth.notAnEmail")),
   ),
 });
 

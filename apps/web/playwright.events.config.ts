@@ -26,6 +26,7 @@ export default defineConfig({
   // A page reading twenty people's answers on a busy machine takes a moment.
   expect: { timeout: 30_000 },
   use: {
+    locale: "en-US",
     baseURL: process.env.BARAZA_TEST_URL ?? "http://localhost:8501",
     actionTimeout: 30_000,
     navigationTimeout: 30_000,

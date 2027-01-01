@@ -1,8 +1,8 @@
 /*
  * How the interface behaves, as opposed to how it looks.
  *
- * Three choices somebody makes for themselves, each independent of the others
- * and of the theme:
+ * Choices somebody makes for themselves, each independent of the others and of
+ * the theme:
  *
  *   motion     — whether things move when they change
  *   shortcuts  — whether single keys do things
@@ -10,6 +10,7 @@
  *   formatting — whether messages show bold, code and the rest, or the text
  *                exactly as it was typed; and whether the composer offers its
  *                formatting buttons
+ *   language   — what it speaks
  *
  * Kept in this browser rather than on the account. Unlike the colours, the
  * server has nowhere to put these: its preferences are separate endpoints with
@@ -110,6 +111,32 @@ export function isHideable(value: unknown): value is Hideable {
   return typeof value === "string" && (HIDEABLE as readonly string[]).includes(value);
 }
 
+/** The languages the interface has words in; nuxt.config.ts names each. */
+export const LANGUAGES = ["en", "sw"] as const;
+export type Language = (typeof LANGUAGES)[number];
+export type LanguagePreference = "system" | Language;
+
+export function isLanguage(value: unknown): value is Language {
+  return typeof value === "string" && (LANGUAGES as readonly string[]).includes(value);
+}
+
+/**
+ * The language the interface speaks: what somebody chose, or else the first of
+ * their device's languages that it has words in, whatever the country, or else
+ * the baraza's own, or else English.
+ */
+export function resolveLanguage(
+  preference: unknown,
+  device: readonly string[],
+  baraza: string | undefined,
+): Language {
+  if (isLanguage(preference)) return preference;
+  return (
+    [...device, baraza ?? ""].map((tag) => tag.toLowerCase().split(/[-_]/)[0]).find(isLanguage) ??
+    "en"
+  );
+}
+
 /** Where each choice is stored, so the script and the composable agree. */
 export const MOTION_STORAGE_KEY = "baraza-motion";
 export const SHORTCUTS_STORAGE_KEY = "baraza-shortcuts";
@@ -123,6 +150,9 @@ export const CONTRAST_STORAGE_KEY = "baraza-contrast";
 export const GLASS_STORAGE_KEY = "baraza-glass";
 /** The parts of the interface put away, as a list of names. */
 export const HIDDEN_STORAGE_KEY = "baraza-hidden";
+export const LANGUAGE_STORAGE_KEY = "baraza-language";
+/** Not a choice: what the baraza last said its own language is. */
+export const BARAZA_LANGUAGE_STORAGE_KEY = "baraza-default-language";
 
 /**
  * The motion, density, contrast and glass decisions, made before the first paint.

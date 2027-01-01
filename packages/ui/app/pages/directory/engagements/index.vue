@@ -10,7 +10,7 @@ const { $t, $ts, $localeRoute: localeRoute } = useI18n();
 
 definePageMeta({ middleware: "auth", layout: "app" });
 
-useHead({ title: $ts("directory.engagement.title") });
+useHead({ title: () => $ts("directory.engagement.title") });
 
 const directory = useDirectory();
 const engagements = ref<Engagement[]>([]);

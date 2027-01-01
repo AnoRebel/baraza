@@ -17,7 +17,7 @@ const router = useRouter();
 const { can } = useAuth();
 const nameOfPlace = useStorageName();
 
-useHead({ title: $ts("storage.title") });
+useHead({ title: () => $ts("storage.title") });
 
 const by = computed<StorageBy>(() => (route.query.by === "person" ? "person" : "conversation"));
 /** Whose files are shown, or nothing for the list. */

@@ -3,11 +3,13 @@ import {
   useLocalStorage,
   usePreferredContrast,
   usePreferredDark,
+  usePreferredLanguages,
   usePreferredReducedMotion,
 } from "@vueuse/core";
 import { computed, watchEffect } from "vue";
 
 import {
+  BARAZA_LANGUAGE_STORAGE_KEY,
   CONTRAST_STORAGE_KEY,
   DENSITY_STORAGE_KEY,
   FORMATTING_STORAGE_KEY,
@@ -15,17 +17,21 @@ import {
   GLASS_STORAGE_KEY,
   HIDDEN_STORAGE_KEY,
   HIDEABLE,
+  LANGUAGE_STORAGE_KEY,
   MOTION_STORAGE_KEY,
   SHORTCUTS_STORAGE_KEY,
   isContrastPreference,
   isDensity,
   isHideable,
+  isLanguage,
   isMotionPreference,
   resolveContrast,
+  resolveLanguage,
   resolveMotion,
   type ContrastPreference,
   type Density,
   type Hideable,
+  type LanguagePreference,
   type MotionPreference,
 } from "#layers/ui/app/lib/interface";
 import { loadMaterials } from "#layers/ui/app/lib/materials";
@@ -33,7 +39,7 @@ import { THEME_STORAGE_KEY, meansDark } from "#layers/ui/app/lib/theme";
 
 /**
  * How the interface behaves: motion, keyboard shortcuts, density, formatting,
- * contrast, glass, and which of its parts are shown.
+ * contrast, glass, language, and which of its parts are shown.
  *
  * One instance for the whole application rather than one per caller, so the
  * preferences panel, the keyboard and the stylesheet can never disagree about
@@ -81,10 +87,21 @@ export const useInterfacePreferences = createGlobalState(() => {
     writeDefaults: false,
   });
 
+  const storedLanguage = useLocalStorage<string>(LANGUAGE_STORAGE_KEY, "system", {
+    writeDefaults: false,
+  });
+  // What the baraza says its language is, for somebody whose device speaks
+  // none that the interface does. Kept, so that only their first visit to it
+  // begins in English.
+  const barazaLanguage = useLocalStorage<string>(BARAZA_LANGUAGE_STORAGE_KEY, "", {
+    writeDefaults: false,
+  });
+
   /** What the operating system asks for, followed while the application is open. */
   const system = usePreferredReducedMotion();
   const systemContrast = usePreferredContrast();
   const systemDark = usePreferredDark();
+  const systemLanguages = usePreferredLanguages();
 
   /** What somebody chose, with anything unreadable read as following the system. */
   const motionPreference = computed<MotionPreference>({
@@ -106,6 +123,15 @@ export const useInterfacePreferences = createGlobalState(() => {
   });
   const highContrast = computed(() =>
     resolveContrast(storedContrast.value, systemContrast.value === "more"),
+  );
+
+  const languagePreference = computed<LanguagePreference>({
+    get: () => (isLanguage(storedLanguage.value) ? storedLanguage.value : "system"),
+    set: (value) => (storedLanguage.value = value),
+  });
+  /** What is spoken. plugins/interface.client.ts has the words follow it. */
+  const language = computed(() =>
+    resolveLanguage(storedLanguage.value, systemLanguages.value, barazaLanguage.value),
   );
 
   /** What is put away, with anything unreadable left out. */
@@ -175,6 +201,9 @@ export const useInterfacePreferences = createGlobalState(() => {
     contrastPreference,
     highContrast,
     glass,
+    languagePreference,
+    language,
+    barazaLanguage,
     hidden,
     /** Every part that can be put away, in the order a list of them shows. */
     parts: HIDEABLE,

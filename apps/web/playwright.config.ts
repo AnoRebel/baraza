@@ -63,6 +63,8 @@ export default defineConfig({
   reporter: [[process.env.CI ? "github" : "list"], ["./tests/failures.reporter.ts"]],
 
   use: {
+    // The interface follows it until somebody chooses, so never this machine's own.
+    locale: "en-US",
     baseURL: process.env.BARAZA_TEST_URL ?? "http://127.0.0.1:8099",
     // Kept only for a failure, since that is the only time anybody looks.
     trace: "retain-on-failure",

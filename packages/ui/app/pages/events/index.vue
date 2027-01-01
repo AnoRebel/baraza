@@ -22,7 +22,7 @@ import {
 definePageMeta({ middleware: "auth", layout: "app" });
 
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();
-useHead({ title: $ts("events.title") });
+useHead({ title: () => $ts("events.title") });
 
 const eventsApi = useEvents();
 const roomsApi = useRooms();

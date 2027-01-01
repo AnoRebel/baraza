@@ -35,7 +35,7 @@ const { $t, $ts, $getLocale, $localeRoute: localeRoute } = useI18n();
 
 definePageMeta({ middleware: "auth", layout: "app" });
 
-useHead({ title: $ts("nav.people") });
+useHead({ title: () => $ts("nav.people") });
 
 const people = usePeople();
 const { can } = useAuth();

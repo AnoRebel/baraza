@@ -26,7 +26,7 @@ import { howLongAgo, onDayAtTime } from "#layers/ui/app/lib/dates";
 definePageMeta({ middleware: "auth", layout: "app" });
 
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();
-useHead({ title: $ts("integrations.applications") });
+useHead({ title: () => $ts("integrations.applications") });
 
 const integrations = useIntegrations();
 const rooms = useRooms();

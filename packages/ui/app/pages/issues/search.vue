@@ -21,7 +21,7 @@ const { $t, $ts, $localeRoute: localeRoute } = useI18n();
  */
 
 definePageMeta({ middleware: "auth", layout: "app" });
-useHead({ title: $ts("projects.search.title") });
+useHead({ title: () => $ts("projects.search.title") });
 
 const route = useRoute();
 const router = useRouter();

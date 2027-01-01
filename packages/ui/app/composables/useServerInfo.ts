@@ -1,5 +1,7 @@
 import type { Capability, ServerInfo } from "@baraza/types";
 
+import { useInterfacePreferences } from "#layers/ui/app/composables/useInterfacePreferences";
+
 /**
  * What this server is and what it offers.
  *
@@ -23,7 +25,9 @@ export function useServerInfo() {
     const asking: Promise<void> = api
       .get<ServerInfo>("/api/server")
       .then((loaded) => {
-        if (inFlight === asking) info.value = loaded;
+        if (inFlight !== asking) return;
+        info.value = loaded;
+        useInterfacePreferences().barazaLanguage.value = loaded.defaultLanguage;
       })
       .catch(() => {
         // A server that cannot describe itself is treated as offering nothing

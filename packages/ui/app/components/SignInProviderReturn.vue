@@ -96,7 +96,10 @@ function report(cause: unknown) {
  * same string the rule carries, as everywhere else.
  */
 const linkAnswer = v.object({
-  password: v.pipe(v.string(), v.minLength(1, $ts("auth.providerPasswordGoesHere"))),
+  password: v.pipe(
+    v.string(),
+    v.minLength(1, () => $ts("auth.providerPasswordGoesHere")),
+  ),
 });
 
 const linkForm = useForm({
@@ -125,8 +128,8 @@ const newAccount = v.object({
   username: v.pipe(
     v.string(),
     v.trim(),
-    v.minLength(1, $ts("auth.pickUsername")),
-    v.regex(/^[a-z0-9_-]+$/i, $ts("auth.usernameCharacters")),
+    v.minLength(1, () => $ts("auth.pickUsername")),
+    v.regex(/^[a-z0-9_-]+$/i, () => $ts("auth.usernameCharacters")),
   ),
   displayName: v.string(),
 });

@@ -12,8 +12,7 @@ import { crashDetails } from "#layers/ui/app/lib/crash";
 const props = defineProps<{ error: { status?: number; message?: string; cause?: unknown } }>();
 
 const missing = props.error.status === 404;
-const chosen = /(?:^|; )user-locale=(\w+)/.exec(document.cookie)?.[1] ?? navigator.language;
-const swahili = chosen.startsWith("sw");
+const swahili = useInterfacePreferences().language.value === "sw";
 
 const words = swahili
   ? {

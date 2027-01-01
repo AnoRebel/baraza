@@ -22,7 +22,7 @@ const { $t, $ts, $localeRoute: localeRoute } = useI18n();
 
 definePageMeta({ middleware: "auth", layout: "app" });
 
-useHead({ title: $ts("admin.serverSettings") });
+useHead({ title: () => $ts("admin.serverSettings") });
 
 const admin = useServerAdmin();
 const { can } = useAuth();

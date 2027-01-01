@@ -44,3 +44,10 @@ it("says nothing where none is chosen", async () => {
   await settled();
   expect(address()).toBeNull();
 });
+
+it("offers the languages where nobody is signed in yet", () => {
+  const LanguageChooser = { render: () => vue.h("i", { "data-languages": "" }) };
+  const layout = compileComponent(join(import.meta.dirname, "auth.vue"));
+  shown = showComponent(layout, {}, { LanguageChooser });
+  expect(shown.root.querySelector("[data-languages]")).not.toBeNull();
+});

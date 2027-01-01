@@ -245,7 +245,8 @@ export default defineNuxtConfig({
     /*
      * No locale in the URL. The desktop client has no URLs to put one in, and
      * a shared layer whose routing depends on a browser is a layer with one
-     * consumer. The choice lives in a cookie, which both clients have.
+     * consumer. The language is decided in app/lib/interface.ts, beside the
+     * other preferences, and given to the module as it starts.
      */
     strategy: "no_prefix",
     translationDir: "locales",

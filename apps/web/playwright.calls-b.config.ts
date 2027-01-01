@@ -24,6 +24,7 @@ export default defineConfig({
   reporter: "list",
   timeout: 300_000,
   use: {
+    locale: "en-US",
     baseURL: process.env.BARAZA_TEST_URL ?? "http://localhost:8521",
     actionTimeout: 20_000,
     navigationTimeout: 30_000,

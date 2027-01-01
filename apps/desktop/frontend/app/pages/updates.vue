@@ -15,7 +15,7 @@ const { $t, $ts } = useI18n();
 
 const router = useRouter();
 
-useHead({ title: $ts("desktop.settings.updates") });
+useHead({ title: () => $ts("desktop.settings.updates") });
 
 const {
   state,
@@ -80,8 +80,7 @@ const intervals = [
 
       <p class="mt-2 text-sm text-muted-foreground">
         {{ $t("desktop.updates.runningVersion") }}
-        <span class="tabular">{{ state.current }}</span
-        >.
+        <span class="tabular">{{ state.current }}</span>.
       </p>
 
       <!--

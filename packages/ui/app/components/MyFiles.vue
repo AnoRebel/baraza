@@ -29,10 +29,10 @@ const { whyNot, isFinal } = useFileRefusal();
 const scheduled = useScheduled();
 
 const sort = ref<"size" | "newest">("size");
-const orders = [
+const orders = computed(() => [
   { value: "size" as const, label: $ts("files.mine.largest") },
   { value: "newest" as const, label: $ts("files.mine.newest") },
-];
+]);
 const list = useFiles<MyFilePage>(ref("/api/me/files"), sort);
 const { look, refresh } = useChatLook();
 // Removed or changed elsewhere on this page, it takes up something else.

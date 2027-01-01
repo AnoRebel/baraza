@@ -14,6 +14,7 @@ import {
   Folder,
   HardDrive,
   KeyRound,
+  Languages,
   LogOut,
   Monitor,
   ScrollText,
@@ -34,7 +35,7 @@ const { $t, $ts, $localeRoute: localeRoute } = useI18n();
 
 definePageMeta({ middleware: "auth", layout: "app" });
 
-useHead({ title: $ts("settings.title") });
+useHead({ title: () => $ts("settings.title") });
 
 const personal = usePersonalModeration();
 const tour = useTour();
@@ -76,7 +77,7 @@ async function showTourAgain() {
  * "Anyone" and "nobody" leave out the case most people actually want, which is
  * that colleagues can reach them and strangers cannot.
  */
-const directMessageOptions = [
+const directMessageOptions = computed(() => [
   {
     value: "anyone" as const,
     label: $t("settings.anyone"),
@@ -92,10 +93,10 @@ const directMessageOptions = [
     label: $t("settings.nobody"),
     detail: $t("settings.nobodyHint"),
   },
-];
+]);
 
 // Who may ring this person: the same three answers, said about calls.
-const callOptions = [
+const callOptions = computed(() => [
   {
     value: "anyone" as const,
     label: $t("settings.calls.anyone"),
@@ -111,7 +112,7 @@ const callOptions = [
     label: $t("settings.calls.nobody"),
     detail: $t("settings.calls.nobodyHint"),
   },
-];
+]);
 const { offers: serverOffers } = useServerInfo();
 
 /*
@@ -559,6 +560,15 @@ function deviceName(userAgent: string): string {
         data-settings-panel="appearance"
         class="space-y-8"
       >
+        <section>
+          <h2 class="flex items-center gap-1.5 text-sm font-semibold">
+            <Languages class="size-4" />
+            {{ $t("settings.language") }}
+          </h2>
+          <p class="mt-1 text-xs text-muted-foreground">{{ $t("settings.languageHint") }}</p>
+          <LanguageChooser settings class="mt-3" />
+        </section>
+
         <section>
           <h2 class="flex items-center gap-1.5 text-sm font-semibold">
             <Sun class="size-4" />

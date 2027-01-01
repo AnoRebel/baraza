@@ -21,7 +21,7 @@ const router = useRouter();
  */
 definePageMeta({ middleware: "auth", layout: "app" });
 
-useHead({ title: $ts("settings.appearance") });
+useHead({ title: () => $ts("settings.appearance") });
 
 const { chosen, opened, pending, canBlur, styles, refresh, choose } = useWindowLook();
 

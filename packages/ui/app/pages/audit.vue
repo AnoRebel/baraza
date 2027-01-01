@@ -59,7 +59,7 @@ function reasonOf({ detail }: AuditEntry): string {
   }
 }
 
-useHead({ title: $ts("moderation.auditLog") });
+useHead({ title: () => $ts("moderation.auditLog") });
 
 interface AuditEntry {
   id: number;
