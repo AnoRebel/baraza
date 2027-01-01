@@ -4,7 +4,7 @@ import type { AnyFieldApi } from "@tanstack/vue-form";
 import * as v from "valibot";
 import { Link2, UserPlus } from "lucide-vue-next";
 
-import type { OAuthResult } from "@baraza/types";
+import type { OAuthReply, OAuthResult } from "@baraza/types";
 import { isApiError } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Field } from "#layers/ui/app/components/ui/field";
@@ -25,32 +25,11 @@ const { $t, $ts } = useI18n();
  */
 
 const props = defineProps<{
-  /**
-   * The handle the callback left, for a client whose browser received the
-   * redirect. Empty on the desktop, which never saw one.
-   */
-  handle?: string;
-  /**
-   * The state this sign-in began with, for a client that collects its own
-   * outcome instead. Empty on the web, which has a handle.
-   *
-   * One or the other, never both: they name the same sign-in by two routes,
-   * and the server refuses a request carrying both.
-   */
-  state?: string;
-  /** What collecting it said, once. */
+  /** What collecting it said. */
   result: OAuthResult;
+  /** Sends a reply to the server, each client in its own way. */
+  answer: (reply: OAuthReply) => Promise<OAuthResult>;
 }>();
-
-/**
- * How this client names the sign-in it is finishing.
- *
- * Whichever it was given, so the three calls below say it once rather than
- * each deciding again.
- */
-const claim = computed(() =>
-  props.handle ? { handle: props.handle } : { state: props.state ?? "" },
-);
 
 const emit = defineEmits<{
   /** Signed in. The parent takes it from here. */
@@ -62,7 +41,23 @@ const emit = defineEmits<{
 const error = ref<string | null>(null);
 const submitting = ref(false);
 
-const { finish } = useOAuth();
+/** What is asked now: one question may lead to the other. */
+const asked = ref(props.result);
+
+/** Replies, and goes on with whatever comes of it. */
+async function reply(what: OAuthReply) {
+  error.value = null;
+  submitting.value = true;
+  try {
+    const result = await props.answer(what);
+    if (result.status === "signed-in" || result.status === "linked") emit("done", result);
+    else asked.value = result;
+  } catch (cause) {
+    report(cause);
+  } finally {
+    submitting.value = false;
+  }
+}
 
 /** The first thing wrong with a field, once somebody has touched it. */
 function firstError(field: AnyFieldApi): string | undefined {
@@ -102,17 +97,7 @@ const linkAnswer = v.object({
 const linkForm = useForm({
   defaultValues: { password: "" },
   validators: { onSubmit: linkAnswer },
-  async onSubmit({ value }) {
-    error.value = null;
-    submitting.value = true;
-    try {
-      emit("done", await finish({ ...claim.value, accept: true, password: value.password }));
-    } catch (cause) {
-      report(cause);
-    } finally {
-      submitting.value = false;
-    }
-  },
+  onSubmit: ({ value }) => reply({ accept: true, password: value.password }),
 });
 
 /*
@@ -134,24 +119,7 @@ const newAccount = v.object({
 const accountForm = useForm({
   defaultValues: { username: "", displayName: "" },
   validators: { onSubmit: newAccount },
-  async onSubmit({ value }) {
-    error.value = null;
-    submitting.value = true;
-    try {
-      emit(
-        "done",
-        await finish({
-          ...claim.value,
-          username: value.username,
-          displayName: value.displayName,
-        }),
-      );
-    } catch (cause) {
-      report(cause);
-    } finally {
-      submitting.value = false;
-    }
-  },
+  onSubmit: ({ value }) => reply({ username: value.username, displayName: value.displayName }),
 });
 
 /*
@@ -160,21 +128,11 @@ const accountForm = useForm({
  * Somebody who wants a separate account from the one that happens to share
  * their address says so here, and gets one.
  */
-async function declineLink() {
-  error.value = null;
-  submitting.value = true;
-  try {
-    emit("done", await finish({ ...claim.value, accept: false }));
-  } catch (cause) {
-    report(cause);
-  } finally {
-    submitting.value = false;
-  }
-}
+const declineLink = () => reply({ accept: false });
 
 /** What to say about an outcome that asked nothing and did not sign anybody in. */
 const trouble = computed(() => {
-  switch (props.result.status) {
+  switch (asked.value.status) {
     case "declined":
       return $t("auth.oauthDeclined");
     case "expired":
@@ -200,7 +158,7 @@ const trouble = computed(() => {
     </p>
 
     <!-- A verified address matches an account here. -->
-    <template v-if="props.result.status === 'link-offered'">
+    <template v-if="asked.status === 'link-offered'">
       <div class="flex gap-3">
         <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/12">
           <Link2 class="size-4 text-primary" aria-hidden="true" />
@@ -254,7 +212,7 @@ const trouble = computed(() => {
     </template>
 
     <!-- Nothing matched, so there is an account to name. -->
-    <template v-else-if="props.result.status === 'new-account'">
+    <template v-else-if="asked.status === 'new-account'">
       <div class="flex gap-3">
         <span class="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/12">
           <UserPlus class="size-4 text-primary" aria-hidden="true" />

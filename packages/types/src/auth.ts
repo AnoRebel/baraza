@@ -158,26 +158,24 @@ export type OAuthStatus =
   /** The provider did not complete the exchange. */
   | "failed"
   /** That provider account is already attached to a different account here. */
-  | "already-attached"
-  /**
-   * Nothing has been decided yet.
-   *
-   * Only ever seen by a client that collects its own sign-in by state — the
-   * desktop, asking while somebody is still at the provider. A client holding a
-   * handle never sees it: the handle exists only because an outcome was parked.
-   *
-   * It also covers a state nobody issued, deliberately: a sign-in that was
-   * abandoned and one that never existed answer alike.
-   */
-  | "waiting";
+  | "already-attached";
 
 /** Where a sign-in through a provider begins. */
 export interface OAuthStart {
   /** Where the person is sent: a browser navigates, the desktop opens it. */
   url: string;
-  /** Which sign-in to collect once they come back. */
-  state: string;
   expiresAt: string;
+}
+
+/** What somebody answers, when a sign-in through a provider asks something. */
+export interface OAuthReply {
+  /** Whether to connect the account they are offered. */
+  accept?: boolean;
+  /** The password of that account. */
+  password?: string;
+  /** What to call a new account. */
+  username?: string;
+  displayName?: string;
 }
 
 /** The result of collecting a sign-in through a provider. */

@@ -3,7 +3,7 @@ import { useForm } from "@tanstack/vue-form";
 import type { AnyFieldApi } from "@tanstack/vue-form";
 import * as v from "valibot";
 
-import type { OAuthResult, SecondFactorRequired } from "@baraza/types";
+import type { OAuthReply, OAuthResult, SecondFactorRequired } from "@baraza/types";
 import { isApiError, needsSecondFactor } from "@baraza/types";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Field } from "#layers/ui/app/components/ui/field";
@@ -45,7 +45,8 @@ const askingForRecovery = ref(false);
 
 const openingProvider = ref<string | null>(null);
 const returned = ref<OAuthResult | null>(null);
-const returnedHandle = ref("");
+let returnedHandle = "";
+const replyToProvider = (reply: OAuthReply) => finish(returnedHandle, reply);
 
 /** Where they were trying to reach before any of this started. */
 function intendedNext(): string | undefined {
@@ -132,17 +133,17 @@ try {
  *
  * Collected here rather than on a page of its own, because the answer may be a
  * question and the place to ask it is where somebody was already signing in.
- * The handle is spent in the reading, so a reload shows the form rather than
- * failing to collect something that has already been collected.
+ * The handle is taken out of the address in the reading, so a reload shows the
+ * form rather than failing to collect something that has already been collected.
  */
 const handle = pendingHandle();
 if (handle) {
   try {
-    const result = await finish({ handle });
+    const result = await finish(handle);
     if (result.status === "signed-in" || result.status === "linked") {
       await signedInThroughProvider(result);
     } else {
-      returnedHandle.value = handle;
+      returnedHandle = handle;
       returned.value = result;
     }
   } catch (cause) {
@@ -199,8 +200,8 @@ const form = useForm({
          two is how somebody answers the wrong one. -->
     <template v-if="returned">
       <SignInProviderReturn
-        :handle="returnedHandle"
         :result="returned"
+        :answer="replyToProvider"
         @done="signedInThroughProvider"
         @cancel="returned = null"
       />
