@@ -152,6 +152,7 @@ func (s *Server) handleRevokeToken(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
+	s.closeEnded(c.Request().Context(), user.ID)
 
 	s.recordModeration(c, user, audit.ActionTokenRevoked, "api_token", tokenID.String(),
 		map[string]any{"label": label})

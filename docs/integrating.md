@@ -1427,13 +1427,19 @@ dropped together and reconnected in lockstep would arrive as one spike.
 
 Fanout is scoped by authorisation on every frame, and that is evaluated live. A
 member removed from a channel stops receiving its events immediately, without
-the connection being re-established.
+the connection being re-established. The connection itself closes when the
+session or the token it was opened with ends: signed out of, revoked, suspended,
+expired or behind a changed password.
 
 A token's connection carries what the token may read over HTTP, and nothing
 else its account is sent. Subscribing to a channel and notices of its messages
 need `channel.read`, frames about a call and its negotiation need `call.join`,
 and an event's reminder comes only where the token could open the event. An
 application's connection follows its grant, in the channels it was given.
+
+Over HTTP too, a token needs `channel.read` for everything that holds what people
+wrote or shared: the account's notifications, its scheduled messages and its
+files, search, translations, and registering for push notifications.
 
 ## Signed deliveries
 

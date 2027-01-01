@@ -1495,6 +1495,7 @@ var routeBodies = map[string]routeBodySet{
 		Request: reflect.TypeFor[oauthFinishRequest](),
 		Responses: []responseBody{
 			{Status: 200, Type: reflect.TypeFor[map[string]any]()},
+			{Status: 400, Type: reflect.TypeFor[map[string]string]()},
 			{Status: 403, Type: reflect.TypeFor[invitationNeededResponse]()},
 		},
 	},

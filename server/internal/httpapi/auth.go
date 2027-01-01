@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"uuid"
 
@@ -188,6 +189,21 @@ func requirePermission(permission authz.Permission) echo.MiddlewareFunc {
 
 			return next(c)
 		}
+	}
+}
+
+/*
+requireReadingToken refuses an API token that may not read channels, where what
+is answered holds what people wrote in them. A person's own session is let by,
+whose reading is decided channel by channel.
+*/
+func requireReadingToken(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		if token, ok := currentAPIToken(c); ok && !slices.Contains(token.Scope, authz.PermChannelRead) {
+			decision := currentPermissions(c).AllowsServer(authz.PermChannelRead)
+			return echo.NewHTTPError(http.StatusForbidden, decision.Error())
+		}
+		return next(c)
 	}
 }
 

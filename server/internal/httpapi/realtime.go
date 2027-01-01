@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/AnoRebel/baraza/server/internal/authz"
 	"github.com/AnoRebel/baraza/server/internal/db/dbgen"
 	"github.com/AnoRebel/baraza/server/internal/events"
+	"github.com/AnoRebel/baraza/server/internal/identity"
 	"github.com/AnoRebel/baraza/server/internal/notify"
 	"github.com/AnoRebel/baraza/server/internal/realtime"
 	"github.com/AnoRebel/baraza/server/internal/rooms"
@@ -180,7 +182,16 @@ func (s *Server) handleWebSocket(c *echo.Context) error {
 	conn.Rights = func(ctx context.Context) (authz.Permissions, error) {
 		return s.authz.PermissionsFor(ctx, user.ID)
 	}
+	presented := sessionToken(c)
+	conn.Ended = func(ctx context.Context) bool {
+		_, _, err := s.identity.AuthenticatedUser(ctx, presented)
+		return errors.Is(err, identity.ErrSessionInvalid)
+	}
 	if token, ok := currentAPIToken(c); ok {
+		conn.Ended = func(ctx context.Context) bool {
+			_, _, err := s.apiTokens.Resolve(ctx, presented)
+			return errors.Is(err, apitokens.ErrTokenInvalid)
+		}
 		conn.Rights = func(ctx context.Context) (authz.Permissions, error) {
 			return s.tokenRights(ctx, user.ID, token)
 		}
@@ -199,6 +210,27 @@ func (s *Server) handleWebSocket(c *echo.Context) error {
 		}
 	}
 	return s.realtime.Handle(c.Response(), c.Request(), conn, origins)
+}
+
+/*
+closeEnded closes the live connections of a person that were opened with a
+session or a token that is over, on every node. Called wherever one is ended,
+once it has been.
+*/
+func (s *Server) closeEnded(ctx context.Context, userID uuid.UUID) {
+	if s.hub == nil {
+		return
+	}
+	// Seen through even if whoever asked has gone.
+	ctx, cancel := detached(ctx, backgroundLimit)
+	defer cancel()
+	s.hub.CloseEnded(ctx, userID)
+	if s.broker == nil {
+		return
+	}
+	if err := s.broker.Announce(ctx, realtime.Announcement{UserID: userID.String()}); err != nil {
+		s.log.Warn("could not tell the other nodes that a session or a token ended", "userId", userID, "error", err)
+	}
 }
 
 // tokenRights is what a token may do now, as a request made with it would be
@@ -424,6 +456,12 @@ cannot carry a long message — so the event is read from the database both node
 share, and rendered exactly as the node that stored it did.
 */
 func (s *Server) deliverAnnounced(ctx context.Context, announcement realtime.Announcement) {
+	if announcement.UserID != "" {
+		if userID, err := uuid.Parse(announcement.UserID); err == nil && s.hub != nil {
+			s.hub.CloseEnded(ctx, userID)
+		}
+		return
+	}
 	roomID, err := uuid.Parse(announcement.RoomID)
 	if err != nil {
 		s.log.Warn("an announcement named no room", "room", announcement.RoomID)

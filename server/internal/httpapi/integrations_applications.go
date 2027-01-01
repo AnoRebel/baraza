@@ -556,6 +556,9 @@ func (s *Server) handleRevokeApplicationCredential(c *echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusNotFound, "no such credential")
 	}
+	if application.AccountID != nil {
+		s.closeEnded(c.Request().Context(), *application.AccountID)
+	}
 	s.recordModeration(c, user, audit.ActionApplicationCredentialRevoke, "application", application.ID.String(),
 		map[string]any{"name": application.Name, "credential": revoked.ID.String()})
 	return c.NoContent(http.StatusNoContent)
@@ -582,6 +585,10 @@ func (s *Server) handleRemoveApplication(c *echo.Context) error {
 	ctx = context.WithoutCancel(ctx)
 	c.SetRequest(c.Request().WithContext(ctx))
 	removal, err := s.applicationService().Remove(ctx, application.ID, user, applications.Disposition(request.Content))
+	// Its credentials went first, whatever came of the rest.
+	if application.AccountID != nil {
+		s.closeEnded(ctx, *application.AccountID)
+	}
 	if err != nil {
 		return applicationError(err)
 	}

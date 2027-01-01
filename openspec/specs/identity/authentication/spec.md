@@ -184,10 +184,13 @@ Authenticating SHALL establish a session bound to the authenticating device. Ses
 
 Users MUST be able to see their active sessions with enough context to recognise them, and end any of them.
 
+Ending a session or an API token, for whatever reason, MUST at once close the live connections opened with it, on every node, and leave the person's others open. One that expires is closed soon after.
+
 #### Scenario: User ends a remote session
 
 - **WHEN** a user ends one of their active sessions
 - **THEN** requests using that session's credentials are rejected immediately
+- **AND** its live connection closes, while that of the session they did it from stays
 
 #### Scenario: Password change invalidates other sessions
 
@@ -198,6 +201,15 @@ Users MUST be able to see their active sessions with enough context to recognise
 
 - **WHEN** a session credential is used after expiry
 - **THEN** the request is rejected and the client is directed to re-authenticate
+
+### Requirement: What an API token may read
+
+An API token without `channel.read` MUST NOT be given what people wrote or shared in channels: not by reading a channel, nor through the account's notifications, scheduled messages and files, search or translations. It MUST NOT register for push notifications.
+
+#### Scenario: A token that may only post
+
+- **WHEN** a token with `channel.post` alone asks for the account's notifications, or registers for push notifications
+- **THEN** it is refused, and the refusal names the permission it lacks
 
 ### Requirement: Account recovery
 

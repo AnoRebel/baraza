@@ -496,6 +496,7 @@ func (s *Server) handleSignOut(c *echo.Context) error {
 	if err := s.identity.RevokeSession(ctx, user.ID, session.ID); err != nil {
 		return err
 	}
+	s.closeEnded(ctx, user.ID)
 
 	if err := s.audit.Record(ctx, audit.Entry{
 		ActorID:    &user.ID,
@@ -577,6 +578,7 @@ func (s *Server) handleRevokeSession(c *echo.Context) error {
 	if err := s.identity.RevokeSession(ctx, user.ID, sessionID); err != nil {
 		return err
 	}
+	s.closeEnded(ctx, user.ID)
 
 	if err := s.audit.Record(ctx, audit.Entry{
 		ActorID:    &user.ID,

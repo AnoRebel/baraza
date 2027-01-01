@@ -199,6 +199,7 @@ func (s *Server) handleRedeemRecovery(c *echo.Context) error {
 	case err != nil:
 		return err
 	}
+	s.closeEnded(ctx, user.ID)
 
 	if err := s.audit.Record(ctx, audit.Entry{
 		ActorID:    &user.ID,

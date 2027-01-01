@@ -148,6 +148,10 @@ func (s *Server) Handle(w http.ResponseWriter, r *http.Request, conn *Connection
 	socket.SetReadLimit(maxClientMessageBytes)
 
 	s.hub.Add(conn)
+	// Ended between being let in and being found by CloseEnded.
+	if s.hub.closeIfEnded(r.Context(), conn) {
+		return socket.Close(websocket.StatusNormalClosure, "")
+	}
 
 	// Presence follows the connection: opening one makes the person present,
 	// and closing the last one ends it.
@@ -204,6 +208,10 @@ func (s *Server) readLoop(ctx context.Context, socket *websocket.Conn, conn *Con
 				)
 			}
 			conn.Close()
+			return
+		}
+		// What is said after it was closed counts for nothing.
+		if conn.isClosed() {
 			return
 		}
 
@@ -348,6 +356,9 @@ func (s *Server) writeLoop(ctx context.Context, cancel context.CancelFunc, socke
 			return
 
 		case frame := <-conn.Frames():
+			if conn.isClosed() {
+				continue
+			}
 			// Bounded so one unreachable client cannot hold a goroutine and a
 			// buffer indefinitely.
 			writeCtx, writeCancel := context.WithTimeout(ctx, 10*time.Second)
@@ -370,6 +381,11 @@ func (s *Server) writeLoop(ctx context.Context, cancel context.CancelFunc, socke
 				if touchErr := s.lifecycle.Touch(pingCtx, conn.UserID); touchErr != nil {
 					s.log.Debug("cannot refresh presence", slog.String("error", touchErr.Error()))
 				}
+			}
+			// And it is a time to look whether it may still be here, for what
+			// runs out by itself and for an ending that was not heard of.
+			if err == nil {
+				s.hub.closeIfEnded(pingCtx, conn)
 			}
 			pingCancel()
 			if err != nil {

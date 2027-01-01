@@ -383,9 +383,9 @@ func (s *Server) routes() {
 	s.echo.PUT("/api/attachments/:id/sensitive", s.handleMarkSensitive, requireAuthentication)
 
 	// Notifications, and what a person wants to be told about.
-	me.GET("/notifications", s.handleListNotifications)
-	me.GET("/notifications/count", s.handleNotificationCount)
-	me.POST("/notifications/:id/read", s.handleMarkNotificationRead)
+	me.GET("/notifications", s.handleListNotifications, requireReadingToken)
+	me.GET("/notifications/count", s.handleNotificationCount, requireReadingToken)
+	me.POST("/notifications/:id/read", s.handleMarkNotificationRead, requireReadingToken)
 	// Read back as well as set, so a client can show which conversations are
 	// muted rather than only offering to mute them.
 	me.GET("/preferences/notifications", s.handleGetNotificationPreferences)
@@ -401,7 +401,7 @@ func (s *Server) routes() {
 	// announcement and so is kept per person.
 	// Dismissing everything unread in one conversation, which is what a
 	// grouped notification entry stands for.
-	me.POST("/notifications/rooms/:id/read", s.handleDismissRoomNotifications)
+	me.POST("/notifications/rooms/:id/read", s.handleDismissRoomNotifications, requireReadingToken)
 
 	// Blocking, which is a personal boundary rather than an exercise of
 	// authority: no permission, and never disclosed to the person blocked.
@@ -425,11 +425,11 @@ func (s *Server) routes() {
 	s.echo.DELETE("/api/me/pins/:id", s.handleUnpinRoom, requireAuthentication)
 
 	// Everything somebody has shared that takes space, wherever it is.
-	s.echo.GET("/api/me/files", s.handleMyFiles, requireAuthentication)
+	s.echo.GET("/api/me/files", s.handleMyFiles, requireAuthentication, requireReadingToken)
 
 	// Scheduled messages a person has outstanding: changing one, sending it
 	// now rather than later, and cancelling it.
-	s.echo.GET("/api/me/scheduled", s.handleListScheduled, requireAuthentication)
+	s.echo.GET("/api/me/scheduled", s.handleListScheduled, requireAuthentication, requireReadingToken)
 	s.echo.PATCH("/api/me/scheduled/:id", s.handleChangeScheduled, requireAuthentication)
 	s.echo.POST("/api/me/scheduled/:id/send", s.handleSendScheduledNow, requireAuthentication)
 	s.echo.DELETE("/api/me/scheduled/:id", s.handleCancelScheduled, requireAuthentication)
@@ -478,12 +478,12 @@ func (s *Server) routes() {
 	s.echo.DELETE("/api/me/translation/connections/:provider", s.handleDisconnectTranslation, requireAuthentication, translate)
 	s.echo.PUT("/api/me/translation/rooms/:id", s.handleSetTranslationRoomRule, requireAuthentication, translate)
 	s.echo.DELETE("/api/me/translation/rooms/:id", s.handleClearTranslationRoomRule, requireAuthentication, translate)
-	s.echo.POST("/api/rooms/:id/translations", s.handleTranslateMessages, requireAuthentication, translate)
+	s.echo.POST("/api/rooms/:id/translations", s.handleTranslateMessages, requireAuthentication, translate, requireReadingToken)
 
-	s.echo.GET("/api/search", s.handleSearch, requireAuthentication)
+	s.echo.GET("/api/search", s.handleSearch, requireAuthentication, requireReadingToken)
 	// One box, one question: messages, conversations and people together,
 	// rather than three requests resolving at different times.
-	s.echo.GET("/api/search/everything", s.handleSearchEverything, requireAuthentication)
+	s.echo.GET("/api/search/everything", s.handleSearchEverything, requireAuthentication, requireReadingToken)
 	// One person by their username, for the page their code leads to.
 	s.echo.GET("/api/people/:username", s.handleFindPerson, requireAuthentication)
 
@@ -503,7 +503,7 @@ func (s *Server) routes() {
 	*/
 	s.echo.GET("/api/push/config", s.handlePushConfig)
 	me.GET("/push/subscriptions", s.handleListPushSubscriptions)
-	me.POST("/push/subscriptions", s.handleSubscribeToPush)
+	me.POST("/push/subscriptions", s.handleSubscribeToPush, requireReadingToken)
 	me.DELETE("/push/subscriptions/:id", s.handleUnsubscribeFromPush)
 	me.GET("/preferences/hide-push-content", s.handleGetHidePushContent)
 	me.PUT("/preferences/hide-push-content", s.handleSetHidePushContent)
