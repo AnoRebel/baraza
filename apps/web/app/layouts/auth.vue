@@ -152,6 +152,7 @@ function rest() {
       <div class="w-full max-w-sm">
         <slot />
       </div>
+      <LanguageChooser class="mt-10" />
     </main>
   </div>
 </template>

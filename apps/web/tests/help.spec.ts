@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
 
 import { violations } from "./axe.helpers";
+import { speak } from "./language.helpers";
 
 /*
  * What each version brought, read again from Help.
  */
-test("Help says what is new up to the version running", async ({ page, baseURL }) => {
+test("Help says what is new up to the version running", async ({ page }) => {
   // What the baraza serves may be newer than the page somebody has open, so
   // these are the words the page was built with.
   await page.route("**/whats-new.json", (route) => route.fulfill({ json: [] }));
@@ -21,7 +22,7 @@ test("Help says what is new up to the version running", async ({ page, baseURL }
   await expect(page.getByText("A new name: Baraza.")).toBeVisible();
   expect(await violations(page)).toEqual([]);
 
-  await page.context().addCookies([{ name: "user-locale", value: "sw", url: baseURL! }]);
+  await speak(page, "sw");
   await page.reload();
   await expect(page.getByRole("heading", { name: "Mapya" }).first()).toBeVisible();
   await expect(page.getByText("Jina jipya: Baraza.")).toBeVisible();

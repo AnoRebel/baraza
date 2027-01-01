@@ -14,7 +14,7 @@ const { $t, $ts, $localeRoute: localeRoute } = useI18n();
  * for: a browser is already at a server, and this application is installed once
  * and pointed wherever its owner belongs.
  */
-useHead({ title: $ts("nav.servers") });
+useHead({ title: () => $ts("nav.servers") });
 
 const { servers, loading, refresh, add, use, forget } = useServers();
 

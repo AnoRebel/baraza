@@ -113,7 +113,7 @@ The settings an operator is most likely to touch:
 | `server.keepalive`         | `45s`                | How often an idle live connection is pinged          |
 | `server.allowed_origins`   | —                    | Browser origins allowed to call the API cross-origin |
 | `trusted_proxies`          | `loopback`           | [Proxies to believe](#whose-address-the-server-sees) |
-| `server.default_language`  | `en`                 | Interface language for somebody who has not chosen   |
+| `server.default_language`  | `en`                 | `en` or `sw`, where a device speaks neither          |
 | `database.url`             | —                    | Required; `postgres://…`                             |
 | `database.auto_migrate`    | `true`               | Apply pending migrations at startup                  |
 | `storage.backend`          | `local`              | `local`, `s3-aws` or `s3-minio`                      |

@@ -8,8 +8,8 @@ function file(id: string, createdAt: string): SharedFile {
   return { id, createdAt } as SharedFile;
 }
 
-const months = (files: SharedFile[], locale: string, timeZone: string) =>
-  byMonth(files, locale, timeZone).map(({ month, files }) => [month, files.map(({ id }) => id)]);
+const months = (files: SharedFile[], timeZone: string) =>
+  byMonth(files, timeZone).map(({ month, files }) => [month, files.map(({ id }) => id)]);
 
 describe("files by month", () => {
   // 00:30 on 1 December in Dar es Salaam, and still 30 November in London.
@@ -17,18 +17,12 @@ describe("files by month", () => {
   const justBefore = file("b", "2026-11-30T20:59:00Z");
 
   it("puts a file in the month it was where the reader is", () => {
-    expect(months([justAfterMidnight, justBefore], "en", "Africa/Dar_es_Salaam")).toEqual([
+    expect(months([justAfterMidnight, justBefore], "Africa/Dar_es_Salaam")).toEqual([
       ["December 2026", ["a"]],
       ["November 2026", ["b"]],
     ]);
-    expect(months([justAfterMidnight, justBefore], "en", "Europe/London")).toEqual([
+    expect(months([justAfterMidnight, justBefore], "Europe/London")).toEqual([
       ["November 2026", ["a", "b"]],
-    ]);
-  });
-
-  it("names the month in the reader's language", () => {
-    expect(months([justAfterMidnight], "sw", "Africa/Dar_es_Salaam")).toEqual([
-      ["Desemba 2026", ["a"]],
     ]);
   });
 
@@ -38,19 +32,18 @@ describe("files by month", () => {
       file("newer", "2026-12-02T09:00:00Z"),
       file("old", "2025-12-20T09:00:00Z"),
     ];
-    expect(months(files, "en", "UTC")).toEqual([
+    expect(months(files, "UTC")).toEqual([
       ["December 2026", ["new", "newer"]],
       ["December 2025", ["old"]],
     ]);
   });
 
   it("has no months without files", () => {
-    expect(byMonth([], "en")).toEqual([]);
+    expect(byMonth([])).toEqual([]);
   });
 
   it("says the day of a file by the same clock", () => {
-    expect(dayOfMonth(justAfterMidnight.createdAt, "en", "Africa/Dar_es_Salaam")).toBe("1 Dec");
-    expect(dayOfMonth(justAfterMidnight.createdAt, "sw", "Africa/Dar_es_Salaam")).toBe("1 Des");
+    expect(dayOfMonth(justAfterMidnight.createdAt, "Africa/Dar_es_Salaam")).toBe("1 Dec");
   });
 });
 

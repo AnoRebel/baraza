@@ -18,7 +18,7 @@ const { $t, $ts, $localeRoute: localeRoute } = useI18n();
 
 definePageMeta({ middleware: "auth", layout: "app" });
 
-useHead({ title: $ts("directory.profile.title") });
+useHead({ title: () => $ts("directory.profile.title") });
 
 const directory = useDirectory();
 

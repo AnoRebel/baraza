@@ -7,6 +7,7 @@ import {
   type Worker,
 } from "@playwright/test";
 
+import { speak } from "./language.helpers";
 import { keepReply, keptReplies } from "./notifications.helpers";
 import { sessionOf } from "./people";
 
@@ -85,12 +86,11 @@ test("a reply that was not sent is in the message box, after what was there", as
   await expect.poll(() => keptReplies(page)).toEqual(["not hers"]);
 });
 
-test("notifications speak the language of whoever is here", async ({ page, context }) => {
+test("notifications speak the language of whoever is here", async ({ page }) => {
   // It waits for the service worker, which not every engine installs quickly.
   test.slow();
   await openGeneral(page);
-  const url = new URL("/", page.url()).href;
-  await context.addCookies([{ name: "user-locale", value: "sw", url }]);
+  await speak(page, "sw");
   await page.reload();
   const words = () =>
     page.evaluate(async () => {

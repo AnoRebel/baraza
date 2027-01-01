@@ -29,7 +29,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ close: []; go: [eventId: string]; reply: [rootId: string] }>();
 
-const { $t, $ts, $getLocale } = useI18n();
+const { $t, $ts } = useI18n();
 const download = useDownload();
 const { say } = useNotice();
 const { covered, reveal } = useSensitiveMedia();
@@ -38,7 +38,7 @@ const list = useFiles(computed(() => `/api/rooms/${props.roomId}/files`));
 const { files, group, loading, failure, refused, done } = list;
 
 const months = computed(() =>
-  byMonth(files.value, $getLocale()).map(({ month, files }) => ({ month, runs: inRuns(files) })),
+  byMonth(files.value).map(({ month, files }) => ({ month, runs: inRuns(files) })),
 );
 const empty = computed(() => done.value && !loading.value && !failure.value && !files.value.length);
 

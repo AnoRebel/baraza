@@ -25,7 +25,7 @@ const { $t, $ts, $localeRoute: localeRoute } = useI18n();
 
 definePageMeta({ middleware: "auth", layout: "app" });
 
-useHead({ title: $ts("moderation.reports") });
+useHead({ title: () => $ts("moderation.reports") });
 
 const queue = useReportQueue();
 

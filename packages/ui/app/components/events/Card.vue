@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { CalendarEvent } from "@baraza/types";
-import { tz } from "@date-fns/tz";
-import { format, parseISO } from "date-fns";
+import { formatSpoken } from "#layers/ui/app/lib/dates";
 import { viewerZone } from "#layers/ui/app/lib/events";
 
 /**
@@ -15,8 +14,8 @@ const { $t, $ts, $localeRoute: localeRoute } = useI18n();
 const start = computed(() => props.event.occurrenceStartsAt ?? props.event.startsAt);
 const end = computed(() => props.event.occurrenceEndsAt ?? props.event.endsAt);
 const zone = computed(() => (props.event.allDay ? props.event.timeZone : viewerZone()));
-const dayNumber = computed(() => format(parseISO(start.value), "d", { in: tz(zone.value) }));
-const monthName = computed(() => format(parseISO(start.value), "MMM", { in: tz(zone.value) }));
+const dayNumber = computed(() => formatSpoken(start.value, "d", zone.value));
+const monthName = computed(() => formatSpoken(start.value, "MMM", zone.value));
 const cancelled = computed(() => Boolean(props.event.cancelledAt));
 </script>
 

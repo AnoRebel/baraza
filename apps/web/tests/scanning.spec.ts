@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { violations } from "./axe.helpers";
+import { speak } from "./language.helpers";
 import { sessionOf } from "./people";
 import { asFounder } from "./stored-session";
 
@@ -628,10 +629,9 @@ test("the reader is not among what an installed application fetches ahead", asyn
 
 test("it opens from the command list and works by keyboard, in Swahili, on a phone", async ({
   page,
-  baseURL,
 }) => {
   await page.setViewportSize({ width: 360, height: 740 });
-  await page.context().addCookies([{ name: "user-locale", value: "sw", url: baseURL! }]);
+  await speak(page, "sw");
   await page.goto("/");
   await expect(page.locator("main")).toBeVisible();
   await noCamera(page);

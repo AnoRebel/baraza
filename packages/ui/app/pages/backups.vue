@@ -17,7 +17,7 @@ const { $t, $ts, $localeRoute: localeRoute } = useI18n();
  */
 
 definePageMeta({ middleware: "auth", layout: "app" });
-useHead({ title: $ts("operations.title") });
+useHead({ title: () => $ts("operations.title") });
 
 const operations = useOperations();
 const download = useDownload();

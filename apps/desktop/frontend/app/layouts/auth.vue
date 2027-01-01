@@ -39,6 +39,7 @@ onMounted(() => void refresh());
       </div>
 
       <slot />
+      <LanguageChooser class="mt-8 justify-center" />
     </div>
   </div>
 </template>

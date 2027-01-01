@@ -19,7 +19,7 @@ definePageMeta({ middleware: "auth", layout: "app" });
 
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();
 
-useHead({ title: $ts("help.apiReference.title") });
+useHead({ title: () => $ts("help.apiReference.title") });
 
 interface Endpoint {
   method: string;

@@ -8,12 +8,11 @@ export { readableSize } from "#layers/ui/app/lib/sizes";
 /** Files under the months they were shared in, by the reader's own clock. */
 export function byMonth(
   files: SharedFile[],
-  locale: string,
   timeZone?: string,
 ): { month: string; files: SharedFile[] }[] {
   const months: { month: string; files: SharedFile[] }[] = [];
   for (const file of files) {
-    const month = inMonth(file.createdAt, locale, timeZone);
+    const month = inMonth(file.createdAt, timeZone);
     if (months.at(-1)?.month === month) months.at(-1)!.files.push(file);
     else months.push({ month, files: [file] });
   }

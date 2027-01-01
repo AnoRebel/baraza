@@ -85,7 +85,11 @@ const confirmForm = useForm({
   defaultValues: { code: "" },
   validators: {
     onSubmit: v.object({
-      code: v.pipe(v.string(), v.trim(), v.regex(/^\d{6}$/, $ts("auth.sixDigits"))),
+      code: v.pipe(
+        v.string(),
+        v.trim(),
+        v.regex(/^\d{6}$/, () => $ts("auth.sixDigits")),
+      ),
     }),
   },
   async onSubmit({ value }) {
@@ -122,7 +126,10 @@ const disableForm = useForm({
   defaultValues: { password: "" },
   validators: {
     onSubmit: v.object({
-      password: v.pipe(v.string(), v.minLength(1, $ts("auth.passwordGoesHere"))),
+      password: v.pipe(
+        v.string(),
+        v.minLength(1, () => $ts("auth.passwordGoesHere")),
+      ),
     }),
   },
   async onSubmit({ value }) {

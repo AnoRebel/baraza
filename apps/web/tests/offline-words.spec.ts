@@ -6,6 +6,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { expect as expected, test, type Page } from "@playwright/test";
 
 import { SEEN } from "./introductions";
+import { speak } from "./language.helpers";
 import { asFounder } from "./stored-session";
 
 /*
@@ -174,8 +175,6 @@ async function takeOver(page: Page) {
 
 const settings = (page: Page, word: string) =>
   page.getByRole("link", { name: word, exact: true }).first();
-const speak = (page: Page, language: string) =>
-  page.context().addCookies([{ name: "user-locale", value: language, url: home }]);
 
 for (const [what, header] of [
   ["emptied its cache", "no-store"],
@@ -192,8 +191,14 @@ for (const [what, header] of [
     await open(page);
     await expect(settings(page, "Settings")).toBeVisible();
 
-    // A language that was never on the screen here.
-    await speak(page, "sw");
+    // A language that was never on the screen here, at once and the next time.
+    // The introduction comes first, as it does offline.
+    await page.locator(".driver-popover").waitFor();
+    await page.keyboard.press("Escape");
+    await settings(page, "Settings").click();
+    await page.getByRole("tab", { name: "Appearance" }).click();
+    await page.getByRole("button", { name: "Kiswahili", exact: true }).click();
+    await expect(settings(page, "Mipangilio")).toBeVisible();
     await open(page);
     await expect(settings(page, "Mipangilio")).toBeVisible();
     await expect(page.locator("body")).not.toContainText("nav.");

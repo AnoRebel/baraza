@@ -26,7 +26,7 @@ const emit = defineEmits<{
   named: [name: string];
 }>();
 
-const { $t, $ts, $getLocale, $localeRoute: localeRoute } = useI18n();
+const { $t, $ts, $localeRoute: localeRoute } = useI18n();
 const api = useApi();
 const router = useRouter();
 const { can } = useAuth();
@@ -293,9 +293,7 @@ watch(asking, async (now) => {
             <span class="flex text-xs text-muted-foreground">
               <span v-if="file.hidden" class="shrink-0 whitespace-pre">{{ typeOf(file) }} · </span>
               <bdi class="truncate">{{ beside(file) }}</bdi>
-              <span class="shrink-0 whitespace-pre">
-                · {{ dayOfMonth(file.createdAt, $getLocale()) }}</span
-              >
+              <span class="shrink-0 whitespace-pre"> · {{ dayOfMonth(file.createdAt) }}</span>
             </span>
           </template>
           <template #size>

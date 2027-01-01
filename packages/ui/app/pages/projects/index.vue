@@ -19,7 +19,7 @@ const { $t, $ts, $localeRoute: localeRoute } = useI18n();
  */
 
 definePageMeta({ middleware: "auth", layout: "app" });
-useHead({ title: $ts("projects.title") });
+useHead({ title: () => $ts("projects.title") });
 
 const projectsApi = useProjects();
 const { can } = useAuth();

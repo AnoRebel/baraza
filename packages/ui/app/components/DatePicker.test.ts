@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as vue from "vue";
 
 import en from "../../locales/en.json";
+import { dateLocale } from "../lib/dates";
+import { spoken } from "../lib/spoken";
 import { compileComponent, settled, showComponent } from "../lib/testing/compile";
 
 /*
@@ -14,8 +16,15 @@ import { compileComponent, settled, showComponent } from "../lib/testing/compile
 
 const loadCalendar = vi.fn();
 const calendar = vue.defineComponent({
-  props: { minDate: { type: Date, default: undefined } },
-  setup: (props) => () => vue.h("output", `Calendar from ${props.minDate?.getFullYear()}`),
+  props: {
+    minDate: { type: Date, default: undefined },
+    locale: { type: Object as () => ReturnType<typeof dateLocale>, default: undefined },
+  },
+  setup: (props) => () =>
+    vue.h(
+      "output",
+      `Calendar from ${props.locale?.localize.month(0, { width: "wide" })} ${props.minDate?.getFullYear()}`,
+    ),
 });
 
 let close: (() => void) | undefined;
@@ -23,6 +32,7 @@ let root: HTMLElement;
 function mount() {
   const component = compileComponent(join(import.meta.dirname, "DatePicker.vue"), {
     "#layers/ui/app/lib/calendar": { loadCalendar },
+    "#layers/ui/app/lib/dates": { dateLocale },
     "#layers/ui/app/components/ui/button": {
       Button: (_: object, { slots }: vue.SetupContext) =>
         vue.h("button", { type: "button" }, slots.default?.()),
@@ -42,6 +52,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   close?.();
+  spoken.value = "en";
   document.body.innerHTML = "";
   loadCalendar.mockReset();
   vi.unstubAllGlobals();
@@ -53,7 +64,11 @@ describe("the calendar in a dialog", () => {
     mount();
     expect(root.textContent).toContain(en.room.loadingCalendar);
     await settled();
-    expect(root.textContent).toBe("Calendar from 2027");
+    expect(root.textContent).toBe("Calendar from January 2027");
+
+    spoken.value = "sw";
+    await settled();
+    expect(root.textContent).toBe("Calendar from Januari 2027");
   });
 
   it("says that it could not be fetched, and fetches it when asked again", async () => {
@@ -72,7 +87,7 @@ describe("the calendar in a dialog", () => {
     expect(root.contains(document.activeElement)).toBe(true);
 
     await settled();
-    expect(root.textContent).toBe("Calendar from 2027");
+    expect(root.textContent).toBe("Calendar from January 2027");
   });
 
   it("says so again when it fails again", async () => {

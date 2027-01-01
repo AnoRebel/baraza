@@ -45,10 +45,13 @@ const displayNameError = ref<string | null>(null);
 const displayNameSchema = v.object({
   displayName: v.pipe(
     v.string(),
-    v.check((value) => displayNameProblem(value) !== "length", $ts("names.displayNameTooLong")),
+    v.check(
+      (value) => displayNameProblem(value) !== "length",
+      () => $ts("names.displayNameTooLong"),
+    ),
     v.check(
       (value) => displayNameProblem(value) !== "characters",
-      $ts("names.displayNameCharacters"),
+      () => $ts("names.displayNameCharacters"),
     ),
   ),
 });
@@ -216,7 +219,7 @@ const confirmForm = useForm({
       confirmSchema,
       v.check(
         (value) => !needsPassword.value || value.password.length > 0,
-        $ts("names.passwordNeeded"),
+        () => $ts("names.passwordNeeded"),
       ),
     ),
   },

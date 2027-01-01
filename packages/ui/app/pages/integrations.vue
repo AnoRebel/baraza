@@ -14,7 +14,7 @@ definePageMeta({ middleware: "auth", layout: "app" });
 
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();
 
-useHead({ title: $ts("integrations.title") });
+useHead({ title: () => $ts("integrations.title") });
 </script>
 
 <template>

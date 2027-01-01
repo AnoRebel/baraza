@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { crashDetails } from "#layers/ui/app/lib/crash";
+import { resolveLanguage } from "#layers/ui/app/lib/interface";
 
 /**
  * What is shown when Baraza itself could not be, or for an address that leads
@@ -12,8 +13,16 @@ import { crashDetails } from "#layers/ui/app/lib/crash";
 const props = defineProps<{ error: { status?: number; message?: string; cause?: unknown } }>();
 
 const missing = props.error.status === 404;
-const chosen = /(?:^|; )user-locale=(\w+)/.exec(document.cookie)?.[1] ?? navigator.language;
-const swahili = chosen.startsWith("sw");
+const swahili = language() === "sw";
+
+/** What failed may be the preferences too, and this is the last thing there is to show. */
+function language() {
+  try {
+    return useInterfacePreferences().language.value;
+  } catch {
+    return resolveLanguage("system", navigator.languages, undefined);
+  }
+}
 
 const words = swahili
   ? {

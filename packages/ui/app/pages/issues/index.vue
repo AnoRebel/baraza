@@ -14,7 +14,7 @@ const { $t, $ts, $localeRoute: localeRoute } = useI18n();
  */
 
 definePageMeta({ middleware: "auth", layout: "app" });
-useHead({ title: $ts("projects.mine.title") });
+useHead({ title: () => $ts("projects.mine.title") });
 
 const projectsApi = useProjects();
 const issues = ref<MyIssue[]>([]);

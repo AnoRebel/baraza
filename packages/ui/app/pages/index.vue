@@ -15,7 +15,7 @@ definePageMeta({ middleware: "auth", layout: "app" });
 
 const { $t, $ts } = useI18n();
 
-useHead({ title: $ts("nav.home") });
+useHead({ title: () => $ts("nav.home") });
 
 const roomsApi = useRooms();
 const { user } = useAuth();

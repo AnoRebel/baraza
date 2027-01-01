@@ -243,7 +243,9 @@ Swahili speaker but is a great deal better than punctuation.
 
 No locale prefix in the URL. The desktop client has no URLs to put one in, and
 a shared layer whose routing depends on a browser is a layer with one
-consumer; the choice lives in a cookie, which both clients have.
+consumer; the language is decided by `resolveLanguage` in
+`app/lib/interface.ts` — somebody's choice, their device's, the server's
+default, then English — and given to the module as it starts.
 
 ### Adding a string
 
@@ -251,6 +253,10 @@ Put it in `en.json`, translate it in `sw.json`, and call `$t("its.key")` from
 the template. `locales/locales.test.ts` will fail if the two files disagree —
 if a key exists in one and not the other, if a placeholder like `{room}` is
 dropped in translation, or if anything is left empty.
+
+A date for somebody to read comes from `app/lib/dates.ts`, which says it in the
+language being spoken; date-fns's own `format` is for the server and for fields.
+Its `howLongAgo` is the whole of "3 minutes ago", so a sentence adds nothing to it.
 
 ### What is not translated yet
 

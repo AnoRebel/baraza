@@ -1,22 +1,29 @@
 import { format } from "date-fns";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { computed } from "vue";
 
 import {
   atTime,
+  dayAndMonth,
+  dayOfMonth,
   daysAfter,
+  daysFromNow,
   fully,
   howLongAgo,
+  inMonth,
   onCalendarDay,
   onCalendarWeekday,
   onDate,
   onDay,
   onDayAtTime,
   onWeekdayAtTime,
+  formatSpoken,
   todayIn,
   wallClockIn,
   wallClockOf,
   whenBriefly,
 } from "./dates";
+import { spoken } from "./spoken";
 
 /*
  * When something happened, said the same way in both clients.
@@ -157,7 +164,7 @@ describe("how long ago", () => {
    */
   it("does not hedge", () => {
     const ninetySeconds = new Date(Date.now() - 90_000);
-    expect(howLongAgo(ninetySeconds)).toBe("2 minutes");
+    expect(howLongAgo(ninetySeconds)).toBe("2 minutes ago");
     expect(howLongAgo(ninetySeconds)).not.toMatch(/about/);
   });
 });
@@ -203,6 +210,80 @@ describe("the shortest thing that still says when", () => {
 });
 
 /*
+ * date-fns has no Swahili, so these are the browser's own names of months and
+ * days and its own words for how long, in the patterns English is in.
+ */
+describe("in Swahili", () => {
+  beforeEach(() => void (spoken.value = "sw"));
+  afterEach(() => {
+    spoken.value = "en";
+    vi.useRealTimers();
+  });
+
+  it("says every kind of date", () => {
+    expect(atTime(afternoon, DAR)).toBe("14:32");
+    expect(onDay(afternoon, DAR)).toBe("Jumanne, 8 Septemba");
+    expect(onDayAtTime(afternoon, DAR)).toBe("8 Sep 14:32");
+    expect(onDate("2026-12-31T12:00:00Z", DAR)).toBe("31 Des 2026");
+    expect(fully("2026-12-31T12:00:00Z", DAR)).toBe("31 Des 2026, 15:00");
+    expect(onWeekdayAtTime(afternoon, DAR)).toBe("Jumanne 14:32");
+    expect(inMonth(afternoon, DAR)).toBe("Septemba 2026");
+    expect(dayOfMonth("2026-08-08T12:00:00Z", DAR)).toBe("8 Ago");
+    expect(dayAndMonth("2024-05-08T12:00:00Z", DAR)).toBe("8 Mei 2024");
+    expect(onCalendarDay("2026-10-18")).toBe("18 Okt 2026");
+    expect(onCalendarWeekday("2026-10-18")).toBe("Jumapili 18 Okt");
+    // For a column too narrow for the days, which mostly begin alike.
+    expect(formatSpoken("2026-10-18", "EEEEEE")).toBe("Jpi");
+  });
+
+  it("says how long ago, and how long until", () => {
+    vi.useFakeTimers({ now: new Date(afternoon) });
+    const from = (seconds: number) => howLongAgo(Date.now() + seconds * 1000);
+    expect(from(-180)).toBe("dakika 3 zilizopita");
+    expect(from(-3)).toBe("sekunde 3 zilizopita");
+    expect(from(-90 * 86_400)).toBe("miezi 3 iliyopita");
+    expect(from(3 * 3600)).toBe("baada ya saa 3");
+  });
+
+  it("keeps what it asks the browser with, and asks for English where it has no Swahili", async () => {
+    vi.resetModules();
+    const dates = vi.spyOn(Intl, "DateTimeFormat");
+    const durations = vi.spyOn(Intl, "RelativeTimeFormat");
+    const fresh = await import("./dates");
+    (await import("./spoken")).spoken.value = "sw";
+    for (let month = 0; month < 12; month++) {
+      const day = new Date(2026, month, 8, 12);
+      fresh.onDay(day);
+      fresh.onDate(day);
+      fresh.howLongAgo(day);
+    }
+    expect(dates).toHaveBeenCalledTimes(3);
+    for (const [locales, options] of dates.mock.calls) {
+      expect(locales).toEqual(["sw", "en"]);
+      expect(options).toMatchObject({ calendar: "gregory" });
+    }
+    expect(durations).toHaveBeenCalledExactlyOnceWith(["sw", "en"]);
+    vi.restoreAllMocks();
+  });
+
+  it("changes what has been said when the language does", () => {
+    const day = computed(() => onDay(afternoon, DAR));
+    expect(day.value).toBe("Jumanne, 8 Septemba");
+    spoken.value = "en";
+    expect(day.value).toBe("Tuesday, 8 September");
+  });
+
+  it("leaves what is sent, or put in a field, as it is", () => {
+    vi.useFakeTimers({ now: new Date("2026-12-31T12:00:00Z") });
+    expect(todayIn(DAR)).toBe("2026-12-31");
+    expect(daysAfter("2026-12-31", 1)).toBe("2027-01-01");
+    expect(daysFromNow(1)).toBe("2027-01-01T12:00:00.000Z");
+    expect(wallClockIn("2026-12-31T09:00", DAR)).toBe("2026-12-31T06:00:00.000Z");
+    expect(wallClockOf("2026-12-31T06:00:00.000Z", DAR)).toBe("2026-12-31T09:00");
+  });
+});
+
+/*
  * And nothing formats a date any other way.
  *
  * The browser's own formatter asks the runtime for a locale, and the desktop
@@ -235,7 +316,6 @@ describe("a planned day", () => {
 
       expect(onCalendarDay("2026-10-18")).toBe("18 Oct 2026");
       expect(onCalendarWeekday("2026-10-18")).toBe("Sun 18 Oct");
-      expect(onCalendarWeekday("2026-10-18", "sw")).toBe("Jumapili, 18 Okt");
       expect(daysAfter("2026-10-05", 13)).toBe("2026-10-18");
       expect(daysAfter("2026-12-25", 14)).toBe("2027-01-08");
     });
@@ -251,6 +331,9 @@ describe("a planned day", () => {
 });
 
 describe("date formatting across both applications", () => {
+  const ELSEWHERE =
+    /\.toLocale(Date|Time)?String\(|new Intl\.(DateTime|RelativeTime)Format\(|\bintlFormat\b|\bformatDistance\w*/g;
+
   it("goes through this module rather than the runtime's own formatter", async () => {
     const { existsSync, readdirSync, readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
@@ -276,7 +359,10 @@ describe("date formatting across both applications", () => {
 
         const contents = readFileSync(full, "utf8");
         for (const match of contents.matchAll(
-          /\.toLocaleDateString\(|\.toLocaleTimeString\(|new Intl\.DateTimeFormat\(/g,
+          // events.ts has dates for the server to write as well.
+          full.endsWith(join("lib", "events.ts"))
+            ? ELSEWHERE
+            : new RegExp(`${ELSEWHERE.source}|\\bformat\\b[^}]*\\} from "date-fns"`, "g"),
         )) {
           offenders.push(`${full.slice(root.length + 1)}: ${match[0]}`);
         }

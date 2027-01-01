@@ -27,7 +27,7 @@ definePageMeta({ middleware: "auth", layout: "app" });
 
 const { $t, $ts, $getLocale, $localeRoute: localeRoute } = useI18n();
 
-useHead({ title: $ts("help.title") });
+useHead({ title: () => $ts("help.title") });
 
 const groups: { id: GuideGroup; icon: Component }[] = [
   { id: "using", icon: Users },

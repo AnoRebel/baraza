@@ -8,6 +8,7 @@ import {
 
 import { violations } from "./axe.helpers";
 import { goToMessage } from "./going-to.helpers";
+import { speak } from "./language.helpers";
 import { png } from "./media.helpers";
 import { pageOf, sessionOf } from "./people";
 import { asFounder } from "./stored-session";
@@ -431,12 +432,11 @@ test("a message loaded above the screen is not seen until scrolled to", async ({
 
 test("on a phone in Swahili, the wide button back to the latest hides nothing", async ({
   page,
-  baseURL,
 }) => {
   test.setTimeout(120_000);
   // More after it than comes with it, or there is no way back to show.
   const room = await amongOthers("way-back", 20, 120);
-  await page.context().addCookies([{ name: "user-locale", value: "sw", url: baseURL! }]);
+  await speak(page, "sw");
   await page.setViewportSize({ width: 390, height: 844 });
   await goToMessage(page, room.id, room.brief);
   const back = page.getByRole("button", { name: "Rudi kwenye ujumbe wa karibuni" });

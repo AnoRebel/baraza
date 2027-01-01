@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { isApiError, type CalendarEvent, type EventDetail, type Room } from "@baraza/types";
-import { addDays, format } from "date-fns";
+import { addDays } from "date-fns";
+import { formatSpoken, inMonth } from "#layers/ui/app/lib/dates";
 import { Button } from "#layers/ui/app/components/ui/button";
 import { Select } from "#layers/ui/app/components/ui/select";
 import {
@@ -22,7 +23,7 @@ import {
 definePageMeta({ middleware: "auth", layout: "app" });
 
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();
-useHead({ title: $ts("events.title") });
+useHead({ title: () => $ts("events.title") });
 
 const eventsApi = useEvents();
 const roomsApi = useRooms();
@@ -102,14 +103,14 @@ const agenda = computed(() => [...byDay(events.value).entries()]);
 function dayHeading(key: string): string {
   if (key === today) return $ts("events.today");
   if (key === dayKey(addDays(new Date(), 1))) return $ts("events.tomorrow");
-  return format(new Date(`${key}T12:00:00`), "EEEE d MMMM");
+  return formatSpoken(key, "EEEE d MMMM");
 }
 
 const heading = computed(() => {
-  if (view.value === "month") return format(new Date(`${month.value}-15T12:00:00`), "MMMM yyyy");
+  if (view.value === "month") return inMonth(`${month.value}-15`);
   if (view.value === "week") {
     const days = weekOf(day.value);
-    return `${format(new Date(`${days[0]}T12:00:00`), "d MMM")} – ${format(new Date(`${days[6]}T12:00:00`), "d MMM yyyy")}`;
+    return `${formatSpoken(days[0]!, "d MMM")} – ${formatSpoken(days[6]!, "d MMM yyyy")}`;
   }
   return "";
 });

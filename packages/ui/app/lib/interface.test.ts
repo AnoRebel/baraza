@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PREPAINT_INTERFACE_SCRIPT, resolveMotion } from "./interface";
+import { LANGUAGES, PREPAINT_INTERFACE_SCRIPT, resolveLanguage, resolveMotion } from "./interface";
 
 describe("resolving the motion level", () => {
   it("uses an explicit choice whatever the system says", () => {
@@ -19,6 +19,48 @@ describe("resolving the motion level", () => {
     expect(resolveMotion("system", true)).toBe("reduced");
     expect(resolveMotion(null, true)).toBe("reduced");
     expect(resolveMotion("sparkly", false)).toBe("full");
+  });
+});
+
+describe("deciding the language", () => {
+  it("is what somebody chose, whatever anything else says", () => {
+    expect(resolveLanguage("en", ["sw-TZ"], "sw")).toBe("en");
+    expect(resolveLanguage("sw", ["en-GB"], "en")).toBe("sw");
+  });
+
+  it("is otherwise the first of the device's languages that Baraza speaks", () => {
+    for (const [device, spoken] of [
+      [["sw-TZ", "en"], "sw"],
+      [["en-US", "sw"], "en"],
+      [["fr-FR", "sw-KE", "en"], "sw"],
+      [["fr", "EN"], "en"],
+      // Swati, and a language whose name begins as Swahili's does.
+      [["ss", "swb"], "en"],
+    ] as const) {
+      expect(resolveLanguage("system", device, "en"), device.join()).toBe(spoken);
+    }
+  });
+
+  it("is the baraza's where the device speaks neither, and then English", () => {
+    expect(resolveLanguage("system", ["fr-FR", "de"], "sw")).toBe("sw");
+    expect(resolveLanguage("system", [], "sw-TZ")).toBe("sw");
+    expect(resolveLanguage("system", ["fr-FR"], "fr")).toBe("en");
+    expect(resolveLanguage("system", [], undefined)).toBe("en");
+    // The device comes first.
+    expect(resolveLanguage("system", ["fr", "en"], "sw")).toBe("en");
+  });
+
+  it("takes a choice that cannot be read for none", () => {
+    for (const nonsense of ["", "fr", "swahili", "SW", "{}", null, undefined, 7]) {
+      expect(resolveLanguage(nonsense, ["sw-TZ"], "en"), String(nonsense)).toBe("sw");
+    }
+  });
+
+  it("knows the languages there are words in", () => {
+    const words = readdirSync(join(import.meta.dirname, "..", "..", "locales"));
+    expect(words.filter((file) => file.endsWith(".json")).sort()).toEqual(
+      LANGUAGES.map((code) => `${code}.json`).sort(),
+    );
   });
 });
 

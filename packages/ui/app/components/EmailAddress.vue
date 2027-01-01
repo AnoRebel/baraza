@@ -43,10 +43,10 @@ const address = v.object({
   email: v.pipe(
     v.string(),
     v.trim(),
-    v.minLength(1, $ts("auth.addressForLink")),
+    v.minLength(1, () => $ts("auth.addressForLink")),
     // Shallow on purpose: only sending proves an address, and a stricter rule
     // refuses ones that work.
-    v.regex(/.+@.+\..+/, $ts("auth.notAnEmail")),
+    v.regex(/.+@.+\..+/, () => $ts("auth.notAnEmail")),
   ),
 });
 
@@ -121,8 +121,7 @@ onMounted(load);
            than left wondering why nothing changed. -->
       <p v-if="state.pending" class="rounded-md bg-muted px-3 py-2 text-sm" role="status">
         {{ $t("email.pendingBefore") }}
-        <span class="font-medium">{{ state.pending }}</span
-        >{{ $t("email.pendingAfter") }}
+        <span class="font-medium">{{ state.pending }}</span>{{ $t("email.pendingAfter") }}
       </p>
 
       <p v-if="sent" class="rounded-md bg-primary/10 px-3 py-2 text-sm" role="status">

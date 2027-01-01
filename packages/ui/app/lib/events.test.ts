@@ -3,14 +3,22 @@ import { describe, expect, it } from "vitest";
 import {
   buildRule,
   byDay,
+  dayKey,
   describeWhen,
   fromLocalInput,
+  googleCalendarLink,
   monthGrid,
   noRepeat,
+  outlookLink,
   parseRule,
+  shiftDay,
+  shiftMonth,
+  startOfDayIn,
+  toDateInput,
   toLocalInput,
   weekOf,
 } from "./events";
+import { spoken } from "./spoken";
 
 describe("event times", () => {
   it("reads a wall-clock time in the event's zone, whatever the process's", () => {
@@ -41,6 +49,41 @@ describe("event times", () => {
     );
     expect(when.day).toBe("Tue 1 Dec 2026 – Wed 2 Dec 2026");
     expect(when.time).toBe("");
+  });
+
+  it("says when in Swahili, and sends the same whatever is spoken", () => {
+    const occurrence = { startsAt: "2026-12-31T19:00:00Z", endsAt: "2026-12-31T22:00:00Z" };
+    const event = { timeZone: "Europe/London", allDay: false, title: "", location: "" };
+    const sent = () => [
+      toLocalInput(occurrence.startsAt, "UTC"),
+      toDateInput(occurrence.startsAt, "UTC"),
+      dayKey(occurrence.startsAt, "UTC"),
+      monthGrid("2026-12"),
+      weekOf("2026-12-31"),
+      shiftMonth("2026-12", 1),
+      shiftDay("2026-12-31", 1),
+      startOfDayIn("2026-12-31", "UTC"),
+      buildRule(
+        { ...noRepeat(), frequency: "weekly", days: ["TH"], end: "until", until: "2027-01-31" },
+        "2026-12-31T19:00",
+        "UTC",
+      ),
+      googleCalendarLink({ ...event, recurrence: "" }, occurrence, ""),
+      googleCalendarLink({ ...event, allDay: true, recurrence: "" }, occurrence, ""),
+      outlookLink(event, occurrence, ""),
+    ];
+    const inEnglish = sent();
+    spoken.value = "sw";
+    try {
+      expect(describeWhen(occurrence, event, "Africa/Dar_es_Salaam")).toEqual({
+        day: "Alhamisi 31 Des 2026",
+        time: "22:00 – Ijumaa 1 Jan 01:00",
+        theirs: "Alhamisi 19:00 GMT+0",
+      });
+      expect(sent()).toEqual(inEnglish);
+    } finally {
+      spoken.value = "en";
+    }
   });
 
   it("groups occurrences by the reader's day", () => {

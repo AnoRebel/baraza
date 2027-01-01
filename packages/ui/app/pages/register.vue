@@ -17,7 +17,7 @@ const router = useRouter();
 const route = useRoute();
 const { info } = useServerInfo();
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();
-useHead({ title: $ts("auth.createAnAccount") });
+useHead({ title: () => $ts("auth.createAnAccount") });
 
 const error = ref<string | null>(null);
 const submitting = ref(false);
@@ -59,20 +59,33 @@ const account = v.object({
   username: v.pipe(
     v.string(),
     v.trim(),
-    v.minLength(1, $ts("auth.chooseUsernameRule")),
-    v.regex(/^[a-z0-9_.-]+$/i, $ts("channel.slugRule")),
+    v.minLength(1, () => $ts("auth.chooseUsernameRule")),
+    v.regex(/^[a-z0-9_.-]+$/i, () => $ts("channel.slugRule")),
   ),
   displayName: v.string(),
   email: v.union([
     v.literal(""),
-    v.pipe(v.string(), v.trim(), v.email($ts("directory.form.notAnEmail"))),
+    v.pipe(
+      v.string(),
+      v.trim(),
+      v.email(() => $ts("directory.form.notAnEmail")),
+    ),
   ]),
-  password: v.pipe(v.string(), v.minLength(12, $ts("auth.atLeastTwelveCharacters"))),
+  password: v.pipe(
+    v.string(),
+    v.minLength(12, () => $ts("auth.atLeastTwelveCharacters")),
+  ),
   invitation: v.pipe(
     v.string(),
     v.trim(),
-    v.check((given) => given !== "" || !needsInvitation.value, $ts("invitation.needed")),
-    v.check((given) => given === "" || readInvitation(given) !== null, $ts("invitation.unusable")),
+    v.check(
+      (given) => given !== "" || !needsInvitation.value,
+      () => $ts("invitation.needed"),
+    ),
+    v.check(
+      (given) => given === "" || readInvitation(given) !== null,
+      () => $ts("invitation.unusable"),
+    ),
   ),
 });
 

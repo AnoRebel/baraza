@@ -23,7 +23,7 @@ definePageMeta({ layout: "auth" });
 const { setupStatus, completeSetup } = useAuth();
 const router = useRouter();
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();
-useHead({ title: $ts("auth.setUpThisServer") });
+useHead({ title: () => $ts("auth.setUpThisServer") });
 
 const error = ref<string | null>(null);
 const submitting = ref(false);
@@ -38,11 +38,14 @@ const administrator = v.object({
   username: v.pipe(
     v.string(),
     v.trim(),
-    v.minLength(1, $ts("auth.chooseUsernameRule")),
-    v.regex(/^[a-z0-9_.-]+$/i, $ts("channel.slugRule")),
+    v.minLength(1, () => $ts("auth.chooseUsernameRule")),
+    v.regex(/^[a-z0-9_.-]+$/i, () => $ts("channel.slugRule")),
   ),
   displayName: v.string(),
-  password: v.pipe(v.string(), v.minLength(12, $ts("auth.atLeastTwelveCharacters"))),
+  password: v.pipe(
+    v.string(),
+    v.minLength(12, () => $ts("auth.atLeastTwelveCharacters")),
+  ),
 });
 
 /** The first thing wrong with a field, once somebody has touched it. */

@@ -19,7 +19,7 @@ import { linkHere } from "#layers/ui/app/lib/share";
 const props = defineProps<{ room: Room }>();
 const emit = defineEmits<{ close: [] }>();
 
-const { $t, $ts, $getLocale } = useI18n();
+const { $t, $ts } = useI18n();
 const { info } = useServerInfo();
 const invitations = useInvitations();
 
@@ -38,9 +38,7 @@ const choices = [
   { value: 0, label: $ts("invitation.noEnd") },
 ];
 const joinUntil = (when?: string | number) =>
-  when
-    ? $ts("invitation.joinUntil", { when: dayAndMonth(when, $getLocale()) })
-    : $ts("invitation.joinAlways");
+  when ? $ts("invitation.joinUntil", { when: dayAndMonth(when) }) : $ts("invitation.joinAlways");
 
 const made = ref<ServerInvitation[]>([]);
 /** Whether any can still be cancelled: one that stopped with its maker may work again. */

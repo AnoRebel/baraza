@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { CalendarEvent } from "@baraza/types";
-import { format, parseISO } from "date-fns";
+import { formatSpoken } from "#layers/ui/app/lib/dates";
 import { byDay, dayKey, viewerZone, weekOf } from "#layers/ui/app/lib/events";
 
 /**
@@ -23,9 +23,9 @@ const today = dayKey(new Date());
       class="min-h-32 rounded-xl border bg-card p-2"
       :class="day === today && 'border-primary/60'"
     >
-      <p class="flex items-baseline gap-1.5 text-xs">
-        <span class="font-medium">{{ format(parseISO(day), "EEE") }}</span>
-        <span class="tabular text-muted-foreground">{{ format(parseISO(day), "d MMM") }}</span>
+      <p class="flex flex-wrap items-baseline gap-x-1.5 text-xs">
+        <span class="font-medium">{{ formatSpoken(day, "EEE") }}</span>
+        <span class="tabular text-muted-foreground">{{ formatSpoken(day, "d MMM") }}</span>
       </p>
       <ul v-if="grouped.get(day)?.length" class="mt-2 space-y-1.5">
         <li

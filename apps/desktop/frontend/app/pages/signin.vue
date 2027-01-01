@@ -33,7 +33,7 @@ definePageMeta({ layout: "auth" });
 const { signIn, signedIn, refresh, setupStatus } = useAuth();
 const router = useRouter();
 const { $t, $ts, $localeRoute: localeRoute } = useI18n();
-useHead({ title: $ts("auth.signIn") });
+useHead({ title: () => $ts("auth.signIn") });
 
 const remember = ref(false);
 const error = ref<string | null>(null);
@@ -173,8 +173,15 @@ onBeforeUnmount(() => {
  * anything to ask about.
  */
 const credentials = v.object({
-  username: v.pipe(v.string(), v.trim(), v.minLength(1, $ts("auth.usernameGoesHere"))),
-  password: v.pipe(v.string(), v.minLength(1, $ts("auth.passwordGoesHere"))),
+  username: v.pipe(
+    v.string(),
+    v.trim(),
+    v.minLength(1, () => $ts("auth.usernameGoesHere")),
+  ),
+  password: v.pipe(
+    v.string(),
+    v.minLength(1, () => $ts("auth.passwordGoesHere")),
+  ),
 });
 
 /** The first thing wrong with a field, once somebody has touched it. */
